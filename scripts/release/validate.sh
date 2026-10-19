@@ -12,13 +12,15 @@ export PATH=/opt/flutter/bin:$PATH
 printf 'Validation output: %s\n' "$TASK_OUTPUT"
 java -version > "$TASK_OUTPUT/java.txt" 2>&1
 flutter --version --machine > "$TASK_OUTPUT/flutter.json" 2>&1
-(cd flutter_ui && flutter pub get --offline && flutter test --no-pub --machine) > "$TASK_OUTPUT/flutter-tests.jsonl" 2> "$TASK_OUTPUT/flutter-tests.stderr"
+(cd flutter_ui && flutter pub get --offline && flutter analyze --no-pub && flutter test --no-pub --machine) > "$TASK_OUTPUT/flutter-tests.jsonl" 2> "$TASK_OUTPUT/flutter-tests.stderr"
 # Both variants must actually execute. Known test defects may make Gradle return 1.
 set +e
 ./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest :app:assembleDebug --continue --no-daemon --no-build-cache --rerun-tasks --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process > "$TASK_OUTPUT/android.log" 2>&1
 TASK_GRADLE_EXIT=$?
 set -e
 printf '%s\n' "$TASK_GRADLE_EXIT" > "$TASK_OUTPUT/gradle.exit"
+rg -q '^> Task :app:testDebugUnitTest' "$TASK_OUTPUT/android.log"
+rg -q '^> Task :app:testReleaseUnitTest' "$TASK_OUTPUT/android.log"
 python3 scripts/release/summarize_android.py > "$TASK_OUTPUT/android-summary.json"
 # A compile/build failure must not be hidden by stale XML.
 if rg -q 'FAILED' "$TASK_OUTPUT/android.log"; then
