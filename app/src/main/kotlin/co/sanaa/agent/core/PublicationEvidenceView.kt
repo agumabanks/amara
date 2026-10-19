@@ -22,14 +22,14 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
         val capabilities=setOf(CapabilityIds.POST_TIKTOK,CapabilityIds.POST_YOUTUBE_SHORT,CapabilityIds.POST_INSTAGRAM)
         fun sha(value:String):String=MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
         fun fingerprint(tx:SideEffectTransaction)=sha(listOf(tx.idempotencyKey,tx.capability,tx.target,tx.contentHash,tx.createdAt.toString(),tx.updatedAt.toString(),tx.evidence).joinToString("|") { sha(it) })
-        fun aged(tx:SideEffectTransaction,now:Long)=tx.state==SideEffectState.UNCERTAIN && now>=tx.createdAt && now-tx.createdAt>=GRACE_MS
+        fun aged(tx:SideEffectTransaction,now:Long)=tx.state==SideEffectState.UNCERTAIN && now>=maxOf(tx.createdAt,tx.updatedAt) && now-maxOf(tx.createdAt,tx.updatedAt)>=GRACE_MS
     }
     /** Captures exact pre-existing keys atomically; restart/clock changes never move this boundary. */
     @Synchronized fun initialize(transactions:List<SideEffectTransaction>,now:Long) {
         val db=writableDatabase;db.beginTransaction()
         try {
             if(!db.rawQuery("SELECT 1 FROM metadata WHERE name='cutover'",null).use { it.moveToFirst() }) {
-                transactions.filter { it.capability in capabilities }.forEach { tx ->
+                transactions.filter { it.capability in capabilities && it.state==SideEffectState.UNCERTAIN }.forEach { tx ->
                     db.execSQL("INSERT INTO legacy_keys VALUES(?)",arrayOf(tx.idempotencyKey))
                 }
                 db.execSQL("INSERT INTO metadata VALUES('cutover',?)",arrayOf(now.toString()))

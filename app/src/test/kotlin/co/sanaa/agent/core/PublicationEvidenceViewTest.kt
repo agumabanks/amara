@@ -45,10 +45,10 @@ class PublicationEvidenceViewTest {
     }
     @Test fun newItemsAgeAtExactly45MinutesWithNoNegativeAge() {
         val row=tx("new",created=1000)
-        assertFalse(PublicationEvidenceView.aged(row,999));assertFalse(PublicationEvidenceView.aged(row,1000+PublicationEvidenceView.GRACE_MS-1))
-        assertTrue(PublicationEvidenceView.aged(row,1000+PublicationEvidenceView.GRACE_MS))
+        assertFalse(PublicationEvidenceView.aged(row,999));assertFalse(PublicationEvidenceView.aged(row,1001+PublicationEvidenceView.GRACE_MS-1))
+        assertTrue(PublicationEvidenceView.aged(row,1001+PublicationEvidenceView.GRACE_MS))
         fresh().use {v ->v.initialize(emptyList(),1000);assertTrue(v.refresh(listOf(row),emptyMap(),emptyMap(),2000).isEmpty())
-            val a=v.refresh(listOf(row),emptyMap(),emptyMap(),1000+PublicationEvidenceView.GRACE_MS);assertEquals(1,a.size);assertFalse(a.single().historical)
+            val a=v.refresh(listOf(row),emptyMap(),emptyMap(),1001+PublicationEvidenceView.GRACE_MS);assertEquals(1,a.size);assertFalse(a.single().historical)
             v.requestAccepted(a.single().key,3_000_000);assertTrue(v.refresh(listOf(row),emptyMap(),emptyMap(),4_000_000).isEmpty())}
     }
     @Test fun originalVerifiedFailedCancelledAndUnknownStaySeparate() {
@@ -128,6 +128,16 @@ class PublicationEvidenceViewTest {
                 assertEquals(1,view.report(listOf(row))["verifiedByReconciliation"])
             }
         }
+    }
+
+    @Test fun oldPreparationThatDispatchesAfterCutoverIsNewAndGetsItsFullGrace() {
+        val prepared=tx("prepared",SideEffectState.PROPOSED,1000)
+        val uncertain=prepared.copy(state=SideEffectState.UNCERTAIN,updatedAt=10_000_000)
+        fresh().use {v ->v.initialize(listOf(prepared),2000)
+            assertTrue(v.refresh(listOf(uncertain),emptyMap(),emptyMap(),10_000_001).isEmpty())
+            assertEquals(0,v.report(listOf(uncertain))["historicalUnconfirmed"])
+            assertEquals(1,v.report(listOf(uncertain))["newUnconfirmed"])
+            assertEquals(1,v.refresh(listOf(uncertain),emptyMap(),emptyMap(),10_000_000+PublicationEvidenceView.GRACE_MS).size)}
     }
 
 }
