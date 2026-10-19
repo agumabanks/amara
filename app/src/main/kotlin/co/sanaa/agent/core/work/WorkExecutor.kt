@@ -39,6 +39,8 @@ class WorkExecutor(
      * Execute a single work item.
      */
     suspend fun execute(item: WorkItem): WorkResult {
+        if(co.sanaa.agent.core.PublicationReportingControl(context).holds(item.payload))
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Publication reporting is paused",true,60_000L))
         co.sanaa.agent.modules.CreativeRevision.blocker(item)?.let { reason ->
             return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
         }
@@ -782,7 +784,8 @@ class WorkExecutor(
             inputs = mapOf("target" to target, "content" to message, "shop_scope" to item.payload.optString("shop_scope")) +
                 if(managerReport) mapOf("manager_report" to true) else emptyMap(),
             preflight = {
-                if(!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled) "WhatsApp replies disabled before dispatch"
+                if(co.sanaa.agent.core.PublicationReportingControl(context).holds(item.payload)) "Publication reporting is paused"
+                else if(!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled) "WhatsApp replies disabled before dispatch"
                 else if(managerReport && runtime.config.managerReportCadence=="off") "Manager WhatsApp reports are paused"
                 else if(managerReport && target != runtime.config.managerWhatsApp) "Manager destination changed"
                 else if(managerReport && co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope!=reportScope) "Manager report shop changed before dispatch"

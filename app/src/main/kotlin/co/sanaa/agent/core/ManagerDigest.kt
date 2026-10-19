@@ -4,10 +4,11 @@ import android.content.Context
 import java.time.*
 import org.json.JSONObject
 
-class ManagerDigest(context:Context) {
+class ManagerDigest(private val context:Context) {
     private val prefs=context.getSharedPreferences("manager_digest",Context.MODE_PRIVATE)
     fun retain(source:String,scope:String,target:String,body:String,now:Long=System.currentTimeMillis()):Boolean = synchronized(lock) {
         if(scope.isBlank())return false
+        if(PublicationReportingControl.source(source) && !PublicationReportingControl(context).enabled())return false
         val cleanup=prefs.edit()
         prefs.all.forEach { (oldKey,value) ->
             if((oldKey.startsWith("sent:") || oldKey.startsWith("decision:") || oldKey.startsWith("queued:")) &&
@@ -45,7 +46,7 @@ class ManagerDigest(context:Context) {
         if(prefs.contains(key) || prefs.contains("queued:$key"))return null
         val rows=prefs.all.filterKeys { !it.startsWith("sent:") && !it.startsWith("decision:") }.mapNotNull { (k,v) ->
             val r=runCatching { JSONObject(v.toString()) }.getOrNull() ?: return@mapNotNull null
-            k.takeIf { r.optString("scope")==scope && !r.optBoolean("included") &&
+            k.takeIf { (PublicationReportingControl(context).enabled() || !PublicationReportingControl.source(r.optString("source"))) && r.optString("scope")==scope && !r.optBoolean("included") &&
                 now>=r.optLong("at") }
         }
         return key to rows

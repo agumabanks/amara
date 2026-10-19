@@ -18,6 +18,32 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int)=Unit
     data class Alert(val key:String,val historical:Boolean)
     companion object {
+        fun reportFrom(db:SQLiteDatabase,transactions:List<SideEffectTransaction>):Map<String,Any?> {
+        val rows=db.rawQuery("SELECT effect_key,tuple_hash,disposition,evidence_method,proof_digest,proof_evidence FROM evidence",null).use { c ->
+            buildMap {while(c.moveToNext())put(c.getString(0),listOf(c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5)))} }
+        val legacy=db.rawQuery("SELECT effect_key FROM legacy_keys",null).use {c ->buildSet {while(c.moveToNext())add(c.getString(0))} }
+        val cutover=db.rawQuery("SELECT value FROM metadata WHERE name='cutover'",null).use {if(it.moveToFirst())it.getString(0).toLong() else error("Reporting not initialized")}
+        val publications=transactions.filter {it.capability in capabilities}
+        fun reconciled(tx:SideEffectTransaction)=tx.state==SideEffectState.UNCERTAIN && rows[tx.idempotencyKey]?.let {it[0]==fingerprint(tx) && it[1]=="VERIFIED_BY_RECONCILIATION" && it[2]=="public-metadata" && !it[3].isNullOrBlank() && it[4]!=null && sha(it[4]!!)==it[3]}==true
+        val unknown=publications.filter {it.state in setOf(SideEffectState.UNCERTAIN,SideEffectState.ACTING,SideEffectState.VERIFICATION_PENDING) && !reconciled(it)}
+        return mapOf("cohort" to "all-retained-original-created-at", "cutover" to cutover,"scope" to "this-device;original-target-retained;legacy-shop-may-be-unknown",
+            "verifiedAtSend" to publications.count {it.state==SideEffectState.VERIFIED},
+            "verifiedByReconciliation" to publications.count(::reconciled),"reconciliationMethods" to mapOf("public-metadata" to publications.count(::reconciled)),
+            "unconfirmed" to unknown.size,"historicalUnconfirmed" to unknown.count {it.idempotencyKey in legacy},
+            "newUnconfirmed" to unknown.count {it.idempotencyKey !in legacy},
+            "newAgedUnconfirmed" to unknown.count {it.idempotencyKey !in legacy && rows[it.idempotencyKey]?.get(1)=="UNRESOLVED_AGED"},
+            "failedAsRecorded" to publications.count {it.state==SideEffectState.FAILED},
+            "cancelled" to publications.count {it.state==SideEffectState.CANCELLED},
+            "failureMeaning" to "FAILED does not itself establish non-publication",
+            "originAttribution" to "not established by reconciliation", "gateChanged" to false,
+            "originalProofMethods" to publications.filter(::reconciled).map { tx ->
+                JSONObject(rows.getValue(tx.idempotencyKey)[4]!!).optString("method","unknown")
+            }.groupingBy {it}.eachCount(),
+            "alertRequests" to db.rawQuery("SELECT request_state,COUNT(*) FROM alerts GROUP BY request_state",null).use {c -> buildMap {while(c.moveToNext())put(c.getString(0),c.getInt(1))}},
+            "accounts" to publications.groupBy {it.capability+":"+sha(it.target)}.mapValues {(_,items)-> mapOf("verifiedAtSend" to items.count {it.state==SideEffectState.VERIFIED},"verifiedByReconciliation" to items.count(::reconciled),"unconfirmed" to items.count {it in unknown},"failedAsRecorded" to items.count {it.state==SideEffectState.FAILED})},
+            "platforms" to publications.groupBy {it.capability}.mapValues {(_,items)-> mapOf("verifiedAtSend" to items.count {it.state==SideEffectState.VERIFIED},"verifiedByReconciliation" to items.count(::reconciled),"unconfirmed" to items.count {it in unknown},"failedAsRecorded" to items.count {it.state==SideEffectState.FAILED})})
+    }
+
         const val GRACE_MS=45L*60_000
         val capabilities=setOf(CapabilityIds.POST_TIKTOK,CapabilityIds.POST_YOUTUBE_SHORT,CapabilityIds.POST_INSTAGRAM)
         fun sha(value:String):String=MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -86,31 +112,7 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
         writableDatabase.execSQL("UPDATE alerts SET requested_at=?,request_state='REQUEST_ACCEPTED_DELIVERY_UNPROVEN' WHERE alert_key=?",arrayOf(now,key))
     }
     /** Stored proof must still match this exact current original tuple. Read errors propagate, never become zero successes. */
-    fun report(transactions:List<SideEffectTransaction>):Map<String,Any?> {
-        val rows=readableDatabase.rawQuery("SELECT effect_key,tuple_hash,disposition,evidence_method,proof_digest,proof_evidence FROM evidence",null).use { c ->
-            buildMap {while(c.moveToNext())put(c.getString(0),listOf(c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5)))} }
-        val legacy=readableDatabase.rawQuery("SELECT effect_key FROM legacy_keys",null).use {c ->buildSet {while(c.moveToNext())add(c.getString(0))} }
-        val cutover=readableDatabase.rawQuery("SELECT value FROM metadata WHERE name='cutover'",null).use {if(it.moveToFirst())it.getString(0).toLong() else error("Reporting not initialized")}
-        val publications=transactions.filter {it.capability in capabilities}
-        fun reconciled(tx:SideEffectTransaction)=tx.state==SideEffectState.UNCERTAIN && rows[tx.idempotencyKey]?.let {it[0]==fingerprint(tx) && it[1]=="VERIFIED_BY_RECONCILIATION" && it[2]=="public-metadata" && !it[3].isNullOrBlank() && it[4]!=null && sha(it[4]!!)==it[3]}==true
-        val unknown=publications.filter {it.state in setOf(SideEffectState.UNCERTAIN,SideEffectState.ACTING,SideEffectState.VERIFICATION_PENDING) && !reconciled(it)}
-        return mapOf("cohort" to "all-retained-original-created-at", "cutover" to cutover,"scope" to "this-device;original-target-retained;legacy-shop-may-be-unknown",
-            "verifiedAtSend" to publications.count {it.state==SideEffectState.VERIFIED},
-            "verifiedByReconciliation" to publications.count(::reconciled),"reconciliationMethods" to mapOf("public-metadata" to publications.count(::reconciled)),
-            "unconfirmed" to unknown.size,"historicalUnconfirmed" to unknown.count {it.idempotencyKey in legacy},
-            "newUnconfirmed" to unknown.count {it.idempotencyKey !in legacy},
-            "newAgedUnconfirmed" to unknown.count {it.idempotencyKey !in legacy && rows[it.idempotencyKey]?.get(1)=="UNRESOLVED_AGED"},
-            "failedAsRecorded" to publications.count {it.state==SideEffectState.FAILED},
-            "cancelled" to publications.count {it.state==SideEffectState.CANCELLED},
-            "failureMeaning" to "FAILED does not itself establish non-publication",
-            "originAttribution" to "not established by reconciliation", "gateChanged" to false,
-            "originalProofMethods" to publications.filter(::reconciled).map { tx ->
-                JSONObject(rows.getValue(tx.idempotencyKey)[4]!!).optString("method","unknown")
-            }.groupingBy {it}.eachCount(),
-            "alertRequests" to readableDatabase.rawQuery("SELECT request_state,COUNT(*) FROM alerts GROUP BY request_state",null).use {c -> buildMap {while(c.moveToNext())put(c.getString(0),c.getInt(1))}},
-            "accounts" to publications.groupBy {it.capability+":"+sha(it.target)}.mapValues {(_,items)-> mapOf("verifiedAtSend" to items.count {it.state==SideEffectState.VERIFIED},"verifiedByReconciliation" to items.count(::reconciled),"unconfirmed" to items.count {it in unknown},"failedAsRecorded" to items.count {it.state==SideEffectState.FAILED})},
-            "platforms" to publications.groupBy {it.capability}.mapValues {(_,items)-> mapOf("verifiedAtSend" to items.count {it.state==SideEffectState.VERIFIED},"verifiedByReconciliation" to items.count(::reconciled),"unconfirmed" to items.count {it in unknown},"failedAsRecorded" to items.count {it.state==SideEffectState.FAILED})})
-    }
+    fun report(transactions:List<SideEffectTransaction>):Map<String,Any?> = reportFrom(readableDatabase,transactions)
     fun acceptedManifest():Map<String,String> {
         val json=JSONObject(context.assets.open("publication-accepted-199.json").bufferedReader().use {it.readText()})
         check(json.length()==199) {"Historical proof manifest incomplete"}

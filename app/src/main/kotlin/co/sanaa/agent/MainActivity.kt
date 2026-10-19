@@ -815,9 +815,15 @@ class MainActivity : FlutterActivity() {
                     }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
                         { withContext(Dispatchers.Main) { result.error("SHORTS_CHECK",it.message,null) } })
                 }
+                "setPublicationReportingEnabled" -> {
+                    val enabled=call.argument<Boolean>("enabled")
+                    if(enabled==null)result.error("REPORTING_SETTING","enabled must be boolean",null)
+                    else {co.sanaa.agent.core.PublicationReportingControl(applicationContext).setEnabled(enabled);result.success(enabled)}
+                }
                 "setYouTubeFailureCapture" -> {
                     val enabled=call.argument<Boolean>("enabled")
                     if(enabled==null) result.error("DIAGNOSTIC_SETTING","enabled must be boolean",null)
+                    else if(!co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled())result.error("REPORTING_DISABLED","Publication reporting is paused",null)
                     else {
                         co.sanaa.agent.core.YouTubeFailureCapture(applicationContext).setEnabled(enabled)
                         result.success(enabled)
@@ -831,9 +837,9 @@ class MainActivity : FlutterActivity() {
                         "appBuild" to BuildConfig.VERSION_CODE,
                         "deviceModel" to listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
                             .filter(String::isNotBlank).joinToString(" "),
-                        "publicationEvidence" to runCatching { co.sanaa.agent.core.PublicationEvidenceView(applicationContext).use {it.report(runtime.memory.allSideEffectTransactions())} }
-                            .getOrElse { mapOf("available" to false,"reason" to "Publication reporting unavailable; outcomes remain unresolved") },
-                        "youtubeFailureCaptureEnabled" to applicationContext.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).getBoolean("youtube_failure_capture",false),
+                        "publicationEvidence" to co.sanaa.agent.core.PublicationReportRead.read(applicationContext,countsOnly=false),
+                        "publicationReportingEnabled" to co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled(),
+                        "youtubeFailureCaptureEnabled" to (co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled() && applicationContext.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).getBoolean("youtube_failure_capture",false)),
                         "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },
                         "moduleStats" to co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { it.dashboard(runtime.memory.allSideEffectTransactions()) },
                         "tiktokCommentInbox" to co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() },

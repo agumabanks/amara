@@ -155,7 +155,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             },verify={
                 val native=surface.verify(title,channel)
                 if(!native.verified) runCatching {
-                    YouTubeFailureCapture(context).capture(item.dedupeKey,channel,actions.foregroundRoot())
+                    co.sanaa.agent.core.PublicationReportingControl(context).ifEnabled { YouTubeFailureCapture(context).capture(item.dedupeKey,channel,actions.foregroundRoot()) }
                 }.onFailure { runtime.evaluation.record("youtube_failure_capture_unavailable",item.dedupeKey,
                     org.json.JSONObject().put("failure_kind",it.javaClass.simpleName).put("publication_verified",false)) }
                 if(native.verified || publicBefore==null)native else {

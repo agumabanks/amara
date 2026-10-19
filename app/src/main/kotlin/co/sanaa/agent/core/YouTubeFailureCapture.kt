@@ -10,14 +10,15 @@ import java.io.File
 /** Default-off local diagnostic; no screen navigation, action or verification authority. */
 class YouTubeFailureCapture(private val context:Context) {
     fun prune(now:Long=System.currentTimeMillis(),maxFiles:Int=20) {
+        if(!PublicationReportingControl(context).enabled())return
         val directory=File(context.filesDir,"youtube-verification-failures")
         directory.listFiles().orEmpty().filter {it.name.endsWith(".json") && now>=it.lastModified() && now-it.lastModified()>7L*86_400_000}.forEach {it.delete()}
         directory.listFiles().orEmpty().filter {it.name.endsWith(".json")}.sortedBy {it.lastModified()}.dropLast(maxFiles).forEach {it.delete()}
     }
-    fun enabled()=context.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).getBoolean("youtube_failure_capture",false)
-    fun setEnabled(value:Boolean) { check(context.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).edit().putBoolean("youtube_failure_capture",value).commit()) }
+    fun enabled()=PublicationReportingControl(context).enabled() && context.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).getBoolean("youtube_failure_capture",false)
+    fun setEnabled(value:Boolean) { if(!PublicationReportingControl(context).enabled())return;check(context.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).edit().putBoolean("youtube_failure_capture",value).commit()) }
     fun capture(effectKey:String,expectedAccount:String,root:AccessibilityNodeInfo?,now:Long=System.currentTimeMillis()):Boolean {
-        if(!enabled() || root==null || root.packageName?.toString()!="com.google.android.youtube")return false
+        if(!PublicationReportingControl(context).enabled() || !enabled() || root==null || root.packageName?.toString()!="com.google.android.youtube")return false
         val nodes=JSONArray();val text=JSONArray();var visited=0;var chars=0
         fun visit(node:AccessibilityNodeInfo,depth:Int) {
             if(++visited>1000 || chars>=48_000 || depth>32 || node.isEditable || node.isPassword)return

@@ -350,6 +350,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     )
 
     fun enqueueManagerReport(source:String, body:String, shopScope:String = "", digestKey:String = "", digestRows:List<String> = emptyList()):Boolean {
+        if(PublicationReportingControl.source(source) && !PublicationReportingControl(context).enabled())return false
         val scope=shopScope.ifBlank { TerminalShopIdentity.observedScopeHint(applicationContext).orEmpty() }
         val consultationRef=managerConsultations.reference(body)
         val immediate=ManagerDigest.isUrgentDecision(source,consultationRef!=null)
@@ -378,19 +379,22 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         return admitted
     }
     private fun refreshPublicationReporting() {
+        if(!PublicationReportingControl(context).enabled())return
         try {
+          PublicationReportingLocks.observe("health-refresh") {
             YouTubeFailureCapture(context).prune()
             val transactions=memory.allSideEffectTransactions()
             val proofs=co.sanaa.agent.core.shorts.YouTubeReceiptReconciliation(context).use {it.reportingProofs(transactions)}
             PublicationEvidenceView(context).use { view ->
                 val alerts=view.refresh(transactions,proofs,view.acceptedManifest(),System.currentTimeMillis())
-                if(!config.ownerAllowsWork())return
+                if(!config.ownerAllowsWork())return@observe
                 for(alert in alerts) {
                     val body=if(alert.historical) "Historical publication records remain unconfirmed. One legacy digest; no publication replay or per-item legacy alert. Open Amara publication evidence for separate counts."
                         else "A new publication is still unconfirmed after 45 minutes. Review its original attempt; Amara will not replay it. Reference: "+alert.key
                     if(enqueueManagerReport(alert.key,body))view.requestAccepted(alert.key,System.currentTimeMillis())
                 }
             }
+          }
         } catch(error:Exception) {
             evaluation.record("publication_reporting_unavailable",fields=org.json.JSONObject().put("failure_kind",error.javaClass.simpleName).put("gate_changed",false))
         }
@@ -842,7 +846,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 evaluation.startReleaseObservation()
                 memory.markInterruptedTasks()
                 memory.markOrphanedTransactionsUncertain()
-                runCatching { PublicationEvidenceView(context).use { it.initialize(memory.allSideEffectTransactions(),System.currentTimeMillis()) } }
+                runCatching { PublicationReportingControl(context).ifEnabled { PublicationReportingLocks.observe("startup-cutover") { PublicationEvidenceView(context).use { it.initialize(memory.allSideEffectTransactions(),System.currentTimeMillis()) } } } }
                     .onFailure { evaluation.record("publication_reporting_unavailable",fields=org.json.JSONObject().put("failure_kind",it.javaClass.simpleName).put("gate_changed",false)) }
                 runCatching { memory.scrubSecrets(vault) }
                     .onFailure { android.util.Log.w("AgentRuntime", "Memory secret scrub failed: ${it.message}") }

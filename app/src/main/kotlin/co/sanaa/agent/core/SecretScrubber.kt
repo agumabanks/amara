@@ -23,6 +23,10 @@ object SecretScrubber {
     /** Applied to the whole database; returns the number of scrubbed cells. */
     fun scrub(db: SQLiteDatabase, vault: CredentialVault? = null): Int {
         var scrubbed = 0
+        val changedRows=mutableSetOf<String>()
+        val changedColumns=mutableSetOf<String>()
+        var completed=false
+        try {
         val tables = db.rawQuery(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_metadata'",
             null,
@@ -40,14 +44,16 @@ object SecretScrubber {
                     for ((column, isIdentity) in columns) {
                         if (isIdentity) continue
                         val changed = runCatching {
+                            val candidateRows=db.rawQuery("SELECT rowid FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL AND instr(${quote(column)}, ?) > 0",arrayOf(secret)).use { c -> buildList {while(c.moveToNext())add("$table:${c.getLong(0)}")} }
                             db.execSQL(
                                 "UPDATE ${quote(table)} SET ${quote(column)} = REPLACE(${quote(column)}, ?, ?) " +
                                     "WHERE ${quote(column)} IS NOT NULL AND instr(${quote(column)}, ?) > 0",
                                 arrayOf<Any>(secret, marker, secret),
                             )
-                            DatabaseUtils.longForQuery(db, "SELECT changes()", null).toInt()
+                            DatabaseUtils.longForQuery(db, "SELECT changes()", null).toInt().also { if(it>0)changedRows.addAll(candidateRows) }
                         }.getOrDefault(0)
                         scrubbed += changed
+                        if(changed>0)changedColumns.add("$table.$column")
                     }
                 }
             }
@@ -56,10 +62,16 @@ object SecretScrubber {
             for ((column, isIdentity) in textColumns) {
                 // WITHOUT ROWID tables fail the rowid query inside scrubColumn and are
                 // skipped honestly; every production table is a normal rowid table.
-                scrubbed += scrubColumn(db, table, "rowid", column, isIdentity)
+                scrubbed += scrubColumn(db, table, "rowid", column, isIdentity) { rowId ->
+                    changedRows.add("$table:$rowId");changedColumns.add("$table.$column")
+                }
             }
         }
+        completed=true
         return scrubbed
+        } finally {
+            android.util.Log.i("SecretScrubber", "completed=$completed; changed_rows=${changedRows.size}; changed_cells=$scrubbed; columns=${changedColumns.sorted().joinToString(",")}")
+        }
     }
 
     /** (column name, isIdentity) pairs for every TEXT-typed column; null when the table vanished. */
@@ -70,7 +82,7 @@ object SecretScrubber {
                     val name = cursor.getString(cursor.getColumnIndexOrThrow("name"))
                     val type = cursor.getString(cursor.getColumnIndexOrThrow("type")).uppercase()
                     if ("TEXT" in type || "VARCHAR" in type || "CLOB" in type) {
-                        add(name to ((table == "contacts" && name in setOf("id", "display_name")) ||
+                        add(name to ((table == "side_effect_transactions" && name == "target") || (table == "contacts" && name in setOf("id", "display_name")) ||
                             IDENTITY_COLUMN_HINTS.any { hint -> name.contains(hint, ignoreCase = true) }))
                     }
                 }
@@ -86,6 +98,7 @@ object SecretScrubber {
         rowidColumn: String,
         column: String,
         isIdentity: Boolean,
+        changed: (String)->Unit,
     ): Int {
         val updates = mutableListOf<Pair<String, String>>() // rowid -> redacted value
         val readable = runCatching {
@@ -110,8 +123,9 @@ object SecretScrubber {
                     "UPDATE ${quote(table)} SET ${quote(column)} = ? WHERE ${quote(rowidColumn)} = ?",
                     arrayOf<Any>(redacted, rowId),
                 )
-            }.isSuccess
-            if (written) applied++
+                DatabaseUtils.longForQuery(db,"SELECT changes()",null)>0
+            }.getOrDefault(false)
+            if (written) {applied++;changed(rowId)}
         }
         return applied
     }

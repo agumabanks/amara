@@ -468,6 +468,12 @@ class AmaraWorkLoop(
                 continue
             }
 
+            // Reporting-only hold: do not claim, consume an attempt, or alter unrelated work.
+            if(co.sanaa.agent.core.PublicationReportingControl(executor.context).holds(item.payload)) {
+                waitingReasons.add("Publication reporting is paused")
+                excludedKeys.add(item.dedupeKey)
+                continue
+            }
             // Check safety governor
             val sessionScreenSeconds = ((System.currentTimeMillis() - session.startTimeMs) / 1000).toInt()
             val verdict = governor.isAllowed(

@@ -27,7 +27,7 @@ object ManagerReportWork {
     fun from(target: String, source: String, body: String): WorkItem? {
         if(target.isBlank() || source.isBlank() || body.isBlank()) return null
         return WorkItem(dedupeKey="manager-report:${ContentHashing.hash("$target:$source")}",domain=Domain.WHATSAPP,
-            kind=WorkKind.WA_REPLY_INBOUND,payload=JSONObject().put("manager_report",true).put("report_created_at",System.currentTimeMillis()).put("target",target).put("message",co.sanaa.agent.core.Redactor.redact(body).take(1600)),
+            kind=WorkKind.WA_REPLY_INBOUND,payload=JSONObject().put("manager_report",true).put("publication_reporting",co.sanaa.agent.core.PublicationReportingControl.source(source)).put("report_created_at",System.currentTimeMillis()).put("target",target).put("message",co.sanaa.agent.core.Redactor.redact(body).take(1600)),
             baseValueKes=260.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45,
             requires=setOf(Capability.SCREEN,Capability.NETWORK),riskTier=RiskTier.MEDIUM)
     }

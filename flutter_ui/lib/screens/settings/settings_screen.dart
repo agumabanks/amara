@@ -1069,6 +1069,18 @@ class _SettingsScreenState extends State<SettingsScreen>
                         }
                       },
                     ),
+                    SwitchListTile(
+                      title: const Text('Publication reporting'),
+                      value: _settings['publicationReportingEnabled'] != false,
+                      onChanged: (enabled) async {
+                        await const MethodChannel(
+                          'com.sanaa.agent/core',
+                        ).invokeMethod<bool>('setPublicationReportingEnabled', {
+                          'enabled': enabled,
+                        });
+                        await _loadSettings();
+                      },
+                    ),
                     PublicationEvidenceCard(
                       evidence: _settings['publicationEvidence'] as Map?,
                     ),
@@ -1078,26 +1090,30 @@ class _SettingsScreenState extends State<SettingsScreen>
                         'Off by default. Saves bounded screen text and accessibility details locally for diagnosis. It never retries an upload.',
                       ),
                       value: _settings['youtubeFailureCaptureEnabled'] == true,
-                      onChanged: (enabled) async {
-                        try {
-                          await const MethodChannel(
-                            'com.sanaa.agent/core',
-                          ).invokeMethod<bool>('setYouTubeFailureCapture', {
-                            'enabled': enabled,
-                          });
-                          await _loadSettings();
-                        } on PlatformException catch (error) {
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                error.message ??
-                                    'Could not change capture setting',
-                              ),
-                            ),
-                          );
-                        }
-                      },
+                      onChanged:
+                          _settings['publicationReportingEnabled'] == false
+                          ? null
+                          : (enabled) async {
+                              try {
+                                await const MethodChannel(
+                                  'com.sanaa.agent/core',
+                                ).invokeMethod<bool>(
+                                  'setYouTubeFailureCapture',
+                                  {'enabled': enabled},
+                                );
+                                await _loadSettings();
+                              } on PlatformException catch (error) {
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      error.message ??
+                                          'Could not change capture setting',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
                     ),
                     _moduleStats('YouTube'),
                   ],
