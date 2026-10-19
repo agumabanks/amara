@@ -1825,11 +1825,26 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     internal suspend fun recoverSokoHome(pinProvider: () -> String): Boolean {
         val service = AccessibilityAgentService.instance ?: return false
         var submittedPin = false
+        var workspaceRetried = false
         repeat(40) {
+            if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
             val screen = snapshot()
             if (screen.packageName != SOKO_PACKAGE) {
                 if (!openSokoTerminal()) return false
                 delay(700)
+                return@repeat
+            }
+            if (TerminalWorkspaceRetry.eligible(screen.packageName, screen.visibleText, workspaceRetried)) {
+                workspaceRetried = true
+                if (!clickExactLabel("Try again")) return false
+                // The tap is not success. Re-observe through the same bounded home/login checks.
+                delay(1_500)
+                service.refreshScreenObservation()
+                return@repeat
+            }
+            if (workspaceRetried && screen.visibleText.any { it.trim().equals("Try again", true) }) {
+                delay(600)
+                service.refreshScreenObservation()
                 return@repeat
             }
             if (screen.contains("Staff Login")) {

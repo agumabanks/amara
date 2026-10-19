@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'whatsapp_groups_screen.dart';
 import 'daily_posting_screen.dart';
+import 'publication_evidence_card.dart';
 
 import 'package:flutter/material.dart';
 import '../../bridge/agent_channel.dart';
@@ -1062,6 +1063,36 @@ class _SettingsScreenState extends State<SettingsScreen>
                             SnackBar(
                               content: Text(
                                 e.message ?? 'Could not queue check',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                    PublicationEvidenceCard(
+                      evidence: _settings['publicationEvidence'] as Map?,
+                    ),
+                    SwitchListTile(
+                      title: const Text('Capture failed YouTube verification'),
+                      subtitle: const Text(
+                        'Off by default. Saves bounded screen text and accessibility details locally for diagnosis. It never retries an upload.',
+                      ),
+                      value: _settings['youtubeFailureCaptureEnabled'] == true,
+                      onChanged: (enabled) async {
+                        try {
+                          await const MethodChannel(
+                            'com.sanaa.agent/core',
+                          ).invokeMethod<bool>('setYouTubeFailureCapture', {
+                            'enabled': enabled,
+                          });
+                          await _loadSettings();
+                        } on PlatformException catch (error) {
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                error.message ??
+                                    'Could not change capture setting',
                               ),
                             ),
                           );

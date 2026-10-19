@@ -32,6 +32,15 @@ class YouTubeReceiptReconciliation(context:Context):SQLiteOpenHelper(context,"yo
             put("evidence",proof.toString());put("verified_at",System.currentTimeMillis())
         },SQLiteDatabase.CONFLICT_IGNORE)!=-1L
     }
+    fun reportingProofs(transactions:List<SideEffectTransaction>):Map<String,String> = buildMap {
+        for(tx in transactions) {
+            if(!this@YouTubeReceiptReconciliation.contains(tx))continue
+            readableDatabase.rawQuery("SELECT evidence FROM proofs WHERE effect_key=?",arrayOf(tx.idempotencyKey)).use { c ->
+                check(c.moveToFirst()) { "Proof changed during reporting read" }
+                put(PublicationEvidenceView.fingerprint(tx),c.getString(0))
+            }
+        }
+    }
     /** Fresh before/after public IDs also work when the upload finished after the native verifier timed out. */
     @Synchronized fun recordPublicTransition(tx:SideEffectTransaction,source:ShortsHistoricalProof.Source,
         before:PublicYouTubeProof.Inventory,after:PublicYouTubeProof.Inventory,video:PublicYouTubeProof.Video,now:Long):Boolean {
