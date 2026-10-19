@@ -121,6 +121,23 @@ class PublicationReportingSafety289Test {
     assertTrue(log.contains("changed_rows=1"));assertTrue(log.contains("side_effect_transactions.evidence"));assertFalse(log.contains(target));assertFalse(log.contains("1234"))
    }
  }
+ @Test fun rowCountTelemetryFailureCannotDisableExistingConfiguredSecretScrubbing() {
+   val codec=object:SecretCodec {
+    override fun encrypt(alias:String,plaintext:CharArray)=plaintext.concatToString() to "synthetic-iv"
+    override fun decrypt(alias:String,blob:String,iv:String)=blob.toCharArray()
+    override fun deleteAlias(alias:String)=Unit
+   }
+   val vault=CredentialVault(context,codec)
+   assertEquals(CredentialResult.Stored,vault.store("fixture-slot","fixture.package","fixture","fixture-secret-alpha".toCharArray()))
+   SQLiteDatabase.create(null).use {db ->
+    db.execSQL("CREATE TABLE future_secret(id TEXT PRIMARY KEY,payload TEXT) WITHOUT ROWID")
+    db.execSQL("INSERT INTO future_secret VALUES('fixture-row','prefix fixture-secret-alpha suffix')")
+    assertEquals(1,SecretScrubber.scrub(db,vault))
+    db.rawQuery("SELECT payload FROM future_secret",null).use {c->c.moveToFirst();assertFalse(c.getString(0).contains("fixture-secret-alpha"));assertTrue(c.getString(0).contains("CREDENTIAL"))}
+    val log=ShadowLog.getLogsForTag("SecretScrubber").last().msg
+    assertTrue(log.contains("row_count_complete=false"));assertTrue(log.contains("future_secret.payload"));assertFalse(log.contains("fixture-secret-alpha"))
+   }
+ }
  @Test fun disabledNewReportCannotWriteDigestOrOutboxOrOfferWork() {
    PublicationReportingControl(context).setEnabled(false)
    val digest=ManagerDigest(context);val outbox=ManagerReportOutbox(context)
@@ -138,7 +155,7 @@ class PublicationReportingSafety289Test {
     val executor=WorkExecutor(context,SideEffectRunner(SideEffectLedger.from(memory)),co.sanaa.agent.actions.AccessibilityActions(context))
     val item=ManagerReportWork.from("synthetic-owner","publication-history-v1","fixture")!!
     val result=executor.execute(item)
-    assertEquals(WorkStatus.SKIPPED,result.status);assertFalse(context.getDatabasePath("amara_memory.db").exists())
+    assertEquals(co.sanaa.agent.core.work.WorkStatus.SKIPPED,result.status);assertFalse(context.getDatabasePath("amara_memory.db").exists())
    }finally {memory.close()}
  }
  @Test fun scrubRunFailureStillLogsCountsAndColumnsWithoutExceptionValues() {

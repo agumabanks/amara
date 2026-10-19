@@ -26,6 +26,7 @@ object SecretScrubber {
         val changedRows=mutableSetOf<String>()
         val changedColumns=mutableSetOf<String>()
         var completed=false
+        var rowCountComplete=true
         try {
         val tables = db.rawQuery(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_metadata'",
@@ -44,13 +45,13 @@ object SecretScrubber {
                     for ((column, isIdentity) in columns) {
                         if (isIdentity) continue
                         val changed = runCatching {
-                            val candidateRows=db.rawQuery("SELECT rowid FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL AND instr(${quote(column)}, ?) > 0",arrayOf(secret)).use { c -> buildList {while(c.moveToNext())add("$table:${c.getLong(0)}")} }
+                            val candidateRows=runCatching { db.rawQuery("SELECT rowid FROM ${quote(table)} WHERE ${quote(column)} IS NOT NULL AND instr(${quote(column)}, ?) > 0",arrayOf(secret)).use { c -> buildList {while(c.moveToNext())add("$table:${c.getLong(0)}")} } }.getOrNull()
                             db.execSQL(
                                 "UPDATE ${quote(table)} SET ${quote(column)} = REPLACE(${quote(column)}, ?, ?) " +
                                     "WHERE ${quote(column)} IS NOT NULL AND instr(${quote(column)}, ?) > 0",
                                 arrayOf<Any>(secret, marker, secret),
                             )
-                            DatabaseUtils.longForQuery(db, "SELECT changes()", null).toInt().also { if(it>0)changedRows.addAll(candidateRows) }
+                            DatabaseUtils.longForQuery(db, "SELECT changes()", null).toInt().also { if(it>0) {if(candidateRows==null)rowCountComplete=false else changedRows.addAll(candidateRows)} }
                         }.getOrDefault(0)
                         scrubbed += changed
                         if(changed>0)changedColumns.add("$table.$column")
@@ -70,7 +71,7 @@ object SecretScrubber {
         completed=true
         return scrubbed
         } finally {
-            android.util.Log.i("SecretScrubber", "completed=$completed; changed_rows=${changedRows.size}; changed_cells=$scrubbed; columns=${changedColumns.sorted().joinToString(",")}")
+            android.util.Log.i("SecretScrubber", "completed=$completed; changed_rows=${changedRows.size}; row_count_complete=$rowCountComplete; cell_updates=$scrubbed; columns=${changedColumns.sorted().joinToString(",")}")
         }
     }
 
