@@ -1,0 +1,26 @@
+{
+  "version": "amara-creative-v9",
+  "offering_type": "SERVICE",
+  "headline": "Branded Chef Coats with Logo (Full White, Embroidered)",
+  "aspect": "portrait",
+  "background": 2,
+  "format": "video",
+  "gallery": [
+    "https://soko24.co/uploads/all/AEDmC3PE1GqEkRRFBvolDwSn4NebTW6wQvY5JlSY.jpg"
+  ],
+  "template": "editorial",
+  "price": "From UGX 65,000",
+  "whatsapp": "+256706272481",
+  "brand": "Sanaa Media",
+  "motion": {
+    "version": "amara-motion-v6",
+    "direction": "kinetic",
+    "hook": "A name. A mark. Your business.",
+    "detail": "From UGX 65,000",
+    "question": "Tell us about your business.",
+    "detail_source": "price",
+    "design": "split",
+    "placement": "tiktok",
+    "selection_reason": "Words clarify this service or intangible offer; no portfolio claim from its cover image."
+  }
+}

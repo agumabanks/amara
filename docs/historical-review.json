@@ -1,0 +1,1683 @@
+{
+  "historical_names": [
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt",
+      "function": "ensureTikTokPreparationCapacity",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt",
+      "function": "swipeUpAndConfirm",
+      "found_in": [
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/AmaraAdRenderer.kt",
+      "function": "drawSquare",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/AmaraAdRenderer.kt",
+      "function": "label",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/AmaraAdRenderer.kt",
+      "function": "lines",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt",
+      "function": "closing",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt",
+      "function": "headline",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt",
+      "function": "panel",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt",
+      "function": "text",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/BoundMediaCleanupPolicy.kt",
+      "function": "ensurePreparationCapacity",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/BoundMediaCleanupPolicy.kt",
+      "function": "used",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/InstagramDeviceSurface.kt",
+      "function": "fields",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source217",
+          "versionCode": 217
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source218",
+          "versionCode": 218
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source218-instagram-draft",
+          "versionCode": 218
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/actions/ShortsDispatchGuards.kt",
+      "function": "publicationVisible",
+      "found_in": [
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/core/instagram/InstagramCrossPostPolicy.kt",
+      "function": "readOnlyDiscovery",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source218-instagram-draft",
+          "versionCode": 218
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt",
+      "function": "diagnostics",
+      "found_in": [
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt",
+      "function": "heldReasonCode",
+      "found_in": [
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/modules/ConversationOpening.kt",
+      "function": "reply",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/Codex/2026-10-17/hey-2/work/whatsapp-audit/source",
+          "versionCode": 279
+        }
+      ]
+    },
+    {
+      "file": "app/src/main/kotlin/co/sanaa/agent/modules/SokoEditModule.kt",
+      "function": "fieldValue",
+      "found_in": [
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/actions/AmaraAdRendererTest.kt",
+      "function": "serviceArtworkDoesNotDisplayTheUnrelatedCataloguePhoto",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/actions/BoundMediaCleanupPolicyTest.kt",
+      "function": "capacityCheckRetainsUnprovenFilesAndFailsClosedAtLimit",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/actions/BoundMediaCleanupPolicyTest.kt",
+      "function": "durableProofCannotReleaseSharedUncertainMedia",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/actions/BoundMediaCleanupPolicyTest.kt",
+      "function": "durableProofMutationInvalidatesCleanupApproval",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/actions/BoundMediaCleanupPolicyTest.kt",
+      "function": "durableProofNeverOverridesAnActiveTask",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/actions/BoundMediaCleanupPolicyTest.kt",
+      "function": "prunedVerifiedPublicationRequiresMatchingDurableProofAndRetainsTombstones",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/actions/BoundMediaCleanupPolicyTest.kt",
+      "function": "wrongCaptionOrInvalidScopeCannotReplaceMissingTaskEvidence",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/actions/ShortsDispatchGuardsTest.kt",
+      "function": "newestOwnChannelVideoRequiresTitleChannelAndVisibilityTogether",
+      "found_in": [
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/actions/TikTokProfileFeedNavigation47Test.kt",
+      "function": "CapturedHeaderSearchRequiresObservedIdAndSearchLabel",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/Codex/2026-10-17/hey-2/work/oppo-current/baseline",
+          "versionCode": 272
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/Codex/2026-10-17/hey-2/work/oppo-current/source",
+          "versionCode": 273
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/Codex/2026-10-17/hey-2/work/whatsapp-audit/source",
+          "versionCode": 279
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261009-oppo-blockers/source",
+          "versionCode": 207
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261009-tps194/source",
+          "versionCode": 194
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source",
+          "versionCode": 208
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source209",
+          "versionCode": 209
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source210",
+          "versionCode": 210
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source211",
+          "versionCode": 211
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source212",
+          "versionCode": 212
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source213",
+          "versionCode": 213
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source215",
+          "versionCode": 215
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source217",
+          "versionCode": 217
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source218",
+          "versionCode": 218
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source218-instagram-draft",
+          "versionCode": 218
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/fix-worktree",
+          "versionCode": 251
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-sales-readiness-20261015/source",
+          "versionCode": 271
+        },
+        {
+          "root": "/root/amara-oppo-repair-20261009",
+          "versionCode": 207
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent",
+          "versionCode": 250
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/missions/finance-amara-otp-20261016/amara",
+          "versionCode": 272
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/missions/oppo-whatsapp-repair-20261018/source",
+          "versionCode": 273
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/core/ClientInquiryCoverageTest.kt",
+      "function": "followUpLimitRetainsAnUnresolvedLeadRatherThanClosingIt",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/Codex/2026-10-17/hey-2/work/oppo-current/baseline",
+          "versionCode": 272
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/Codex/2026-10-17/hey-2/work/oppo-current/source",
+          "versionCode": 273
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-sales-readiness-20261015/source",
+          "versionCode": 271
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/missions/finance-amara-otp-20261016/amara",
+          "versionCode": 272
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/missions/oppo-whatsapp-repair-20261018/source",
+          "versionCode": 273
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/core/EvaluationJournalTest.kt",
+      "function": "releaseLoggingContinuesAfterItsFirstDayButManualWindowRemainsBounded",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/core/growth/GrowthPolicyTest.kt",
+      "function": "rotatesToUnseenServiceAfterProduct",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/core/work/DailyPostingStoreTest.kt",
+      "function": "exhaustedBackoffPlanRequiresTwoFreshChecksAndKeepsOriginalTimes",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate133/source",
+          "versionCode": 133
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261009-tps194/source",
+          "versionCode": 194
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/core/work/DailyPostingStoreTest.kt",
+      "function": "mediaCapacityFailureOnlyProposesReadOnlyChecksWhenDispatchNeverStarted",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/core/work/DailyPostingStoreTest.kt",
+      "function": "probationSurvivesRestartRestoresOnlyFutureReducedSlotsWithoutChangingPlan",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/baseline124",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/baseline126",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate131/source",
+          "versionCode": 131
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate133/source",
+          "versionCode": 133
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261009-tps194/source",
+          "versionCode": 194
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/core/work/DailyPostingStoreTest.kt",
+      "function": "warningsAndUncertainBackoffNeverTriggerIdentityRecovery",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate134/source",
+          "versionCode": 134
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/core/work/OriginalShortBackpressureTest.kt",
+      "function": "constrainedVideoSessionStaysBlockedAndHasActionableReason",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source209",
+          "versionCode": 209
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/core/work/TikTokCommunityWorkTest.kt",
+      "function": "sessionEndsAtFourAndPreservesOriginalDeadline",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/modules/AdOfferingPreparationTest.kt",
+      "function": "readableLongCatalogueIdentitySurvivesModelOutage",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/modules/AmaraCreativeDirectorTest.kt",
+      "function": "servicesUseTypographyWithoutBorrowingTheCatalogueLogoAsPortfolioWork",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/modules/FollowUpIsolationTest.kt",
+      "function": "sendInCurrentChat",
+      "found_in": [
+        {
+          "root": "/Users/banks.sanaa/Documents/Codex/2026-10-17/hey-2/work/oppo-current/baseline",
+          "versionCode": 272
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/Codex/2026-10-17/hey-2/work/oppo-current/source",
+          "versionCode": 273
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate125/source",
+          "versionCode": 125
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate126/source",
+          "versionCode": 126
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/candidate127/source",
+          "versionCode": 127
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261002-oppo/source",
+          "versionCode": 124
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-active-growth/source",
+          "versionCode": 188
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-deep-sweep/source",
+          "versionCode": 135
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups137/source",
+          "versionCode": 137
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups138/source",
+          "versionCode": 138
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups139/source",
+          "versionCode": 139
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups140/source",
+          "versionCode": 140
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups141/source",
+          "versionCode": 141
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups142/source",
+          "versionCode": 142
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups143/source",
+          "versionCode": 143
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups144/source",
+          "versionCode": 144
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups145/source",
+          "versionCode": 145
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups146/source",
+          "versionCode": 146
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups147/source",
+          "versionCode": 147
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups148/source",
+          "versionCode": 148
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-groups149/source",
+          "versionCode": 149
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261003-reliability/source",
+          "versionCode": 136
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261009-oppo-blockers/source",
+          "versionCode": 207
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261009-tps194/source",
+          "versionCode": 194
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source",
+          "versionCode": 208
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source209",
+          "versionCode": 209
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source210",
+          "versionCode": 210
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source211",
+          "versionCode": 211
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source212",
+          "versionCode": 212
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source213",
+          "versionCode": 213
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source215",
+          "versionCode": 215
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source217",
+          "versionCode": 217
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source218",
+          "versionCode": 218
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/evidence/20261011-posting/source218-instagram-draft",
+          "versionCode": 218
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-readiness/fix-worktree",
+          "versionCode": 251
+        },
+        {
+          "root": "/Users/banks.sanaa/Documents/soko 24/missions/amara-sales-readiness-20261015/source",
+          "versionCode": 271
+        },
+        {
+          "root": "/root/amara-oppo-repair-20261009",
+          "versionCode": 207
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent",
+          "versionCode": 250
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/missions/finance-amara-otp-20261016/amara",
+          "versionCode": 272
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/missions/oppo-whatsapp-repair-20261018/source",
+          "versionCode": 273
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/modules/MorningBroadcastTruthTest.kt",
+      "function": "duplicate-suppressed status with nothing failed reports verified without claiming a new send",
+      "found_in": [
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    },
+    {
+      "file": "app/src/test/kotlin/co/sanaa/agent/modules/MorningBroadcastTruthTest.kt",
+      "function": "failed status leg never claims success and never advances history",
+      "found_in": [
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-g5",
+          "versionCode": 97
+        },
+        {
+          "root": "/var/www/cards.sanaa.ug/Sanaa-Agent-youtube-prod",
+          "versionCode": 97
+        }
+      ]
+    }
+  ],
+  "disposition": "Preserved audit candidates. Names include renamed/replaced helpers and revised contracts; no automatic copying of older implementations. Current 2145-case Android suite and recovered UI tests exercise current behavior. Not a complete proof of every historical feature intent.",
+  "known_examples": {
+    "ConversationOpening.reply": "renamed greetingReply",
+    "ClientInquiryCoverage followUpLimit": "replaced by explicit four-day campaign, expiry, offline spacing, owner stop and stale receipt tests",
+    "ShortsDispatchGuards publicationVisible": "replaced by session-bound progress/row proof; old generic metadata is not adequate new-publication proof",
+    "Thermal/backpressure tests": "replaced by owner battery-floor/internet policy; do not restore older blanket thermal holds",
+    "Ad rendering/rotation": "current labeled catalogue-image and random coverage policies retained; historical typography-only/category alternation not restored",
+    "BoundMedia cleanup": "current unresolved retention, shared binding, ledger/queue corruption, tombstones and serialization tests retained"
+  }
+}

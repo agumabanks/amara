@@ -1,0 +1,121 @@
+package co.sanaa.agent.actions
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.w3c.dom.Element
+import javax.xml.parsers.DocumentBuilderFactory
+
+class WhatsAppStatusNavigationTest {
+    private fun frame(name: String): TikTokSoundSelection.Frame {
+        val doc = javaClass.getResourceAsStream("/whatsapp/oppo/$name")!!.use {
+            DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
+        }
+        val window = doc.documentElement.getAttribute("window_id").toInt()
+        val rows = doc.getElementsByTagName("node")
+        val nodes = (0 until rows.length).map { index ->
+            val e = rows.item(index) as Element
+            val b = e.getAttribute("bounds").split(',').map(String::toInt)
+            TikTokSoundSelection.Node(e.getAttribute("path"), e.getAttribute("parent"), e.getAttribute("package"),
+                window, e.getAttribute("id"), e.getAttribute("class"), e.getAttribute("text"), e.getAttribute("description"),
+                TikTokSoundSelection.Bounds(b[0], b[1], b[2], b[3]),
+                clickable = e.getAttribute("clickable") == "true", editable = e.getAttribute("editable") == "true")
+        }
+        return TikTokSoundSelection.Frame("com.whatsapp", window, TikTokSoundSelection.Bounds(0, 0, 720, 1600), nodes)
+    }
+
+    @Test fun onlyObservedEmptyChatsWithoutTabsCanReopen() {
+        val f = frame("chats-without-tabs.xml")
+        assertTrue(WhatsAppStatusNavigation.canReopenChats(f))
+        val n = f.nodes.single { it.id == "com.whatsapp:id/fab" }
+        assertFalse(WhatsAppStatusNavigation.canReopenChats(f.copy(nodes = f.nodes + n.copy(path = "tab",
+            id = "com.whatsapp:id/navigation_bar_item_large_label_view", text = "Updates"))))
+        assertFalse(WhatsAppStatusNavigation.canReopenChats(frame("own-status-tile.xml")))
+    }
+
+    @Test fun draftsForeignWindowsMissingHeaderAndUnavailableHomeRemainHeld() {
+        val f = frame("chats-without-tabs.xml"); val n = f.nodes.single { it.id == "com.whatsapp:id/fab" }
+        assertFalse(WhatsAppStatusNavigation.canReopenChats(f.copy(packageName = "other.app")))
+        assertFalse(WhatsAppStatusNavigation.canReopenChats(f.copy(nodes = f.nodes + n.copy(path = "draft", editable = true))))
+        assertFalse(WhatsAppStatusNavigation.canReopenChats(f.copy(nodes = f.nodes.filterNot { it.description == "WhatsApp" })))
+        for (change in listOf<(TikTokSoundSelection.Node) -> TikTokSoundSelection.Node>(
+            { it.copy(enabled = false) }, { it.copy(windowId = it.windowId + 1) }, { it.copy(description = "Add status") }))
+            assertFalse(WhatsAppStatusNavigation.canReopenChats(f.copy(nodes = f.nodes.map { if (it.id == n.id) change(it) else it })))
+    }
+
+    @Test fun publishedLabelAvoidsTheSeparateNewStatusChild() {
+        val f = frame("own-status-tile.xml"); val label = WhatsAppStatusNavigation.publishedLabel(f)!!
+        val add = f.nodes.single { it.id == "com.whatsapp:id/profile_picture_container" }
+        assertTrue(label.bounds.top >= add.bounds.bottom)
+        assertEquals("My status", label.text)
+        assertEquals("com.whatsapp:id/contact_name", label.id)
+    }
+
+    @Test fun missingPublishedPreviewOrOwnRowCannotOpenAddStatusInstead() {
+        val f = frame("own-status-tile.xml")
+        for (id in listOf("com.whatsapp:id/status_preview", "com.whatsapp:id/contact_name"))
+            assertNull(WhatsAppStatusNavigation.publishedLabel(f.copy(nodes = f.nodes.filterNot { it.id == id })))
+        assertNull(WhatsAppStatusNavigation.publishedLabel(f.copy(nodes = f.nodes.map {
+            if (it.description == "My statuses") it.copy(description = "Add status") else it })))
+        assertNull(WhatsAppStatusNavigation.publishedLabel(f.copy(packageName = "other.app")))
+    }
+
+    @Test fun overlappingAddControlBlocksTheGesture() {
+        val f = frame("own-status-tile.xml"); val label = WhatsAppStatusNavigation.publishedLabel(f)!!
+        assertNull(WhatsAppStatusNavigation.publishedLabel(f.copy(nodes = f.nodes.map {
+            if (it.description == "New status") it.copy(bounds = label.bounds) else it })))
+    }
+
+    @Test fun ambiguousForeignLabelsAndAnyEditorPreventNavigation() {
+        val f = frame("own-status-tile.xml"); val label = WhatsAppStatusNavigation.publishedLabel(f)!!
+        assertNull(WhatsAppStatusNavigation.publishedLabel(f.copy(nodes = f.nodes + label.copy(path = "duplicate"))))
+        assertNull(WhatsAppStatusNavigation.publishedLabel(f.copy(nodes = f.nodes.map {
+            if (it.path == label.path) it.copy(windowId = it.windowId + 1) else it })))
+        assertNull(WhatsAppStatusNavigation.publishedLabel(f.copy(nodes = f.nodes + label.copy(path = "draft", editable = true))))
+    }
+    private val zone = java.util.TimeZone.getTimeZone("Africa/Kampala")
+    private val sent = java.time.Instant.parse("2026-10-04T02:08:00Z").toEpochMilli()
+    private fun recent(label: String = "Today, 05:08") = frame("own-status-list.xml").let { f ->
+        f.copy(nodes = f.nodes.map { if (it.id == "com.whatsapp:id/date_time") it.copy(text = label) else it })
+    }
+    @Test fun capturedYesterdayEntryNeverProvesThisSend() {
+        assertNull(WhatsAppStatusNavigation.recentEntry(frame("own-status-list.xml"), sent, sent + 20_000, zone))
+    }
+    @Test fun uniqueFreshOwnRowCanBeOpenedAtItsDateAwayFromOverflow() {
+        for (label in listOf("Today, 05:08", "Just now", "1 minute ago")) {
+            val date = WhatsAppStatusNavigation.recentEntry(recent(label), sent, sent + 70_000, zone)!!
+            assertEquals("com.whatsapp:id/date_time", date.id)
+            assertTrue(date.bounds.right < 612)
+        }
+    }
+    @Test fun wrongTimeExpiredAttemptAndFutureAttemptStayHeld() {
+        for (label in listOf("Today, 05:07", "Yesterday, 05:08", "Today, 02:08", "5 minutes ago"))
+            assertNull(WhatsAppStatusNavigation.recentEntry(recent(label), sent, sent + 70_000, zone))
+        assertNull(WhatsAppStatusNavigation.recentEntry(recent(), sent, sent + 120_001, zone))
+        assertNull(WhatsAppStatusNavigation.recentEntry(recent(), sent, sent - 1, zone))
+        assertNull(WhatsAppStatusNavigation.recentEntry(recent("1 minute ago"), sent, sent + 10_000, zone))
+    }
+    @Test fun allOwnRowEvidenceMustShareTheSameAvailableWindow() {
+        val f = recent()
+        for (id in listOf("com.whatsapp:id/toolbar", "android:id/list", "com.whatsapp:id/contact_photo", "com.whatsapp:id/views_count")) {
+            assertNull(WhatsAppStatusNavigation.recentEntry(f.copy(nodes = f.nodes.filterNot { it.id == id }), sent, sent + 20_000, zone))
+            assertNull(WhatsAppStatusNavigation.recentEntry(f.copy(nodes = f.nodes.map {
+                if (it.id == id) it.copy(windowId = it.windowId + 1) else it }), sent, sent + 20_000, zone))
+        }
+        val row = f.nodes.single { it.clickable && it.parent == f.nodes.single { n -> n.id == "android:id/list" }.path }
+        assertNull(WhatsAppStatusNavigation.recentEntry(f.copy(nodes = f.nodes.map {
+            if (it.path == row.path) it.copy(enabled = false) else it }), sent, sent + 20_000, zone))
+        assertNull(WhatsAppStatusNavigation.recentEntry(f.copy(packageName = "other.app"), sent, sent + 20_000, zone))
+    }
+    @Test fun duplicateFreshRowsEditorsAndOverflowCollisionStayHeld() {
+        val f = recent(); val list = f.nodes.single { it.id == "android:id/list" }
+        val row = f.nodes.single { it.clickable && it.parent == list.path }
+        val copy = f.nodes.filter { it.path == row.path || it.path.startsWith(row.path + "/") }.map {
+            it.copy(path = it.path.replace(row.path, row.path + "duplicate"),
+                parent = if (it.parent == list.path) list.path else it.parent?.replace(row.path, row.path + "duplicate")) }
+        assertNull(WhatsAppStatusNavigation.recentEntry(f.copy(nodes = f.nodes + copy), sent, sent + 20_000, zone))
+        val date = f.nodes.single { it.id == "com.whatsapp:id/date_time" }
+        assertNull(WhatsAppStatusNavigation.recentEntry(f.copy(nodes = f.nodes + date.copy(path = "draft", editable = true)), sent, sent + 20_000, zone))
+        assertNull(WhatsAppStatusNavigation.recentEntry(f.copy(nodes = f.nodes.map {
+            if (it.description == "More options") it.copy(bounds = date.bounds) else it }), sent, sent + 20_000, zone))
+    }
+}

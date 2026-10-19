@@ -1,0 +1,89 @@
+package co.sanaa.agent.core
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Owner accepts unknown historical delivery and authorizes new ads, never a replay or delivery claim. */
+class OwnerGroupCampaignRestart(private val context: Context) {
+    private val prefs = context.getSharedPreferences("owner_group_campaign_restarts", Context.MODE_PRIVATE)
+    data class Restart(val groupId: String, val scope: String, val at: Long,
+        val retiredEffects: Set<String>, val excludedListings: Set<String>, val excludedCaptions: Set<String>)
+
+    fun latest(groupId: String): Restart? = prefs.getString("latest:$groupId", null)?.let { id ->
+        prefs.getString(id, null)?.let { raw -> runCatching {
+            val json = JSONObject(raw)
+            fun strings(key: String) = json.getJSONArray(key).let { values ->
+                (0 until values.length()).map { values.getString(it) }.toSet()
+            }
+            Restart(json.getString("group_id"), json.getString("scope"), json.getLong("at"),
+                strings("effects"), strings("listings"), strings("captions"))
+        }.getOrNull() }
+    }
+
+    @Synchronized fun authorize(groupId: String, scope: String, effects: List<SideEffectTransaction>,
+        excludedListings: Set<String>, excludedCaptions: Set<String>, at: Long = System.currentTimeMillis()): Restart {
+        require(groupId.isNotBlank() && scope.isNotBlank())
+        require(effects.all { it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.state == SideEffectState.UNCERTAIN })
+        val restart = Restart(groupId, scope, at, effects.map(::fingerprint).toSet(), excludedListings, excludedCaptions)
+        val id = "restart:${ContentHashing.hash("$groupId:$scope:$at") }"
+        val json = JSONObject().put("group_id", groupId).put("scope", scope).put("at", at)
+            .put("effects", JSONArray(restart.retiredEffects.toList())).put("listings", JSONArray(excludedListings.toList()))
+            .put("captions", JSONArray(excludedCaptions.toList())).put("delivery_verified", false)
+        check(prefs.edit().putString(id, json.toString()).putString("latest:$groupId", id).commit())
+        return restart
+    }
+
+    /** Called under the device-action lock, only after the owner's explicit acknowledgment. */
+    suspend fun start(runtime: AgentRuntime, groupId: String): Restart {
+        val entry = requireNotNull(runtime.contacts.byId(groupId))
+        require(entry.isGroup && entry.canSend && entry.ambiguity == Ambiguity.UNIQUE &&
+            !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(entry.displayName))
+        require(runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled &&
+            runtime.config.ownerAllowsWork() && runtime.groupSettings.allows(entry, "promote"))
+        check(runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)) { "Exact group conversation could not be verified" }
+        val scope = TerminalShopIdentity.readFresh(context).scope
+        val targets = entry.aliases + entry.displayName
+        val effects = runtime.memory.allSideEffectTransactions().filter {
+            it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in targets &&
+                it.state in setOf(SideEffectState.ACTING, SideEffectState.VERIFICATION_PENDING, SideEffectState.UNCERTAIN)
+        }
+        check(effects.all { it.state == SideEffectState.UNCERTAIN }) { "A send is still active; wait before starting a fresh campaign" }
+        val listings = mutableSetOf<String>()
+        val captions = mutableSetOf<String>()
+        for (effect in effects) runtime.workQueue.readableDatabase.rawQuery(
+            "SELECT payload FROM work_items WHERE dedupe_key=?", arrayOf(effect.idempotencyKey)
+        ).use { rows -> if (rows.moveToFirst()) {
+            val payload = JSONObject(rows.getString(0))
+            payload.optString("listing_id").takeIf(String::isNotBlank)?.let(listings::add)
+            payload.optString("message").takeIf(String::isNotBlank)?.let { captions.add(ContentHashing.hash(it)) }
+        } }
+        for (item in runtime.workQueue.allPending().filter {
+            it.kind == co.sanaa.agent.core.work.WorkKind.WA_BROADCAST && it.payload.optString("group_target") in targets
+        }) check(runtime.workQueue.archivePending(item.dedupeKey)) { "Old group work could not be retired" }
+        val restart = authorize(groupId, scope, effects, listings, captions)
+        runtime.groupSettings.update(runtime.contacts, groupId, "resume", true)
+        runtime.groupSettings.recordCheck(entry, true, "Owner started fresh ads; ${effects.size} old receipts stay unknown and cannot replay.")
+        runtime.evaluation.record("owner_group_campaign_restart", ContentHashing.hash(groupId), JSONObject()
+            .put("unknown_receipts_preserved", effects.size).put("old_listings_excluded", listings.size)
+            .put("delivery_verified", false).put("shop_scope", scope))
+        return restart
+    }
+
+    companion object {
+        /** A historical archive cannot release a hold created by newer unfinished work. */
+        fun canResumeArchivedHold(lastWorkKey: String, effects: List<SideEffectTransaction>,
+            archived: (SideEffectTransaction) -> Boolean): Boolean {
+            val held = effects.singleOrNull { it.idempotencyKey == lastWorkKey } ?: return false
+            if (held.capability != CapabilityIds.BROADCAST_GROUP_WHATSAPP || !archived(held)) return false
+            return effects.none { it.state in setOf(SideEffectState.CLAIMED, SideEffectState.ACTING,
+                SideEffectState.VERIFICATION_PENDING) || (it.state == SideEffectState.UNCERTAIN && !archived(it)) }
+        }
+        fun fingerprint(effect: SideEffectTransaction): String = ContentHashing.hash(
+            "${effect.idempotencyKey}:${effect.target}:${effect.contentHash}:${effect.createdAt}")
+        fun permits(restart: Restart?, groupId: String, scope: String, workCreatedAt: Long, effect: SideEffectTransaction): Boolean =
+            restart != null && restart.groupId == groupId && restart.scope == scope && workCreatedAt >= restart.at &&
+                effect.createdAt < restart.at && effect.state == SideEffectState.UNCERTAIN &&
+                effect.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && fingerprint(effect) in restart.retiredEffects
+    }
+}

@@ -1,0 +1,22 @@
+package co.sanaa.agent.actions
+import org.junit.Assert.*
+import org.junit.Test
+class TikTokDraftResumeTest {
+    private val pkg=TikTokSoundSelection.PACKAGE
+    private fun frame(): TikTokSoundSelection.Frame {
+        fun n(id:String,text:String,x:Int)=TikTokSoundSelection.Node(id,null,pkg,1,"$pkg:id/$id","android.widget.TextView",text,"",
+            TikTokSoundSelection.Bounds(x,100,x+100,150),clickable=id!="umo")
+        return TikTokSoundSelection.Frame(pkg,1,TikTokSoundSelection.Bounds(0,0,720,473),listOf(
+            n("umo","Continue editing this post?",10),n("v9g","Save draft",180),n("umk","Edit",436)))
+    }
+    @Test fun selectsOnlyExactSaveDraft() { assertEquals("Save draft",TikTokDraftResume.save(frame())?.text) }
+    @Test fun ambiguousForeignDisabledAndEditorSurfacesRemainHeld() {
+        val f=frame()
+        assertNull(TikTokDraftResume.save(f.copy(packageName="other")))
+        assertNull(TikTokDraftResume.save(f.copy(nodes=f.nodes+f.nodes[1])))
+        assertNull(TikTokDraftResume.save(f.copy(nodes=f.nodes.map { if(it.text=="Save draft")it.copy(enabled=false) else it })))
+        assertNull(TikTokDraftResume.save(f.copy(nodes=f.nodes+f.nodes[0].copy(text="Post"))))
+        assertNull(TikTokDraftResume.save(f.copy(nodes=f.nodes+f.nodes[0].copy(editable=true))))
+        assertNull(TikTokDraftResume.save(f.copy(nodes=f.nodes.drop(1))))
+    }
+}

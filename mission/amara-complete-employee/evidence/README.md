@@ -1,0 +1,1 @@
+Canonical source validation only. This directory contains repository validation evidence, not captured customer conversations or device exports. Historical private captures are kept outside Git. The redaction sentinel covers repository evidence only.

@@ -1,0 +1,26 @@
+{
+  "version": "amara-creative-v9",
+  "offering_type": "PRODUCT",
+  "headline": "Self-inking Stamp",
+  "aspect": "portrait",
+  "background": 2,
+  "format": "video",
+  "gallery": [
+    "https://soko24.co/uploads/all/6aa7d13743621.jpg",
+    "https://soko24.co/uploads/all/6aa7d13744285.jpg",
+    "https://soko24.co/uploads/all/6aa7d1374500e.jpg"
+  ],
+  "template": "poster",
+  "price": "UGX 35,000",
+  "whatsapp": "",
+  "brand": "Sanaa Media",
+  "stamp_wording": "ORIGINAL",
+  "motion": {
+    "version": "amara-motion-v5",
+    "direction": "editorial-cuts",
+    "hook": "ORIGINAL. On the record.",
+    "detail": "Pre-inked \"ORIGINAL\" stamp in blue ink.",
+    "question": "Confirm ink and availability.",
+    "detail_source": "description"
+  }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Observed OPPO field structure; business/customer text replaced with synthetic text. -->
+<hierarchy><node resource-id="android:id/list">
+ <node resource-id="com.whatsapp:id/quoted_text" text="Old quoted message"/>
+ <node resource-id="com.whatsapp:id/media_container" content-desc="😍"/>
+ <node resource-id="com.whatsapp:id/template_message"><node resource-id="com.whatsapp:id/template_message_content">
+  <node resource-id="com.whatsapp:id/image" content-desc="Enlarge photo"/>
+  <node resource-id="com.whatsapp:id/text_and_date"><node resource-id="com.whatsapp:id/bottom_message" text="Updated reference details"/></node>
+ </node></node>
+ <node resource-id="com.whatsapp:id/template_button_text" text="View details"/>
+ <node resource-id="com.whatsapp:id/entry" text="Message"/>
+</node></hierarchy>

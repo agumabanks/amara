@@ -1,0 +1,54 @@
+package co.sanaa.agent.core.work
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class OwnerPostQueueTest {
+    private fun item(key: String, payload: JSONObject = JSONObject(), attempt: Int = 0) = WorkItem(
+        key, Domain.TIKTOK, WorkKind.TIKTOK_POST_PUBLISH, payload,
+        baseValueKes = 100.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 120, attempt = attempt)
+
+    @Test fun scheduledRefreshPreservesOwnerRequestsPreparedMediaAndRetriesAcrossRestart() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WorkQueue(context).use { queue ->
+            queue.offer(item("owner", JSONObject().put("owner_command", true)))
+            queue.offer(item("prepared", JSONObject().put("listing_id", "42")))
+            queue.offer(item("retry", attempt = 1))
+            queue.offer(item("routine-old"))
+            queue.offer(item("routine-new"))
+        }
+        WorkQueue(context).use { queue ->
+            val keys = queue.readableDatabase.rawQuery("SELECT dedupe_key FROM work_items WHERE status='PENDING'", null).use {
+                buildSet { while (it.moveToNext()) add(it.getString(0)) }
+            }
+            assertEquals(setOf("owner", "prepared", "retry", "routine-new"), keys)
+            assertEquals(WorkQueue.OfferResult.DEDUPED, queue.offer(item("owner", JSONObject().put("owner_command", true))))
+        }
+    }
+    @Test fun dueGroupPromotionGetsFairPublicationPriorityWhileRecoveryDoesNotReplaceAReply() {
+        val context=ApplicationProvider.getApplicationContext<Context>();context.deleteDatabase("amara_work_queue.db")
+        WorkQueue(context).use { q ->
+            val now=System.currentTimeMillis()
+            fun group(key:String,recovery:Boolean,at:Long)=WorkItem(key,Domain.WHATSAPP,WorkKind.WA_BROADCAST,
+                JSONObject().put("group_id","approved-id").put("group_target","Approved group").put("recovery_check",recovery),
+                240.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=60,createdAt=at)
+            q.offer(group("recovery",true,now-3000));q.offer(group("promotion",false,now-2000))
+            q.offer(item("post").copy(createdAt=now-1000))
+            assertEquals("promotion",q.peekBest(now,successRate={0.01})?.dedupeKey)
+            q.offer(WorkItem("customer",Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,JSONObject(),300.0,
+                urgencyHalfLifeHours=1.0,estimatedScreenSeconds=30,createdAt=now))
+            assertEquals("customer",q.peekBest(now,successRate={0.01})?.dedupeKey)
+            q.writableDatabase.execSQL("UPDATE work_items SET status='COMPLETED' WHERE dedupe_key IN ('customer','promotion')")
+            assertEquals("post",q.peekBest(now,successRate={0.01})?.dedupeKey)
+        }
+    }
+
+}

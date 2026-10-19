@@ -1,0 +1,144 @@
+package co.sanaa.agent.core.work
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import co.sanaa.agent.core.TerminalShopIdentity
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AgentEventOutboxTest {
+    @Test fun unboundEffectsSurviveRestartUntilTheirOriginalShopIsConfirmed() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding", 0).edit().clear().commit()
+        val shop = TerminalShopIdentity(254, 24, "A", Long.MAX_VALUE, "signed")
+        AgentEventOutbox(context) { shop }.use { store ->
+            assertTrue(store.enqueueEffect("VERIFIED", "reply_whatsapp", "private-effect"))
+            assertTrue(store.pending().isEmpty())
+        }
+        AgentEventOutbox(context) { shop }.use { store ->
+            store.bindShop("319:37", 2)
+            assertTrue(store.pending().isEmpty())
+            store.bindShop(shop.scope, 3)
+            val event = store.pending().single().second
+            assertEquals(3L, event.getLong("binding_revision"))
+            assertEquals("effect.verified", event.getString("event_type"))
+            assertFalse(event.has("local_scope"))
+            store.waitForBinding(store.pending().single().first)
+            assertTrue(store.pending().isEmpty())
+            store.bindShop("319:37", 4)
+            assertTrue(store.pending().isEmpty())
+            store.bindShop(shop.scope, 5)
+            assertEquals(5L, store.pending().single().second.getLong("binding_revision"))
+        }
+    }
+
+    @Test fun skippedPartialAndEscalatedRemainDistinctWithoutPrivateReasons() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding", 0).edit().clear().commit()
+        val outbox = AgentEventOutbox(context) { TerminalShopIdentity(254, 24, "A", Long.MAX_VALUE, "signed") }
+        outbox.bindShop("254:24", 1)
+        val item = WorkItem("private-contact:private-body", Domain.WHATSAPP, WorkKind.WA_REPLY_INBOUND,
+            baseValueKes = 1.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 1)
+        listOf(WorkStatus.SKIPPED, WorkStatus.PARTIAL, WorkStatus.ESCALATED).forEachIndexed { index, status ->
+            assertTrue(outbox.enqueueOutcome(WorkResult(item.copy(attempt = index), status,
+                outcomeFacts = listOf("private-body"))))
+        }
+        val events = outbox.pending().map { it.second }
+        assertEquals(listOf("skipped", "partial", "escalated"), events.map { it.getString("status") })
+        assertFalse(events.joinToString().contains("private-body"))
+        outbox.close()
+    }
+
+    @Test fun effectTransitionsLinkToWorkWithoutExportingTarget() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding", 0).edit().clear().commit()
+        val outbox = AgentEventOutbox(context) { TerminalShopIdentity(254, 24, "A", Long.MAX_VALUE, "signed") }
+        outbox.bindShop("254:24", 1)
+        val privateKey = "customer:+256700000001:private-body"
+        assertTrue(outbox.enqueueEffect("CLAIMED", "post_tiktok", privateKey))
+        assertTrue(outbox.enqueueEffect("VERIFICATION_PENDING", "post_tiktok", privateKey))
+        assertTrue(outbox.enqueueEffect("VERIFIED", "post_tiktok", privateKey))
+        val events = outbox.pending().map { it.second }
+        assertEquals(listOf("effect.claimed", "effect.dispatched", "effect.verified"), events.map { it.getString("event_type") })
+        assertEquals(1, events.map { it.getString("effect_id") }.distinct().size)
+        assertEquals(1, events.map { it.getString("job_id") }.distinct().size)
+        assertEquals("device_verifier", events.last().getJSONObject("facts").getString("verification_method"))
+        assertFalse(events.joinToString().contains("+256700000001"))
+        val work = WorkResult(WorkItem(privateKey, Domain.TIKTOK, WorkKind.TIKTOK_POST_PUBLISH,
+            baseValueKes = 1.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 1), WorkStatus.DONE)
+        assertTrue(outbox.enqueueOutcome(work))
+        assertEquals(events[0].getString("job_id"), outbox.pending().last().second.getString("job_id"))
+        assertEquals(events[0].getString("attempt_id"), outbox.pending().last().second.getString("attempt_id"))
+        outbox.close()
+    }
+
+    @Test fun replyEffectUsesInboundJobAndItsOwnStableEffectIdentity() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding", 0).edit().clear().commit()
+        val outbox = AgentEventOutbox(context) { TerminalShopIdentity(254, 24, "A", Long.MAX_VALUE, "signed") }
+        outbox.bindShop("254:24", 1)
+        val workKey = "inbound:private-contact:private-message"
+        val effectKey = "human-reply:private-contact:private-message:hash"
+        assertTrue(outbox.enqueueEffect("CLAIMED", "reply_whatsapp", effectKey, 2, workKey))
+        assertTrue(outbox.enqueueEffect("VERIFIED", "reply_whatsapp", effectKey, 2, workKey))
+        val item = WorkItem(workKey, Domain.WHATSAPP, WorkKind.WA_REPLY_INBOUND,
+            baseValueKes = 1.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 1, attempt = 2)
+        assertTrue(outbox.enqueueOutcome(WorkResult(item, WorkStatus.DONE)))
+        val events = outbox.pending().map { it.second }
+        assertEquals(1, events.map { it.getString("job_id") }.distinct().size)
+        assertEquals(1, events.map { it.getString("attempt_id") }.distinct().size)
+        assertEquals(events[0].getString("effect_id"), events[1].getString("effect_id"))
+        assertFalse(events.joinToString().contains("private-contact"))
+        assertFalse(events.joinToString().contains("private-message"))
+        outbox.close()
+    }
+
+    @Test fun signedBindingAndRestartKeepPrivateWorkOutcomesScoped() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding", 0).edit().clear().commit()
+        var shop = TerminalShopIdentity(254, 24, "A", Long.MAX_VALUE, "signed")
+        val outbox = AgentEventOutbox(context) { shop }
+        val item = WorkItem("customer:+256700000001:private-body", Domain.WHATSAPP, WorkKind.WA_REPLY_INBOUND,
+            baseValueKes = 1.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 1)
+        val outcome = WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("private customer message"))
+        assertTrue(outbox.enqueueOutcome(outcome))
+        assertTrue(outbox.pending().isEmpty())
+        outbox.bindShop("other:shop", 9)
+        assertTrue(outbox.pending().isEmpty())
+        outbox.bindShop("254:24", 1)
+        val first = outbox.pending().single().second
+        assertEquals(1, first.getLong("binding_revision"))
+        assertEquals("completed", first.getString("status"))
+        assertFalse(first.toString().contains("+256700000001"))
+        assertFalse(first.toString().contains("private customer message"))
+
+        shop = TerminalShopIdentity(319, 37, "B", Long.MAX_VALUE, "signed")
+        assertTrue(outbox.enqueueOutcome(outcome.copy(item = item.copy(attempt = 1))))
+        assertEquals(1, outbox.pending().size)
+        outbox.bindShop("319:37", 2)
+        val restarted = AgentEventOutbox(context) { shop }
+        val pending = restarted.pending()
+        assertEquals(2, pending.size)
+        assertEquals(2, pending[1].second.getLong("binding_revision"))
+        assertEquals(first.getString("job_id"), pending[1].second.getString("job_id"))
+        assertNotEquals(first.getString("attempt_id"), pending[1].second.getString("attempt_id"))
+        restarted.acknowledge(listOf(pending[0].first))
+        assertEquals(1, restarted.pendingCount())
+        assertTrue(restarted.enqueueOutcome(outcome.copy(item = item.copy(attempt = 2))))
+        assertTrue(restarted.pending().last().second.getLong("sequence") > pending[1].second.getLong("sequence"))
+        assertEquals("media_dimensions_invalid", restarted.safeReasonCode("Invalid or oversized TikTok image dimensions for private customer data"))
+        assertNull(restarted.safeReasonCode("private customer data"))
+        restarted.close()
+        outbox.close()
+    }
+}

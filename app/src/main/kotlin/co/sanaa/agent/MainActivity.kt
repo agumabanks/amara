@@ -1,0 +1,1844 @@
+package co.sanaa.agent
+
+import android.content.Intent
+import android.app.Activity
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.provider.ContactsContract
+import androidx.core.content.ContextCompat
+import co.sanaa.agent.api.GroqClient
+import co.sanaa.agent.core.CapabilityIds
+import co.sanaa.agent.core.ContentHashing
+import co.sanaa.agent.core.Initiator
+import co.sanaa.agent.core.ModuleStateStore
+import co.sanaa.agent.core.SideEffectOutcome
+import co.sanaa.agent.core.SecureConfig
+import co.sanaa.agent.core.AgentRuntime
+import co.sanaa.agent.core.AutonomyController
+import co.sanaa.agent.core.CommandExecutor
+import co.sanaa.agent.core.ContactPermission
+import co.sanaa.agent.core.RuntimePhase
+import co.sanaa.agent.core.RuntimeStatusBus
+import co.sanaa.agent.core.Redactor
+import co.sanaa.agent.core.WorkStatus
+import co.sanaa.agent.permissions.PermissionManager
+import co.sanaa.agent.permissions.SelfHealingPermissionManager
+import co.sanaa.agent.services.AgentService
+import co.sanaa.agent.workers.AgentWorkScheduler
+import co.sanaa.agent.workers.OwnerCommandWorker
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.work.Data
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
+
+class MainActivity : FlutterActivity() {
+    private lateinit var permissions: PermissionManager
+    private lateinit var config: SecureConfig
+    private lateinit var lightweightState: ModuleStateStore
+    @Volatile private var certificationLevel: Int = 0
+    private val runtime: AgentRuntime by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        AgentRuntime.get(applicationContext)
+    }
+    private val statusRefresher by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        co.sanaa.agent.core.RuntimeStatusRefresher(applicationContext)
+    }
+    private val mediaCleanup by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        co.sanaa.agent.actions.BoundMediaCleanupPolicy(applicationContext.filesDir, runtime.memory, runtime.workQueue)
+    }
+    private var pendingAttachmentResult: MethodChannel.Result? = null
+    private var pendingFolderResult: MethodChannel.Result? = null
+    private var pendingContactResult: MethodChannel.Result? = null
+    private var accessibilityPromptShown = false
+    private var accessibilityPrompt: android.app.AlertDialog? = null
+    private val accessibilityPromptHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val accessibilityPromptCheck = Runnable { checkAccessibilityRecovery() }
+
+    private fun checkAccessibilityRecovery() {
+        if (isFinishing || isDestroyed || !::permissions.isInitialized) return
+        val on = co.sanaa.agent.core.OwnerPower(applicationContext).isOn()
+        val ready = permissions.statusMap()["accessibility"] == true &&
+            co.sanaa.agent.services.AccessibilityAgentService.isBound()
+        if (!on || ready) {
+            accessibilityPromptShown = false
+            accessibilityPrompt?.dismiss()
+            accessibilityPrompt = null
+            return
+        }
+        if (accessibilityPromptShown) {
+            if (accessibilityPrompt?.isShowing == true)
+                accessibilityPromptHandler.postDelayed(accessibilityPromptCheck, 1500L)
+            return
+        }
+        accessibilityPromptShown = true
+        accessibilityPrompt = android.app.AlertDialog.Builder(this)
+            .setTitle("Turn on Amara phone access")
+            .setMessage("Amara is On, but Android Accessibility is not connected. Open Accessibility settings, select Sanaa Agent and enable its service. If it is already enabled, turn it off and back on. Amara will check the connection when you return.")
+            .setPositiveButton("Open settings") { _, _ -> permissions.openAccessibilitySettings() }
+            .setNegativeButton("Later", null)
+            .show()
+        // Binding can finish after onResume. Dismiss a stale recovery prompt without
+        // asking the owner to toggle a service that is already connected.
+        accessibilityPromptHandler.postDelayed(accessibilityPromptCheck, 1500L)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        co.sanaa.agent.core.UiStartupWindow.begin()
+        permissions = PermissionManager(this)
+        config = SecureConfig(this)
+        lightweightState = ModuleStateStore(this)
+        // AgentRuntime performs durable-ledger recovery and secret/contact
+        // migrations. Never construct it on Android's UI thread: a large
+        // production ledger otherwise leaves Flutter on a blank launch frame.
+        CoroutineScope(Dispatchers.IO).launch {
+            val initialized = runtime
+            certificationLevel = runCatching {
+                co.sanaa.agent.certification.CertificationEvaluator.promoteToLevel(
+                    co.sanaa.agent.certification.CertificationEvaluator.compute(initialized.certificationRunRecords()),
+                )
+            }.getOrDefault(0)
+            statusRefresher.start()
+            withContext(Dispatchers.Main) {
+                ensureAgentRunning()
+                handleTestCommand(intent)
+                handleTikTokTest(intent)
+            }
+            // Device startup and the first status frame must not wait for a
+            // remote configuration request. BackendSync retains its own guards.
+            runCatching { initialized.backend.registerAndSync() }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "permissionStatus" -> result.success(permissions.statusMap())
+                "capabilityHealth" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val permissionState = permissions.statusMap()
+                        fun installed(packageName: String) = packageManager.getLaunchIntentForPackage(packageName) != null
+                        val payload = permissionState + mapOf(
+                            "accessibilityBound" to co.sanaa.agent.services.AccessibilityAgentService.isBound(),
+                            "groqConfigured" to config.groqApiKey.isNotBlank(),
+                            "sokoTerminalInstalled" to installed("com.soko24.soko_seller_terminal"),
+                            "sokoBuyerInstalled" to installed("com.sanaa.soko24u.buyer"),
+                            // Single authority: vault health only. The legacy plaintext
+                            // config copy is never treated as a stored credential.
+                            "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },
+                            "contactsAccess" to permissions.isContactsGranted(),
+                            "screenshotSupported" to runtime.actions.isScreenshotSupported(),
+                        )
+                        withContext(Dispatchers.Main) { result.success(payload) }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) { result.error("CHECK_FAILED", co.sanaa.agent.core.Redactor.safeDiagnostic(e), null) }
+                    }
+                }
+                "doctorStatus" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                    val store=co.sanaa.agent.core.work.WorkBlockers(applicationContext)
+                    val payload=mapOf("health" to runtime.health.snapshot(),"issues" to store.rows(),"resolved" to store.resolved(),
+                        "customerRecoveryUnassigned" to co.sanaa.agent.core.work.CustomerRecoveryCases(runtime.workQueue).unassignedCount(),
+                        "customerRecovery" to co.sanaa.agent.core.work.CustomerRecoveryCases(runtime.workQueue).snapshot(co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(applicationContext).orEmpty()))
+                    withContext(Dispatchers.Main) { result.success(payload) }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) { result.error("CHECK_FAILED", co.sanaa.agent.core.Redactor.safeDiagnostic(e), null) }
+                    }
+                }
+                "deepRepairWhatsAppGroups" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val repair = runtime.queue.withExclusiveDeviceAction { repairWhatsAppGroups(runtime) }
+                        val outcome = runtime.health.run()
+                        co.sanaa.agent.core.ModuleActivityStore(applicationContext).use {
+                            it.record("owner-repair:${java.util.UUID.randomUUID()}","DOCTOR_REPAIR",
+                                if (!co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) "SKIPPED" else if(outcome.success) "DONE" else "ESCALATED",outcome.summary)
+                        }
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_group_repair", ""))
+                        mapOf("success" to outcome.success, "summary" to "$repair\n${outcome.summary}")
+                    }.fold(
+                        onSuccess = { withContext(Dispatchers.Main) { result.success(it) } },
+                        onFailure = { withContext(Dispatchers.Main) { result.error("REPAIR_FAILED", it.message, null) } },
+                    )
+                }
+                "closeAllReviewHolds" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val disposition = call.argument<String>("disposition").orEmpty()
+                        val rows = runtime.workQueue.dashboard()["needsReview"] as? List<*> ?: emptyList<Any>()
+                        val keys = rows.mapNotNull { (it as? Map<*, *>)?.get("key") as? String }
+                        val closed = runtime.workQueue.closeReviews(keys, disposition)
+                        val blockers = runtime.workBlockers.clearAllOwnerReviewed(
+                            "Owner closed all review holds; no delivery, repair, or external success is claimed.",
+                        )
+                        closed + blockers
+                    }.fold(
+                        onSuccess = { withContext(Dispatchers.Main) { result.success(it) } },
+                        onFailure = { withContext(Dispatchers.Main) { result.error("REVIEW_CLOSE_FAILED", it.message, null) } },
+                    )
+                }
+                "runNightlyDoctorNow" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        co.sanaa.agent.core.work.NightlyDoctorCleanup(applicationContext).run(runtime)
+                    }.fold(
+                        onSuccess = { withContext(Dispatchers.Main) { result.success(mapOf("ran" to it.ran, "reason" to it.reason, "learned" to it.learned, "compacted" to it.compacted, "clearedStaleWaits" to it.clearedStaleWaits)) } },
+                        onFailure = { withContext(Dispatchers.Main) { result.error("NIGHTLY_DOCTOR_FAILED", it.message, null) } },
+                    )
+                }
+                "requestMarketResearch" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                    val query=call.argument<String>("query").orEmpty().trim()
+                    require(query.length<=120) { "Research query must be 120 characters or fewer" }
+                    val requested=mutableListOf<String>()
+                    val held=mutableListOf<String>()
+                    if(!co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) held += "Turn Amara on to run research"
+                    else {
+                        fun offer(kind: co.sanaa.agent.core.work.WorkKind, label: String, payload: org.json.JSONObject) {
+                            val item=co.sanaa.agent.core.work.WorkItem("owner-research:$kind:${co.sanaa.agent.core.ContentHashing.hash(query)}:${System.currentTimeMillis()/900000}",
+                                co.sanaa.agent.core.work.Domain.INTERNAL,kind,payload,baseValueKes=240.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=120,
+                                requires=setOf(co.sanaa.agent.core.work.Capability.SCREEN,co.sanaa.agent.core.work.Capability.NETWORK))
+                            if(runtime.workQueue.offer(item.copy(payload=org.json.JSONObject(payload.toString()).put("owner_requested_research",true)))==co.sanaa.agent.core.work.WorkQueue.OfferResult.REJECTED_CAP) held += "$label queue is full"
+                            else requested += label
+                        }
+                        if(runtime.jijiScraper.isInstalled())
+                            offer(co.sanaa.agent.core.work.WorkKind.JIJI_SCRAPE,"Jiji",org.json.JSONObject().put("catalogue_research",query.isBlank()).put("query",query))
+                        else held += "Install Jiji to run this read-only research"
+                        if(runtime.jumiaScraper.isInstalled())
+                            offer(co.sanaa.agent.core.work.WorkKind.JUMIA_CAPTURE,"Jumia",org.json.JSONObject())
+                        else held += "Install Jumia to research its visible offers; vision is needed only if product cards are inaccessible"
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_market_research",""))
+                    }
+                    withContext(Dispatchers.Main) { result.success(mapOf("queued" to requested,"blockers" to held)) }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) { result.error("CHECK_FAILED", co.sanaa.agent.core.Redactor.safeDiagnostic(e), null) }
+                    }
+                }
+                "operationalHealth" -> CoroutineScope(Dispatchers.IO).launch {
+                    val health = runtime.health.snapshot()
+                    withContext(Dispatchers.Main) { result.success(health) }
+                }
+                "runOperationalHealth" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                    val outcome = runtime.health.run()
+                    co.sanaa.agent.core.ModuleActivityStore(applicationContext).use {
+                        it.record("owner-health:${java.util.UUID.randomUUID()}","DOCTOR_CHECK",
+                            if (!co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) "SKIPPED" else if(outcome.success) "DONE" else "ESCALATED",outcome.summary)
+                    }
+                    runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_health_check", ""))
+                    withContext(Dispatchers.Main) {
+                        result.success(mapOf("success" to outcome.success, "summary" to outcome.summary, "health" to runtime.health.snapshot()))
+                    }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) { result.error("CHECK_FAILED", co.sanaa.agent.core.Redactor.safeDiagnostic(e), null) }
+                    }
+                }
+                "openAccessibility" -> { permissions.openAccessibilitySettings(); result.success(null) }
+                "openBattery" -> { permissions.requestBatteryExemption(); result.success(null) }
+                "openOverlay" -> { permissions.openOverlaySettings(); result.success(null) }
+                "openNotifications" -> { permissions.openNotificationAccess(); result.success(null) }
+                "requestNotifications" -> { permissions.requestNotificationPermission(); result.success(null) }
+                "isAccessibilityBound" -> result.success(co.sanaa.agent.services.AccessibilityAgentService.isBound())
+                "selfHealingDiagnose" -> CoroutineScope(Dispatchers.IO).launch {
+                    val healer = SelfHealingPermissionManager(this@MainActivity)
+                    val diagnoses = healer.diagnoseAll().map { d ->
+                        mapOf("key" to d.key, "label" to d.label, "status" to d.status.name, "description" to d.description)
+                    }
+                    withContext(Dispatchers.Main) { result.success(diagnoses) }
+                }
+                "selfHealingFix" -> {
+                    val key = call.argument<String>("key")
+                    val healer = SelfHealingPermissionManager(this)
+                    val diagnosis = healer.diagnoseAll().firstOrNull { it.key == key }
+                    if (diagnosis != null) {
+                        if (key == "storage") {
+                            // Runtime dialog first; App Info is the fallback the healer opens.
+                            permissions.requestStoragePermission()
+                        } else if (key == "contacts") {
+                            permissions.requestContactsPermission()
+                        } else healer.openFix(diagnosis)
+                    }
+                    result.success(diagnosis != null)
+                }
+                "requestStoragePermission" -> result.success(permissions.requestStoragePermission())
+                "requestContactsPermission" -> result.success(permissions.requestContactsPermission())
+                "selfHealingFixAll" -> {
+                    val healer = SelfHealingPermissionManager(this)
+                    healer.fixAll()
+                    result.success(true)
+                }
+                "pickContact" -> {
+                    if (pendingContactResult != null) result.error("BUSY", "Contact picker already open", null)
+                    else {
+                        pendingContactResult = result
+                        val intent = Intent(Intent.ACTION_PICK).apply {
+                            type = android.provider.ContactsContract.Contacts.CONTENT_TYPE
+                        }
+                        startActivityForResult(intent, PICK_CONTACT)
+                    }
+                }
+                "pickWhatsAppContact" -> {
+                    if (pendingContactResult != null) result.error("BUSY", "Picker already open", null)
+                    else {
+                        pendingContactResult = result
+                        try {
+                            val intent = Intent(Intent.ACTION_PICK).apply {
+                                setPackage("com.whatsapp")
+                                type = "vnd.android.cursor.item/vnd.com.whatsapp.profile"
+                            }
+                            startActivityForResult(intent, PICK_CONTACT)
+                        } catch (_: Exception) {
+                            val intent = Intent(Intent.ACTION_PICK).apply {
+                                type = android.provider.ContactsContract.Contacts.CONTENT_TYPE
+                            }
+                            startActivityForResult(intent, PICK_CONTACT)
+                        }
+                    }
+                }
+                "startAgent" -> {
+                    ContextCompat.startForegroundService(this, Intent(this, AgentService::class.java))
+                    // AgentService schedules work on IO after runtime readiness;
+                    // this UI callback must return before its foreground deadline.
+                    getSharedPreferences("agent_ui", MODE_PRIVATE).edit().putBoolean("setup_complete", true).apply()
+                    result.success(true)
+                }
+                "setupComplete" -> {
+                    // Only the explicit Start Amara action completes onboarding.
+                    // Backend-managed model credentials are not a setup gate, and
+                    // pre-granted permissions must not skip the service start path.
+                    result.success(getSharedPreferences("agent_ui", MODE_PRIVATE).getBoolean("setup_complete", false))
+                }
+                "saveGroqKey" -> {
+                    val key = call.argument<String>("key").orEmpty().trim()
+                    if (key.isBlank()) result.error("EMPTY_KEY", "Enter a Groq API key", null)
+                    else { config.groqApiKey = key; result.success(true) }
+                }
+                "storeSokoPin" -> CoroutineScope(Dispatchers.IO).launch {
+                    // Dedicated owner-only credential ingress. Unlike chat, this
+                    // value is never journaled, displayed, logged, or sent to a
+                    // model/backend. CredentialVault encrypts it with Android
+                    // Keystore and clears the mutable CharArray in every outcome.
+                    val supplied = call.argument<String>("pin").orEmpty()
+                    if (!supplied.matches(Regex("^[0-9]{4,12}$"))) {
+                        result.error("INVALID_PIN", "Enter the 4–12 digit Terminal PIN", null)
+                    } else {
+                        val outcome = runtime.vault.store(
+                            AgentRuntime.SOKO_PIN_ID,
+                            AgentRuntime.SOKO_TERMINAL_PACKAGE,
+                            "terminal_login",
+                            supplied.toCharArray(),
+                            ownerConfirmedReset = true,
+                        )
+                        withContext(Dispatchers.Main) { when (outcome) {
+                            is co.sanaa.agent.core.CredentialResult.Stored,
+                            is co.sanaa.agent.core.CredentialResult.Rotated -> result.success(true)
+                            else -> result.error(
+                                "PIN_STORE_FAILED",
+                                "The Terminal PIN was not saved; retry from Phone access",
+                                null,
+                            )
+                        } }
+                    }
+                }
+                "hasGroqKey" -> result.success(config.groqApiKey.isNotBlank())
+                "testGroq" -> CoroutineScope(Dispatchers.IO).launch { runtime.groq.testConnection(result) }
+                "inspectTerminalShop" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.soko.inspectTerminalShop() }
+                        .onSuccess { withContext(Dispatchers.Main) { result.success(it) } }
+                        .onFailure { withContext(Dispatchers.Main) { result.error("SHOP_IDENTITY", it.message, null) } }
+                }
+                "pairingDeviceId" -> result.success(runtime.backend.pairingDeviceId())
+                "pairDevice" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.backend.pair(call.argument<String>("code").orEmpty().trim()) }
+                        .onSuccess { synced -> withContext(Dispatchers.Main) { result.success(synced) } }
+                        .onFailure { withContext(Dispatchers.Main) { result.error("PAIR_ERROR", it.message, null) } }
+                }
+                "syncConfig" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.backend.registerAndSync() }
+                        .onSuccess { withContext(Dispatchers.Main) { result.success(true) } }
+                        .onFailure { withContext(Dispatchers.Main) { result.error("SYNC_ERROR", it.message, null) } }
+                }
+                "agentStatus" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.backend.status().toString() }
+                        .onSuccess { withContext(Dispatchers.Main) { result.success(it) } }
+                        .onFailure { withContext(Dispatchers.Main) { result.error("STATUS_ERROR", it.message, null) } }
+                }
+                "chatHistory" -> CoroutineScope(Dispatchers.IO).launch {
+                    val history = runtime.memory.ownerChatHistory().map {
+                        mapOf("owner" to (it.direction == "received"), "text" to it.text, "timestamp" to it.timestamp)
+                    }
+                    withContext(Dispatchers.Main) { result.success(history) }
+                }
+                "latestTaskReceipt" -> CoroutineScope(Dispatchers.IO).launch {
+                    val receipt = runtime.memory.latestTaskReceipt()?.let { task ->
+                        mapOf(
+                            "success" to task.success,
+                            "status" to task.status,
+                            "message" to task.message,
+                            "observation" to task.observation,
+                            "analysis" to task.analysis,
+                            "steps" to task.steps.map { step -> mapOf(
+                                "action" to step.action,
+                                "reason" to step.reason,
+                                "success" to step.success,
+                                "result" to step.result,
+                            ) },
+                        )
+                    }
+                    withContext(Dispatchers.Main) { result.success(receipt) }
+                }
+                "actionReceipts" -> CoroutineScope(Dispatchers.IO).launch {
+                    // Owner-visible receipt reads. Receipts carry redacted detail only;
+                    // customer conversation content is never included here.
+                    val receipts = co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { store ->
+                        store.receipts(
+                            module = call.argument<String>("module"),
+                            outcome = call.argument<String>("outcome"),
+                            query = call.argument<String>("query"),
+                            limit = call.argument<Int>("limit") ?: 50,
+                            offset = call.argument<Int>("offset") ?: 0,
+                        )
+                    }
+                    withContext(Dispatchers.Main) { result.success(receipts) }
+                }
+                "receiptHistory" -> CoroutineScope(Dispatchers.IO).launch {
+                    val history = co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { store ->
+                        store.receiptHistory(call.argument<String>("key").orEmpty())
+                    }
+                    withContext(Dispatchers.Main) { result.success(history) }
+                }
+                "meetingCommitments" -> CoroutineScope(Dispatchers.IO).launch {
+                    val items = co.sanaa.agent.core.CommitmentStore(applicationContext).use { store ->
+                        store.commitments().map { item -> mapOf(
+                            "id" to item.id, "conversationKey" to item.conversationKey,
+                            "subject" to item.subject, "type" to item.type,
+                            "status" to item.confirmationStatus, "agreedAt" to item.agreedAt,
+                            "timezone" to item.timezone, "reminderMinutes" to item.reminderLeadMinutes,
+                            "recipients" to item.reminderRecipients, "nextAction" to item.nextAction,
+                            "revision" to item.revision,
+                            "missed" to (item.confirmationStatus == co.sanaa.agent.core.CommitmentStore.Confirmation.AGREED &&
+                                item.agreedAt > 0 && System.currentTimeMillis() > item.agreedAt &&
+                                store.remindersFor(item.id).none { it["state"] == "SENT" }),
+                            "reminders" to store.remindersFor(item.id),
+                        ) }
+                    }
+                    withContext(Dispatchers.Main) { result.success(items) }
+                }
+                "cancelMeetingCommitment" -> CoroutineScope(Dispatchers.IO).launch {
+                    val cancelled = co.sanaa.agent.core.CommitmentStore(applicationContext).use { store ->
+                        store.cancel(call.argument<String>("id").orEmpty(), "Owner cancelled in Amara")
+                    }
+                    withContext(Dispatchers.Main) { result.success(cancelled) }
+                }
+                "confirmMeetingCommitment" -> CoroutineScope(Dispatchers.IO).launch {
+                    val outcome = runCatching {
+                        val id = call.argument<String>("id").orEmpty()
+                        val timezone = call.argument<String>("timezone").orEmpty().trim()
+                        val target = co.sanaa.agent.core.Normalizer.normalizeUganda(call.argument<String>("target"))
+                            ?: error("A verified Uganda phone number is required")
+                        val zone = java.time.ZoneId.of(timezone)
+                        val leadMinutes = (call.argument<Int>("reminderMinutes") ?: 5).coerceIn(1, 60)
+                        val local = java.time.LocalDateTime.parse(call.argument<String>("localDateTime").orEmpty())
+                        require(zone.rules.getValidOffsets(local).size == 1) { "This local time is ambiguous in the chosen timezone" }
+                        val agreedAt = local.atZone(zone).toInstant().toEpochMilli()
+                        require(agreedAt > System.currentTimeMillis() + leadMinutes * 60_000L) {
+                            "Meeting must be later than the requested reminder lead time"
+                        }
+                        require(zone.id == timezone) { "Use an explicit IANA timezone" }
+                        require(call.argument<Boolean>("agreementConfirmed") == true) { "Confirm both people agreed first" }
+                        val scope = co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext).scope
+                        co.sanaa.agent.core.CommitmentStore(applicationContext).use { store ->
+                            val existing = store.byId(id) ?: error("Meeting request is missing")
+                            require(existing.conversationKey.startsWith("$scope:")) { "Request belongs to another shop" }
+                            require(existing.confirmationStatus != co.sanaa.agent.core.CommitmentStore.Confirmation.CANCELLED) { "Cancelled request cannot be reused" }
+                            store.upsert(existing.copy(
+                                participants = org.json.JSONArray().put(org.json.JSONObject().put("target", target)),
+                                agreedAt = agreedAt, timezone = timezone,
+                                confirmationStatus = co.sanaa.agent.core.CommitmentStore.Confirmation.AGREED,
+                                reminderRecipients = if (call.argument<Boolean>("remindCustomer") == true) "customer" else "owner",
+                                reminderLeadMinutes = leadMinutes.toLong(),
+                                nextAction = "Meeting confirmed by owner",
+                            ), "Owner confirmed agreement and time")
+                        }
+                    }
+                    withContext(Dispatchers.Main) { outcome.fold(result::success) { result.error("MEETING_ERROR", it.message, null) } }
+                }
+                "runtimeStatusSnapshot" -> {
+                    val snap = co.sanaa.agent.core.RuntimeStatusRegistry.snapshot()
+                    val liveChip = RuntimeStatusBus.canonicalChipState()
+                    val liveStatus = liveChip.status
+                    val merged = mutableMapOf<String, Any>()
+                    merged.putAll(snap.toMap())
+                    liveStatus?.let { status ->
+                        merged["targetApp"] = Redactor.redactCredentialShapes(status.targetApp ?: snap.targetApp).take(120)
+                        merged["taskLabel"] = Redactor.redactForExport(status.taskLabel, 180)
+                        merged["stepIndex"] = status.stepIndex
+                        merged["stepCount"] = status.stepCount
+                        merged["retryCount"] = status.retryCount
+                        status.blocker?.let { merged["detail"] = Redactor.redactForExport(it, 600) }
+                    }
+                    merged["active"] = (snap.active || liveChip.working || liveChip.acting)
+                    merged["blocked"] = (snap.blocked || liveChip.blocked)
+                    if (!snap.isReady) merged["certificationLevel"] = certificationLevel
+                    result.success(merged)
+                }
+                "autonomyStatus" -> {
+                    val snap = co.sanaa.agent.core.RuntimeStatusRegistry.snapshot()
+                    val liveChip = RuntimeStatusBus.canonicalChipState()
+                    val liveStatus = liveChip.status
+                    val ownerTaskActive = lightweightState.bool("agent_active")
+                    val detail = if (ownerTaskActive) lightweightState.string(AutonomyController.DETAIL_KEY, "Reading your request") else snap.detail.takeIf { it.isNotBlank() && it != "Ready for the next thing" }
+                        ?: liveStatus?.blocker
+                        ?: liveStatus?.taskLabel
+                        ?: lightweightState.string(AutonomyController.DETAIL_KEY, "Ready for the next thing")
+                    val phase = if (ownerTaskActive) lightweightState.string(AutonomyController.PHASE_KEY, "observe")
+                        else snap.phase.takeIf { snap.isReady } ?: liveChip.phase.name.lowercase()
+                    result.success(
+                        mapOf(
+                            "phase" to phase,
+                            "active" to (snap.active || liveChip.working || liveChip.acting),
+                            "blocked" to (snap.blocked || liveChip.blocked),
+                            "detail" to Redactor.redactForExport(detail, 600),
+                            "targetApp" to Redactor.redactCredentialShapes(liveStatus?.targetApp ?: snap.targetApp).take(120),
+                            "taskLabel" to Redactor.redactForExport(liveStatus?.taskLabel ?: snap.taskLabel, 180),
+                            "stepIndex" to (liveStatus?.stepIndex ?: snap.stepIndex),
+                            "stepCount" to (liveStatus?.stepCount ?: snap.stepCount),
+                            "retryCount" to (liveStatus?.retryCount ?: snap.retryCount),
+                            // Cached after background runtime initialization so
+                            // status polling can never wait on migrations/Keystore.
+                            "certificationLevel" to (if (snap.isReady) snap.certificationLevel else certificationLevel),
+                            "isReady" to snap.isReady,
+                        ),
+                    )
+                }
+                "missionControl" -> CoroutineScope(Dispatchers.IO).launch {
+                    val payload = mapOf(
+                        "approvals" to runtime.memory.pendingApprovals().map { approval -> mapOf(
+                            "id" to approval.id, "capability" to approval.capability, "target" to approval.target,
+                            "description" to approval.description, "before" to approval.beforeJson, "after" to approval.afterJson,
+                            "risk" to approval.risk, "expiresAt" to approval.expiresAt,
+                        ) },
+                        "findings" to runtime.memory.openBusinessFindings().map { finding -> mapOf(
+                            "id" to finding.id, "source" to finding.sourceApp, "subject" to finding.subject,
+                            "issue" to finding.issue, "severity" to finding.severity, "confidence" to finding.confidence,
+                            "evidence" to finding.evidence, "recommendation" to finding.recommendation, "status" to finding.status,
+                        ) },
+                        "schedules" to runtime.memory.recurringTasks().map { task -> mapOf(
+                            "id" to task.id, "instruction" to task.instruction, "taskText" to task.taskText,
+                            "rule" to task.rule, "nextRunAt" to task.nextRunAt, "enabled" to task.enabled,
+                        ) },
+                        "systemSchedules" to listOf(
+                            mapOf("id" to "work_loop_pulse", "name" to "Autonomous work pulse", "rule" to "Every 15 minutes", "enabled" to true, "authority" to "Safety-governed"),
+                            mapOf("id" to "health", "name" to "System health check", "rule" to "Every 30 minutes", "enabled" to true, "authority" to "Internal only"),
+                            mapOf("id" to "commercial_cycle", "name" to "Commercial planning cycle", "rule" to "Every 4 hours", "enabled" to true, "authority" to "Internal planning"),
+                            mapOf("id" to "jiji_market", "name" to "Jiji market intelligence", "rule" to "Every ${config.jijiScrapeIntervalHours} hours, 08:00–20:00", "enabled" to config.jijiScrapingEnabled, "authority" to "Read only"),
+                            mapOf("id" to "jumia_market", "name" to "Jumia market intelligence", "rule" to "Every ${config.jijiScrapeIntervalHours} hours, 08:00–20:00", "enabled" to config.jumiaIntelligenceEnabled, "configured" to config.jumiaIntelligenceEnabled, "authority" to if (config.visionConsent) "Read only + owner-approved vision" else "Read only; inaccessible cards need vision consent"),
+                            mapOf("id" to "tiktok", "name" to "TikTok growth", "rule" to if(runtime.dailyPosting.mode("tiktok")=="daily") "Saved daily plan" else "Every ${config.tikTokPostIntervalMinutes} minutes", "enabled" to config.tikTokTestMode, "authority" to "Standing policy + verification"),
+                            mapOf("id" to "morning", "name" to "Morning broadcast", "rule" to "Daily at ${config.broadcastTime}", "enabled" to config.morningBroadcastEnabled, "authority" to "Consent gated"),
+                        ),
+                        "templates" to co.sanaa.agent.workflows.WorkflowRegistry.all().map { workflow -> mapOf(
+                            "id" to workflow.id,
+                            "name" to workflow.name,
+                            "inputs" to workflow.inputContract.sorted(),
+                            "steps" to workflow.executionGraph.map { it.kind.name },
+                            "approvals" to workflow.consequentialActions.sorted(),
+                            "classification" to workflow.dataClassification.name,
+                        ) },
+                        "learnedRoutineSuggestions" to runtime.learningLoop.routineSuggestions().map { suggestion -> mapOf(
+                            "id" to suggestion.id,
+                            "name" to suggestion.label,
+                            "action" to suggestion.actionType,
+                            "rule" to suggestion.rule,
+                            "evidenceCount" to suggestion.evidenceCount,
+                            "confidence" to suggestion.confidence,
+                            "averageScreenSeconds" to suggestion.averageScreenSeconds,
+                            "authority" to "Suggestion only — owner activation required",
+                        ) },
+                        "skills" to runtime.skillLoader.list().sorted().map { skill ->
+                            mapOf(
+                                "id" to skill,
+                                "name" to skill.replace('-', ' ').split(' ').joinToString(" ") { word -> word.replaceFirstChar(Char::uppercase) },
+                                "command" to if (skill == "soko-tiktok-growth") "Post a Soko product on TikTok" else "Use $skill",
+                                "learning" to if (skill == "soko-tiktok-growth") "Tracks attempted products and verified outcomes; avoids recent repeats." else "On-demand procedure",
+                            )
+                        },
+                        "queue" to runtime.workQueue.dashboard(),
+                        "sokoBridge" to co.sanaa.agent.core.SokoTerminalBridge(this@MainActivity).status(),
+                        "terminalShop" to co.sanaa.agent.core.SokoTerminalBridge(this@MainActivity).shopStatus(),
+                        "settings" to mapOf(
+                            "proactiveReadOnlyAudits" to config.proactiveReadOnlyAudits,
+                            "quietHoursStart" to config.quietHoursStart,
+                            "quietHoursEnd" to config.quietHoursEnd,
+                        ),
+                        // Owner-visible data quality: knowledge conflicts surfaced by the
+                        // evidence base, and artifact rows skipped as unparseable.
+                        "dataQuality" to mapOf(
+                            "knowledgeConflicts" to runtime.knowledge.recordedConflicts().size,
+                            "artifactSkippedRows" to runtime.artifactStore.skippedRowIds().size,
+                        ),
+                        // Revenue workflow catalog with mechanical suite health (drift
+                        // detection over the registered commercial workflows).
+                        "revenueWorkflows" to co.sanaa.agent.workflows.WorkflowRegistry.revenueWorkflows().map { wf ->
+                            val failures = co.sanaa.agent.workflows.WorkflowSimulator.runSuite(wf).count { !it.deliverableAccepted }
+                            mapOf("id" to wf.id, "name" to wf.name, "scenarioFailures" to failures)
+                        },
+                    )
+                    withContext(Dispatchers.Main) { result.success(payload) }
+                }
+                "activeCommitments" -> CoroutineScope(Dispatchers.IO).launch {
+                    val payload = runtime.memory.activeCommitments().map { run -> mapOf(
+                        "id" to run.id,
+                        "phase" to run.phase.name,
+                        "stepIndex" to run.stepIndex,
+                        "decisionQuestion" to run.decisionQuestion,
+                        "leaseOwner" to (run.leaseOwner ?: ""),
+                        "updatedAt" to run.updatedAtMs,
+                    ) }
+                    withContext(Dispatchers.Main) { result.success(payload) }
+                }
+                "resolveCommitmentDecision" -> CoroutineScope(Dispatchers.IO).launch {
+                    val id = call.argument<String>("id").orEmpty()
+                    val answer = call.argument<String>("answer").orEmpty()
+                    val resolved = runtime.memory.resolveWorkflowDecision(id, answer)
+                    withContext(Dispatchers.Main) { result.success(resolved) }
+                }
+                "capabilityCatalog" -> result.success(
+                    co.sanaa.agent.core.CapabilityCatalog.specs.values.map { spec -> mapOf(
+                        "id" to spec.id,
+                        "label" to spec.label,
+                        "description" to spec.description,
+                        "risk" to spec.risk.name,
+                        "externalSideEffect" to spec.externalSideEffect,
+                        "requiresFreshApproval" to spec.requiresApproval(),
+                        "verifier" to spec.verifierKind.name,
+                        "uiExposed" to spec.uiExposed,
+                    ) },
+                )
+                "privacySettings" -> result.success(mapOf(
+                    "telemetryOptIn" to config.telemetryOptIn,
+                    "operationalReportingEnabled" to config.operationalReportingEnabled,
+                    "configSyncEnabled" to config.configSyncEnabled,
+                    "artifactUploadOptIn" to config.artifactUploadOptIn,
+                    "visionConsent" to config.visionConsent,
+                    "retainUnmonitoredContactEvents" to config.retainUnmonitoredContactEvents,
+                    "retentionDays" to config.retentionDays,
+                ))
+                "setPrivacySetting" -> {
+                    val key = call.argument<String>("key").orEmpty()
+                    val enabled = call.argument<Boolean>("value") == true
+                    var known = true
+                    when (key) {
+                        "telemetryOptIn" -> config.telemetryOptIn = enabled
+                        "operationalReportingEnabled" -> config.operationalReportingEnabled = enabled
+                        "configSyncEnabled" -> config.configSyncEnabled = enabled
+                        "artifactUploadOptIn" -> config.artifactUploadOptIn = enabled
+                        "visionConsent" -> config.visionConsent = enabled
+                        "retainUnmonitoredContactEvents" -> config.retainUnmonitoredContactEvents = enabled
+                        else -> known = false
+                    }
+                    if (known) result.success(true) else result.error("UNKNOWN_SETTING", "No such privacy setting: $key", null)
+                }
+                "setRetentionDays" -> {
+                    val days = call.argument<Number>("days")?.toInt() ?: 90
+                    config.retentionDays = days
+                    // Retention takes effect immediately, not just on the next sweep.
+                    CoroutineScope(Dispatchers.IO).launch { runCatching { runtime.memory.pruneExpiredData(config.retentionDays) } }
+                    result.success(config.retentionDays)
+                }
+                "exportMyData" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.memory.exportOwnerData().toString() }
+                        .onSuccess { withContext(Dispatchers.Main) { result.success(it) } }
+                        .onFailure { withContext(Dispatchers.Main) { result.error("EXPORT_FAILED", it.message, null) } }
+                }
+                "deleteMyData" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.memory.deleteOwnerBusinessData() }
+                        .onSuccess { withContext(Dispatchers.Main) { result.success(true) } }
+                        .onFailure { withContext(Dispatchers.Main) { result.error("DELETE_FAILED", it.message, null) } }
+                }
+                "decideApproval" -> CoroutineScope(Dispatchers.IO).launch {
+                    val id = call.argument<Number>("id")?.toLong() ?: -1L
+                    val approve = call.argument<Boolean>("approve") == true
+                    val decided = runtime.memory.decideApproval(id, approve)
+                    withContext(Dispatchers.Main) { result.success(decided) }
+                }
+                "setScheduleEnabled" -> CoroutineScope(Dispatchers.IO).launch {
+                    val id = call.argument<Number>("id")?.toLong() ?: -1L
+                    val enabled = call.argument<Boolean>("enabled") == true
+                    val changed = runtime.memory.setRecurringTaskEnabled(id, enabled)
+                    if (changed && !enabled) AgentWorkScheduler.cancelRecurring(applicationContext, id)
+                    else if (changed) runtime.memory.recurringTask(id)?.let { AgentWorkScheduler.scheduleRecurring(applicationContext, id, it.nextRunAt) }
+                    withContext(Dispatchers.Main) { result.success(changed) }
+                }
+                "setProactiveReadOnlyAudits" -> {
+                    config.proactiveReadOnlyAudits = call.argument<Boolean>("enabled") == true
+                    AgentWorkScheduler.scheduleAll(applicationContext, config.broadcastTime)
+                    result.success(true)
+                }
+                "startFreshWhatsAppGroupCampaign" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        require(call.argument<Boolean>("acknowledgeUnknown") == true) { "Owner acknowledgment is required" }
+                        val id = call.argument<String>("id").orEmpty()
+                        runtime.queue.withExclusiveDeviceAction {
+                            co.sanaa.agent.core.OwnerGroupCampaignRestart(applicationContext).start(runtime, id)
+                        }
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_fresh_group", ""))
+                        withContext(Dispatchers.Main) { result.success(true) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (error: Exception) {
+                        withContext(Dispatchers.Main) { result.error("FRESH_CAMPAIGN", co.sanaa.agent.core.Redactor.safeDiagnostic(error), null) }
+                    }
+                }
+                "openWhatsappGroup" -> {
+                    val id=call.argument<String>("id").orEmpty()
+                    val entry=runtime.contacts.byId(id)
+                    if (entry?.isGroup != true || !entry.canMonitor ||
+                        entry.ambiguity != co.sanaa.agent.core.Ambiguity.UNIQUE) result.success(false)
+                    else CoroutineScope(Dispatchers.IO).launch {
+                        val opened = runtime.queue.withExclusiveDeviceAction {
+                            runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)
+                        }
+                        withContext(Dispatchers.Main) { result.success(opened) }
+                    }
+                }
+                "checkWhatsappGroup" -> {
+                    val entry=runtime.contacts.byId(call.argument<String>("id").orEmpty())
+                    if(entry?.isGroup!=true || !entry.canMonitor) result.error("GROUP_ACCESS","Group monitoring permission is required",null)
+                    else {
+                        val offered=runtime.workQueue.offer(co.sanaa.agent.core.work.WorkItem(
+                            "group-doctor:${entry.id}:${System.currentTimeMillis()/300000}",co.sanaa.agent.core.work.Domain.INTERNAL,
+                            co.sanaa.agent.core.work.WorkKind.INTERNAL_HEALTH_CHECK,org.json.JSONObject().put("check_group_id",entry.id).put("contact_id",entry.id),
+                            baseValueKes=300.0,urgencyHalfLifeHours=0.5,estimatedScreenSeconds=60,
+                            requires=setOf(co.sanaa.agent.core.work.Capability.SCREEN,co.sanaa.agent.core.work.Capability.NETWORK)))
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("group_doctor",""))
+                        if(offered==co.sanaa.agent.core.work.WorkQueue.OfferResult.REJECTED_CAP)
+                            result.error("QUEUE_FULL","Work queue is full; try again after queued work completes",null)
+                        else result.success(true)
+                    }
+                }
+                "whatsappGroupSettings" -> {
+                    result.success(runtime.contacts.listAll().filter { it.isGroup }.map(runtime.groupSettings::row))
+                }
+                "updateWhatsappGroup" -> {
+                    try {
+                        runtime.groupSettings.update(runtime.contacts,requireNotNull(call.argument<String>("id")),
+                            requireNotNull(call.argument<String>("field")),requireNotNull(call.argument<Any>("value")))
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("group_settings_changed", ""))
+                        result.success(true)
+                    } catch(e:Exception) { result.error("GROUP_SETTING",e.message,null) }
+                }
+                "detectYouTubeChannel" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Enable Amara first" }
+                        runtime.workLoop.pauseForInspection(90_000)
+                        try {
+                            val channel = runtime.queue.withExclusiveDeviceAction {
+                                co.sanaa.agent.actions.YouTubeChannelReader(applicationContext, runtime.actions).read()
+                            }
+                            check(co.sanaa.agent.core.shorts.ShortsSettings(applicationContext).set("youtubeChannel", channel)) { "YouTube returned an unsupported handle" }
+                            channel
+                        } finally {
+                            withContext(Dispatchers.Main) {
+                                startActivity(Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                            }
+                            runtime.workLoop.pauseForInspection(0)
+                            runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("youtube_channel_detected", ""))
+                        }
+                    }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
+                        { withContext(Dispatchers.Main) { result.error("YOUTUBE_CHANNEL", it.message, null) } })
+                }
+                "recoverYouTubePreparation" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val settings = co.sanaa.agent.core.shorts.ShortsSettings(applicationContext)
+                        check(settings.enabled && co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Enable Amara and YouTube first" }
+                        check(settings.audioCleared && co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(settings.channel)) { "Confirm the destination and soundtrack permission first" }
+                        val scope = runtime.queue.withExclusiveDeviceAction {
+                            co.sanaa.agent.core.ShopSessionRecovery(
+                                read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext) },
+                                reopen = { runtime.actions.openSokoTerminal() && runtime.actions.waitForForegroundPackage("com.soko24.soko_seller_terminal") != null },
+                                settle = { kotlinx.coroutines.delay(1000) },
+                            ).ensure().scope
+                        }
+                        val receipts = runtime.memory.allSideEffectTransactions()
+                        val token = System.currentTimeMillis().toString()
+                        val count = co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { queue ->
+                            queue.recoverPrepared(scope, token) { source ->
+                                val sourceVerified = runtime.memory.findSideEffectTransaction(source)?.let {
+                                    it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
+                                } == true
+                                val closed = runtime.workQueue.readableDatabase.rawQuery(
+                                    "SELECT payload FROM work_items WHERE kind='YOUTUBE_SHORT_PUBLISH' AND status='OWNER_CLOSED'", null,
+                                ).use { rows ->
+                                    var found = false
+                                    while (rows.moveToNext()) if (org.json.JSONObject(rows.getString(0)).optString("source_post_key") == source) found = true
+                                    found
+                                }
+                                sourceVerified && !closed &&
+                                    co.sanaa.agent.core.shorts.ShortsMediaPolicy.priorDispatch(source, receipts) == null &&
+                                    co.sanaa.agent.actions.TikTokFinishedExport.retained(applicationContext, source) != null
+                            }
+                        }
+                        settings.status("Recovered $count prepared Shorts; normal channel, interval and daily limits still apply")
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_shorts_recovery", token))
+                        "$count held Shorts recovered. Published, uncertain and missing-media items remain unchanged."
+                    }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
+                        { withContext(Dispatchers.Main) { result.error("SHORTS_RECOVERY", it.message, null) } })
+                }
+                "checkYouTubePreparation" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val settings=co.sanaa.agent.core.shorts.ShortsSettings(applicationContext)
+                        check(settings.enabled && co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Enable Amara and YouTube first" }
+                        check(co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(settings.channel)) { "Choose a YouTube channel first" }
+                        val verifiedPosts=runtime.memory.allSideEffectTransactions().filter {
+                            it.capability==co.sanaa.agent.core.CapabilityIds.POST_TIKTOK && it.state==co.sanaa.agent.core.SideEffectState.VERIFIED
+                        }.sortedByDescending { it.createdAt }
+                        check(verifiedPosts.isNotEmpty()) { "No verified TikTok source post is available" }
+                        val currentShop=co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext).scope
+                        // Reconciliation can update an older receipt after a newer
+                        // publication. Select retained, verified source metadata;
+                        // export still requires the exact own-profile caption.
+                        val retained=co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { queue ->
+                            queue.latestVerifiedSource(runtime.memory,currentShop) ?: verifiedPosts.firstNotNullOfOrNull { receipt ->
+                                val payload=runtime.workQueue.withMediaCleanupReferences { refs -> refs.firstOrNull { it.key==receipt.idempotencyKey }?.let { org.json.JSONObject(it.payload) } }
+                                payload?.takeIf { it.optString("shop_scope")==currentShop }?.let { receipt.idempotencyKey to it }
+                            }
+                        } ?: error("Verified TikTok posts have no retained source metadata. A new verified ad is required for preparation.")
+                        val (sourceKey,sourcePayload)=retained
+                        val payload=sourcePayload.put("source_post_key",sourceKey)
+                            .put("youtube_channel",settings.channel).put("prepare_only",true).put("owner_always_on",true)
+                        val item=co.sanaa.agent.core.work.WorkItem("youtube-check:${System.currentTimeMillis()}",co.sanaa.agent.core.work.Domain.YOUTUBE,
+                            co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH,payload,220.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=180,
+                            requires=setOf(co.sanaa.agent.core.work.Capability.SCREEN,co.sanaa.agent.core.work.Capability.NETWORK),riskTier=co.sanaa.agent.core.work.RiskTier.LOW)
+                        check(runtime.workQueue.offer(item)==co.sanaa.agent.core.work.WorkQueue.OfferResult.ACCEPTED) { "Preparation check could not be queued" }
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("youtube_preparation",""))
+                        "Preparation check queued; Amara will prepare the latest verified TikTok ad without uploading"
+                    }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
+                        { withContext(Dispatchers.Main) { result.error("SHORTS_CHECK",it.message,null) } })
+                }
+                "amaraSettings" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                    val settings = co.sanaa.agent.core.AmaraSettings(this@MainActivity)
+                    val payload = settings.getAll() + mapOf(
+                        "appVersion" to BuildConfig.VERSION_NAME,
+                        "appBuild" to BuildConfig.VERSION_CODE,
+                        "deviceModel" to listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+                            .filter(String::isNotBlank).joinToString(" "),
+                        "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },
+                        "moduleStats" to co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { it.dashboard(runtime.memory.allSideEffectTransactions()) },
+                        "tiktokCommentInbox" to co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() },
+                        "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },
+                        "terminalShop" to co.sanaa.agent.core.SokoTerminalBridge(applicationContext).shopStatus(),
+                    )
+                    withContext(Dispatchers.Main) { result.success(payload) }
+                    } catch(e: Exception) { withContext(Dispatchers.Main) { result.error("SETTINGS_READ",e.message,null) } }
+                }
+                "checkAppUpdate" -> CoroutineScope(Dispatchers.IO).launch {
+                    val update = co.sanaa.agent.core.AppUpdateChecker(applicationContext).check()
+                    withContext(Dispatchers.Main) { result.success(update) }
+                }
+                "openAppUpdate" -> {
+                    val url = call.argument<String>("url")
+                    if (url.isNullOrBlank() || !url.startsWith("https://github.com/agumabanks/amara/releases/")) {
+                        result.error("UPDATE_URL", "Release link is not valid", null)
+                    } else runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }.fold({ result.success(true) }, { result.error("UPDATE_OPEN", it.message, null) })
+                }
+                "marketReport" -> CoroutineScope(Dispatchers.IO).launch {
+                    val report = runCatching { runtime.marketAnalyzer.generateReport() }
+                    withContext(Dispatchers.Main) {
+                        report.fold(result::success) { result.error("MARKET_REPORT_FAILED", it.message, null) }
+                    }
+                }
+                "marketDashboard" -> CoroutineScope(Dispatchers.IO).launch {
+                    if(call.argument<Boolean>("summaryOnly")==true) {
+                        val sources=runtime.marketDb.readableDatabase.rawQuery("SELECT source,COUNT(*),MAX(last_seen) FROM jiji_listings GROUP BY source",null).use { c -> buildList {
+                            while(c.moveToNext()) add(mapOf("source" to c.getString(0),"listings" to c.getInt(1),"lastObservedAt" to c.getLong(2)))
+                        } }
+                        withContext(Dispatchers.Main) { result.success(mapOf("summaryOnly" to true,"sources" to sources,
+                            "totalListings" to sources.sumOf { (it["listings"] as Number).toInt() },"updatedAt" to System.currentTimeMillis())) }
+                        return@launch
+                    }
+                    val dashboard = runCatching {
+                        val catalogue=runCatching { runtime.soko.promotableOfferings().map { it.summary() } }
+                        runtime.marketAnalyzer.dashboard(catalogue.getOrDefault(emptyList())) + mapOf(
+                            "growth" to if(catalogue.isSuccess && applicationContext.getSharedPreferences("market_review_scope",MODE_PRIVATE).getString("scope",null)==
+                                runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext).scope }.getOrNull()) runtime.growthStore.dashboard()
+                                else mapOf("review" to "A fresh review for this shop is needed before showing recommendations."),
+                            "catalogueBlocker" to (catalogue.exceptionOrNull()?.message ?: ""),
+                            "researchScope" to "Jiji: selected search or your products and services · Jumia: featured offers",
+                            "researchAvailability" to listOf(
+                                mapOf("source" to "Jiji","enabled" to config.jijiScrapingEnabled,"installed" to runtime.jijiScraper.isInstalled()),
+                                mapOf("source" to "Jumia","enabled" to config.jumiaIntelligenceEnabled,"installed" to runtime.jumiaScraper.isInstalled())),
+                            "operational" to runtime.health.snapshot(),"updatedAt" to System.currentTimeMillis())
+                    }
+                    withContext(Dispatchers.Main) {
+                        dashboard.fold(result::success) { result.error("MARKET_DASHBOARD_FAILED", it.message, null) }
+                    }
+                }
+                "autonomousDashboard" -> CoroutineScope(Dispatchers.IO).launch {
+                    val payload = mapOf(
+                        "loop" to runtime.workLoop.diagnostics(),
+                        "queue" to runtime.workQueue.dashboard(),
+                        "sokoBridge" to co.sanaa.agent.core.SokoTerminalBridge(this@MainActivity).status(),
+                        "terminalShop" to co.sanaa.agent.core.SokoTerminalBridge(this@MainActivity).shopStatus(),
+                        "governor" to runtime.safetyGovernor.dashboard(),
+                        "learning" to runtime.learningLoop.dashboard(),
+                        "moduleStats" to co.sanaa.agent.core.ModuleActivityStore(applicationContext).use {
+                            it.dashboard(runtime.memory.allSideEffectTransactions())
+                        },
+                        "settings" to co.sanaa.agent.core.AmaraSettings(this@MainActivity).getAll(),
+                    )
+                    withContext(Dispatchers.Main) { result.success(payload) }
+                }
+                "acknowledgeHealthAlerts" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.health.acknowledgeAlerts() }.fold(
+                        onSuccess = { withContext(Dispatchers.Main) { result.success(true) } },
+                        onFailure = { withContext(Dispatchers.Main) { result.error("ACK_FAILED", it.message, null) } },
+                    )
+                }
+                "archivePendingWork" -> CoroutineScope(Dispatchers.IO).launch {
+                    val key = call.argument<String>("key").orEmpty()
+                    val changed = runtime.workQueue.archivePending(key)
+                    withContext(Dispatchers.Main) { result.success(changed) }
+                }
+                "closeWorkReviews" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.workQueue.closeReviews(
+                        call.argument<List<String>>("keys").orEmpty(), call.argument<String>("disposition").orEmpty())
+                    }.fold(onSuccess = { withContext(Dispatchers.Main) { result.success(it) } },
+                        onFailure = { withContext(Dispatchers.Main) { result.error("REVIEW_CLOSE_FAILED", it.message, null) } })
+                }
+                "closeWorkReview" -> CoroutineScope(Dispatchers.IO).launch {
+                    val closed = runCatching { runtime.workQueue.closeReview(
+                        call.argument<String>("key").orEmpty(), call.argument<String>("disposition").orEmpty(),
+                    ) }
+                    withContext(Dispatchers.Main) {
+                        closed.fold(result::success) { result.error("REVIEW_CLOSE_FAILED", it.message, null) }
+                    }
+                }
+                "wakeAutonomousLoop" -> {
+                    runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_dashboard_refresh", ""))
+                    result.success(true)
+                }
+                "getDailyPostingSchedule" -> CoroutineScope(Dispatchers.IO).launch {
+                    val loaded=runCatching {
+                        val platform=call.argument<String>("platform").orEmpty()
+                        require(platform in setOf("tiktok","youtube"))
+                        val handle=if(platform=="tiktok") runtime.dailyPosting.tikTokHandle() else co.sanaa.agent.core.shorts.ShortsSettings(applicationContext).channel
+                        // Viewing preferences is not a publishing authorization. A short
+                        // Terminal lease must not hide the controls in background use.
+                        val scope=try { runtime.currentShopScope() }
+                            catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            catch(_: Exception) { runtime.dailyPosting.storedSettingsAccount(platform,handle)?.shop.orEmpty() }
+                        if(handle.isBlank()) mapOf("platform" to platform,"account" to "","shop" to scope,"mode" to runtime.dailyPosting.mode(platform),
+                            "config" to co.sanaa.agent.core.work.DailyPostingStore.configJson(co.sanaa.agent.core.work.DailyPostingConfig.defaults(platform)).toString(),"days" to "[]")
+                        else if(scope.isNotBlank()) {
+                            val summary=runtime.dailyPosting.summary(co.sanaa.agent.core.work.PostingAccount(platform,handle,scope))
+                            mapOf("platform" to platform,"account" to handle,"shop" to scope,"mode" to summary.getString("mode"),
+                                "config" to summary.getJSONObject("config").toString(),"days" to summary.getJSONArray("days").toString())
+                        } else mapOf("platform" to platform,"account" to handle,"shop" to "","mode" to runtime.dailyPosting.mode(platform),
+                            "config" to co.sanaa.agent.core.work.DailyPostingStore.configJson(co.sanaa.agent.core.work.DailyPostingConfig.defaults(platform)).toString(),"days" to "[]")
+                    }
+                    withContext(Dispatchers.Main) { loaded.fold(result::success) { result.error("POSTING_PLAN_READ",it.message,null) } }
+                }
+                "saveDailyPostingSchedule" -> CoroutineScope(Dispatchers.IO).launch {
+                    val saved=runCatching {
+                        val platform=call.argument<String>("platform").orEmpty()
+                        val mode=call.argument<String>("mode").orEmpty()
+                        require(platform in setOf("tiktok","youtube") && mode in setOf("fixed","daily"))
+                        val scope=runtime.currentShopScope()
+                        val expected=call.argument<String>("shop").orEmpty()
+                        check(scope==expected) { "Shop changed; reload settings before saving" }
+                        val handle=call.argument<String>("account").orEmpty().trim()
+                        if(mode=="fixed" && handle.isBlank()) {
+                            runtime.dailyPosting.setMode(platform,mode)
+                            return@runCatching true
+                        }
+                        val config=co.sanaa.agent.core.work.DailyPostingStore.parseConfig(org.json.JSONObject(call.argument<String>("config").orEmpty()))
+                        val account=co.sanaa.agent.core.work.PostingAccount(platform,handle,scope)
+                        if(platform=="youtube") check(handle==co.sanaa.agent.core.shorts.ShortsSettings(applicationContext).channel) { "YouTube channel changed" }
+                        runtime.dailyPosting.save(account,config)
+                        if(platform=="tiktok") runtime.dailyPosting.setTikTokHandle(handle)
+                        runtime.dailyPosting.setMode(platform,mode)
+                        runtime.evaluation.record("daily_posting_config_saved",fields=org.json.JSONObject().put("platform",platform).put("account",handle).put("shop",scope).put("mode",mode))
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("posting_schedule_updated",""))
+                        true
+                    }
+                    withContext(Dispatchers.Main) { saved.fold(result::success) { result.error("POSTING_PLAN_SAVE",it.message,null) } }
+                }
+                "setAmaraSetting" -> {
+                    val key = call.argument<String>("key").orEmpty()
+                    val value = call.argument<Any>("value")
+                    val settings = co.sanaa.agent.core.AmaraSettings(this@MainActivity)
+                    val success = if (value != null) settings.set(key, value) else false
+                    if (success && key == "amaraOn") {
+                        accessibilityPromptShown = false
+                        accessibilityPromptHandler.removeCallbacks(accessibilityPromptCheck)
+                        accessibilityPromptHandler.postDelayed(accessibilityPromptCheck, 1500L)
+                    }
+                    if (success && key == "youtubeEnabled" && value == true) {
+                        val permission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_VIDEO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+                        if (androidx.core.content.ContextCompat.checkSelfPermission(this@MainActivity,permission) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            androidx.core.app.ActivityCompat.requestPermissions(this@MainActivity,arrayOf(permission),804)
+                    }
+                    if (success && key in setOf("tikTokEnabled", "tikTokIntervalMinutes")) {
+                        if (config.tikTokTestMode) AgentWorkScheduler.scheduleTikTokTest(applicationContext)
+                        else WorkManager.getInstance(applicationContext).cancelUniqueWork(co.sanaa.agent.workers.TikTokGrowthWorker.TAG)
+                    }
+                    if (success && value == false) {
+                        val disabledKinds = when (key) {
+                            "whatsAppEnabled" -> setOf(
+                                co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND,
+                                co.sanaa.agent.core.work.WorkKind.WA_FOLLOWUP,
+                                co.sanaa.agent.core.work.WorkKind.WA_BROADCAST,
+                            )
+                            "whatsAppInboundEnabled" -> setOf(co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND)
+                            "whatsAppFollowUpsEnabled" -> setOf(co.sanaa.agent.core.work.WorkKind.WA_FOLLOWUP)
+                            "tikTokEnabled" -> setOf(
+                                co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH,
+                                co.sanaa.agent.core.work.WorkKind.TIKTOK_COMMENT_REPLY,
+                                co.sanaa.agent.core.work.WorkKind.TIKTOK_ANALYTICS_CHECK,
+                            )
+                            else -> emptySet()
+                        }
+                        runtime.workQueue.cancelPending(disabledKinds)
+                    }
+                    if (success) runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("settings_changed", key))
+                    result.success(success)
+                }
+                "backupMemoryNow" -> CoroutineScope(Dispatchers.IO).launch {
+                    val outcome = runCatching { runtime.memoryBackup.backupNow() }
+                    withContext(Dispatchers.Main) {
+                        outcome.fold(
+                            { result.success(mapOf("success" to it.success, "message" to it.message, "items" to it.mergedItems)) },
+                            { result.success(mapOf("success" to false, "message" to (it.message ?: "Backup failed"), "items" to 0)) },
+                        )
+                    }
+                }
+                "restoreMemoryNow" -> CoroutineScope(Dispatchers.IO).launch {
+                    val outcome = runCatching { runtime.memoryBackup.restoreLatest() }
+                    withContext(Dispatchers.Main) {
+                        outcome.fold(
+                            { result.success(mapOf("success" to it.success, "message" to it.message, "items" to it.mergedItems)) },
+                            { result.success(mapOf("success" to false, "message" to (it.message ?: "Restore failed"), "items" to 0)) },
+                        )
+                    }
+                }
+                "chooseSokoSharedFolder" -> {
+                    if (pendingFolderResult != null) result.error("busy", "Folder selection already open", null)
+                    else {
+                        pendingFolderResult = result
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 8104)
+                    }
+                }
+                "previewMediaCleanup" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { mediaCleanup.previewMediaCleanup() }.fold(
+                        onSuccess = { withContext(Dispatchers.Main) { result.success(it) } },
+                        onFailure = { withContext(Dispatchers.Main) { result.error("MEDIA_CLEANUP_FAILED", co.sanaa.agent.core.Redactor.safeDiagnostic(it), null) } },
+                    )
+                }
+                "confirmMediaCleanup" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val ids = call.argument<List<*>>("candidateIds")
+                        require(ids != null && ids.all { it is String }) { "candidateIds must be a list of strings" }
+                        mediaCleanup.confirmMediaCleanup(ids.map { it as String })
+                    }.fold(
+                        onSuccess = { withContext(Dispatchers.Main) { result.success(it) } },
+                        onFailure = { withContext(Dispatchers.Main) { result.error("MEDIA_CLEANUP_FAILED", co.sanaa.agent.core.Redactor.safeDiagnostic(it), null) } },
+                    )
+                }
+                "exportSokoSharedMedia" -> CoroutineScope(Dispatchers.IO).launch {
+                    val exported = runCatching { co.sanaa.agent.core.SokoSharedFolder(applicationContext).exportPreparedMedia() }
+                    withContext(Dispatchers.Main) {
+                        exported.fold({ result.success(it) }, { result.error("export_failed", it.message, null) })
+                    }
+                }
+                "stopCurrentTask" -> {
+                    lightweightState.putBool(AutonomyController.CANCEL_KEY, true)
+                    result.success(true)
+                }
+                "contactPermissions" -> CoroutineScope(Dispatchers.IO).launch {
+                    // Single authority: the durable ContactDirectory is the listing source.
+                    val payload = contactPayload(runtime)
+                    withContext(Dispatchers.Main) { result.success(payload) }
+                }
+                "classifyContact" -> CoroutineScope(Dispatchers.IO).launch {
+                    val id = call.argument<String>("contactId").orEmpty()
+                    val classification = runCatching {
+                        co.sanaa.agent.core.Classification.valueOf(call.argument<String>("classification").orEmpty())
+                    }.getOrNull()
+                    val changed = classification != null && runtime.contacts.classifyByOwner(id, classification)
+                    withContext(Dispatchers.Main) { result.success(changed) }
+                }
+                "setContactPermission" -> CoroutineScope(Dispatchers.IO).launch {
+                    val name = call.argument<String>("name").orEmpty()
+                    val number = call.argument<String>("number")?.takeIf { it.isNotBlank() }
+                    val isGroup = call.argument<Boolean>("isGroup") == true
+                    val permission = call.argument<String>("permission") ?: "NONE"
+                    val contactId = call.argument<String>("contactId")?.takeIf { it.isNotBlank() }
+                    val perm = runCatching { ContactPermission.valueOf(permission) }.getOrDefault(ContactPermission.NONE)
+                    // Durable identity first: grants land on the canonical directory row.
+                    // The legacy JSON lists are migration input only and are never written.
+                    val resolvedId = contactId?.takeIf { runtime.contacts.byId(it) != null } ?: when (val resolution =
+                        runtime.contacts.resolve(co.sanaa.agent.core.ContactQuery(
+                            name = name.trim().takeIf { it.isNotBlank() && co.sanaa.agent.core.Normalizer.normalizeUganda(number) == null },
+                            phone = co.sanaa.agent.core.Normalizer.normalizeUganda(number), isGroup = isGroup,
+                        ))) {
+                        is co.sanaa.agent.core.Resolution.Unique -> resolution.entry.id
+                        is co.sanaa.agent.core.Resolution.NotFound -> runtime.contacts.upsert(
+                            co.sanaa.agent.core.DirectoryEntry(
+                                id = "", displayName = name, normalizedPhone = co.sanaa.agent.core.Normalizer.normalizeUganda(number),
+                                aliases = emptySet(), isGroup = isGroup, source = co.sanaa.agent.core.EntrySource.OWNER_CREATED,
+                                lastVerifiedAt = System.currentTimeMillis(), ambiguity = co.sanaa.agent.core.Ambiguity.UNIQUE,
+                                classification = co.sanaa.agent.core.Classification.UNKNOWN,
+                                commercialConsent = co.sanaa.agent.core.CommercialConsent.UNKNOWN,
+                                permissions = co.sanaa.agent.core.ContactDirectoryStore.operationsForLevel(co.sanaa.agent.core.ContactPermission.NONE),
+                                whatsappSurfaceEvidence = null, revocationEvidence = null,
+                            ),
+                        ).id
+                        else -> null // Ambiguous: fail closed, no grant lands until the owner disambiguates
+                    }
+                    if (resolvedId != null) {
+                        when (perm) {
+                            ContactPermission.NONE -> runtime.contacts.revokeAll(resolvedId, "owner revoked via app UI")
+                            else -> runtime.contacts.authorizeLevel(resolvedId, perm)
+                        }
+                    }
+                    withContext(Dispatchers.Main) { result.success(resolvedId != null || perm == ContactPermission.NONE) }
+                }
+                "setAllContactPermissions" -> CoroutineScope(Dispatchers.IO).launch {
+                    val permission = call.argument<String>("permission") ?: "NONE"
+                    val perm = runCatching { ContactPermission.valueOf(permission) }.getOrDefault(ContactPermission.NONE)
+                    RuntimeStatusBus.report(contactWorkStatus(RuntimePhase.ACT, "Updating contact permissions"))
+                    try {
+                        var changed = 0
+                        var skippedAmbiguous = 0
+                        runtime.contacts.listAll().forEach { entry ->
+                            if (entry.ambiguity != co.sanaa.agent.core.Ambiguity.UNIQUE) {
+                                skippedAmbiguous++
+                            } else {
+                                if (perm == ContactPermission.NONE) {
+                                    runtime.contacts.revokeAll(entry.id, "owner revoked all via app UI")
+                                } else runtime.contacts.authorizeLevel(entry.id, perm)
+                                changed++
+                            }
+                        }
+                        withContext(Dispatchers.Main) {
+                            result.success(mapOf("changed" to changed, "skippedAmbiguous" to skippedAmbiguous))
+                        }
+                        RuntimeStatusBus.clear(CONTACT_WORKER_ID)
+                    } catch (failure: Exception) {
+                        RuntimeStatusBus.report(
+                            contactWorkStatus(RuntimePhase.FAILED, "Contact permission update failed", "Retry from Contact directory"),
+                        )
+                        withContext(Dispatchers.Main) {
+                            result.error("CONTACT_PERMISSION_UPDATE_FAILED", failure.message ?: "Contact permission update failed", null)
+                        }
+                    }
+                }
+                "runtimeStatus" -> result.success(
+                    RuntimeStatusBus.snapshot().map {
+                        mapOf(
+                            "workerId" to it.workerId, "targetApp" to (it.targetApp ?: ""),
+                            "taskLabel" to it.taskLabel, "phase" to it.phase.name,
+                            "stepIndex" to it.stepIndex, "stepCount" to it.stepCount,
+                            "retryCount" to it.retryCount, "blocker" to (it.blocker ?: ""),
+                        )
+                    },
+                )
+                "discoverWhatsAppContacts" -> CoroutineScope(Dispatchers.IO).launch {
+                    RuntimeStatusBus.report(contactWorkStatus(RuntimePhase.OBSERVE, "Discovering WhatsApp contacts"))
+                    try {
+                        importWhatsAppContacts(runtime)
+                        val payload = contactPayload(runtime)
+                        withContext(Dispatchers.Main) { result.success(payload) }
+                        RuntimeStatusBus.clear(CONTACT_WORKER_ID)
+                    } catch (failure: Exception) {
+                        RuntimeStatusBus.report(
+                            contactWorkStatus(RuntimePhase.FAILED, "WhatsApp discovery failed", "Open WhatsApp and retry discovery"),
+                        )
+                        withContext(Dispatchers.Main) {
+                            result.error("WHATSAPP_DISCOVERY_FAILED", failure.message ?: "WhatsApp discovery failed", null)
+                        }
+                    }
+                }
+                "discoverAllContacts" -> CoroutineScope(Dispatchers.IO).launch {
+                    if (!permissions.isContactsGranted()) {
+                        withContext(Dispatchers.Main) {
+                            result.error("CONTACTS_PERMISSION_REQUIRED", "Allow Contacts access, then retry discovery", null)
+                        }
+                    } else {
+                        RuntimeStatusBus.report(contactWorkStatus(RuntimePhase.OBSERVE, "Discovering phone and WhatsApp contacts"))
+                        try {
+                            importAndroidContacts(runtime)
+                            importWhatsAppContacts(runtime)
+                            val payload = contactPayload(runtime)
+                            withContext(Dispatchers.Main) { result.success(payload) }
+                            RuntimeStatusBus.clear(CONTACT_WORKER_ID)
+                        } catch (failure: Exception) {
+                            RuntimeStatusBus.report(
+                                contactWorkStatus(RuntimePhase.FAILED, "Contact discovery failed", "Check phone access and retry"),
+                            )
+                            withContext(Dispatchers.Main) {
+                                result.error("CONTACT_DISCOVERY_FAILED", failure.message ?: "Contact discovery failed", null)
+                            }
+                        }
+                    }
+                }
+                "pickAttachment" -> {
+                    if (pendingAttachmentResult != null) result.error("PICKER_BUSY", "The attachment picker is already open", null)
+                    else {
+                        pendingAttachmentResult = result
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }, PICK_ATTACHMENT)
+                    }
+                }
+                "sendWhatsAppAttachment" -> {
+                    val uri = call.argument<String>("uri")?.let(Uri::parse)
+                    val mimeType = call.argument<String>("mimeType").orEmpty().ifBlank { "application/octet-stream" }
+                    val target = call.argument<String>("target").orEmpty().trim()
+                    val caption = call.argument<String>("caption").orEmpty().trim()
+                    if (uri?.scheme != "content" || target.isBlank()) result.error("INVALID_ATTACHMENT", "Choose a file and enter an exact WhatsApp contact or group", null)
+                    else CoroutineScope(Dispatchers.IO).launch {
+                        // Owner picked the exact file and target: explicit owner-initiated send,
+                        // executed through the universal transaction like every other effect.
+                        val outcome = runtime.queue.withExclusiveDeviceAction {
+                            runtime.sideEffects.execute(
+                                capabilityId = CapabilityIds.SEND_WHATSAPP_ATTACHMENT,
+                                idempotencyKey = "attachment:${ContentHashing.hash("$target|$uri|$caption")}",
+                                target = target,
+                                content = if (caption.isBlank()) "attachment:${uri.lastPathSegment.orEmpty()}" else caption,
+                                initiator = Initiator.OWNER_CHAT,
+                                inputs = mapOf("target" to target, "content" to caption),
+                                act = { runtime.actions.transacted { sendWhatsAppAttachment(target, uri, mimeType, caption) } },
+                                verify = { runtime.targetVerifiers.verifyAttachment(target, caption) },
+                            )
+                        }
+                        if (outcome is SideEffectOutcome.Verified) {
+                            runtime.memory.recordAction("send_attachment", target, "WhatsApp", "Send attachment", "Sent an attachment${if (caption.isBlank()) "" else " with caption"} to $target.", "Verified in the target chat.", null, true)
+                        } else if (outcome is SideEffectOutcome.Failed) {
+                            runtime.memory.recordAction("send_attachment", target, "WhatsApp", "Send attachment", outcome.reason, "Not verified; no retry.", null, false)
+                        }
+                        withContext(Dispatchers.Main) { result.success(outcome.verified) }
+                    }
+                }
+                "postWhatsAppMediaStatus" -> {
+                    val uri = call.argument<String>("uri")?.let(Uri::parse)
+                    val mimeType = call.argument<String>("mimeType").orEmpty().ifBlank { "image/*" }
+                    val caption = call.argument<String>("caption").orEmpty().trim()
+                    if (uri?.scheme != "content") result.error("INVALID_ATTACHMENT", "Choose a photo or video first", null)
+                    else CoroutineScope(Dispatchers.IO).launch {
+                        val outcome = runtime.queue.withExclusiveDeviceAction {
+                            runtime.sideEffects.execute(
+                                capabilityId = CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,
+                                idempotencyKey = "media-status:${ContentHashing.hash("$uri|$mimeType|$caption")}",
+                                target = "status",
+                                content = if (caption.isBlank()) "media:${uri.lastPathSegment.orEmpty()}" else caption,
+                                initiator = Initiator.OWNER_CHAT,
+                                inputs = mapOf("mediaUri" to uri.toString(), "mimeType" to mimeType, "caption" to caption),
+                                act = { runtime.actions.transacted { postWhatsAppMediaStatus(uri, mimeType, caption) } },
+                                verify = { runtime.targetVerifiers.verifyWhatsAppMediaStatus(caption) },
+                            )
+                        }
+                        if (outcome is SideEffectOutcome.Verified) {
+                            runtime.memory.recordAction("post_media_status", null, "WhatsApp", "Post media Status", "Posted a WhatsApp media Status${if (caption.isBlank()) "." else " with caption."}", "Verified on the Status surface.", null, true)
+                        }
+                        withContext(Dispatchers.Main) { result.success(outcome.verified) }
+                    }
+                }
+                "runDepartmentWorkflow" -> {
+                    val workflowId = call.argument<String>("workflowId").orEmpty().trim()
+                    val workflow = co.sanaa.agent.workflows.WorkflowRegistry.byId(workflowId)
+                    if (workflow == null) {
+                        result.error("UNKNOWN_WORKFLOW", "No registered department workflow '$workflowId'", null)
+                    } else CoroutineScope(Dispatchers.IO).launch {
+                        // Owner-initiated execution of a Phase E department workflow through
+                        // the production executor (checkpoints, approvals, budget, artifacts).
+                        val now = System.currentTimeMillis()
+                        val budget = call.argument<Number>("budgetUgx")?.toLong()
+                        val target = call.argument<String>("target").orEmpty()
+                        val contract = co.sanaa.agent.core.work.WorkContract(
+                            id = "wf-${workflow.id}-$now",
+                            objective = workflow.name,
+                            owner = "owner",
+                            deliverables = workflow.requiredReportSections,
+                            successCriteria = listOf("All required sections rendered", "Every consequential action verified"),
+                            deadlineMs = now + 24 * 60 * 60 * 1_000L,
+                            dependencies = emptyList(),
+                            allowedSystems = setOf("device") + workflow.consequentialActions,
+                            dataClassification = when (workflow.dataClassification) {
+                                co.sanaa.agent.core.work.DataClassification.CUSTOMER_DATA -> co.sanaa.agent.core.work.DataClassification.CUSTOMER_DATA
+                                else -> co.sanaa.agent.core.work.DataClassification.BUSINESS_INTERNAL
+                            },
+                            budgetUgx = budget ?: 25_000L,
+                            approvalPolicy = co.sanaa.agent.core.work.ApprovalPolicy(requireFreshApprovalFor = workflow.consequentialActions),
+                            verificationRules = listOf("Consequential actions verify through target-bound evidence"),
+                            escalationConditions = workflow.escalationConditions,
+                            followUpObligations = emptyList(),
+                            createdAtMs = now,
+                        )
+                        val outcome = runtime.workflowExecutor.run(
+                            workflow, contract,
+                            inputs = if (target.isBlank()) emptyMap() else mapOf("target" to target),
+                        )
+                        val payload = when (outcome) {
+                            is co.sanaa.agent.workflows.DepartmentWorkflowExecutor.Outcome.Completed -> mapOf(
+                                "state" to "completed", "runId" to outcome.runId,
+                                "sections" to outcome.sections.size, "verifiedActions" to outcome.verifiedActions,
+                                "artifactRevisionId" to (outcome.artifactRevisionId ?: -1L),
+                            )
+                            is co.sanaa.agent.workflows.DepartmentWorkflowExecutor.Outcome.ParkedForOwnerDecision -> mapOf(
+                                "state" to "awaiting_decision", "runId" to outcome.runId, "question" to outcome.question,
+                            )
+                            is co.sanaa.agent.workflows.DepartmentWorkflowExecutor.Outcome.RefusedByEnforcement -> mapOf(
+                                "state" to "refused", "runId" to outcome.runId, "reason" to outcome.reason,
+                            )
+                        }
+                        runtime.memory.recordAction("run_workflow", target.ifBlank { null }, "Amara",
+                            "Run ${workflow.name}", "Workflow ${outcome.javaClass.simpleName}.", payload["state"].toString(), null,
+                            payload["state"] == "completed")
+                        withContext(Dispatchers.Main) { result.success(payload) }
+                    }
+                }
+                "commercialStatus" -> CoroutineScope(Dispatchers.IO).launch {
+                    // Reads the SAME canonical ledger as revenueDashboard and the brief.
+                    val now = System.currentTimeMillis()
+                    val daily = runtime.commercialPlanner.dailyStatus(now)
+                    val weekly = runtime.commercialPlanner.weeklyStatus(now)
+                    withContext(Dispatchers.Main) {
+                        result.success(mapOf(
+                            "dailyMet" to daily.met,
+                            "verifiedInquiriesToday" to daily.verifiedInquiries,
+                            "funnelAdvancesToday" to daily.funnelAdvances,
+                            "weeklySalesContributed" to weekly.salesContributed,
+                            "weeklyTargetMet" to weekly.met,
+                            "basis" to daily.basis,
+                        ))
+                    }
+                }
+                "revenueDashboard" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val scope = co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(applicationContext).orEmpty()
+                        runtime.revenueDashboard.build() + mapOf("ownerReviewCases" to
+                            runtime.managerConsultations.waitingReferences(scope).take(50).mapNotNull { ref ->
+                                runtime.managerConsultations.get(ref)?.let { row -> mapOf(
+                                    "reference" to ref, "question" to row.optString("question"),
+                                    "conversation" to row.optString("target"), "createdAt" to row.optLong("createdAt"),
+                                    "nextStep" to "Review the original WhatsApp conversation; verify the person and next action before replying",
+                                ) }
+                            })
+                    }.fold(
+                        onSuccess = { dashboard -> withContext(Dispatchers.Main) { result.success(dashboard) } },
+                        onFailure = { withContext(Dispatchers.Main) { result.error("DASHBOARD_FAILED", it.message, null) } },
+                    )
+                }
+                "commercialBrief" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val spec = runtime.commercialPlanner.endOfDayBrief(
+                            nowMs = System.currentTimeMillis(),
+                            observedFacts = call.argument<List<String>>("observed").orEmpty(),
+                            diagnosis = call.argument<List<String>>("diagnosed").orEmpty(),
+                            executedOutcomes = call.argument<List<String>>("actions").orEmpty(),
+                            costsAndAttribution = call.argument<List<String>>("costs").orEmpty(),
+                            lessons = call.argument<List<String>>("lessons").orEmpty(),
+                            uncertainties = call.argument<List<String>>("uncertainties").orEmpty(),
+                            tomorrowAdjustments = call.argument<List<String>>("tomorrow").orEmpty(),
+                        )
+                        runtime.artifactStore.commit(
+                            artifactId = "commercial-brief-${co.sanaa.agent.core.commerce.DailyCommercialPlanner.startOfUtcDay(System.currentTimeMillis())}",
+                            spec = spec, nowMs = System.currentTimeMillis(),
+                        )
+                    }.fold(
+                        onSuccess = { revision -> withContext(Dispatchers.Main) {
+                            result.success(mapOf("revisionId" to revision.id, "sha256" to revision.renderedBytesHash))
+                        } },
+                        onFailure = { withContext(Dispatchers.Main) {
+                            result.error("BRIEF_REJECTED", it.message ?: "brief failed the rubric", null)
+                        } },
+                    )
+                }
+                // ---- Owner commerce channels: policy, consent, sales, opt-outs, experiments ----
+                "commercialPolicyGet" -> CoroutineScope(Dispatchers.IO).launch {
+                    val policy = runtime.commercialPolicy()
+                    withContext(Dispatchers.Main) {
+                        if (policy == null) result.success(null)
+                        else result.success(policy.toJson())
+                    }
+                }
+                "commercialPolicySave" -> CoroutineScope(Dispatchers.IO).launch {
+                    val json = call.argument<String>("policyJson").orEmpty()
+                    val policy = co.sanaa.agent.core.commerce.CommercialPolicy.fromJson(json)
+                    if (policy == null) {
+                        withContext(Dispatchers.Main) { result.error("INVALID_POLICY", "Policy failed validation; nothing was saved", null) }
+                    } else {
+                        val saved = runtime.revenueStore.savePolicy(policy, System.currentTimeMillis())
+                        withContext(Dispatchers.Main) { result.success(saved) }
+                    }
+                }
+                "grantContactConsent" -> CoroutineScope(Dispatchers.IO).launch {
+                    val contactKey = call.argument<String>("contactKey").orEmpty()
+                    val scope = call.argument<String>("scope").orEmpty().ifBlank { "outreach" }
+                    val evidence = call.argument<String>("evidenceRef").orEmpty()
+                    val expiresAt = call.argument<Number>("expiresAtMs")?.toLong()
+                    val products = call.argument<List<String>>("products").orEmpty().toSet()
+                    val channels = call.argument<List<String>>("channels").orEmpty().toSet()
+                    if (contactKey.isBlank() || evidence.isBlank()) {
+                        withContext(Dispatchers.Main) { result.error("INVALID_CONSENT", "Consent needs contact identity and durable evidence", null) }
+                    } else {
+                        val granted = runtime.revenueStore.grantContactConsent(
+                            contactKey, "owner_ui", scope, System.currentTimeMillis(),
+                            expiresAt, evidence, products, channels,
+                        )
+                        withContext(Dispatchers.Main) { result.success(granted) }
+                    }
+                }
+                "revokeContactConsent" -> CoroutineScope(Dispatchers.IO).launch {
+                    val contactKey = call.argument<String>("contactKey").orEmpty()
+                    val reason = call.argument<String>("reason").orEmpty().ifBlank { "owner revocation" }
+                    withContext(Dispatchers.Main) {
+                        result.success(runtime.revenueStore.revokeContactConsent(contactKey, reason, System.currentTimeMillis()))
+                    }
+                }
+                "consentLedger" -> CoroutineScope(Dispatchers.IO).launch {
+                    withContext(Dispatchers.Main) {
+                        result.success(runtime.revenueStore.consents().map { c -> mapOf(
+                            "id" to c.id, "contact" to c.contactKey, "source" to c.source, "scope" to c.scope,
+                            "grantedAt" to c.grantedAtMs, "expiresAt" to c.expiresAtMs, "revokedAt" to c.revokedAtMs,
+                            "revokeReason" to c.revokeReason, "evidenceRef" to c.evidenceRef,
+                            "products" to c.permittedProducts.sorted(), "channels" to c.permittedChannels.sorted(),
+                        ) })
+                    }
+                }
+                "confirmSaleByOwner" -> CoroutineScope(Dispatchers.IO).launch {
+                    val r = runtime.revenueIngestion.confirmSaleByOwner(
+                        saleRef = call.argument<String>("saleRef").orEmpty(),
+                        contactKey = call.argument<String>("contactKey").orEmpty(),
+                        productRef = call.argument<String>("productRef").orEmpty(),
+                        amountUgx = call.argument<Number>("amountUgx")?.toLong() ?: 0L,
+                        atMs = call.argument<Number>("atMs")?.toLong() ?: System.currentTimeMillis(),
+                    )
+                    withContext(Dispatchers.Main) {
+                        when (r) {
+                            is co.sanaa.agent.core.commerce.RevenueIngestion.IngestionResult.Recorded -> result.success(r.uniqueKey)
+                            is co.sanaa.agent.core.commerce.RevenueIngestion.IngestionResult.Refused -> result.error("SALE_REFUSED", r.reason, null)
+                        }
+                    }
+                }
+                "recordCommercialOptOut" -> CoroutineScope(Dispatchers.IO).launch {
+                    val contactKey = call.argument<String>("contactKey").orEmpty()
+                    val reason = call.argument<String>("reason").orEmpty().ifBlank { "customer opt-out" }
+                    withContext(Dispatchers.Main) {
+                        result.success(runtime.revenueIngestion.recordOptOut(contactKey, reason, System.currentTimeMillis()))
+                    }
+                }
+                "approveExperiment" -> CoroutineScope(Dispatchers.IO).launch {
+                    // Launching an experiment is ALWAYS an explicit owner decision; a
+                    // target-miss proposal can never launch itself.
+                    val specId = call.argument<String>("experimentId").orEmpty()
+                    val proposalJson = call.argument<String>("proposalJson").orEmpty()
+                    withContext(Dispatchers.Main) {
+                        runCatching {
+                            val obj = org.json.JSONObject(proposalJson)
+                            val spec = co.sanaa.agent.core.commerce.ExperimentEngine.LaunchSpec(
+                                id = specId,
+                                hypothesis = obj.getString("hypothesis"),
+                                baseline = obj.optString("baseline", "prior concluded experiment"),
+                                changeDimension = co.sanaa.agent.core.commerce.ExperimentSpec.ChangeDimension.valueOf(obj.optString("changeDimension", "PRODUCT_SELECTION")),
+                                changeDescription = obj.getString("changeDescription"),
+                                targetProductRef = obj.getString("targetProductRef"),
+                                approvedAudience = obj.getString("approvedAudience"),
+                                approvedChannel = obj.getString("approvedChannel"),
+                                startAtMs = obj.optLong("startAtMs", System.currentTimeMillis()),
+                                endAtMs = obj.getLong("endAtMs"),
+                                minimumSampleCount = obj.optInt("minimumSampleCount", 1),
+                                budgetUgx = obj.optLong("budgetUgx", 0),
+                                communicationCapPerDay = obj.optInt("communicationCapPerDay", 1),
+                                successMetric = obj.getString("successMetric"),
+                                guardrailMetric = obj.optString("guardrailMetric", "opt-out rate stays under 1%"),
+                                stopLossCondition = obj.optString("stopLossCondition", "guardrail >= 0.05"),
+                                attributionWindowMs = obj.getLong("attributionWindowMs"),
+                            )
+                            when (val outcome = runtime.revenueOps.experiments.launch(spec, System.currentTimeMillis(), obj.optString("multivariateDesign").ifBlank { null })) {
+                                is co.sanaa.agent.core.commerce.ExperimentEngine.LaunchResult.Running ->
+                                    mapOf("state" to "running", "id" to outcome.id)
+                                is co.sanaa.agent.core.commerce.ExperimentEngine.LaunchResult.Refused ->
+                                    mapOf("state" to "refused", "reason" to outcome.reason)
+                            }
+                        }.fold(
+                            onSuccess = { result.success(it) },
+                            onFailure = { result.error("EXPERIMENT_REFUSED", it.message ?: "invalid experiment spec", null) },
+                        )
+                    }
+                }
+                "connectorGrantStatus" -> result.success(
+                    runtime.connectorGrants.ids().map { runtime.connectorGrants.status(it) },
+                )
+                "setConnectorEnabled" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    val enabled = call.argument<Boolean>("enabled") == true
+                    val changed = runCatching {
+                        if (enabled) runtime.connectorGrants.reconsent(id) else { runtime.connectorGrants.revoke(id); true }
+                    }.getOrDefault(false)
+                    result.success(changed)
+                }
+                "exportLatestArtifact" -> {                    val artifactId = call.argument<String>("artifactId").orEmpty().trim()
+                    if (artifactId.isBlank()) result.error("INVALID_ARTIFACT", "Name the artifact to export", null)
+                    else runCatching {
+                        co.sanaa.agent.core.artifacts.ArtifactDelivery.deliverLatest(applicationContext, runtime.artifactStore, artifactId)
+                    }.fold(
+                        onSuccess = { delivered ->
+                            if (delivered == null) result.error("NO_ARTIFACT", "No revision stored for '$artifactId'", null)
+                            else result.success(mapOf("uri" to delivered.first.toString(), "revisionId" to delivered.second.id))
+                        },
+                        onFailure = { result.error("EXPORT_FAILED", it.message ?: "artifact export failed", null) },
+                    )
+                }
+                "submitTask" -> {
+                    val command = call.argument<String>("command").orEmpty().trim()
+                    val contactName = call.argument<String>("contactName").orEmpty().trim()
+                    val contactPhone = call.argument<String>("contactPhone").orEmpty().trim()
+                    val runAt = call.argument<Number>("runAt")?.toLong() ?: System.currentTimeMillis()
+                    if (command.isBlank()) {
+                        result.error("INVALID_TASK", "Tell Amara what outcome you want", null)
+                    } else if (runAt > System.currentTimeMillis() + 30_000) {
+                        val data = Data.Builder()
+                            .putString(OwnerCommandWorker.COMMAND, command)
+                            .putString(OwnerCommandWorker.CONTACT_NAME, contactName)
+                            .putString(OwnerCommandWorker.CONTACT_PHONE, contactPhone)
+                            .build()
+                        val work = OneTimeWorkRequestBuilder<OwnerCommandWorker>()
+                            .setInputData(data)
+                            .setInitialDelay(runAt - System.currentTimeMillis(), TimeUnit.MILLISECONDS)
+                            .build()
+                        WorkManager.getInstance(applicationContext).enqueue(work)
+                        result.success(mapOf("success" to true, "status" to "scheduled", "message" to "Task scheduled for the selected time."))
+                    } else CoroutineScope(Dispatchers.IO).launch {
+                        runCatching { CommandExecutor(applicationContext).execute(command, contactName, contactPhone).asMap() }
+                            .onSuccess { withContext(Dispatchers.Main) { result.success(it) } }
+                            .onFailure { withContext(Dispatchers.Main) { result.error("TASK_FAILED", it.message, null) } }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** Imports address-book identities with NONE authority; discovery never grants messaging rights. */
+    private fun importAndroidContacts(runtime: AgentRuntime): Int {
+        if (!permissions.isContactsGranted()) return 0
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+        )
+        val seen = linkedSetOf<String>()
+        var imported = 0
+        contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            null,
+            null,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC",
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+            val nameColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext()) {
+                val contactId = if (idColumn >= 0) cursor.getString(idColumn).orEmpty() else ""
+                val name = if (nameColumn >= 0) cursor.getString(nameColumn).orEmpty().trim() else ""
+                val rawNumber = if (numberColumn >= 0) cursor.getString(numberColumn).orEmpty() else ""
+                if (name.isBlank()) continue
+                val normalized = co.sanaa.agent.core.Normalizer.normalizeUganda(rawNumber)
+                val dedupeKey = normalized ?: "${contactId.lowercase()}|${name.lowercase()}"
+                if (!seen.add(dedupeKey)) continue
+                runtime.contacts.upsert(
+                    co.sanaa.agent.core.DirectoryEntry(
+                        id = contactId.takeIf(String::isNotBlank)?.let { "android-contact-$it" }.orEmpty(),
+                        displayName = name,
+                        normalizedPhone = normalized,
+                        aliases = emptySet(),
+                        isGroup = false,
+                        source = co.sanaa.agent.core.EntrySource.ANDROID_CONTACTS,
+                        lastVerifiedAt = System.currentTimeMillis(),
+                        ambiguity = co.sanaa.agent.core.Ambiguity.UNIQUE,
+                        classification = co.sanaa.agent.core.Classification.UNKNOWN,
+                        commercialConsent = co.sanaa.agent.core.CommercialConsent.UNKNOWN,
+                        permissions = co.sanaa.agent.core.ContactDirectoryStore.operationsForLevel(ContactPermission.NONE),
+                        whatsappSurfaceEvidence = null,
+                        revocationEvidence = null,
+                    ),
+                )
+                imported++
+            }
+        }
+        return imported
+    }
+
+    /** Reads WhatsApp chat surfaces, classifies known groups, then merges into the same durable directory. */
+    private suspend fun importWhatsAppContacts(runtime: AgentRuntime): Int {
+        val groups = runtime.actions.discoverWhatsAppGroups().map(String::trim).filter(String::isNotBlank).toSet()
+        repairObservedGroupNames(runtime, groups.toList())
+        val chats = runtime.actions.discoverWhatsAppChats().map(String::trim).filter(String::isNotBlank).toSet()
+        var imported = 0
+        (chats - groups).forEach { name ->
+            if (upsertWhatsAppIdentity(runtime, name, false)) imported++
+        }
+        groups.forEach { name ->
+            if (upsertWhatsAppIdentity(runtime, name, true)) imported++
+        }
+        return imported
+    }
+
+    /** Owner-requested recovery: refresh complete names, inspect chats, and resume proven pre-send holds. */
+    private suspend fun repairWhatsAppGroups(runtime: AgentRuntime): String {
+        if (!co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) return "Turn Amara on to check WhatsApp groups."
+        val observed = runtime.actions.discoverWhatsAppGroups(15)
+        val repaired = repairObservedGroupNames(runtime, observed)
+        var found = 0
+        var resumed = 0
+        var held = 0
+        val groups = runtime.contacts.listAll().filter {
+            it.isGroup && it.canSend && it.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE &&
+                !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(it.displayName)
+        }
+        for (entry in groups.take(25)) {
+            val restart = co.sanaa.agent.core.OwnerGroupCampaignRestart(applicationContext).latest(entry.id)
+            val scope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext).scope }.getOrDefault("")
+            val unresolved = runtime.memory.allSideEffectTransactions().any {
+                it.capability == co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP &&
+                    it.target in (entry.aliases + entry.displayName) &&
+                    it.state in setOf(co.sanaa.agent.core.SideEffectState.ACTING, co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING,
+                        co.sanaa.agent.core.SideEffectState.UNCERTAIN) &&
+                    !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(restart, entry.id, scope, System.currentTimeMillis(), it)
+            }
+            if (unresolved) { runtime.groupSettings.retainUnresolvedHold(entry); held++; continue }
+            val readable = !co.sanaa.agent.actions.WhatsAppTargetMatching.isTruncated(entry.displayName) &&
+                runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)
+            runtime.groupSettings.recordCheck(entry, readable, if (readable) "Exact WhatsApp group and message box checked by Doctor."
+                else "Group selection needs attention: ${runtime.actions.lastWhatsAppNavigationFailure.take(180)}")
+            if (!readable) continue
+            found++
+            val row = runtime.groupSettings.row(entry)
+            if (row["paused"] == true && co.sanaa.agent.modules.GroupRecoveryPolicy.canRetry(
+                    row["lastWorkKey"].toString(), row["lastDispatchState"].toString(), false)) {
+                runtime.groupSettings.update(runtime.contacts, entry.id, "resume", true)
+                resumed++
+            }
+        }
+        runtime.evaluation.record("doctor_group_repair", fields = org.json.JSONObject()
+            .put("names_repaired", repaired).put("conversations_found", found).put("schedules_resumed", resumed)
+            .put("uncertain_held", held).put("groups_checked", groups.take(25).size))
+        return "Recovered $repaired complete group name(s), checked $found conversation(s), resumed $resumed schedule(s). $held group(s) still need delivery evidence."
+    }
+
+    private fun repairObservedGroupNames(runtime: AgentRuntime, observed: List<String>): Int {
+        val saved = runtime.contacts.listAll().filter { it.isGroup }
+        var repaired = 0
+        for (entry in saved) {
+            val full = co.sanaa.agent.actions.WhatsAppGroupNameRepair.resolve(entry.displayName,
+                saved.map { it.displayName }, observed) ?: continue
+            runtime.contacts.upsert(entry.copy(displayName = full, aliases = entry.aliases + entry.displayName,
+                lastVerifiedAt = System.currentTimeMillis(), whatsappSurfaceEvidence = "Complete group name observed on WhatsApp group profile icon"))
+            repaired++
+        }
+        return repaired
+    }
+
+    private fun upsertWhatsAppIdentity(runtime: AgentRuntime, name: String, isGroup: Boolean): Boolean {
+        val resolution = runtime.contacts.resolve(
+            co.sanaa.agent.core.ContactQuery(name = name, isGroup = isGroup),
+        )
+        if (resolution is co.sanaa.agent.core.Resolution.Ambiguous) return false
+        val existing = (resolution as? co.sanaa.agent.core.Resolution.Unique)?.entry
+        runtime.contacts.upsert(
+            co.sanaa.agent.core.DirectoryEntry(
+                id = existing?.id.orEmpty(),
+                displayName = name,
+                normalizedPhone = existing?.normalizedPhone,
+                aliases = existing?.aliases.orEmpty(),
+                isGroup = isGroup,
+                source = co.sanaa.agent.core.EntrySource.WHATSAPP,
+                lastVerifiedAt = System.currentTimeMillis(),
+                ambiguity = co.sanaa.agent.core.Ambiguity.UNIQUE,
+                classification = existing?.classification ?: co.sanaa.agent.core.Classification.UNKNOWN,
+                commercialConsent = existing?.commercialConsent ?: co.sanaa.agent.core.CommercialConsent.UNKNOWN,
+                permissions = existing?.permissions
+                    ?: co.sanaa.agent.core.ContactDirectoryStore.operationsForLevel(ContactPermission.NONE),
+                whatsappSurfaceEvidence = "observed on WhatsApp chat list",
+                revocationEvidence = existing?.revocationEvidence,
+            ),
+        )
+        return true
+    }
+
+    private fun contactPayload(runtime: AgentRuntime): List<Map<String, Any>> =
+        runtime.contacts.listAll().map { entry ->
+            mapOf(
+                "name" to entry.displayName,
+                "number" to (entry.normalizedPhone ?: ""),
+                "isGroup" to entry.isGroup,
+                "permission" to entry.legacyLevel().name,
+                "id" to entry.id,
+                "source" to entry.source.name,
+                "classification" to entry.classification.name,
+                "ambiguous" to (entry.ambiguity != co.sanaa.agent.core.Ambiguity.UNIQUE),
+                "revoked" to (entry.revocationEvidence != null),
+            )
+        }
+
+    private fun contactWorkStatus(phase: RuntimePhase, label: String, blocker: String? = null) = WorkStatus(
+        workerId = CONTACT_WORKER_ID,
+        targetApp = "Contacts / WhatsApp",
+        taskLabel = label,
+        phase = phase,
+        stepIndex = 1,
+        stepCount = 1,
+        retryCount = 0,
+        blocker = blocker,
+    )
+
+    private fun ensureAgentRunning() {
+        co.sanaa.agent.core.AgentServiceRecovery.ensure(applicationContext)
+    }
+
+    private fun handleTestCommand(intent: Intent?) {
+        if (!BuildConfig.DEBUG) return
+        var command = intent?.getStringExtra("test_command") ?: ""
+        if (command.isBlank()) {
+            val b64 = intent?.getStringExtra("test_command_b64") ?: ""
+            if (b64.isNotBlank()) {
+                command = runCatching { String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT)) }.getOrDefault("")
+            }
+        }
+        if (command.isBlank()) return
+        intent?.removeExtra("test_command")
+        intent?.removeExtra("test_command_b64")
+        android.util.Log.i("SanaaTest", "Received debug test command")
+        CoroutineScope(Dispatchers.IO).launch {
+            val result = runCatching { CommandExecutor(applicationContext).execute(command, "", "").asMap() }
+            android.util.Log.i("SanaaTest", "Command result: ${result.isSuccess}")
+            result.onFailure { android.util.Log.e("SanaaTest", "Command failed: ${it.message}") }
+        }
+    }
+
+    private fun handleTikTokTest(intent: Intent?) {
+        if (intent?.getBooleanExtra("tiktok_test", false) != true) return
+        intent.removeExtra("tiktok_test")
+        android.util.Log.i("SanaaTest", "Starting TikTok test mode")
+        CoroutineScope(Dispatchers.IO).launch {
+            // Enable TikTok test mode in config
+            config.tikTokTestMode = true
+            // Schedule TikTok posting every 10 minutes
+            co.sanaa.agent.workers.AgentWorkScheduler.scheduleTikTokTest(applicationContext)
+            android.util.Log.i("SanaaTest", "TikTok test mode enabled - posting every 10 minutes")
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleTestCommand(intent)
+        handleTikTokTest(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Foreground notification/watchdog must not wait for long database
+        // recovery in the background Flutter/runtime initialization path.
+        ensureAgentRunning()
+        handleTestCommand(intent)
+        handleTikTokTest(intent)
+        if (::permissions.isInitialized) {
+            MethodChannel(flutterEngine!!.dartExecutor.binaryMessenger, CHANNEL)
+                .invokeMethod("permissionsChanged", permissions.statusMap())
+        }
+        accessibilityPromptHandler.removeCallbacks(accessibilityPromptCheck)
+        accessibilityPromptHandler.postDelayed(accessibilityPromptCheck, 2500L)
+    }
+
+    override fun onPause() {
+        accessibilityPromptHandler.removeCallbacks(accessibilityPromptCheck)
+        accessibilityPrompt?.dismiss()
+        accessibilityPrompt = null
+        super.onPause()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 8104) {
+            val pending = pendingFolderResult ?: return
+            pendingFolderResult = null
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) { pending.success(false); return }
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, data.flags and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                co.sanaa.agent.core.SokoSharedFolder(applicationContext).save(uri)
+            }.fold({ pending.success(true) }, { pending.error("folder_access", it.message, null) })
+            return
+        }
+        if (requestCode == PICK_CONTACT) {
+            val pending = pendingContactResult ?: return
+            pendingContactResult = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                pending.success(null)
+                return
+            }
+            val contactUri = data.data!!
+            val cursor = contentResolver.query(contactUri, null, null, null, null)
+            var name = ""
+            var number = ""
+            var contactIdOut = ""
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val nameIndex = it.getColumnIndex(android.provider.ContactsContract.Contacts.DISPLAY_NAME)
+                    if (nameIndex >= 0) name = it.getString(nameIndex) ?: ""
+                    val idIndex = it.getColumnIndex(android.provider.ContactsContract.Contacts._ID)
+                    if (idIndex >= 0) {
+                        val contactId = it.getString(idIndex)
+                        contactIdOut = contactId ?: ""
+                        val numberCursor = contentResolver.query(
+                            android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                            arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),
+                            "${android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+                            arrayOf(contactId),
+                            null,
+                        )
+                        numberCursor?.use { nc ->
+                            if (nc.moveToFirst()) {
+                                val numIndex = nc.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+                                if (numIndex >= 0) number = nc.getString(numIndex) ?: ""
+                            }
+                        }
+                    }
+                }
+            }
+            pending.success(mapOf("name" to name, "number" to number, "id" to contactIdOut))
+            return
+        }
+        if (requestCode != PICK_ATTACHMENT) return
+        val pending = pendingAttachmentResult ?: return
+        pendingAttachmentResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            pending.success(null)
+            return
+        }
+        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        var displayName = "Attachment"
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) displayName = cursor.getString(0) ?: displayName
+        }
+        pending.success(mapOf("uri" to uri.toString(), "name" to displayName, "mimeType" to (contentResolver.getType(uri) ?: "application/octet-stream")))
+    }
+
+    companion object {
+        const val CHANNEL = "com.sanaa.agent/core"
+        private const val PICK_ATTACHMENT = 7401
+        private const val PICK_CONTACT = 7402
+        private const val CONTACT_WORKER_ID = "contact-directory"
+    }
+}

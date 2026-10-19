@@ -1,0 +1,26 @@
+{
+  "version": "amara-creative-v9",
+  "offering_type": "SERVICE",
+  "headline": "Branded Basic Waist Apron with Logo \u2013 Waiters, Bar Staff & Retail Teams",
+  "aspect": "portrait",
+  "background": 2,
+  "format": "video",
+  "gallery": [
+    "https://soko24.co/uploads/all/1000000000020260322235011.jpg"
+  ],
+  "template": "poster",
+  "price": "From UGX 28,000",
+  "whatsapp": "+256706272481",
+  "brand": "Sanaa Media",
+  "motion": {
+    "version": "amara-motion-v7",
+    "direction": "kinetic",
+    "hook": "A name. A mark. Your business.",
+    "detail": "From UGX 28,000",
+    "question": "Tell us about your business.",
+    "detail_source": "price",
+    "design": "typography",
+    "placement": "tiktok",
+    "selection_reason": "Words clarify this service or intangible offer; no portfolio claim from its cover image."
+  }
+}

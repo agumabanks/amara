@@ -1,0 +1,55 @@
+package co.sanaa.agent.actions
+
+import co.sanaa.agent.core.ContentHashing
+
+/** Captured own-Story reader has visual artwork, a timestamp and Viewers, but no handle/caption. */
+internal object TikTokOwnStorySurface {
+    private const val PKG = TikTokSoundSelection.PACKAGE
+    private fun usable(frame: TikTokSoundSelection.Frame): List<TikTokSoundSelection.Node> =
+        frame.nodes.filter(frame::usable)
+    fun isOwnViewer(frame: TikTokSoundSelection.Frame?): Boolean {
+        if (frame?.packageName != PKG) return false
+        val nodes = usable(frame)
+        return nodes.none { it.editable || it.text.trim() in setOf("Next", "Post", "Your Story", "Add sound") } &&
+            nodes.count { it.id == "$PKG:id/tv_viewer_count" && it.text.trim() == "Viewers" } == 1 &&
+            nodes.count { it.id == "$PKG:id/tv_post_time" && it.text.isNotBlank() } == 1 &&
+            nodes.count { it.id == "$PKG:id/title" && it.text.isNotBlank() } == 1
+    }
+    /** Left side of the actual profile photo, excluding the Create a Story control and speech bubble. */
+    fun openPoint(frame: TikTokSoundSelection.Frame?, account: String): Pair<Int, Int>? {
+        if (frame?.packageName != PKG || !account.matches(Regex("@[A-Za-z0-9._-]{2,100}"))) return null
+        val nodes = usable(frame)
+        if (nodes.any { it.editable }) return null
+        if (nodes.count { it.id in setOf("$PKG:id/oms", "$PKG:id/opj") && it.selected } != 1 ||
+            nodes.count { it.text.trim().equals(account, true) } != 1 ||
+            nodes.none { it.text.trim() == "Business Suite" || it.description == "Edit profile" }) return null
+        val photo = nodes.singleOrNull { it.id in setOf("$PKG:id/bni", "$PKG:id/bnr") && it.description == "Profile photo" } ?: return null
+        val create = nodes.singleOrNull { it.description == "Create a Story" } ?: return null
+        if (!photo.bounds.contains(create.bounds)) return null
+        if (nodes.none { it.description in setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true") &&
+                    photo.bounds.contains(it.bounds) }) return null
+        val point = photo.bounds.left + (photo.bounds.right-photo.bounds.left)/8 to
+            photo.bounds.top + (photo.bounds.bottom-photo.bounds.top)*2/3
+        if (!photo.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second)) return null
+        return point
+    }
+    fun matches(frame: TikTokSoundSelection.Frame?, artworkText: List<String>, headline: String, price: String,
+                brand: String, expectedAccount: String, observedAccount: String, accountObservedAt: Long,
+                attemptedAt: Long, now: Long): Boolean {
+        if (!isOwnViewer(frame) || expectedAccount.isBlank() ||
+            !expectedAccount.equals(observedAccount,true) || now-accountObservedAt !in 0..60_000 ||
+            attemptedAt<=0 || now-attemptedAt !in 0..120_000 ||
+            listOf(headline,price,brand).any(String::isBlank)) return false
+        val age=usable(frame!!).single { it.id == "$PKG:id/tv_post_time" }.text.trim()
+            .removePrefix("·").trim().lowercase()
+        val fresh=age=="just now" || (age in setOf("1m ago","1 minute ago") && now-attemptedAt>=60_000) ||
+            Regex("([0-9]{1,2})s ago").matchEntire(age)?.groupValues?.get(1)?.toLongOrNull()?.let {
+                it<=59 && kotlin.math.abs((now-attemptedAt)/1000-it)<=10
+            } == true
+        if (!fresh) return false
+        val observed=ContentHashing.normalize(artworkText.joinToString(" "))
+        fun exactPhrase(value:String)=Regex("(?<![\\p{L}\\p{N}])"+Regex.escape(ContentHashing.normalize(value))+"(?![\\p{L}\\p{N}])")
+            .containsMatchIn(observed)
+        return exactPhrase(headline) && exactPhrase(price) && exactPhrase(brand)
+    }
+}

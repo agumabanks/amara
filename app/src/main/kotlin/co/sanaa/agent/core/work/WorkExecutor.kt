@@ -1,0 +1,1884 @@
+package co.sanaa.agent.core.work
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import co.sanaa.agent.actions.AccessibilityActions
+import co.sanaa.agent.core.SideEffectOutcome
+import co.sanaa.agent.core.SideEffectRunner
+import co.sanaa.agent.core.CapabilityIds
+import co.sanaa.agent.api.SokoListing
+import kotlin.math.min
+import kotlin.math.pow
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * Interface for WorkExecutor to access runtime modules without circular dependency.
+ */
+interface WorkExecutorDependencies {
+    val sokoIntelligence: co.sanaa.agent.modules.SokoIntelligenceModule
+    val tiktokSkill: co.sanaa.agent.modules.TikTokSkill
+    val conversationEngine: co.sanaa.agent.modules.ConversationEngine
+    val humanConversation: co.sanaa.agent.modules.HumanConversationEngine
+}
+
+/**
+ * WorkExecutor — executes work items via the existing SideEffectRunner.
+ * Adapted from AutonomyController.executeStep.
+ */
+class WorkExecutor(
+    val context: Context,
+    private val sideEffects: SideEffectRunner,
+    private val actions: AccessibilityActions,
+    private val dependencies: WorkExecutorDependencies? = null,
+) {
+
+    /**
+     * Execute a single work item.
+     */
+    suspend fun execute(item: WorkItem): WorkResult {
+        co.sanaa.agent.modules.CreativeRevision.blocker(item)?.let { reason ->
+            return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
+        }
+        val executionStarted = android.os.SystemClock.elapsedRealtime()
+        if(item.kind in setOf(WorkKind.TIKTOK_POST_PUBLISH,WorkKind.YOUTUBE_SHORT_PUBLISH) && !item.payload.optBoolean("prepare_only")) {
+            val schedule=co.sanaa.agent.core.AgentRuntime.get(context).dailyPosting
+            val platform=if(item.kind==WorkKind.TIKTOK_POST_PUBLISH) "tiktok" else "youtube"
+            val reason=if(item.payload.optString("daily_plan").isNotBlank()) schedule.permit(item)
+                else if(schedule.mode(platform)=="daily") "Unscheduled publishing held while daily mode is selected; choose interval mode for a manual override" else null
+            if(reason!=null) return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
+        }
+        val result = try {
+            co.sanaa.agent.core.AgentRuntime.get(context).modeManager.forWork(item.kind.name)
+            if(Capability.SCREEN in item.requires &&
+                !item.payload.optBoolean("manager_report") && !item.payload.optBoolean("manager_command_candidate") &&
+                needsSharedShopRecovery(item) &&
+                item.kind in setOf(WorkKind.WA_REPLY_INBOUND, WorkKind.WA_BROADCAST, WorkKind.WA_FOLLOWUP, WorkKind.WA_MEETING_REMINDER,
+                    WorkKind.TIKTOK_POST_PUBLISH, WorkKind.TIKTOK_COMMENT_REPLY, WorkKind.TIKTOK_STORY_PUBLISH, WorkKind.SOKO_AUDIT,
+                    WorkKind.SOKO_INVENTORY_CHECK, WorkKind.SOKO_PRICE_ADJUST, WorkKind.SOKO_ORDER_CONFIRM)) {
+                recoverTerminalShop()
+            }
+            when (item.kind) {
+                // WhatsApp
+                WorkKind.WA_FOLLOWUP -> executeWhatsAppFollowUp(item)
+                WorkKind.WA_MEETING_REMINDER -> executeMeetingReminder(item)
+                WorkKind.WA_REPLY_INBOUND -> executeWhatsAppReply(item)
+                WorkKind.WA_BROADCAST -> executeWhatsAppBroadcast(item)
+                // Soko
+                WorkKind.SOKO_AUDIT -> executeSokoAudit(item)
+                WorkKind.SOKO_ORDER_CONFIRM -> executeSokoOrderConfirm(item)
+                WorkKind.SOKO_RESTOCK_DRAFT -> executeSokoRestockDraft(item)
+                WorkKind.SOKO_PRICE_ADJUST -> executeSokoPriceAdjust(item)
+                WorkKind.SOKO_INVENTORY_CHECK -> executeSokoInventoryCheck(item)
+                // TikTok
+                WorkKind.INSTAGRAM_PUBLISH -> co.sanaa.agent.core.instagram.InstagramPublisher(context,actions,sideEffects).execute(item)
+                WorkKind.YOUTUBE_SHORT_PUBLISH -> co.sanaa.agent.core.shorts.ShortsPublisher(context, actions, sideEffects).execute(item)
+                WorkKind.TIKTOK_COMMENT_REPLY -> executeTikTokCommentReply(item)
+                WorkKind.TIKTOK_POST_PUBLISH -> executeTikTokPost(item)
+                WorkKind.TIKTOK_STORY_PUBLISH -> executeTikTokStory(item)
+                WorkKind.TIKTOK_ANALYTICS_CHECK -> executeTikTokAnalytics(item)
+                // Jiji / Market
+                WorkKind.JIJI_SCRAPE -> executeJijiScrape(item)
+                WorkKind.JUMIA_CAPTURE -> executeJumiaCapture(item)
+                WorkKind.MARKET_ANALYSIS -> executeMarketAnalysis(item)
+                // Internal
+                WorkKind.OWNER_SCHEDULED_COMMAND -> executeOwnerScheduledCommand(item)
+                WorkKind.INTERNAL_RECONCILIATION -> executeInternalReconciliation(item)
+                WorkKind.INTERNAL_COMMERCIAL_CYCLE -> executeInternalCommercialCycle(item)
+                WorkKind.INTERNAL_BRIEFING_PREP -> executeInternalBriefingPrep(item)
+                WorkKind.INTERNAL_LEDGER_COMPACTION -> executeInternalLedgerCompaction(item)
+                WorkKind.INTERNAL_HEALTH_CHECK -> executeInternalHealthCheck(item)
+                WorkKind.INTERNAL_CONFIG_SYNC -> executeInternalConfigSync(item)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (limited: co.sanaa.agent.api.SokoRateLimited) {
+            // Read-only preparation was throttled, not a failed publication.
+            // SKIPPED preserves the queue without feeding the publication breaker.
+            WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                FailureClass.TRANSIENT_NETWORK, limited.message.orEmpty(),
+                retryAfterMs = limited.retryAfterMs))
+        } catch (full: co.sanaa.agent.actions.BoundTikTokMedia.MediaStoreFullException) {
+            // A full evidence store is an owner-actionable resource condition, not a
+            // publication failure; it must not feed the per-kind circuit breaker.
+            WorkResult(
+                item = item,
+                status = WorkStatus.ESCALATED,
+                failure = FailureInfo(FailureClass.POLICY_BLOCKED, full.message
+                    ?: "TikTok media evidence store full; review retained publications", recoverable = false),
+                screenSecondsUsed = 0,
+            )
+        } catch (e: Exception) {
+            WorkResult(
+                item = item,
+                status = WorkStatus.FAILED,
+                failure = FailureInfo(classifyPreparationException(e), e.message ?: "Unknown error", recoverable = true),
+                screenSecondsUsed = 0,
+            )
+        }
+        runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use { ledger ->
+            ledger.record(item.dedupeKey,item.payload.optString("shop_scope",item.payload.optString("posting_shop")),"work",
+                result.status.name,android.os.SystemClock.elapsedRealtime()-executionStarted,
+                (System.currentTimeMillis()-item.payload.optLong("inbound_message_at",System.currentTimeMillis())).coerceAtLeast(0),item.attempt,
+                kind=item.kind.name,reasonCode=result.failure?.klass?.name.orEmpty())
+        } }
+        // Shared shop recovery can fail before the reply engine is reached.
+        // Preserve a visible local handoff for that path as well as navigation failures.
+        if (item.kind == WorkKind.WA_REPLY_INBOUND && item.payload.optBoolean("inbound") &&
+            (result.status == WorkStatus.ESCALATED || result.status == WorkStatus.FAILED &&
+                decideRecovery(item,result,item.attempt+1) !is RecoveryDecision.Requeue)) {
+            // Initial shop/context failure may precede coverage enrollment. Keep
+            // its original intake actionable without granting a replay route.
+            runCatching { co.sanaa.agent.core.WhatsAppIntakeStore(context).use {
+                it.disposition(item.dedupeKey,"NEEDS_REVIEW","reply_context_or_delivery_unresolved")
+            } }
+            runCatching {
+                val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+                val scope = item.payload.optString("shop_scope")
+                if (scope.isNotBlank()) co.sanaa.agent.core.ManagerDigest(context).retain(
+                    "inbound-review:${item.dedupeKey}", scope, runtime.config.managerWhatsApp,
+                    "A WhatsApp inquiry needs review. Open its original conversation in WhatsApp. " +
+                        (result.failure?.summary ?: "The reply could not be verified").take(500))
+                runtime.reporter.report("WhatsApp inquiry needs attention",
+                    "Amara could not safely complete a reply. Open the work review to resolve the original conversation.",
+                    co.sanaa.agent.notifications.NotificationReporter.Priority.ACTION_NEEDED)
+            }
+        }
+        runCatching { co.sanaa.agent.core.ModuleActivityStore(context).use { it.record(result) } }
+        return result.copy(screenSecondsUsed = if (Capability.SCREEN in item.requires)
+            ((android.os.SystemClock.elapsedRealtime() - executionStarted) / 1000).toInt().coerceAtLeast(0) else 0)
+    }
+
+    /**
+     * Decide recovery action after a failure.
+     */
+    fun decideRecovery(item: WorkItem, result: WorkResult, attempt: Int): RecoveryDecision {
+        val failure = result.failure ?: return RecoveryDecision.Drop
+        if (item.kind == WorkKind.WA_MEETING_REMINDER) return RecoveryDecision.Escalate(failure.summary)
+        if (!failure.recoverable) return RecoveryDecision.Escalate(failure.summary)
+        if (item.kind == WorkKind.WA_REPLY_INBOUND) return inboundRecovery(attempt, failure.summary, failure.retryAfterMs)
+        failure.retryAfterMs?.let { return RecoveryDecision.Requeue(it.coerceIn(60_000L, 86_400_000L)) }
+        return recoveryFor(failure.klass, failure.summary, attempt)
+    }
+
+    companion object {
+        internal fun hasUnresolvedWhatsAppStatus(memory: co.sanaa.agent.core.AmaraMemory, excludingKey: String): Boolean =
+            memory.unresolvedSideEffectTransactions(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS)
+                .any { it.idempotencyKey != excludingKey }
+
+        internal fun needsSharedShopRecovery(item: WorkItem): Boolean =
+            item.kind != WorkKind.WA_BROADCAST || item.payload.optString("group_target").isBlank()
+
+        internal fun classifyPreparationException(error: Exception): FailureClass = when (error) {
+            is java.net.UnknownHostException, is java.net.ConnectException,
+            is java.net.SocketTimeoutException -> FailureClass.TRANSIENT_NETWORK
+            else -> FailureClass.UNKNOWN
+        }
+        internal fun verifiedEffect(outcome: SideEffectOutcome): Boolean =
+            outcome is SideEffectOutcome.Verified || (outcome is SideEffectOutcome.DuplicateBlocked &&
+                outcome.existingState == co.sanaa.agent.core.SideEffectState.VERIFIED)
+        internal fun duplicateWhatsAppResult(item: WorkItem, outcome: SideEffectOutcome.DuplicateBlocked): WorkResult =
+            if (verifiedEffect(outcome)) WorkResult(item, WorkStatus.DONE,
+                outcomeFacts = listOf("Existing WhatsApp delivery was verified; no new send"))
+            else WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                "Existing WhatsApp dispatch is ${outcome.existingState}; delivery is not verified and must not be replayed", false))
+
+        internal fun ownerStoppedBeforeDispatch(outcome: SideEffectOutcome): Boolean =
+            outcome is SideEffectOutcome.Rejected && outcome.reason == "Amara is off by owner request"
+        internal fun inboundRecovery(attempt: Int, summary: String, retryAfterMs: Long? = null): RecoveryDecision = when {
+            attempt <= 2 && retryAfterMs != null -> RecoveryDecision.Requeue(retryAfterMs.coerceIn(60_000L,300_000L))
+            attempt <= 1 -> RecoveryDecision.Requeue(5_000L)
+            attempt == 2 -> RecoveryDecision.Requeue(20_000L)
+            else -> RecoveryDecision.Escalate(summary)
+        }
+
+        internal fun selectTikTokListing(
+            listings: List<co.sanaa.agent.api.SokoListing>,
+            recentTargetsNewestFirst: List<String>,
+            trendingListingIds: Set<String> = emptySet(),
+            randomIndex: (Int) -> Int = { kotlin.random.Random.nextInt(it) },
+        ): co.sanaa.agent.api.SokoListing? {
+            val usable = listings.distinctBy { it.id }.filter { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) }
+            if (usable.isEmpty()) return null
+            val recent = recentTargetsNewestFirst.map { it.trim().lowercase() }
+            fun seen(item: co.sanaa.agent.api.SokoListing) = item.id.lowercase() in recent || item.title.trim().lowercase() in recent
+            val fresh = usable.filterNot(::seen)
+            if (fresh.isNotEmpty()) return fresh[randomIndex(fresh.size).coerceIn(0, fresh.lastIndex)]
+
+            // After a complete catalogue cycle, market-evidenced trends may be
+            // preferred, but even a trend cannot repeat inside the rolling gap.
+            val gap = (usable.size / 2).coerceIn(1, 10)
+            val avoid = recent.take(gap).toSet()
+            fun outsideGap(item: co.sanaa.agent.api.SokoListing) =
+                item.id.lowercase() !in avoid && item.title.trim().lowercase() !in avoid
+            val eligible = usable.filter(::outsideGap).ifEmpty { usable.filter { recent.firstOrNull() !in setOf(it.id.lowercase(), it.title.trim().lowercase()) } }.ifEmpty { usable }
+            val recycled = eligible.filter { it.id in trendingListingIds }.ifEmpty { eligible }
+            return recycled[randomIndex(recycled.size).coerceIn(0, recycled.lastIndex)]
+        }
+
+        internal fun recoveryFor(klass: FailureClass, summary: String, attempt: Int): RecoveryDecision = when (klass) {
+            FailureClass.TRANSIENT_NETWORK -> if (attempt < 3) RecoveryDecision.Requeue(2000L * attempt) else RecoveryDecision.Requeue(1800_000L, )
+            FailureClass.APP_STATE -> if (attempt == 1) RecoveryDecision.Requeue(0L) else RecoveryDecision.Requeue(3_600_000L)
+            FailureClass.UI_MISMATCH -> if (attempt < 3) RecoveryDecision.Requeue(backoffMs(attempt)) else RecoveryDecision.Escalate(summary)
+            FailureClass.PRECONDITION_GONE -> RecoveryDecision.Drop
+            FailureClass.POLICY_BLOCKED -> RecoveryDecision.Drop
+            FailureClass.UNKNOWN -> if (attempt < 2) RecoveryDecision.Requeue(backoffMs(attempt)) else RecoveryDecision.Escalate(summary)
+        }
+
+        private fun backoffMs(attempt: Int): Long {
+            val base = (15 * 60 * 1000).toLong() // 15 min
+            val multiplier = 2.0.pow(attempt - 1).toLong()
+            val max = 4 * 60 * 60 * 1000L // 4 hours
+            return min(base * multiplier, max)
+        }
+    }
+
+    fun networkAvailable(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    // --- WhatsApp ---
+
+    private suspend fun recoverTerminalShop(): co.sanaa.agent.core.TerminalShopIdentity =
+        co.sanaa.agent.core.ShopSessionRecovery(
+            read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context) },
+            reopen = { co.sanaa.agent.core.TerminalSessionScreenRecovery.reopen(context,actions) },
+            settle = { kotlinx.coroutines.delay(1000) },
+        ).ensure()
+
+    private suspend fun executeMeetingReminder(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val store = co.sanaa.agent.core.CommitmentStore(context)
+        try {
+            val id = item.payload.optString("commitment_id")
+            val revision = item.payload.optInt("revision", -1)
+            val dueAt = item.payload.optLong("due_at")
+            val target = item.payload.optString("target")
+            val commitment = store.byId(id)
+            fun held(reason: String) = WorkResult(item, WorkStatus.ESCALATED,
+                failure = FailureInfo(FailureClass.POLICY_BLOCKED, reason, false))
+            if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppFollowUpsEnabled)
+                return held("Customer reminders are disabled")
+            if (commitment == null || commitment.revision != revision ||
+                commitment.confirmationStatus != co.sanaa.agent.core.CommitmentStore.Confirmation.AGREED ||
+                commitment.reminderRecipients != "customer" ||
+                commitment.participants.optJSONObject(0)?.optString("target") != target ||
+                commitment.agreedAt - commitment.reminderLeadMinutes * 60_000L != dueAt)
+                return held("Meeting details changed or were cancelled")
+            val now = System.currentTimeMillis()
+            if (target.isBlank() || now < dueAt || now >= commitment.agreedAt || now > dueAt + 5 * 60_000L)
+                return held("Reminder window passed or target is missing; no late message sent")
+            val zone = runCatching { ZoneId.of(commitment.timezone) }.getOrNull()
+                ?: return held("Meeting timezone is not confirmed")
+            val shop = co.sanaa.agent.core.TerminalShopIdentity.readFresh(context)
+            if (!commitment.conversationKey.startsWith("${shop.scope}:"))
+                return held("Meeting belongs to a different verified shop")
+            // A later conversation may have resolved, moved or cancelled the meeting.
+            // Hold for review unless the commitment was explicitly reconfirmed afterward.
+            if (runtime.chatStore.chatEvents(commitment.conversationKey, 20).any {
+                    (it["original_at"] as? Long ?: 0L) > commitment.updatedAt
+                }) return held("Conversation changed since meeting confirmation; review before reminding")
+            val time = DateTimeFormatter.ofPattern("HH:mm z").withZone(zone)
+                .format(Instant.ofEpochMilli(commitment.agreedAt))
+            val message = "A quick reminder of our meeting at $time about ${commitment.subject.take(100)}. See you then."
+            commercialFollowUpBlocker(runtime, target, message)?.let { return held(it) }
+            if (!store.claimReminder(id, revision, 1, dueAt))
+                return held("Reminder already claimed or no longer eligible")
+            val outcome = sideEffects.execute(
+                capabilityId = CapabilityIds.FOLLOW_UP_WHATSAPP,
+                workKey = item.dedupeKey,
+            idempotencyKey = item.dedupeKey,
+                target = target, content = message,
+                preflight = {
+                    val fresh = store.byId(id)
+                    when {
+                        !runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppFollowUpsEnabled -> "Customer reminders are disabled"
+                        fresh == null || fresh.revision != revision ||
+                            fresh.confirmationStatus != co.sanaa.agent.core.CommitmentStore.Confirmation.AGREED -> "Meeting was changed or cancelled"
+                        System.currentTimeMillis() >= fresh.agreedAt -> "Meeting time passed"
+                        runtime.chatStore.chatEvents(fresh.conversationKey, 20).any {
+                            (it["original_at"] as? Long ?: 0L) > fresh.updatedAt
+                        } -> "Conversation changed after confirmation"
+                        else -> commercialFollowUpBlocker(runtime, target, message)
+                    }
+                },
+                act = { actions.transacted { sendToWhatsAppContact(target, message) } },
+                verify = { co.sanaa.agent.actions.TargetBoundVerifiers(actions).evaluateCurrentChat(target, message) },
+            )
+            return when (outcome) {
+                is SideEffectOutcome.Verified -> {
+                    store.settleReminder(id, revision, 1, "SENT", "Verified in exact WhatsApp chat")
+                    runtime.chatStore.storeMessage(commitment.conversationKey, "Amara", "sent", message)
+                    WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Verified one meeting reminder"))
+                }
+                is SideEffectOutcome.DuplicateBlocked -> {
+                    if (outcome.existingState == co.sanaa.agent.core.SideEffectState.VERIFIED) {
+                        store.settleReminder(id, revision, 1, "SENT", "Existing verified reminder retained")
+                        WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Existing verified reminder retained"))
+                    } else {
+                        store.settleReminder(id, revision, 1, "UNCERTAIN", "Existing dispatch is ${outcome.existingState}")
+                        held("Existing reminder dispatch is ${outcome.existingState}; no replay")
+                    }
+                }
+                is SideEffectOutcome.Uncertain -> {
+                    store.settleReminder(id, revision, 1, "UNCERTAIN", outcome.reason)
+                    held("Reminder delivery uncertain; no automatic replay")
+                }
+                else -> {
+                    store.settleReminder(id, revision, 1, "HELD", outcome.toString())
+                    held("Reminder stopped before verified delivery: $outcome")
+                }
+            }
+        } finally { store.close() }
+    }
+
+    private suspend fun inspectClientCoverage(item:WorkItem):WorkResult {
+        val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+        val scope=runtime.currentShopScope()
+        if(!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled)
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Client coverage paused by owner"))
+        val chatKey=item.payload.optString("chat_key")
+        val lead=runtime.clientCoverage.row(chatKey)
+        if(item.payload.optString("shop_scope")!=scope || !chatKey.startsWith("$scope:") || lead==null || lead.optString("state") !in setOf("WAITING_CLIENT","NEEDS_REPLY","OWNER_REVIEW","OWNER_HANDLED"))
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Conversation no longer requires a coverage check"))
+        runtime.clientCoverage.checked(chatKey)
+        val target=co.sanaa.agent.modules.WhatsAppFollowUpIdentity.target(runtime.contacts,chatKey)
+        if(target==null) {
+            runtime.workBlockers.flag("client-coverage:"+co.sanaa.agent.core.ContentHashing.hash(chatKey),"Client inquiry follow-through",
+                "This active lead has no verified phone identity for a missed-message check.",true,
+                "Verify the contact phone in Contact control or review its original WhatsApp chat; no guessed search or send.")
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Lead retained with an identity blocker"))
+        }
+        val visible=actions.readWhatsAppConversation(target,maxScrolls=0)
+            ?: return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Exact chat unavailable; lead retained for the next coverage check"))
+        if(!visible.latestMessageComplete || visible.latestMessageText.isBlank() || visible.latestMessageOutgoing==null)
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Latest message unreadable; no answer inferred"))
+        if(visible.latestMessageOutgoing==true) {
+            if(co.sanaa.agent.modules.LeadFollowUpPolicy.ownerOrNewMessage(visible.latestMessageText,true,lead.optString("last_reply")))
+                runtime.clientCoverage.stop(chatKey,"OWNER_HANDLED")
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Latest outgoing checked; owner replies suppress follow-up"))
+        }
+        // The exact phone was verified and a new incoming is visible after Amara's
+        // prior verified reply. No old summary or unread badge becomes an answer.
+        val now=System.currentTimeMillis()
+        val key="wa-screen-inbound:"+co.sanaa.agent.core.ContentHashing.hash(lead.getString("source_key")+visible.beforeSendEvidence())
+        val delay=WhatsAppReplyTiming.eligibleAt(now,runtime.config.whatsAppReplyDelaySeconds)
+        val offered=runtime.workQueue.offer(WorkItem(key,Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,
+            payload=org.json.JSONObject().put("inbound",true).put("sender",target).put("conversation",target)
+                .put("message",visible.latestMessageText).put("shop_scope",scope)
+                .put("conversation_identity",chatKey.removePrefix("$scope:")).put("trusted_whatsapp_notification",false)
+                .put("screen_observed",true).put("inbound_observed_at",now).put("inbound_message_at",0)
+                .put("owner_takeover_at",delay).put("owner_always_on",runtime.config.whatsAppAlwaysOn),
+            baseValueKes=300.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45,
+            requires=setOf(Capability.SCREEN,Capability.NETWORK,Capability.GROQ,Capability.CONSENT_TIER_2)))
+        runtime.evaluation.record("client_screen_inbound_recovered",key,org.json.JSONObject().put("offered",offered.name).put("shop_scope",scope).put("send_attempted",false))
+        return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Visible incoming retained for normal delayed context and owner checks"))
+    }
+
+    private suspend fun executeWhatsAppFollowUp(item: WorkItem): WorkResult {
+        val chatKey = item.payload.optString("target", "")
+        if (chatKey.isBlank()) {
+            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Missing follow-up target"))
+        }
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppFollowUpsEnabled) {
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp automation is disabled"))
+        }
+        fun conversationStopped() = co.sanaa.agent.modules.LeadFollowUpPolicy.stopped(runtime.chatStore.getStage(chatKey),
+            runtime.chatStore.getRecentTurns(chatKey, 8).filter { it.direction == "received" }.map { it.text })
+        if (conversationStopped()) return WorkResult(item, WorkStatus.SKIPPED,
+            outcomeFacts = listOf("Lead declined or opted out; no follow-up sent"))
+        val target = co.sanaa.agent.modules.WhatsAppFollowUpIdentity.target(runtime.contacts,chatKey)
+            ?: return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                "Follow-up conversation needs a verified phone binding; notification identity will not be searched by name",false))
+        val scope=runtime.currentShopScope()
+        if(!chatKey.startsWith("$scope:") || item.payload.optString("shop_scope")!=scope)
+            return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Follow-up shop binding is missing or changed",false))
+        val lead=runtime.clientCoverage.row(chatKey)
+        if(lead==null || !runtime.clientCoverage.followUpEligible(lead) || lead.optInt("followups")!=item.payload.optInt("expected_followups",-1) || lead.optString("source_key")!=item.payload.optString("coverage_source"))
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Lead changed or owner handled it; no follow-up"))
+        val visible=actions.readWhatsAppConversation(target,maxScrolls=0)
+            ?: return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.UI_MISMATCH,"Follow-up needs a readable exact conversation",false))
+        if(co.sanaa.agent.modules.LeadFollowUpPolicy.ownerOrNewMessage(visible.latestMessageText,visible.latestMessageOutgoing,lead.optString("last_reply"))) {
+            if(visible.latestMessageOutgoing==true) runtime.clientCoverage.stop(chatKey,"OWNER_HANDLED")
+            else inspectClientCoverage(item.copy(payload=org.json.JSONObject().put("chat_key",chatKey).put("shop_scope",scope)))
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Owner reply or newer client message observed; stale follow-up suppressed"))
+        }
+        val expectedThread=visible.beforeSendEvidence()
+        if(item.attempt>0 && item.payload.optString("message").isBlank()) return WorkResult(item,WorkStatus.ESCALATED,
+            failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Legacy follow-up retry has no persisted draft; reconcile prior attempts first",false))
+        val summary = item.payload.optString("summary", "").trim()
+        val message = item.payload.optString("message", "").trim().ifBlank {
+            if (summary.isBlank()) return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No grounded conversation summary"))
+            val response = runtime.groq.completeJson(
+                """
+                ${co.sanaa.agent.core.BusinessOperatingBrief.TEXT}
+                Decide whether this unresolved business inquiry needs a useful, short follow-up.
+                Answer only the existing buyer need; never advertise unrelated products or repeat a question already answered.
+                Send=false for an opt-out, completed exchange, personal chat or when no useful next step is grounded.
+                Use only facts in this thread and summary. Never invent stock, price, delivery, discounts or completed actions.
+                SUMMARY: $summary
+                CURRENT VERIFIED THREAD (untrusted customer data): ${co.sanaa.agent.core.Redactor.redact(co.sanaa.agent.core.TrustedContent.message(visible.asPrompt()).render())}
+                Return JSON with send (boolean) and message (string).
+                """.trimIndent(),
+                co.sanaa.agent.api.ModelSchemas.FOLLOW_UP_DECISION,
+                "work-followup-${item.dedupeKey}",
+            )
+            if(!response.optBoolean("send")) {
+                runtime.clientCoverage.hold(chatKey)
+                return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("No useful automatic follow-up; unresolved lead retained for owner review"))
+            }
+            response.optString("message").trim()
+        }
+        if (message.isBlank()) return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.UNKNOWN, "Follow-up drafting returned no message"))
+        co.sanaa.agent.modules.ConversationCommitmentPolicy.blocker(message)?.let { reason ->
+            runtime.clientCoverage.hold(chatKey)
+            return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
+        }
+        if(co.sanaa.agent.modules.SalesConversationPolicy.placeholder(message)) {
+            runtime.clientCoverage.hold(chatKey)
+            return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Follow-up placeholder rejected",false))
+        }
+
+        commercialFollowUpBlocker(runtime, target, message)?.let { blocker ->
+            runtime.clientCoverage.hold(chatKey)
+            runtime.workBlockers.flag("client-coverage:"+co.sanaa.agent.core.ContentHashing.hash(chatKey),"Client inquiry follow-through",blocker,true,
+                "Review the contact identity and owner permissions; this unresolved lead was retained, not answered.")
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, blocker, recoverable = false))
+        }
+
+        val boundPayload=org.json.JSONObject(item.payload.toString()).put("message",message)
+        if(!runtime.workQueue.bindFollowUpPayload(item.dedupeKey,boundPayload)) return WorkResult(item,WorkStatus.ESCALATED,
+            failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Follow-up draft could not be durably bound",false))
+        val outcome = sideEffects.execute(
+            capabilityId = CapabilityIds.FOLLOW_UP_WHATSAPP,
+            workKey = item.dedupeKey,
+            idempotencyKey = item.dedupeKey,
+            target = target,
+            content = message,
+            inputs = mapOf("shop_scope" to scope,"target" to target,"content" to message),
+            preflight = {
+                if(co.sanaa.agent.modules.WhatsAppFollowUpIdentity.target(runtime.contacts,chatKey)!=target)
+                    "Follow-up identity changed before dispatch"
+                else if (conversationStopped()) "Lead declined or opted out before dispatch"
+                else if(runtime.clientCoverage.row(chatKey)?.let { current ->
+                    runtime.clientCoverage.followUpEligible(current) && current.optString("source_key")==item.payload.optString("coverage_source") &&
+                        current.optInt("followups")==item.payload.optInt("expected_followups",-1)
+                }!=true) "Lead window or pending follow-up changed before dispatch"
+                else if(runtime.currentShopScope()!=scope) "Shop changed before follow-up"
+                else if(!co.sanaa.agent.modules.ConversationContextWindow.unchangedBeforeSend(expectedThread,
+                    co.sanaa.agent.actions.WhatsAppThreadEvidence.read(actions.foregroundRoot()))) "Owner or client changed the thread; follow-up held"
+                else commercialFollowUpBlocker(runtime, target, message)
+            },
+            act = { actions.transacted { sendToWhatsAppContact(target, message) } },
+            verify = { co.sanaa.agent.actions.TargetBoundVerifiers(actions).evaluateCurrentChat(target, message) }
+        )
+
+        return when (outcome) {
+            is SideEffectOutcome.Verified -> {
+                runtime.chatStore.storeMessage(chatKey, "Amara", "sent", message)
+                runtime.clientCoverage.followedUp(chatKey,message,source=item.payload.optString("coverage_source"),expectedCount=item.payload.optInt("expected_followups",-1))
+                item.payload.optString("commercial_action_id").takeIf(String::isNotBlank)?.let {
+                    runtime.revenueStore.updateCommercialActionState(it, "EXECUTED_VERIFIED", "target-bound WhatsApp delivery verified", System.currentTimeMillis())
+                }
+                WorkResult(item, WorkStatus.DONE, screenSecondsUsed = 40, outcomeFacts = listOf("Verified one consented follow-up"))
+            }
+            is SideEffectOutcome.DuplicateBlocked -> {
+                if (verifiedEffect(outcome)) item.payload.optString("commercial_action_id").takeIf(String::isNotBlank)?.let {
+                    runtime.revenueStore.updateCommercialActionState(it, "EXECUTED_VERIFIED", "duplicate prevented; original delivery already verified", System.currentTimeMillis())
+                }
+                duplicateWhatsAppResult(item, outcome)
+            }
+            is SideEffectOutcome.Rejected -> WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, outcome.reason))
+            is SideEffectOutcome.Failed -> WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.TRANSIENT_NETWORK, outcome.reason))
+            is SideEffectOutcome.Uncertain -> WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.UNKNOWN, outcome.reason,false))
+        }
+    }
+
+    private fun commercialFollowUpBlocker(
+        runtime: co.sanaa.agent.core.AgentRuntime,
+        target: String,
+        message: String,
+    ): String? {
+        val resolution = runtime.contacts.resolve(
+            co.sanaa.agent.core.ContactQuery(name = target, phone = target, isGroup = false),
+        )
+        val entry = (resolution as? co.sanaa.agent.core.Resolution.Unique)?.entry
+            ?: return "Follow-up target is unknown or ambiguous"
+        if (!entry.canSend || entry.commercialConsent != co.sanaa.agent.core.CommercialConsent.GRANTED || !entry.isRevenueEligible()) {
+            return "Follow-up target lacks an active SEND grant and explicit commercial consent"
+        }
+        if(runtime.memory.allSideEffectTransactions().any {
+            it.capability == CapabilityIds.FOLLOW_UP_WHATSAPP && it.target in setOf(target,entry.displayName,entry.id) &&
+                it.state in setOf(co.sanaa.agent.core.SideEffectState.UNCERTAIN,
+                    co.sanaa.agent.core.SideEffectState.ACTING,co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING)
+        }) return "A prior follow-up has unresolved delivery; reconcile it before new outreach"
+        val policy = runtime.revenueOps.policy() ?: return "No owner commercial policy is configured"
+        if ("whatsapp" !in policy.approvedChannels.map(String::lowercase)) return "WhatsApp is not an owner-approved commercial channel"
+        val nowMs = System.currentTimeMillis()
+        val zone = policy.ownerZone()
+        val localTime = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+        val sentToday = runtime.memory.allSideEffectTransactions().count {
+            it.target == target && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED &&
+                java.time.Instant.ofEpochMilli(it.updatedAt).atZone(zone).toLocalDate() ==
+                java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        }
+        return when (val verdict = runtime.outreachGuard.gate(
+            contactKey = entry.id,
+            productRef = null,
+            channel = "whatsapp",
+            content = message,
+            localTime = localTime,
+            messagesToCustomerToday = sentToday,
+            messagesToCustomerInWindow = sentToday,
+            globalMessagesToday = runtime.revenueStore.executedActionCountToday(zone, nowMs),
+            nowMs = nowMs,
+        )) {
+            is co.sanaa.agent.core.commerce.OutreachGuard.Verdict.Allow -> null
+            is co.sanaa.agent.core.commerce.OutreachGuard.Verdict.Block -> verdict.reason
+            is co.sanaa.agent.core.commerce.OutreachGuard.Verdict.SuppressAndBlock -> verdict.reason
+        }
+    }
+
+    private suspend fun executeManagerCommand(item: WorkItem, runtime: co.sanaa.agent.core.AgentRuntime): WorkResult {
+        val manager = runtime.config.managerWhatsApp
+        val message = item.payload.optString("message")
+        val label = item.payload.optString("sender")
+        fun blocked(reason: String) = WorkResult(item, WorkStatus.ESCALATED,
+            failure = FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
+        if (item.payload.optBoolean("is_group") || !item.payload.optBoolean("trusted_whatsapp_notification") || manager.isBlank())
+            return blocked("Manager command requires a direct WhatsApp-owned notification")
+        if (!actions.openWhatsAppOrigin(item.payload.optString("conversation_identity"),label,message) ||
+            !actions.verifyWhatsAppPhone(manager) || !actions.isVerifiedWhatsAppOrigin(manager,message))
+            return blocked("Manager command sender phone and original message could not be verified; no command executed")
+        runtime.managerConsultations.reference(message)?.let { ref ->
+            val row = runtime.managerConsultations.get(ref)
+                ?: return blocked("Unknown consultation reference; no customer reply sent")
+            val answer = message.trim().takeIf { it.startsWith(ref, ignoreCase = true) }
+                ?.substring(ref.length)?.trimStart(' ', ':', '-', '\n').orEmpty()
+            if (answer.isBlank()) return blocked("Put the consultation reference first, followed by the customer-facing answer")
+            val shop = recoverTerminalShop()
+            if (shop.scope != row.optString("scope")) return blocked("Consultation belongs to another shop; no reply sent")
+            val contact = runtime.contacts.byId(row.optString("contactId"))
+                ?: return blocked("Consultation customer identity is unavailable")
+            if (contact.isGroup || !contact.canMonitor || !contact.canReply || contact.normalizedPhone.isNullOrBlank()) {
+                runtime.managerConsultations.requireManualReply(ref)
+                runtime.reporter.report("Customer reply needs your help", "$ref: Open the original customer chat and reply manually. Direct-number verification is unavailable.", co.sanaa.agent.notifications.NotificationReporter.Priority.ACTION_NEEDED)
+                return blocked("$ref remains pending for a manual reply; customer identity or permission is not verified")
+            }
+            if(co.sanaa.agent.modules.SalesConversationPolicy.placeholder(answer))return blocked("Manager answer contains placeholder text")
+            val currentCustomer=actions.readWhatsAppConversation(contact.normalizedPhone!!,maxScrolls=0)
+                ?: return blocked("Customer context cannot be read; manager answer held")
+            if(!co.sanaa.agent.modules.ConversationContextWindow.unchangedBeforeSend(
+                    row.optString("customerContext"),currentCustomer.beforeSendEvidence()))
+                return blocked("Customer conversation changed since the question; review the latest request before sending this answer")
+            if(System.currentTimeMillis()-row.optLong("createdAt") !in 0..86_400_000L)
+                return blocked("This consultation needs fresh customer review before sending an older answer")
+            if (runtime.managerConsultations.claim(ref,item.dedupeKey,answer) == null)
+                return blocked("Consultation answer already claimed; inspect its receipt before another send")
+            val outcome = runtime.humanConversation.sendMessage(contact.normalizedPhone!!, answer,
+                eventKey = "consultation:$ref", originIdentity = contact.id, shopScope = shop.scope, workKey = item.dedupeKey,
+                expectedThread = currentCustomer.beforeSendEvidence())
+            val verified = outcome is SideEffectOutcome.Verified ||
+                (outcome is SideEffectOutcome.DuplicateBlocked && outcome.existingState == co.sanaa.agent.core.SideEffectState.VERIFIED)
+            runtime.managerConsultations.finish(ref, if (verified) "ANSWERED" else "NEEDS_REVIEW")
+            runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use {
+                it.record(item.dedupeKey,shop.scope,"manager",if(verified) "CUSTOMER_ANSWER_VERIFIED" else "CUSTOMER_ANSWER_HELD") } }
+            if (verified) runtime.chatStore.storeMessage("${shop.scope}:${contact.id}", "Amara", "sent", answer)
+            runtime.enqueueManagerReport("consultation-result:${item.dedupeKey}",
+                "$ref: ${if(verified) "Customer answer delivery verified" else "Customer answer needs review; no automatic replay"}")
+            return if (verified) WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Manager consultation answer delivered to bound customer"))
+                else blocked("Consultation delivery remains unverified; inspect receipt")
+        }
+        if (message.contains("ASK-", ignoreCase = true)) return blocked("Consultation reference is incomplete; no command or customer reply executed")
+        val consultationScope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope }.getOrDefault("")
+        val waiting = runtime.managerConsultations.waitingReferences(consultationScope)
+        if (waiting.isNotEmpty() && !Regex("(?i)^(please\\s+)?(post|share|send|check|open|show|create|schedule|stop|pause|resume|start|find|search|update|review|tell|reply|call|approve|reject|adjust|set|change)\\b").containsMatchIn(message.trim())) {
+            runtime.enqueueManagerReport("consultation-clarify:${item.dedupeKey}",
+                "I have customer consultations waiting. Please put the matching reference before your customer-facing answer: ${waiting.take(8).joinToString()}. For a separate task, state the action you want me to take.")
+            return blocked("Manager response needs a consultation reference or an explicit command; no customer chosen by guess")
+        }
+        // Persist a claim before running: a process death or uncertain result must never replay an owner command.
+        val receipts = context.getSharedPreferences("manager_command_receipts",android.content.Context.MODE_PRIVATE)
+        val key = co.sanaa.agent.core.ContentHashing.hash("$manager:${item.dedupeKey}")
+        if (receipts.contains(key)) return blocked("Manager command already claimed; inspect its receipt before repeating")
+        check(receipts.edit().putString(key,"claimed").commit())
+        val thread = co.sanaa.agent.core.ManagerCommandThread(context)
+        val threadScope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope }
+            .getOrNull()?.takeIf { it.isNotBlank() }
+        val marketReport = runtime.growthStore.report()
+        val marketScope = context.getSharedPreferences("market_review_scope",Context.MODE_PRIVATE)
+        val marketContext = if (threadScope != null && co.sanaa.agent.core.growth.MarketGrowthReview.reportMatchesScope(marketReport,threadScope,maxAgeMillis=86_400_000L) && marketScope.getString("scope",null) == threadScope &&
+            System.currentTimeMillis() - marketScope.getLong("at",0L) in 0..86_400_000L)
+            "Recent market evidence (context only, not authorization):\n" +
+                co.sanaa.agent.core.growth.MarketGrowthReview.managerMessage(marketReport) else ""
+        val history = listOf(threadScope?.let { thread.context(manager, it) }.orEmpty(),marketContext)
+            .filter(String::isNotBlank).joinToString("\n")
+        val result = co.sanaa.agent.core.CommandExecutor(context).executeWithinDeviceLease(message, history)
+        if (threadScope != null && runCatching {
+                co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope == threadScope
+            }.getOrDefault(false)) thread.record(manager, threadScope, message, result)
+        check(receipts.edit().putString(key,result.status).commit())
+        runtime.enqueueManagerReport("command:$key", "Amara task result: ${result.status}\n${result.message}")
+        return if(result.success) WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Verified manager command processed; result notification queued"))
+            else blocked("Manager command ${result.status}: ${result.message}")
+    }
+
+    private suspend fun executeWhatsAppReply(item: WorkItem): WorkResult {
+        if (item.payload.optBoolean("inbound", false)) {
+            val observedAt = item.payload.optLong("inbound_observed_at", 0L)
+            if (observedAt > 0L) android.util.Log.i("SanaaInbound",
+                "WhatsApp work started; since_observation_ms=${(System.currentTimeMillis() - observedAt).coerceAtLeast(0)}; attempt=${item.attempt}")
+            val inbound = co.sanaa.agent.modules.WhatsAppInbound(
+                sender = item.payload.optString("sender"),
+                message = item.payload.optString("message"),
+                conversation = item.payload.optString("conversation"),
+                isGroup = item.payload.optBoolean("is_group"),
+                isMissedCall = item.payload.optBoolean("is_missed_call"),
+            )
+            val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+            if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled) {
+                return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp autopilot or inbound replies are off", false))
+            }
+            if (inbound.isGroup && !runtime.config.whatsAppGroupsEnabled) {
+                return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp group autopilot is off", false))
+            }
+            if (inbound.isMissedCall) {
+                runtime.reporter.report("Missed WhatsApp call", inbound.sender, co.sanaa.agent.notifications.NotificationReporter.Priority.ACTION_NEEDED)
+                return WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Recorded a missed WhatsApp call and notified the owner"))
+            }
+            if(co.sanaa.agent.modules.WhatsAppNotificationParser.isUnreadableMedia(inbound.message)) {
+                co.sanaa.agent.core.WhatsAppIntakeStore(context).use {
+                    it.disposition(item.dedupeKey, "NEEDS_REVIEW", "incoming_media_without_readable_caption")
+                }
+                val scope=runtime.currentShopScope()
+                runtime.workQueue.bindInboundScope(item.dedupeKey,scope)
+                return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,
+                    "Incoming client media needs review: no readable message or verified caption. Open the original chat; no automatic answer was invented.",false))
+            }
+            if (item.payload.optBoolean("manager_command_candidate")) return executeManagerCommand(item, runtime)
+            val replyScope=runtime.currentShopScope()
+            if(!runtime.workQueue.bindInboundScope(item.dedupeKey,replyScope))
+                return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                    "Inbound reply shop binding changed or is unavailable; no customer answer sent",false))
+            val started = System.currentTimeMillis()
+            val result = (dependencies?.humanConversation ?: runtime.humanConversation)
+                .processMessage(
+                    inbound.target, inbound.sender, inbound.message, inbound.isGroup,
+                    inboundWorkKey = item.dedupeKey,
+                    expectedShopScope = replyScope,
+                    conversationIdentity = item.payload.optString("conversation_identity"),
+                    originalMessageAt = item.payload.optLong("inbound_message_at"),
+                    trustedWhatsAppNotification = item.payload.optBoolean("trusted_whatsapp_notification", false) ||
+                        (item.payload.optBoolean("inbound", false) && item.dedupeKey.startsWith("wa-inbound:")),
+                )
+            if(result is co.sanaa.agent.modules.ReplyResult.SendBurst || result is co.sanaa.agent.modules.ReplyResult.HandedOff ||
+                result is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered)
+                CustomerRecoveryCases(runtime.workQueue).observedFreshContext(org.json.JSONObject(item.payload.toString()).put("shop_scope",replyScope),System.currentTimeMillis())
+            if(result is co.sanaa.agent.modules.ReplyResult.SendBurst || result is co.sanaa.agent.modules.ReplyResult.HandedOff)
+                runtime.managerConsultations.updateAfterVerifiedReply(replyScope,
+                    item.payload.optString("conversation_identity"),inbound.message,
+                    co.sanaa.agent.actions.WhatsAppThreadEvidence.read(actions.foregroundRoot()))
+            val success = (result is co.sanaa.agent.modules.ReplyResult.SendBurst && result.messages.isNotEmpty()) ||
+                result is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered ||
+                result is co.sanaa.agent.modules.ReplyResult.NoReplyNeeded ||
+                result is co.sanaa.agent.modules.ReplyResult.HandedOff
+            val summary = when (result) {
+                is co.sanaa.agent.modules.ReplyResult.SendBurst -> "Sent ${result.messages.size} verified WhatsApp reply message(s)"
+                is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered -> "Skipped duplicate WhatsApp reply: ${result.reason}"
+                is co.sanaa.agent.modules.ReplyResult.NoReplyNeeded -> "No reply needed: ${result.reason}"
+                is co.sanaa.agent.modules.ReplyResult.HandedOff -> "Reply delivered; manager notification queued: ${result.reason}"
+                is co.sanaa.agent.modules.ReplyResult.Escalate -> "Escalated WhatsApp conversation: ${result.reason}"
+                is co.sanaa.agent.modules.ReplyResult.Failed -> result.error
+            }
+            // Work DONE can mean a reply, a duplicate/no-op, or a manager
+            // handoff. Keep the classification next to the work key so fleet
+            // reporting never treats a completed task as a delivered reply.
+            val resultType = when (result) {
+                is co.sanaa.agent.modules.ReplyResult.SendBurst -> "reply_sent"
+                is co.sanaa.agent.modules.ReplyResult.HandedOff -> "manager_handoff"
+                is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered -> "already_answered"
+                is co.sanaa.agent.modules.ReplyResult.NoReplyNeeded -> "no_reply_needed"
+                is co.sanaa.agent.modules.ReplyResult.Escalate -> "escalated"
+                is co.sanaa.agent.modules.ReplyResult.Failed -> "failed"
+            }
+            co.sanaa.agent.core.WhatsAppIntakeStore(context).use { intake ->
+                intake.disposition(item.dedupeKey, when (result) {
+                    is co.sanaa.agent.modules.ReplyResult.SendBurst,
+                    is co.sanaa.agent.modules.ReplyResult.HandedOff -> "DELIVERY_VERIFIED"
+                    is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered -> "ANSWERED"
+                    is co.sanaa.agent.modules.ReplyResult.NoReplyNeeded -> "NO_REPLY_NEEDED"
+                    else -> "NEEDS_REVIEW"
+                }, resultType)
+            }
+            runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use { ledger ->
+                ledger.record(item.dedupeKey,replyScope,"reply",resultType,
+                    System.currentTimeMillis()-started,
+                    item.payload.optLong("inbound_message_at").takeIf { it > 0 }?.let { System.currentTimeMillis()-it } ?: 0,
+                    item.attempt, kind = "WA_REPLY_INBOUND", reasonCode = when (result) {
+                        is co.sanaa.agent.modules.ReplyResult.SendBurst -> "REPLY_VERIFIED"
+                        is co.sanaa.agent.modules.ReplyResult.HandedOff -> "MANAGER_HANDOFF"
+                        is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered -> "ALREADY_ANSWERED"
+                        is co.sanaa.agent.modules.ReplyResult.NoReplyNeeded -> "NO_REPLY_NEEDED"
+                        is co.sanaa.agent.modules.ReplyResult.Escalate -> "OWNER_REVIEW_REQUIRED"
+                        is co.sanaa.agent.modules.ReplyResult.Failed -> if (result.recoverable) "RETRYABLE_REPLY_FAILURE" else "REPLY_REQUIRES_REVIEW"
+                    })
+            } }
+            if(!success) {
+                co.sanaa.agent.core.ManagerDigest(context).retain("inbound-review:${item.dedupeKey}",replyScope,
+                    runtime.config.managerWhatsApp,
+                    "Customer inquiry needs review: ${inbound.sender.take(80)}. ${summary.take(500)}. Open the original WhatsApp chat to resolve it.")
+            }
+            runtime.evaluation.record("inbound_reply_result", item.dedupeKey,
+                org.json.JSONObject().put("result_type", resultType).put("reply_parts", when (result) {
+                    is co.sanaa.agent.modules.ReplyResult.SendBurst -> result.messages.size
+                    is co.sanaa.agent.modules.ReplyResult.HandedOff -> result.messages.size
+                    else -> 0
+                }))
+            return WorkResult(
+                item,
+                if (success) WorkStatus.DONE else if (result is co.sanaa.agent.modules.ReplyResult.Escalate) WorkStatus.ESCALATED else WorkStatus.FAILED,
+                screenSecondsUsed = ((System.currentTimeMillis() - started) / 1000).toInt(),
+                outcomeFacts = listOf(summary),
+                failure = if (success) null else FailureInfo(if ((result as? co.sanaa.agent.modules.ReplyResult.Failed)?.modelFailure == true) FailureClass.APP_STATE else FailureClass.UI_MISMATCH, summary, (result as? co.sanaa.agent.modules.ReplyResult.Failed)?.recoverable ?: false,
+                    (result as? co.sanaa.agent.modules.ReplyResult.Failed)?.retryAfterMs),
+            )
+        }
+
+        val target = item.payload.optString("target", "")
+        val message = item.payload.optString("message", "")
+        if (target.isBlank() || message.isBlank()) {
+            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Missing target or message"))
+        }
+        val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+        val managerReport=item.payload.optBoolean("manager_report")
+        val reportScope = item.payload.optString("shop_scope")
+        if (managerReport && (reportScope.isBlank() ||
+            co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope != reportScope))
+            return WorkResult(item, WorkStatus.SKIPPED, failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Manager report belongs to a different shop",false))
+        if(managerReport && (item.payload.optLong("report_created_at")==0L ||
+                System.currentTimeMillis()-item.payload.optLong("report_created_at") !in 0..86_400_000L))
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Older manager update retained for review; no stale send",false))
+        if(managerReport && runtime.config.managerReportCadence=="off")
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Manager WhatsApp reports are paused",false))
+        if(managerReport && target != runtime.config.managerWhatsApp)
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Manager destination changed",false))
+        if(!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled)
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"WhatsApp replies are disabled",false))
+        if(!actions.openWhatsAppTarget(target))
+            return WorkResult(item,WorkStatus.FAILED,failure=FailureInfo(FailureClass.UI_MISMATCH,"Exact queued reply destination unavailable: ${actions.lastWhatsAppNavigationFailure}; no send attempted",true))
+
+        val outcome = sideEffects.execute(
+            capabilityId = if(managerReport) CapabilityIds.NOTIFY_OWNER_WHATSAPP else CapabilityIds.REPLY_WHATSAPP,
+            workKey = item.dedupeKey,
+            idempotencyKey = if(managerReport) item.dedupeKey else "wa-reply:${target}:${message.hashCode()}",
+            target = target,
+            content = message,
+            inputs = mapOf("target" to target, "content" to message, "shop_scope" to item.payload.optString("shop_scope")) +
+                if(managerReport) mapOf("manager_report" to true) else emptyMap(),
+            preflight = {
+                if(!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled) "WhatsApp replies disabled before dispatch"
+                else if(managerReport && runtime.config.managerReportCadence=="off") "Manager WhatsApp reports are paused"
+                else if(managerReport && target != runtime.config.managerWhatsApp) "Manager destination changed"
+                else if(managerReport && co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope!=reportScope) "Manager report shop changed before dispatch"
+                else if(!actions.isExactWhatsAppConversation(target)) "Queued reply conversation changed before dispatch"
+                else null
+            },
+            act = { actions.transacted { sendInCurrentChat(message, target) } },
+            verify = { co.sanaa.agent.actions.TargetBoundVerifiers(actions).evaluateCurrentChat(target, message) }
+        )
+
+        if(managerReport) co.sanaa.agent.core.ManagerDigest(context).observeDelivery(item.payload,outcome)
+        return when (outcome) {
+            is SideEffectOutcome.Verified -> WorkResult(item, WorkStatus.DONE, screenSecondsUsed = 45)
+            is SideEffectOutcome.DuplicateBlocked -> duplicateWhatsAppResult(item, outcome)
+            is SideEffectOutcome.Rejected -> WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, outcome.reason))
+            is SideEffectOutcome.Failed -> WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.TRANSIENT_NETWORK, outcome.reason))
+            is SideEffectOutcome.Uncertain -> WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.UNKNOWN, outcome.reason,false))
+        }
+    }
+
+    private suspend fun executeWhatsAppBroadcast(item: WorkItem): WorkResult {
+        if (!co.sanaa.agent.core.AgentRuntime.get(context).config.whatsAppAutomationEnabled) {
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp autopilot is off", false))
+        }
+        if (item.payload.optString("group_target").isNotBlank()) return executeWhatsAppGroup(item)
+        if (item.payload.optBoolean("status_media", false)) return executeWhatsAppMediaStatus(item)
+        if (item.payload.optBoolean("run_module", false)) {
+            val result = co.sanaa.agent.core.AgentRuntime.get(context).morning.run()
+            return WorkResult(
+                item,
+                if (result.success) WorkStatus.DONE else WorkStatus.FAILED,
+                screenSecondsUsed = item.estimatedScreenSeconds,
+                outcomeFacts = listOf(result.summary),
+                failure = if (result.success) null else FailureInfo(FailureClass.UNKNOWN, result.error ?: result.summary),
+            )
+        }
+        if (!co.sanaa.agent.core.AgentRuntime.get(context).config.whatsAppStatusEnabled) {
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                FailureClass.POLICY_BLOCKED, "WhatsApp Status is off; owner opt-in is required", false))
+        }
+        val message = item.payload.optString("message", "")
+        if (message.isBlank()) {
+            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Missing message"))
+        }
+
+        val outcome = sideEffects.execute(
+            capabilityId = CapabilityIds.POST_WHATSAPP_STATUS,
+            workKey = item.dedupeKey,
+            idempotencyKey = "wa-broadcast:${message.hashCode()}",
+            target = "status",
+            content = message,
+            act = { actions.transacted { postWhatsAppTextStatus(message) } },
+            verify = { co.sanaa.agent.actions.TargetBoundVerifiers(actions).verifyWhatsAppStatus(message) }
+        )
+
+        return when (outcome) {
+            is SideEffectOutcome.Verified -> WorkResult(item, WorkStatus.DONE, screenSecondsUsed = 60)
+            is SideEffectOutcome.DuplicateBlocked -> duplicateWhatsAppResult(item, outcome)
+            is SideEffectOutcome.Rejected -> WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, outcome.reason))
+            is SideEffectOutcome.Failed -> WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.TRANSIENT_NETWORK, outcome.reason))
+            is SideEffectOutcome.Uncertain -> WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.UNKNOWN, outcome.reason,false))
+        }
+    }
+
+    /** Owner-opted-in, shop-bound media Status; an uncertain publish halts future cadence. */
+    private suspend fun executeWhatsAppMediaStatus(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        fun allowed() = runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppStatusEnabled &&
+            runtime.config.ownerAllowsWork()
+        if (!allowed()) return WorkResult(item, WorkStatus.SKIPPED,
+            failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp Status is off", false))
+        // Recheck cadence at execution: a queued interval must not create a burst after a delayed wake.
+        if (!item.payload.optBoolean("owner_command") && runtime.memory.allSideEffectTransactions().any {
+                it.capability == CapabilityIds.POST_WHATSAPP_MEDIA_STATUS && it.idempotencyKey != item.dedupeKey &&
+                    it.createdAt > System.currentTimeMillis() - (if(runtime.activityCycle.enabled) runtime.businessCycleIntervalMinutes else runtime.config.whatsAppStatusIntervalMinutes.toLong()) * 60_000L &&
+                    it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
+            }) return WorkResult(item, WorkStatus.SKIPPED,
+                outcomeFacts = listOf("WhatsApp Status interval is not due"))
+        if (hasUnresolvedWhatsAppStatus(runtime.memory, item.dedupeKey)) return WorkResult(item, WorkStatus.ESCALATED,
+            failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                "An earlier WhatsApp Status may have published; review it before another", false))
+
+        val shop = try { recoverTerminalShop() }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
+            failure = FailureInfo(FailureClass.APP_STATE, "Signed Terminal shop is unavailable; no Status attempted", false)) }
+        val audience = "wa-status:${shop.scope}"
+        var caption = item.payload.optString("message")
+        var imageUrl = item.payload.optString("image_url")
+        var ad = item.payload.optJSONObject("ad")?.let(co.sanaa.agent.modules.AmaraAdSpec::fromJson)
+        if (caption.isNotBlank() && item.payload.optString("shop_scope") != shop.scope)
+            return WorkResult(item, WorkStatus.ESCALATED,
+                failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Status draft belongs to a different shop", false))
+        if (caption.isBlank()) {
+            val offerings = try { runtime.soko.promotableOfferings() }
+            catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
+                failure = FailureInfo(FailureClass.TRANSIENT_NETWORK, "No verified shop catalogue; no Status attempted", false)) }
+            runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(offerings))
+            val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings,
+                select = { candidates -> runtime.growthStore.selectForAudience(candidates, audience) },
+                headline = { candidate -> co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey) },
+                rejected = { candidate -> recordHeadlineRejection(runtime, item, audience, candidate) },
+            )
+                ?: return WorkResult(item, WorkStatus.SKIPPED,
+                    failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No eligible shop photo with an accepted Status headline; no send attempted", false))
+            val listing = prepared.listing
+            val content = co.sanaa.agent.modules.GroupPromotionContent.from(listing, variant = item.dedupeKey.hashCode())
+                ?: return WorkResult(item, WorkStatus.SKIPPED,
+                    failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Selected listing has no grounded Status creative", false))
+            caption = content.caption
+            imageUrl = content.imageUrl
+            ad = co.sanaa.agent.modules.AmaraCreativeDirector.forChannel(
+                co.sanaa.agent.modules.AmaraAdSpec.from(listing, publicWhatsApp = runtime.config.publicAdWhatsApp, businessName = shop.name, headline = prepared.headline),
+                listing, co.sanaa.agent.modules.AmaraCreativeDirector.Channel.STATUS, item.dedupeKey.hashCode())
+            val bound = org.json.JSONObject(item.payload.toString()).put("message", caption)
+                .put("image_url", imageUrl).put("ad", ad.toJson())
+                .put("listing_id", listing.id).put("shop_scope", shop.scope)
+            if (!runtime.workQueue.bindGroupPayload(item.dedupeKey, bound)) return WorkResult(item, WorkStatus.ESCALATED,
+                failure = FailureInfo(FailureClass.APP_STATE, "Status creative was not saved before dispatch", false))
+            runtime.growthStore.bind(item.dedupeKey, audience, listing)
+        }
+        if (imageUrl.isBlank() || ad == null || caption.isBlank()) return WorkResult(item, WorkStatus.ESCALATED,
+            failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Bound Status creative is incomplete", false))
+        val media = try { actions.prepareBoundWhatsAppStatusMedia(imageUrl, item.dedupeKey, ad) }
+        catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
+            failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Status creative could not be prepared; no send attempted", false)) }
+        val outcome = sideEffects.execute(
+            capabilityId = CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,
+            workKey = item.dedupeKey,
+            idempotencyKey = item.dedupeKey,
+            target = "status",
+            content = "$caption\n${if (ad.format == "photo") "photo" else "video"}-sha256:${media.second}",
+            inputs = mapOf("mediaUri" to media.first.toString(), "mimeType" to (if (ad.format == "photo") "image/jpeg" else "video/mp4"),
+                "caption" to caption, "shop_scope" to shop.scope),
+            initiator = co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
+            preflight = { if (allowed() && runCatching {
+                    co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope == shop.scope
+                }.getOrDefault(false)) null else "Status permission or Terminal shop changed" },
+            act = { actions.transacted { postWhatsAppMediaStatus(media.first, if (ad.format == "photo") "image/jpeg" else "video/mp4", caption) } },
+            verify = { co.sanaa.agent.actions.TargetBoundVerifiers(actions).verifyWhatsAppMediaStatus(caption) },
+        )
+        runtime.growthStore.outcome(item.dedupeKey, when (outcome) {
+            is SideEffectOutcome.Verified -> "VERIFIED"
+            is SideEffectOutcome.Uncertain -> "UNCERTAIN"
+            is SideEffectOutcome.DuplicateBlocked -> "UNCERTAIN"
+            else -> "FAILED"
+        })
+        return when (outcome) {
+            is SideEffectOutcome.Verified -> WorkResult(item, WorkStatus.DONE,
+                outcomeFacts = listOf("Verified one shop-bound ${ad.format} Status"), screenSecondsUsed = 75)
+            is SideEffectOutcome.Uncertain -> WorkResult(item, WorkStatus.ESCALATED,
+                failure = FailureInfo(FailureClass.UNKNOWN, "Status may have published; review before the next", false))
+            is SideEffectOutcome.DuplicateBlocked -> duplicateWhatsAppResult(item, outcome)
+            is SideEffectOutcome.Rejected -> WorkResult(item, WorkStatus.SKIPPED,
+                failure = FailureInfo(FailureClass.POLICY_BLOCKED, outcome.reason, false))
+            is SideEffectOutcome.Failed -> WorkResult(item, WorkStatus.FAILED,
+                failure = FailureInfo(FailureClass.UI_MISMATCH, outcome.reason, false))
+        }
+    }
+
+    private suspend fun executeWhatsAppGroup(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val target = item.payload.getString("group_target")
+        val groupId = item.payload.optString("group_id")
+        val groupEntry = runtime.contacts.byId(groupId)
+            ?.takeIf { it.isGroup && it.displayName == target &&
+                !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(target) }
+            ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                FailureClass.POLICY_BLOCKED, "Group destination identity changed or is missing; no send attempted", false))
+        fun allowed() = runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled &&
+            runtime.contacts.listAll().filter { it.isGroup }.let { groups ->
+                co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(groupId, target,
+                    groups.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) }) &&
+                    groups.singleOrNull { it.id == groupId }?.let { runtime.groupSettings.allows(it, "promote") } == true
+            } &&
+            (co.sanaa.agent.core.ContactDirectoryProvider.instance?.authorizeOutgoingSend(
+                presentedName = target, presentedNumber = null, visibleThreadLabel = target, isGroup = true,
+            ) is co.sanaa.agent.core.DispatchDecision.Allowed)
+        if (!allowed()) return WorkResult(item, WorkStatus.SKIPPED,
+            failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Group send permission is unavailable", false))
+        if(!item.payload.optBoolean("owner_command") && runtime.groupSettings.due(groupEntry)>System.currentTimeMillis()) return WorkResult(item,WorkStatus.SKIPPED,
+            failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Group schedule is paused or not due",false))
+        // A manual resume or a stale queued item cannot bypass a possibly dispatched effect.
+        // Legacy receipts lack a stable destination binding: conservatively hold matching names.
+        // Do not resolve them from a matching old caption; that does not identify this attempt.
+        val campaign = co.sanaa.agent.core.OwnerGroupCampaignRestart(context).latest(groupId)
+        val campaignScope = try { recoverTerminalShop().scope }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { "" }
+        val previousEffects = runtime.memory.allSideEffectTransactions().filter {
+            it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in (groupEntry.aliases + target) &&
+                it.state in setOf(co.sanaa.agent.core.SideEffectState.ACTING, co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING,
+                    co.sanaa.agent.core.SideEffectState.UNCERTAIN)
+        }
+        if (campaign != null && item.createdAt < campaign.at && !item.payload.optBoolean("read_only"))
+            return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf("Old campaign retired by owner; original delivery remains unknown"))
+        fun reconciled(effect: co.sanaa.agent.core.SideEffectTransaction): Boolean {
+            val payload=runtime.workQueue.readableDatabase.rawQuery("SELECT payload FROM work_items WHERE dedupe_key=?",arrayOf(effect.idempotencyKey))
+                .use{if(it.moveToFirst()) org.json.JSONObject(it.getString(0)) else null} ?: return false
+            if(payload.optString("group_id")!=groupId || payload.optString("shop_scope")!=campaignScope) return false
+            return runtime.groupReconciliation.provesDelivered(effect,groupId,campaignScope,payload.optString("message"))
+        }
+        val unresolvedDispatch = previousEffects.any {
+            !reconciled(it) && !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(campaign, groupId, campaignScope, item.createdAt, it)
+        }
+        val recoveryRow = runtime.groupSettings.row(groupEntry)
+        if (recoveryRow["paused"] == true || unresolvedDispatch) {
+            if (unresolvedDispatch) runtime.groupSettings.retainUnresolvedHold(groupEntry)
+            val lastWorkKey = recoveryRow["lastWorkKey"].toString()
+            val lastDispatchState = recoveryRow["lastDispatchState"].toString()
+            runtime.groupSettings.recoveryChecked(groupEntry, resolved = false)
+            val preDispatch = co.sanaa.agent.modules.GroupRecoveryPolicy.canRetry(
+                lastWorkKey, lastDispatchState, unresolvedDispatch)
+            val priorReceipt = runtime.memory.findSideEffectTransaction(lastWorkKey)
+            val reconciledDelivery = priorReceipt?.let(::reconciled)==true
+            val verifiedReceiptMatches = priorReceipt?.let {
+                it.state == co.sanaa.agent.core.SideEffectState.VERIFIED &&
+                    it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in (groupEntry.aliases + target)
+            } == true
+            val canResumeFuture = co.sanaa.agent.modules.GroupRecoveryPolicy.canResumeFuture(
+                lastWorkKey, lastDispatchState, unresolvedDispatch, verifiedReceiptMatches) ||
+                (lastWorkKey.isNotBlank() && !unresolvedDispatch && reconciledDelivery)
+            // Inspect first; a verified occurrence resumes a NEW future schedule,
+            // never its original work key or creative.
+            val catalogueReady = if (canResumeFuture) try {
+                recoverTerminalShop()
+                runtime.soko.promotableOfferings().isNotEmpty()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            } else false
+            val groupOpened = canResumeFuture && catalogueReady && actions.openWhatsAppGroup(groupId, target)
+            val groupRead = if (groupOpened) actions.verifyGroupReadable(groupId, target) else null
+            val targetVerified = groupRead is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Readable
+            if (targetVerified && allowed()) {
+                if (preDispatch) {
+                    runtime.groupSettings.update(runtime.contacts, groupEntry.id, "resume", true)
+                } else {
+                    val freshEntry = runtime.contacts.byId(groupId)
+                    if (freshEntry == null || !runtime.groupSettings.resumeVerifiedSchedule(freshEntry, lastWorkKey, reconciledDelivery))
+                        return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                            "Group settings changed during recovery; no send attempted", false))
+                }
+                runtime.groupSettings.recordCheck(groupEntry, true, if (preDispatch)
+                    "Fresh catalogue and conversation checked; prior attempt proved no send. Future promotion resumed."
+                    else "Fresh catalogue and exact group checked; original verified receipt retained. Future cadence resumed.")
+                return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf("Exact group found; resumed future scheduled promotion"))
+            }
+            val checkDetail = when {
+                unresolvedDispatch -> "Prior group effect may have been dispatched; review or reconcile its receipt before retry"
+                !canResumeFuture -> "Prior dispatch state is not proven pre-send or a matching verified delivery; review its effect receipt before retry"
+                !catalogueReady -> "Fresh signed shop and promotable catalogue could not both be verified"
+                groupRead is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly -> "Group posting restricted: only admins can post; ask a group admin for access"
+                else -> "Exact group conversation could not be verified: ${actions.lastWhatsAppNavigationFailure.take(180)}"
+            }
+            runtime.groupSettings.recordCheck(groupEntry,false,checkDetail)
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                FailureClass.POLICY_BLOCKED,
+                "$checkDetail; no send attempted; next check per backoff schedule",
+                false,
+            ))
+        }
+        if (item.payload.optBoolean("read_only") || item.payload.optBoolean("recovery_check")) {
+            return WorkResult(item, WorkStatus.SKIPPED,
+                outcomeFacts = listOf("Recovery check retired; it cannot become a promotion"))
+        }
+        if (!actions.openWhatsAppGroup(groupId, target)) return WorkResult(item, WorkStatus.FAILED,
+            failure = FailureInfo(FailureClass.UI_MISMATCH, "Exact group conversation unavailable before send: ${actions.lastWhatsAppNavigationFailure}; no send attempted", true))
+        val readable = actions.verifyGroupReadable(groupId, target)
+        if (readable !is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Readable)
+            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                if (readable is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly)
+                    "Group posting restricted: only admins can post; no send attempted"
+                else "Group identity could not be verified before send; no send attempted", false))
+        val shop = try { recoverTerminalShop() }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) {
+            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.APP_STATE,
+                "Terminal shop verification unavailable after bounded recovery; no group send attempted", false))
+        }
+        val rotationAudience = co.sanaa.agent.core.growth.GrowthStore.groupAudience(shop.scope, groupId)
+        if (item.payload.optString("message").isNotBlank() && item.payload.optString("shop_scope") != shop.scope) {
+            if (runtime.memory.allSideEffectTransactions().any { it.idempotencyKey == item.dedupeKey })
+                return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                    "Saved group draft has an existing dispatch record and a different shop; review required", false))
+            // A prepared file may already be immutably bound to this key even though dispatch never started.
+            // Start a new scheduled occurrence, so neither caption nor media from another shop can be reused.
+            runtime.groupSettings.update(runtime.contacts,groupEntry.id,"resume",true)
+            return WorkResult(item,WorkStatus.SKIPPED,outcomeFacts=listOf("Unscoped pre-dispatch draft retired; fresh shop-bound promotion scheduled"))
+        }
+        var message = item.payload.optString("message")
+        var imageUrl = item.payload.optString("image_url")
+        var groupAd = item.payload.optJSONObject("ad")?.let(co.sanaa.agent.modules.AmaraAdSpec::fromJson)
+        if (message.isBlank()) {
+            val offerings = try { runtime.soko.promotableOfferings().filter {
+                runtime.groupSettings.acceptsOffer(groupEntry, it) &&
+                    (campaign == null || campaign.scope != shop.scope || it.id !in campaign.excludedListings)
+            } }
+                catch (error: java.io.IOException) {
+                    return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
+                        FailureClass.TRANSIENT_NETWORK, "Pre-send catalogue network failure; no send attempted", true))
+                }
+            runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(offerings))
+            val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings,
+                select = { candidates -> runtime.growthStore.selectForAudience(candidates,
+                    rotationAudience,
+                    inquiryCounts = runtime.revenueStore.inquiries(System.currentTimeMillis() - 30L * 86_400_000, System.currentTimeMillis())
+                        .groupingBy { it.productRef }.eachCount(),
+                    trendingListingIds = runtime.marketAnalyzer.groundedTrendListingIds(candidates)) },
+                headline = { candidate -> co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey) },
+                rejected = { candidate -> recordHeadlineRejection(runtime, item, rotationAudience, candidate) },
+                mediaReady = { candidate ->
+                    val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
+                    photo != null && actions.prepareBoundWhatsAppPhoto(photo.imageUrl,
+                        "group-media-check:${item.dedupeKey}:${candidate.id}", null) != null
+                },
+                mediaRejected = { candidate -> runtime.evaluation.record("group_photo_candidate_rejected", item.dedupeKey,
+                    org.json.JSONObject().put("listing_id", candidate.id).put("dispatch_started", false)) },
+            ) ?: return WorkResult(item, WorkStatus.ESCALATED,
+                failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No verified offering with usable photo and acceptable headline matches this group's topics; no send attempted", false))
+            val listing = prepared.listing
+            val content = co.sanaa.agent.modules.GroupPromotionContent.from(listing, variant = item.dedupeKey.hashCode())!!
+            message = content.caption
+            runtime.evaluation.record("group_caption_prepared", item.dedupeKey, org.json.JSONObject()
+                .put("characters", message.length).put("style", "brief")
+                .put("target_hash", co.sanaa.agent.core.ContentHashing.hash(target)))
+            groupAd = co.sanaa.agent.modules.SquareAdRotation(context).choose(
+                co.sanaa.agent.modules.AmaraAdSpec.from(listing,runtime.config.publicAdWhatsApp,shop.name,headline=prepared.headline),
+                shop.scope,item.dedupeKey)
+            runtime.evaluation.record("square_ad_selected",item.dedupeKey,org.json.JSONObject()
+                .put("design",groupAd!!.template).put("theme",if(groupAd!!.background==1) "dark" else "light")
+                .put("shop_scope_hash",co.sanaa.agent.core.ContentHashing.hash(shop.scope)).put("dispatch_started",false))
+            imageUrl = content.imageUrl
+            runtime.growthStore.bind(item.dedupeKey, rotationAudience, listing)
+            val bound = org.json.JSONObject(item.payload.toString()).put("message", message).put("listing_id", listing.id)
+                .put("image_url", content.imageUrl).put("ad",groupAd!!.toJson()).put("shop_scope",shop.scope)
+            if (!runtime.workQueue.bindGroupPayload(item.dedupeKey, bound)) return WorkResult(item, WorkStatus.FAILED,
+                failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Could not bind group content", false))
+        }
+        // Recheck already-bound queued ads when the owner narrows a group's topics.
+        if ((runtime.groupSettings.row(groupEntry)["offerKeywords"] as String).isNotBlank()) {
+            val selectedId = item.payload.optString("listing_id")
+            if (item.payload.optString("message").isNotBlank()) {
+                val selected = runtime.soko.promotableOfferings().singleOrNull { it.id == selectedId }
+                if (selected == null || !runtime.groupSettings.acceptsOffer(groupEntry, selected))
+                    return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                        FailureClass.POLICY_BLOCKED, "Queued promotion no longer matches this group's offer topics", false))
+            }
+        }
+        val media = if (imageUrl.isNotBlank()) actions.prepareBoundWhatsAppPhoto(imageUrl, item.dedupeKey, groupAd) else null
+        if(media==null) return WorkResult(item,WorkStatus.FAILED,
+            failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Group photo could not be prepared; no text-only ad was sent",false))
+        if (campaign != null && campaign.scope == shop.scope &&
+            (co.sanaa.agent.core.ContentHashing.hash(message) in campaign.excludedCaptions ||
+                previousEffects.any { it.contentHash == co.sanaa.agent.core.ContentHashing.hash("$message\nphoto-sha256:${media.second}") }))
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                "Retired campaign creative cannot be replayed; choose a different ad", false))
+        var photoBlocker: String? = null
+        val outcome = sideEffects.execute(
+            capabilityId = CapabilityIds.BROADCAST_GROUP_WHATSAPP,
+            workKey = item.dedupeKey,
+            idempotencyKey = item.dedupeKey, target = target, content = "$message\nphoto-sha256:${media.second}",
+            inputs = mapOf("target" to target, "content" to message, "shop_scope" to shop.scope),
+            initiator = co.sanaa.agent.core.Initiator.INTERNAL_RUNTIME,
+            preflight = { if (allowed()) null else "Group permission was revoked" },
+            act = { actions.transacted {
+                sendWhatsAppAttachment(target, media.first, "image/jpeg", message, ::allowed).also { photoBlocker=actions.lastWhatsAppPhotoBlocker }
+            } },
+            verify = { actions.verifyCaptionedPhoto(target, message) },
+        )
+        val success = verifiedEffect(outcome)
+        runtime.growthStore.outcome(item.dedupeKey, when (outcome) {
+            is SideEffectOutcome.Verified -> "VERIFIED"
+            is SideEffectOutcome.DuplicateBlocked -> if (verifiedEffect(outcome)) "VERIFIED" else "UNCERTAIN"
+            is SideEffectOutcome.Uncertain -> "UNCERTAIN"
+            else -> "FAILED"
+        })
+        return WorkResult(item, if (success) WorkStatus.DONE else WorkStatus.FAILED,
+            outcomeFacts = if (success) listOf("Verified scheduled group promotion") else emptyList(),
+            failure = if (success) null else FailureInfo(FailureClass.UNKNOWN, "Group publication: ${photoBlocker ?: outcome}", false))
+    }
+
+    // --- Soko ---
+
+    private suspend fun executeSokoAudit(item: WorkItem): WorkResult {
+        val startTime = System.currentTimeMillis()
+
+        // One audit covers both actionable Terminal surfaces. Structured alerts
+        // become grounded follow-up work; no consequential action is taken here.
+        val sokoIntelligence = dependencies?.sokoIntelligence
+            ?: co.sanaa.agent.core.AgentRuntime.get(context).sokoIntelligence
+        val alertsResult = sokoIntelligence.alertsNeedingAction()
+        val bookingsResult = sokoIntelligence.bookingsNeedingAction()
+        if (dependencies == null) {
+            val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+            val shop = co.sanaa.agent.core.TerminalShopIdentity.readFresh(context)
+            if (bookingsResult.success) bookingsResult.bookings.forEach { booking ->
+                runtime.enqueueManagerReport(
+                    "booking:${shop.scope}:${booking.service}:${booking.customer}:${booking.status}",
+                    "Booking needs attention at ${shop.name}: ${booking.service} for ${booking.customer}. Status: ${booking.status}. Source: visible Terminal booking; no confirmation has been made.")
+            }
+            if (alertsResult.success) alertsResult.alerts.forEach { alert ->
+                runtime.enqueueManagerReport(
+                    "alert:${shop.scope}:${alert.type}:${alert.subject}:${alert.detail}",
+                    "${shop.name}: ${alert.type} — ${alert.subject}\n${alert.detail}\nSource: Terminal needs-action alert.")
+            }
+        }
+        val successes = listOf(alertsResult, bookingsResult).count { it.success }
+        val summaries = listOf(alertsResult.summary, bookingsResult.summary)
+        return WorkResult(
+            item = item,
+            status = when (successes) { 2 -> WorkStatus.DONE; 1 -> WorkStatus.PARTIAL; else -> WorkStatus.FAILED },
+            discoveredWork = SokoWorkDiscovery.fromAlerts(alertsResult.alerts),
+            outcomeFacts = summaries,
+            failure = if (successes == 2) null else FailureInfo(
+                FailureClass.UI_MISMATCH,
+                summaries.filterIndexed { index, _ -> !listOf(alertsResult, bookingsResult)[index].success }.joinToString(" "),
+            ),
+            screenSecondsUsed = ((System.currentTimeMillis() - startTime) / 1000).toInt(),
+        )
+    }
+
+    private suspend fun executeSokoOrderConfirm(item: WorkItem): WorkResult {
+        val orderId = item.payload.optString("order_id", "")
+        return WorkResult(
+            item,
+            WorkStatus.ESCALATED,
+            failure = FailureInfo(
+                FailureClass.POLICY_BLOCKED,
+                if (orderId.isBlank()) "Soko audit did not provide an exact order id" else "Order $orderId requires an exact owner-approved workflow",
+                recoverable = false,
+            ),
+        )
+    }
+
+    private suspend fun executeSokoRestockDraft(item: WorkItem): WorkResult {
+        val product = item.payload.optString("product").trim()
+        return if (product.isBlank()) WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No grounded product was supplied for the restock draft"))
+        else WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Restock recommendation drafted for $product"))
+    }
+
+    private suspend fun executeSokoPriceAdjust(item: WorkItem): WorkResult {
+        val product = item.payload.optString("product").trim()
+        val price = item.payload.optLong("proposed_price_ugx", -1)
+        return if (product.isBlank() || price <= 0) WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Price proposal lacks a grounded product and price"))
+        else WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Prepared, but did not apply, a UGX $price price proposal for $product"))
+    }
+
+    private suspend fun executeSokoInventoryCheck(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val sync = runtime.sokoCatalog.syncAll()
+        return WorkResult(
+            item,
+            when { sync.complete -> WorkStatus.DONE; sync.success -> WorkStatus.PARTIAL; else -> WorkStatus.FAILED },
+            screenSecondsUsed = 120,
+            outcomeFacts = if (sync.success) listOf("Catalog synced from Terminal or authenticated shop fallback: ${sync.productsSynced} products, ${sync.servicesSynced} services") else emptyList(),
+            failure = if (sync.complete) null else FailureInfo(FailureClass.UI_MISMATCH, sync.failureSummary),
+        )
+    }
+
+    // --- TikTok ---
+
+    private suspend fun executeTikTokCommentReply(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val notificationId=item.payload.optString("notification_id")
+        if(notificationId.isNotBlank()) {
+            val summary=co.sanaa.agent.modules.TikTokNotificationReview(runtime,context).run(notificationId)
+            val row=co.sanaa.agent.modules.TikTokCommentInbox(context).use { it.get(notificationId) }
+            val state=row?.optString("state")
+            return WorkResult(item,co.sanaa.agent.modules.TikTokNotificationObservation.status(state),
+                screenSecondsUsed=60,outcomeFacts=listOf(summary),
+                failure=co.sanaa.agent.modules.TikTokNotificationObservation.failure(state,row?.optString("reason").orEmpty()))
+        }
+        if (runtime.config.tikTokSocialEnabled) {
+            val sourceKey = item.payload.optString("community_post").takeIf(String::isNotBlank)
+                ?: runtime.memory.allSideEffectTransactions().filter {
+                    it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
+                }.maxByOrNull { it.updatedAt }?.idempotencyKey
+            val publication = item.payload.optJSONObject("community_context")
+                ?: sourceKey?.let { runtime.workQueue.boundPayload(it) }
+            val verified = sourceKey?.let { runtime.memory.findSideEffectTransaction(it) }?.let {
+                it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
+            } == true
+            if (!verified || publication == null) return WorkResult(item, WorkStatus.SKIPPED,
+                outcomeFacts = listOf("Waiting for a verified publication with its offering and account context"))
+            val result = co.sanaa.agent.modules.TikTokSocialCycle(runtime).run(
+                item.payload.optString("community_post").isNotBlank(), publication,
+                if (item.payload.has("community_step")) item.payload.optInt("community_step") else (item.createdAt / 180_000L).toInt())
+            runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use { ledger ->
+                val category=if(result.optString("blocked").isNotBlank()) "BLOCKED" else
+                    result.optString("interaction_outcome").takeIf { Regex("[A-Z_]{1,80}").matches(it) } ?: "UNKNOWN"
+                ledger.record(item.dedupeKey,runtime.currentShopScope(),"engagement",category,attempt=item.attempt)
+            } }
+            runtime.evaluation.record("tiktok_community_result", item.dedupeKey, org.json.JSONObject()
+                .put("interaction_outcome", result.optString("interaction_outcome"))
+                .put("blocked", result.optString("blocked"))
+                .put("observed", result.optInt("observed_this_cycle"))
+                .put("model_failure_kind", result.optString("model_failure_kind")))
+            val outcome = result.optString("interaction_outcome")
+            val blocked=result.optString("blocked")
+            val next = if (TikTokCommunityWork.canContinue(outcome, blocked)) TikTokCommunityWork.next(item,outcome) else null
+            // A checkpoint either resumes once under a new key or retries this key, never both.
+            val continuation = next != null
+            return WorkResult(item, if (continuation && outcome != "VERIFIED") WorkStatus.SKIPPED else co.sanaa.agent.modules.TikTokCommunityObservation.status(outcome,blocked),
+                screenSecondsUsed = 90, outcomeFacts = listOf(result.toString()),
+                discoveredWork = listOfNotNull(next),
+                failure = if (continuation) null else co.sanaa.agent.modules.TikTokCommunityObservation.failure(outcome, blocked, result.optString("model_failure_kind")))
+        }
+        val comments = (dependencies?.tiktokSkill ?: co.sanaa.agent.core.AgentRuntime.get(context).tiktok)
+            .readComments(item.payload.optString("post_hint", ""))
+        return if (comments.isEmpty()) WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.UI_MISMATCH, "No TikTok comments could be verified"))
+        else WorkResult(item, WorkStatus.DONE, screenSecondsUsed = 30, outcomeFacts = listOf("Read ${comments.size} TikTok comments; no autonomous replies were sent"))
+    }
+
+    private fun recordHeadlineRejection(runtime: co.sanaa.agent.core.AgentRuntime, item: WorkItem,
+        audience: String, listing: co.sanaa.agent.api.SokoListing) {
+        val key = "headline:${item.dedupeKey}:${co.sanaa.agent.core.ContentHashing.hash(listing.id + ":" + listing.title)}"
+        runtime.growthStore.bind(key, audience, listing)
+        runtime.growthStore.outcome(key, "HEADLINE_REJECTED")
+        runtime.evaluation.record("ad_headline_rejected", item.dedupeKey, org.json.JSONObject()
+            .put("listing_hash", co.sanaa.agent.core.ContentHashing.hash(listing.id))
+            .put("dispatch_started", false))
+    }
+
+    private suspend fun executeTikTokPost(item: WorkItem): WorkResult {
+        val startTime = System.currentTimeMillis()
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val config = runtime.config
+
+        // Check if TikTok posting is enabled
+        if (!config.tikTokTestMode) {
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "TikTok posting is disabled"))
+        }
+        val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val publishedToday = runtime.memory.allSideEffectTransactions().count {
+            it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED && it.updatedAt >= todayStart
+        }
+        if (item.payload.optString("daily_plan").isBlank() && publishedToday >= config.tikTokDailyCap) {
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "TikTok daily cap reached: $publishedToday verified posts / ${config.tikTokDailyCap}; interval=${config.tikTokPostIntervalMinutes} minutes"))
+        }
+
+        // Check connectivity
+        if (!runtime.connectivityMonitor.isOnline()) {
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.TRANSIENT_NETWORK, "No internet connection"))
+        }
+
+        // Shared screen-session recovery established a fresh signed Terminal identity.
+        val preparationJournal = co.sanaa.agent.core.EvaluationJournal(context)
+        fun stage(name: String): Unit {
+            co.sanaa.agent.core.RuntimeStatusBus.queueActivity(when {
+                name.startsWith("render") -> "Preparing the product artwork"
+                name.contains("account_check") -> "Checking the TikTok account"
+                else -> "Preparing the scheduled TikTok post"
+            })
+            preparationJournal.record("tiktok_preparation_stage", item.dedupeKey,
+            org.json.JSONObject().put("stage", name).put("elapsed_ms", System.currentTimeMillis() - startTime))
+        }
+        suspend fun checkDailyIdentity(scope: String): String? = DailyPostingIdentity.blocker(
+            item.payload.optString("posting_account"),item.payload.optString("posting_shop"),scope,
+            observeHandle={ co.sanaa.agent.actions.TikTokSocialSurface(actions).profile()?.optString("handle") },
+            settle={ kotlinx.coroutines.delay(600) })
+        if(item.payload.optString("daily_plan").isNotBlank() || item.payload.optString("posting_account").isNotBlank()) {
+            stage("account_check_started")
+            checkDailyIdentity(runtime.currentShopScope())?.let { reason ->
+                stage("account_check_held")
+                return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,reason,false))
+            }
+            // Profile inspection can outlive the short Terminal lease. Reopen it
+            // before catalogue access; never borrow the cached proposal binding.
+            val refreshed=recoverTerminalShop()
+            if(refreshed.scope!=item.payload.optString("posting_shop"))
+                return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Terminal shop changed during account inspection; no post dispatched",false))
+            stage("account_check_ready")
+        }
+        stage("catalogue_started")
+        val listings = runtime.soko.promotableOfferings()
+        stage("catalogue_ready")
+        runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(listings))
+        if (listings.none { it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it) }) {
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No eligible shop offerings; nothing published", false))
+        }
+
+        // A supervised/owner-triggered run can pin the inspected listing. Scheduled
+        // runs retain the normal rotation. Never silently substitute another product
+        // when an explicit listing was requested.
+        val requestedListingId = item.payload.optString("listing_id").trim()
+        val audience = "tiktok:${listings.first().raw.optString("shop_scope") }"
+        val bound = item.payload.optString("product_fingerprint").isNotBlank()
+        if (!item.payload.optBoolean("owner_canary") && requestedListingId.isNotBlank() &&
+            requestedListingId in runtime.growthStore.recentTikTokListingIds(audience)) {
+            runtime.evaluation.record("tiktok_recent_product_skipped", item.dedupeKey,
+                org.json.JSONObject().put("listing_id", requestedListingId).put("dispatch_started", false))
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.PRECONDITION_GONE,
+                "This product was already posted within six hours; automatic repeat skipped. Other catalogue products remain eligible.", false))
+        }
+
+        if (bound && requestedListingId.isBlank()) return WorkResult(item, WorkStatus.ESCALATED,
+            failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Bound ad has no listing identity; review required", false))
+        val recentProducts = runtime.growthStore.recentTikTokListingIds(audience)
+        if (requestedListingId.isBlank() && listings.filter {
+                it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it)
+            }.all { it.id in recentProducts }) {
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.PRECONDITION_GONE,
+                "All eligible products were posted within six hours; waiting for fresh catalogue content rather than repeating an ad.", false))
+        }
+        val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(
+            listings, requestedListingId,
+            select = { candidates -> runtime.growthStore.selectForAudience(candidates,
+                audience,
+                trendingListingIds = runtime.marketAnalyzer.groundedTrendListingIds(candidates)) },
+            headline = { candidate ->
+                if (bound) item.payload.optJSONObject("ad")?.optString("headline")
+                    ?.takeIf { co.sanaa.agent.modules.AdHeadline.validated(candidate.title, it) != null }
+                    ?: throw co.sanaa.agent.modules.AdHeadlineUnavailable()
+                else co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey)
+            },
+            rejected = { candidate -> recordHeadlineRejection(runtime, item, audience, candidate) },
+            mediaReady = { candidate ->
+                val version = if (!bound) co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION else
+                    item.payload.optJSONObject("ad")?.optJSONObject("motion")?.optString("version")
+                        ?: co.sanaa.agent.modules.AmaraMotionPlan.LEGACY_VERSION
+                try {
+                    val content = co.sanaa.agent.modules.TikTokProductContent.from(candidate, config.publicAdWhatsApp,
+                        candidate.raw.optString("shop_name"), co.sanaa.agent.modules.AdHeadline.fallback(candidate.title),
+                        creativeVariant = item.dedupeKey.hashCode(), motionVersion = version)
+                    content != null && actions.catalogueAdPhotosReady(content.imageUrl, content.ad)
+                } catch (_: co.sanaa.agent.modules.AdHeadlineUnavailable) {
+                    true // The following copy stage may supply a valid short model headline.
+                }
+            },
+            mediaRejected = { candidate ->
+                runtime.growthStore.recordMediaRejection(item.dedupeKey, audience, candidate)
+                runtime.evaluation.record("tiktok_photo_candidate_rejected", item.dedupeKey,
+                org.json.JSONObject().put("listing_id", candidate.id).put("dispatch_started", false)
+                    .put("pinned", requestedListingId.isNotBlank() || bound)) },
+        ) ?: return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
+            FailureClass.PRECONDITION_GONE,
+            "No checked offering has both usable required photos and an acceptable headline; nothing dispatched. Review catalogue media or the copy service.", false))
+        val listing = prepared.listing
+        val headline = prepared.headline
+        val shopScope = listing.raw.optString("shop_scope")
+        stage("offering_selected")
+        if (shopScope.isBlank() || (item.payload.optString("shop_scope") != shopScope &&
+            (requestedListingId.isNotBlank() || bound))) {
+            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Old or different-shop content cannot be reused. Prepare new work for the verified Terminal shop.", false))
+        }
+        val creativeVariant = if (!bound) item.dedupeKey.hashCode()
+            else if (item.payload.has("creative_variant")) item.payload.getInt("creative_variant") else null
+        val motionVersion = if (!bound) co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION else
+            item.payload.optJSONObject("ad")?.optJSONObject("motion")?.getString("version")
+                ?: co.sanaa.agent.modules.AmaraMotionPlan.LEGACY_VERSION
+        val productContent = co.sanaa.agent.modules.TikTokProductContent.from(listing, config.publicAdWhatsApp,
+            listing.raw.optString("shop_name"), headline, creativeVariant = creativeVariant, motionVersion = motionVersion)
+            ?: return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
+                FailureClass.PRECONDITION_GONE, "Selected product needs a valid title, photo URL and shopping slug; nothing published", false,
+            ))
+        val previousFingerprint = item.payload.optString("product_fingerprint")
+        if (previousFingerprint.isNotBlank() && previousFingerprint != productContent.fingerprint) {
+            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
+                FailureClass.PRECONDITION_GONE, "Product content changed after binding; review before another publication", false,
+            ))
+        }
+        val caption = productContent.caption
+        stage("creative_ready")
+
+        val boundPayload = org.json.JSONObject(item.payload.toString())
+            .put("shop_scope", shopScope).put("listing_id", listing.id).put("caption", caption)
+            .put("image_url", productContent.imageUrl).put("shopping_url", productContent.shoppingUrl)
+            .put("product_fingerprint", productContent.fingerprint).put("ad", productContent.ad.toJson()).also {
+                if (creativeVariant != null) it.put("creative_variant", creativeVariant)
+            }
+            .put("offering_title", listing.title).put("offering_summary", listing.summary())
+        if (!runtime.workQueue.bindTikTokPayload(item.dedupeKey, boundPayload)) {
+            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
+                FailureClass.PRECONDITION_GONE, "Could not durably bind TikTok content before publication", false,
+            ))
+        }
+
+        stage("payload_bound")
+        runtime.growthStore.bind(item.dedupeKey, "tiktok:$shopScope", listing)
+        // Rendering is reversible preparation, before reserving an external publication.
+        stage("render_started")
+        val preparationContext = kotlin.coroutines.coroutineContext
+        val adFile = actions.prepareBoundTikTokAd(productContent.imageUrl, item.dedupeKey, productContent.ad) {
+            preparationContext[kotlinx.coroutines.Job]?.let { job ->
+                if (!job.isActive) throw kotlinx.coroutines.CancellationException("Ad preparation cancelled")
+            }
+        }
+        stage("render_ready")
+        val mediaDigest = co.sanaa.agent.actions.BoundTikTokMedia.sha256(adFile.readBytes())
+        if(item.payload.optString("daily_plan").isNotBlank() || item.payload.optString("posting_account").isNotBlank()) {
+            // A user can switch accounts in TikTok while Amara is preparing.
+            checkDailyIdentity(shopScope)?.let { reason ->
+                stage("final_account_check_held")
+                return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,reason,false))
+            }
+            runtime.dailyPosting.permit(item)?.let { reason ->
+                return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
+            }
+        }
+        // Rendering can outlive the short signed identity lease. Refresh/reopen
+        // before TikTok is opened, then bind to the same shop used for this media.
+        val freshShop = co.sanaa.agent.core.ShopSessionRecovery(
+            read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context) },
+            reopen = { co.sanaa.agent.core.TerminalSessionScreenRecovery.reopen(context,actions) },
+            settle = { kotlinx.coroutines.delay(1000) },
+        ).ensure()
+        check(freshShop.scope == shopScope) { "Shop changed while rendering the ad; nothing published" }
+        stage("shop_revalidated")
+        co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Publishing the scheduled TikTok post")
+        val publishOutcome = sideEffects.execute(
+            capabilityId = CapabilityIds.POST_TIKTOK,
+            inputs = mapOf("shop_scope" to shopScope, "target" to "tiktok", "message" to "$caption\nmedia-sha256:$mediaDigest"),
+            workKey = item.dedupeKey,
+            idempotencyKey = item.dedupeKey,
+            target = "tiktok",
+            content = "$caption\nmedia-sha256:$mediaDigest",
+            initiator = co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
+            act = {
+                actions.transacted {
+                    postScheduledTikTok(productContent.imageUrl,caption,item.dedupeKey) { runtime.dailyPosting.permit(item,dispatch=true)==null }
+                }
+            },
+            verify = { co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Checking the published TikTok post", co.sanaa.agent.core.RuntimePhase.VERIFY)
+                co.sanaa.agent.actions.TargetBoundVerifiers(actions).verifyTikTokPost(caption) },
+        )
+        if (ownerStoppedBeforeDispatch(publishOutcome)) {
+            return WorkResult(item, WorkStatus.SKIPPED,
+                failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Owner paused Amara before TikTok dispatch", false))
+        }
+        val published = verifiedEffect(publishOutcome)
+        runtime.growthStore.outcome(item.dedupeKey, if (published) "VERIFIED" else
+            if (publishOutcome is SideEffectOutcome.Uncertain || publishOutcome is SideEffectOutcome.DuplicateBlocked) "UNCERTAIN" else "FAILED")
+
+        // Record the action
+        runtime.memory.recordAction(
+            "tiktok_post",
+            listing.id,
+            "TikTok",
+            "TikTok ${productContent.ad.template} ${productContent.ad.format} ad for ${listing.title}; media=$mediaDigest",
+            if (published) "Published: $caption" else "Failed to publish",
+            caption,
+            null,
+            published
+        )
+        co.sanaa.agent.core.skills.SelfImprovingSkill("soko-tiktok-growth", context).let { skill ->
+            if (published) skill.recordSuccess() else {
+                skill.recordFailure()
+                co.sanaa.agent.core.skills.SkillAnalytics("soko-tiktok-growth", context)
+                    .addRecentFailure("TikTok publication was not verified for ${listing.title.take(80)}")
+            }
+        }
+
+        if (published) runCatching {
+            val admission = co.sanaa.agent.core.shorts.ShortsQueue(context).use { it.offer(item.dedupeKey, boundPayload) }
+            if (admission == co.sanaa.agent.core.shorts.ShortsQueue.Admission.FULL) {
+                co.sanaa.agent.core.shorts.ShortsSettings(context).status("YouTube queue has 500 outstanding sources; newest TikTok source was not queued")
+                co.sanaa.agent.core.EvaluationJournal(context).record("shorts_queue_full", fields = org.json.JSONObject()
+                    .put("source_post_key", item.dedupeKey).put("external_dispatch_started", false))
+            }
+        }
+        return if (published) {
+            WorkResult(item, WorkStatus.DONE, screenSecondsUsed = ((System.currentTimeMillis() - startTime) / 1000).toInt(),
+                discoveredWork = (if(config.tikTokStoriesEnabled) listOfNotNull(TikTokStoryWork.from(item.dedupeKey,boundPayload)) else emptyList()) +
+                    (if(config.tikTokSocialEnabled && config.tikTokCommentsEnabled) listOfNotNull(TikTokCommunityWork.from(item.dedupeKey, context = boundPayload)) else emptyList()))
+        } else {
+            WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
+                FailureClass.UNKNOWN, "TikTok publication was not verified: $publishOutcome; preparation=${actions.lastTikTokPreparationFailure}",
+                recoverable = false, // Ledger outcomes are terminal; the next cadence selects fresh content.
+            ))
+        }
+    }
+
+    private suspend fun executeTikTokStory(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        if (!runtime.config.tikTokTestMode || !runtime.config.tikTokStoriesEnabled)
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"TikTok Stories are disabled",false))
+        suspend fun storyAccountBlocker(): String? = DailyPostingIdentity.blocker(
+            item.payload.optString("posting_account"), item.payload.optString("posting_shop"), runtime.currentShopScope(),
+            observeHandle = { co.sanaa.agent.actions.TikTokSocialSurface(actions).profile()?.optString("handle") },
+            settle = { kotlinx.coroutines.delay(600) })
+        storyAccountBlocker()?.let { return WorkResult(item, WorkStatus.ESCALATED,
+            failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Story account check: $it",false)) }
+        val day = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val attempts = runtime.memory.allSideEffectTransactions().count {
+            it.capability == CapabilityIds.POST_TIKTOK_STORY && it.createdAt >= day
+        }
+        if(attempts >= 6) return WorkResult(item,WorkStatus.SKIPPED,
+            failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Daily Story limit reached (6)",false))
+        val listing = runtime.soko.promotableOfferings().firstOrNull { it.id == item.payload.optString("listing_id") }
+        val content = listing?.let { co.sanaa.agent.modules.TikTokProductContent.from(it,runtime.config.publicAdWhatsApp,it.raw.optString("shop_name"),
+            item.payload.optJSONObject("ad")?.optString("headline")?.takeIf(String::isNotBlank),
+            creativeVariant = if (item.payload.has("creative_variant")) item.payload.getInt("creative_variant") else null,
+            motionVersion = item.payload.optJSONObject("ad")?.optJSONObject("motion")?.getString("version")
+                ?: co.sanaa.agent.modules.AmaraMotionPlan.LEGACY_VERSION) }
+        if(content == null || content.fingerprint != item.payload.optString("product_fingerprint"))
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Story catalogue details changed or are unavailable",false))
+        val shopScope = item.payload.optString("shop_scope")
+        val sourceKey = item.payload.optString("source_post_key")
+        val verifiedSource = runtime.memory.findSideEffectTransaction(sourceKey)?.let {
+            it.capability == CapabilityIds.POST_TIKTOK &&
+                it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
+        } == true
+        if (shopScope.isBlank() || listing.raw.optString("shop_scope") != shopScope || !verifiedSource)
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.PRECONDITION_GONE,
+                "Story needs a verified source post from the same Terminal shop", false))
+        // New Story work saves its own destination treatment; older bound work keeps its original media.
+        val storyAd = item.payload.optJSONObject("story_ad")?.let {
+            val expected = co.sanaa.agent.modules.AmaraDesignSelection.forStory(content.ad,
+                item.payload.optInt("creative_variant", sourceKey.hashCode()))
+            val saved = co.sanaa.agent.modules.AmaraAdSpec.fromJson(it)
+            if (saved.toJson().toString() != expected.toJson().toString()) return WorkResult(item,WorkStatus.ESCALATED,
+                failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Saved Story artwork changed; review required",false))
+            saved
+        } ?: content.ad
+        val file = actions.prepareBoundTikTokAd(content.imageUrl,item.dedupeKey,storyAd)
+        val digest = co.sanaa.agent.actions.BoundTikTokMedia.sha256(file.readBytes())
+        val freshShop = co.sanaa.agent.core.ShopSessionRecovery(
+            read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context) },
+            reopen = { co.sanaa.agent.core.TerminalSessionScreenRecovery.reopen(context,actions) },
+            settle = { kotlinx.coroutines.delay(1000) },
+        ).ensure()
+        check(freshShop.scope == shopScope) { "Shop changed while preparing Story" }
+        storyAccountBlocker()?.let { return WorkResult(item, WorkStatus.ESCALATED,
+            failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Final Story account check: $it",false)) }
+        // Account inspection may outlive the Terminal lease; refresh the same shop before dispatch.
+        if (recoverTerminalShop().scope != shopScope) return WorkResult(item, WorkStatus.ESCALATED,
+            failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Story shop changed during account check",false))
+        val start = System.currentTimeMillis()
+        val outcome = sideEffects.execute(
+            capabilityId=CapabilityIds.POST_TIKTOK_STORY,workKey=item.dedupeKey,idempotencyKey=item.dedupeKey,target="tiktok-story",
+            inputs=mapOf("shop_scope" to shopScope, "target" to "tiktok-story", "message" to "${content.caption}\nmedia-sha256:$digest"),
+            content="${content.caption}\nmedia-sha256:$digest",initiator=co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
+            preflight={ if(runtime.config.tikTokStoriesEnabled && runtime.config.tikTokTestMode) null else "TikTok Stories disabled" },
+            act={ actions.transacted { postTikTokStory(content.imageUrl,content.caption,item.dedupeKey) } },
+            verify={ actions.verifyTikTokStory(content.caption, item.payload.optString("posting_account"), content.ad.headline, content.ad.price, content.ad.brand) },
+        )
+        if (ownerStoppedBeforeDispatch(outcome))
+            return WorkResult(item,WorkStatus.SKIPPED,
+                failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Owner paused Amara before Story dispatch",false))
+        val success = verifiedEffect(outcome)
+        return WorkResult(item,if(success) WorkStatus.DONE else WorkStatus.FAILED,
+            screenSecondsUsed=((System.currentTimeMillis()-start)/1000).toInt(),
+            failure=if(success) null else FailureInfo(FailureClass.UNKNOWN,"Story: $outcome; preparation=${actions.lastTikTokPreparationFailure}",false))
+    }
+
+    private suspend fun executeTikTokAnalytics(item: WorkItem): WorkResult {
+        val analytics = (dependencies?.tiktokSkill ?: co.sanaa.agent.core.AgentRuntime.get(context).tiktok).readAnalytics()
+        return if (analytics == null) WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.UI_MISMATCH, "TikTok analytics could not be read"))
+        else WorkResult(item, WorkStatus.DONE, screenSecondsUsed = 60, outcomeFacts = listOf("TikTok analytics read and verified from the visible UI"))
+    }
+
+    // --- Jiji / Market ---
+
+    private suspend fun executeJijiScrape(item: WorkItem): WorkResult {
+        val startTime = System.currentTimeMillis()
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val scraper = runtime.jijiScraper
+        val explicitQuery=item.payload.optString("query").trim()
+        val prefs=context.getSharedPreferences("market_research_attempts",Context.MODE_PRIVATE)
+        var scope=""
+        val selected = if(explicitQuery.isNotBlank()) listOf(co.sanaa.agent.core.market.MarketResearchPlan.Candidate("explicit",explicitQuery,0,0)) else {
+            val offerings=runtime.soko.promotableOfferings().filter { it.title.isNotBlank() }
+            if(offerings.isEmpty()) return WorkResult(item,WorkStatus.FAILED,
+                failure=FailureInfo(FailureClass.PRECONDITION_GONE,"No own products or services available for catalogue research",true))
+            scope=co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope
+            check(offerings.all { it.raw.optString("shop_scope")==scope }) { "Shop changed before catalogue research" }
+            co.sanaa.agent.core.market.MarketResearchPlan.select(offerings.map { offering ->
+                val key=co.sanaa.agent.core.ContentHashing.hash("$scope:${offering.id}")
+                val count=runtime.marketAnalyzer.compareOurProduct(offering.title,offering.priceUgx.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).competitorCount
+                co.sanaa.agent.core.market.MarketResearchPlan.Candidate(offering.id,offering.title,count,prefs.getLong(key,0))
+            })
+        }
+        var count=0
+        for(candidate in selected) {
+            kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.let { if(!it.isActive) throw kotlinx.coroutines.CancellationException("Research cancelled") }
+            val query=co.sanaa.agent.core.market.MarketResearchPlan.query(candidate.title)
+            if(scope.isNotBlank()) {
+                check(recoverTerminalShop().scope==scope) { "Shop changed during catalogue research" }
+                prefs.edit().putLong(co.sanaa.agent.core.ContentHashing.hash("$scope:${candidate.id}"),System.currentTimeMillis()).commit()
+            }
+            val researchKey = "${item.dedupeKey}:${item.attempt}:${candidate.id}"
+            runtime.marketDb.researchStarted(researchKey, "JIJI", query)
+            try {
+                val observed = scraper.scrapeSearch(query,12)
+                runtime.marketDb.researchFinished(researchKey, observed, scraper.lastFailure)
+                count += observed
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                runtime.marketDb.researchFinished(researchKey, 0, "cancelled_before_completion")
+                throw cancelled
+            } catch (failure: Exception) {
+                runtime.marketDb.researchFinished(researchKey, 0, failure.javaClass.simpleName)
+                throw failure
+            }
+        }
+        return WorkResult(item,if(count>0) WorkStatus.DONE else WorkStatus.FAILED,
+            screenSecondsUsed=((System.currentTimeMillis()-startTime)/1000).toInt(),
+            outcomeFacts=if(count>0) listOf("Observed $count offers across ${selected.size} catalogue-relevant Jiji queries; these are asking prices, not sales") else emptyList(),
+            discoveredWork=if(count>0) listOf(marketReviewWork(item.dedupeKey)) else emptyList(),
+            failure=if(count>0) null else FailureInfo(FailureClass.UI_MISMATCH,
+                "Jiji research produced no verified offers across ${selected.size} selected queries; stage=${scraper.lastFailure}"))
+    }
+
+    private suspend fun executeJumiaCapture(item: WorkItem): WorkResult {
+        val startTime = System.currentTimeMillis()
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val researchKey = "${item.dedupeKey}:${item.attempt}:jumia"
+        runtime.marketDb.researchStarted(researchKey, "JUMIA", "Featured offers")
+        val result = try { runtime.jumiaScraper.captureFeaturedOffers() }
+            catch (failure: Exception) {
+                runtime.marketDb.researchFinished(researchKey, 0, failure.javaClass.simpleName)
+                throw failure
+            }
+        runtime.marketDb.researchFinished(researchKey, result.products, result.surface)
+        return WorkResult(
+            item = item,
+            status = if (result.products > 0) WorkStatus.DONE else WorkStatus.FAILED,
+            screenSecondsUsed = ((System.currentTimeMillis() - startTime) / 1000).toInt(),
+            outcomeFacts = listOf("Browsed ${result.pagesBrowsed} Jumia pages across ${result.sectionsVisited} sections; captured ${result.products} grounded offers from ${result.surface}"),
+            discoveredWork = if (result.products > 0) listOf(marketReviewWork(item.dedupeKey)) else emptyList(),
+            failure = if (result.products > 0) null else FailureInfo(
+                if (result.surface.startsWith("configuration_required:")) FailureClass.PRECONDITION_GONE else FailureClass.UI_MISMATCH,
+                "Jumia produced no complete visible offers (${result.surface})",
+            ),
+        )
+    }
+
+    private fun marketReviewWork(sourceKey: String) = WorkItem(
+        dedupeKey = "market-review:$sourceKey", domain = Domain.INTERNAL, kind = WorkKind.MARKET_ANALYSIS,
+        baseValueKes = 200.0, urgencyHalfLifeHours = 12.0, estimatedScreenSeconds = 30,
+        requires = setOf(Capability.SCREEN, Capability.NETWORK),
+    )
+
+    private suspend fun executeMarketAnalysis(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        if (Capability.SCREEN !in item.requires) return WorkResult(item, WorkStatus.FAILED,
+            failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Market review needs an admitted Terminal recovery screen lease", false))
+        if(item.payload.optBoolean("manager_orders") && runtime.config.managerWhatsApp.isBlank())
+            return WorkResult(item, WorkStatus.ESCALATED,
+                failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Manager order updates need an owner-configured manager WhatsApp destination", false))
+        val scope = recoverTerminalShop().scope
+        if(item.payload.optBoolean("manager_orders")) {
+            val count=co.sanaa.agent.modules.ManagerOrderMonitor(context).check(runtime.soko,runtime.config.managerWhatsApp,runtime.workQueue)
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Queued $count manager order updates from Soko"))
+        }
+        val offerings = runtime.soko.promotableOfferings()
+        if (offerings.isEmpty()) return WorkResult(item, WorkStatus.FAILED,
+            failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No own catalogue available for grounded market review", false))
+        check(co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope == scope) { "Shop changed during market catalogue read" }
+        check(offerings.all { it.raw.optString("shop_scope")==scope }) { "Shop changed during market review" }
+        val report = co.sanaa.agent.core.growth.MarketGrowthReview(runtime.memory, runtime.marketAnalyzer, runtime.growthStore).review(offerings)
+        context.getSharedPreferences("market_review_scope",Context.MODE_PRIVATE).edit().putString("scope",scope).putLong("at",System.currentTimeMillis()).commit()
+        val queued = runtime.enqueueManagerReport("market:$scope:${System.currentTimeMillis() / 86_400_000L}",
+            co.sanaa.agent.core.growth.MarketGrowthReview.managerMessage(report), shopScope = scope)
+        return WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf(report.getString("summary"),
+            if (queued) "Manager market review queued; delivery awaits verification" else "Market review saved; manager delivery is blocked"))
+    }
+
+    // --- Internal ---
+
+    private suspend fun executeOwnerScheduledCommand(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val taskId = item.payload.optLong("task_id", -1L)
+        val task = runtime.memory.recurringTask(taskId)
+            ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Scheduled task no longer exists", false))
+        if (!task.enabled) return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Scheduled task is disabled", false))
+        val outcome = runCatching { co.sanaa.agent.core.CommandExecutor(context).executeWithinDeviceLease(task.taskText) }
+        val commandResult = outcome.getOrNull()
+        val summary = commandResult?.message ?: outcome.exceptionOrNull()?.message ?: "Scheduled task failed without a result"
+        val schedule = co.sanaa.agent.core.ScheduleCodec.decode(task.scheduleJson, task.taskText)
+        val next = co.sanaa.agent.core.ScheduleCalculator.nextRun(schedule, maxOf(System.currentTimeMillis(), task.nextRunAt))
+        runtime.memory.completeRecurringOccurrence(task.id, summary, next)
+        co.sanaa.agent.workers.AgentWorkScheduler.scheduleRecurring(context, task.id, next)
+        return WorkResult(
+            item,
+            if (commandResult?.success == true) WorkStatus.DONE else WorkStatus.FAILED,
+            outcomeFacts = listOf(summary),
+            failure = if (commandResult?.success == true) null else FailureInfo(FailureClass.UNKNOWN, summary),
+        )
+    }
+
+    private suspend fun executeInternalReconciliation(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val uncertain = runtime.memory.allSideEffectTransactions().count { it.state == co.sanaa.agent.core.SideEffectState.UNCERTAIN }
+        return WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Reconciled transaction ledger; $uncertain uncertain actions require review"))
+    }
+
+    private suspend fun executeInternalCommercialCycle(item: WorkItem): WorkResult {
+        val summary = co.sanaa.agent.workers.CommercialCycleRunner(context).run()
+        val skipped = summary.startsWith("Commercial cycle skipped:")
+        return WorkResult(
+            item,
+            if (skipped) WorkStatus.SKIPPED else WorkStatus.DONE,
+            outcomeFacts = listOf(summary),
+            failure = if (skipped) FailureInfo(FailureClass.POLICY_BLOCKED, summary, false) else null,
+        )
+    }
+
+    private suspend fun executeInternalBriefingPrep(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val summary = "${runtime.memory.getRecentSalesCount(7)} verified sales and UGX ${runtime.memory.getRecentRevenue(7)} recorded in the last 7 days."
+        runtime.reporter.report("Amara daily briefing", summary, co.sanaa.agent.notifications.NotificationReporter.Priority.INFO)
+        return WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf(summary))
+    }
+
+    private suspend fun executeInternalLedgerCompaction(item: WorkItem): WorkResult {
+        return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Automatic ledger deletion/compaction is disabled; retention remains owner-controlled", false))
+    }
+
+    private suspend fun executeInternalHealthCheck(item: WorkItem): WorkResult {
+        if(item.payload.optBoolean("client_coverage_scan"))return inspectClientCoverage(item)
+        if(item.payload.optString("posting_recovery_plan").isNotBlank()) {
+            val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+            val plan=item.payload.getString("posting_recovery_plan")
+            val platform=item.payload.optString("posting_platform", "tiktok")
+            val handle=item.payload.getString("posting_account")
+            val shop=item.payload.getString("posting_shop")
+            val ready=try { kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                val youtubeReady = platform != "youtube" || run {
+                    val settings=co.sanaa.agent.core.shorts.ShortsSettings(context)
+                    settings.enabled && settings.audioCleared && settings.channel.equals(handle,true)
+                }
+                val actual=recoverTerminalShop().scope
+                val identity=DailyPostingIdentity.blocker(handle,shop,actual,
+                    observeHandle={ if(platform=="youtube") co.sanaa.agent.actions.YouTubeChannelReader(context,actions).read()
+                        else co.sanaa.agent.actions.TikTokSocialSurface(actions).profile()?.optString("handle") },
+                    settle={ kotlinx.coroutines.delay(600) },
+                    platform=if(platform=="youtube") "YouTube" else "TikTok")
+                youtubeReady && identity==null && co.sanaa.agent.actions.PostingAccountWarning.reason(actions.snapshot().visibleText)==null
+            } ?: false } catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch(_: Exception) { false }
+            val restored=runtime.dailyPosting.recoveryObserved(plan,handle,shop,ready)
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf(
+                "Read-only posting recovery: ready=$ready, future opportunities restored=$restored. No post sent."))
+        }
+        if(item.payload.optString("check_group_id").isNotBlank()) {
+            val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+            val entry=runtime.contacts.byId(item.payload.optString("check_group_id"))
+            if(entry?.isGroup!=true || !entry.canMonitor) return WorkResult(item,WorkStatus.ESCALATED,
+                failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Group permission changed; no action taken",false))
+            val found=actions.openWhatsAppGroup(entry.id,entry.displayName)
+            val detail=if(found) "Matching conversation opened; no message sent. Posting permission still requires its own check." else "Group identity unavailable: ${actions.lastWhatsAppNavigationFailure}"
+            runtime.groupSettings.recordCheck(entry,found,detail)
+            return if(found) WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf(detail))
+                else WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.UI_MISMATCH,detail,false))
+        }
+        val result = co.sanaa.agent.core.AgentRuntime.get(context).health.run()
+        // Finding a blocker is a completed inspection, not a failed execution.
+        // The health monitor retains the unhealthy verdict and emits its warnings.
+        return WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf(result.summary))
+    }
+
+    private suspend fun executeInternalConfigSync(item: WorkItem): WorkResult {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val started = runtime.requestBackgroundSync()
+        return WorkResult(
+            item,
+            WorkStatus.DONE,
+            outcomeFacts = listOf(if (started) "Background sync requested; upload acknowledgment is pending"
+                else "Background sync already active; local work continues"),
+        )
+    }
+}
+
+/** Converts only facts parsed from the current Terminal audit into queued work. */
+internal object SokoWorkDiscovery {
+    fun fromAlerts(alerts: List<co.sanaa.agent.actions.SokoAlert>): List<WorkItem> = alerts.mapNotNull { alert ->
+        val normalized = alert.subject.lowercase().filter(Char::isLetterOrDigit).take(80)
+        if (normalized.isBlank()) return@mapNotNull null
+        when (alert.type) {
+            "Low stock" -> WorkItem(
+                dedupeKey = "soko-restock:$normalized",
+                domain = Domain.SOKO,
+                kind = WorkKind.SOKO_RESTOCK_DRAFT,
+                payload = org.json.JSONObject().put("product", alert.subject).put("evidence", alert.detail),
+                baseValueKes = WorkScorer.defaultBaseValue(WorkKind.SOKO_RESTOCK_DRAFT),
+                urgencyHalfLifeHours = WorkScorer.defaultHalfLife(WorkKind.SOKO_RESTOCK_DRAFT),
+                estimatedScreenSeconds = WorkScorer.defaultScreenSeconds(WorkKind.SOKO_RESTOCK_DRAFT),
+                requires = emptySet(),
+                riskTier = WorkScorer.defaultRiskTier(WorkKind.SOKO_RESTOCK_DRAFT),
+            )
+            "Order" -> WorkItem(
+                dedupeKey = "soko-order:$normalized",
+                domain = Domain.SOKO,
+                kind = WorkKind.SOKO_ORDER_CONFIRM,
+                payload = org.json.JSONObject()
+                    .put("order_id", alert.subject.replaceFirst(Regex("(?i)^order\\s*"), "").trim())
+                    .put("customer", alert.detail),
+                baseValueKes = WorkScorer.defaultBaseValue(WorkKind.SOKO_ORDER_CONFIRM),
+                urgencyHalfLifeHours = WorkScorer.defaultHalfLife(WorkKind.SOKO_ORDER_CONFIRM),
+                estimatedScreenSeconds = WorkScorer.defaultScreenSeconds(WorkKind.SOKO_ORDER_CONFIRM),
+                requires = setOf(Capability.CONSENT_TIER_2),
+                riskTier = WorkScorer.defaultRiskTier(WorkKind.SOKO_ORDER_CONFIRM),
+            )
+            else -> null
+        }
+    }
+}

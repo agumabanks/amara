@@ -1,0 +1,23 @@
+{
+  "version": "amara-creative-v9",
+  "offering_type": "SERVICE",
+  "headline": "Logo Design",
+  "aspect": "portrait",
+  "background": 2,
+  "format": "video",
+  "gallery": [
+    "https://soko24.co/uploads/all/KFECDKvSHw3rRff5EpqK.png"
+  ],
+  "template": "showcase",
+  "price": "From UGX 200,000",
+  "whatsapp": "",
+  "brand": "Sanaa Media",
+  "motion": {
+    "version": "amara-motion-v5",
+    "direction": "kinetic",
+    "hook": "A name. A mark. Your business.",
+    "detail": "From UGX 200,000",
+    "question": "Tell us about your business.",
+    "detail_source": "price"
+  }
+}

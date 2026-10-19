@@ -1,0 +1,70 @@
+package co.sanaa.agent.core
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import co.sanaa.agent.modules.WhatsAppInbound
+import org.json.JSONObject
+
+/** Notification receipt is separate from admission and delivery. Unscoped intake
+ * never grants a shop identity, send permission, or historical replay authority. */
+class WhatsAppIntakeStore(context: Context) :
+    SQLiteOpenHelper(context, "amara_whatsapp_intake.db", null, 1), java.io.Closeable {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE intake(id TEXT PRIMARY KEY, notification_key TEXT NOT NULL, first_seen INTEGER NOT NULL, message_at INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX intake_state ON intake(state,first_seen)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    @Synchronized fun received(inbound: WhatsAppInbound, notificationKey: String, now: Long): String {
+        val id = "wa-inbound:${ContentHashing.hash(inbound.signature)}"
+        val payload = JSONObject().put("sender", inbound.sender).put("message", if (inbound.isGroup) "[Group content requires listening permission]" else Redactor.redactCredentialShapes(inbound.message))
+            .put("conversation", inbound.conversation).put("conversation_identity", inbound.conversationIdentity)
+            .put("is_group", inbound.isGroup).put("is_missed_call", inbound.isMissedCall)
+        writableDatabase.execSQL("INSERT OR IGNORE INTO intake VALUES(?,?,?,?,'RECEIVED','awaiting_admission',?,?)",
+            arrayOf<Any>(id, ContentHashing.hash(notificationKey), now, inbound.messageTimestamp, payload.toString(), now))
+        return id
+    }
+
+    /** Record notifications the parser cannot turn into a customer request too.
+     * Metadata only: summaries and owner-message echoes are not customer inquiries. */
+    fun unparsed(notificationKey: String, postedAt: Long, reason: String, now: Long) {
+        val id = "wa-notice:${ContentHashing.hash("$notificationKey:$postedAt:$reason")}"
+        writableDatabase.execSQL("INSERT OR IGNORE INTO intake VALUES(?,?,?,?,?,?,?,?)",
+            arrayOf<Any>(id, ContentHashing.hash(notificationKey), now, postedAt,
+                when(reason) {
+                    "grouped_notification_snapshot" -> "SUMMARY"
+                    "owner_message_echo", "non_customer_notification" -> "NON_MESSAGE"
+                    else -> "NEEDS_REVIEW"
+                }, reason, "{}", now))
+    }
+
+    @Synchronized fun disposition(id: String, state: String, reason: String, now: Long = System.currentTimeMillis()) {
+        require(state in setOf("QUEUED", "QUEUE_RECORDED", "DEFERRED", "HELD_POLICY", "NEEDS_REVIEW", "NON_MESSAGE", "DELIVERY_VERIFIED", "ANSWERED", "NO_REPLY_NEEDED"))
+        writableDatabase.execSQL("""UPDATE intake SET state=?,reason=?,updated_at=? WHERE id=?
+            AND state NOT IN ('DELIVERY_VERIFIED','ANSWERED','NO_REPLY_NEEDED')
+            AND NOT (state='NEEDS_REVIEW' AND ?='QUEUE_RECORDED')""",
+            arrayOf<Any>(state, reason, now, id, state))
+    }
+    fun state(id: String): String? = readableDatabase.rawQuery("SELECT state FROM intake WHERE id=?", arrayOf(id))
+        .use { if (it.moveToFirst()) it.getString(0) else null }
+
+    /** A disappeared notification cannot be reopened from an invented route.
+     * Keep interrupted admission visible; never send from this journal. */
+    fun reviewInterrupted(now: Long): Int {
+        val values = android.content.ContentValues().apply {
+            put("state", "NEEDS_REVIEW"); put("reason", "admission_interrupted_no_verified_live_route"); put("updated_at", now)
+        }
+        return writableDatabase.update("intake", values, "state='RECEIVED' AND first_seen<?", arrayOf((now-120_000L).toString()))
+    }
+    fun attentionLabels(): List<String> = readableDatabase.rawQuery(
+        "SELECT payload,reason FROM intake WHERE state IN ('RECEIVED','NEEDS_REVIEW','HELD_POLICY') ORDER BY first_seen DESC LIMIT 5", null).use { cursor ->
+        buildList { while (cursor.moveToNext()) {
+            val payload = runCatching { JSONObject(cursor.getString(0)) }.getOrElse { JSONObject() }
+            add(payload.optString("conversation").ifBlank { payload.optString("sender") }
+                .ifBlank { "Unreadable WhatsApp notification" }.take(60))
+        } }
+    }
+    fun needsAttention(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM intake WHERE state IN ('RECEIVED','NEEDS_REVIEW','HELD_POLICY')", null)
+        .use { it.moveToFirst(); it.getInt(0) }
+}
