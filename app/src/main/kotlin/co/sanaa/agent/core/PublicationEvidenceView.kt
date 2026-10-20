@@ -38,11 +38,18 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
         val legacy=db.rawQuery("SELECT effect_key FROM legacy_keys",null).use {c ->buildSet {while(c.moveToNext())add(c.getString(0))} }
         val cutover=db.rawQuery("SELECT value FROM metadata WHERE name='cutover'",null).use {if(it.moveToFirst())it.getString(0).toLong() else error("Reporting not initialized")}
         val publications=transactions.filter {it.capability in capabilities}
-        fun reconciled(tx:SideEffectTransaction)=tx.state==SideEffectState.UNCERTAIN && rows[tx.idempotencyKey]?.let {it[0]==fingerprint(tx) && it[1]=="VERIFIED_BY_RECONCILIATION" && it[2]=="public-metadata" && !it[3].isNullOrBlank() && it[4]!=null && sha(it[4]!!)==it[3]}==true
+        fun reconciled(tx:SideEffectTransaction)=tx.state==SideEffectState.UNCERTAIN && rows[tx.idempotencyKey]?.let {
+            it[0]==fingerprint(tx) && it[1]=="VERIFIED_BY_RECONCILIATION" && !it[3].isNullOrBlank() &&
+                it[4]!=null && sha(it[4]!!)==it[3] && (it[2]=="public-metadata" ||
+                (it[2]=="fresh-public-transition" && freshRecoveryProof(tx,it[4]!!,legacy,cutover))) }==true
         val unknown=publications.filter {it.state in setOf(SideEffectState.UNCERTAIN,SideEffectState.ACTING,SideEffectState.VERIFICATION_PENDING) && !reconciled(it)}
         return mapOf("cohort" to "all-retained-original-created-at", "cutover" to cutover,"scope" to "this-device;original-target-retained;legacy-shop-may-be-unknown",
             "verifiedAtSend" to publications.count {it.state==SideEffectState.VERIFIED},
-            "verifiedByReconciliation" to publications.count(::reconciled),"reconciliationMethods" to mapOf("public-metadata" to publications.count(::reconciled)),
+            "verifiedByReconciliation" to publications.count(::reconciled),"reconciliationMethods" to buildMap<String,Int> {
+                put("public-metadata",publications.count {reconciled(it) && rows[it.idempotencyKey]?.get(2)=="public-metadata"})
+                val fresh=publications.count {reconciled(it) && rows[it.idempotencyKey]?.get(2)=="fresh-public-transition"}
+                if(fresh>0)put("fresh-public-transition",fresh)
+            },
             "unconfirmed" to unknown.size,"historicalUnconfirmed" to unknown.count {it.idempotencyKey in legacy},
             "newUnconfirmed" to unknown.count {it.idempotencyKey !in legacy},
             "newAgedUnconfirmed" to unknown.count {it.idempotencyKey !in legacy && rows[it.idempotencyKey]?.get(1)=="UNRESOLVED_AGED"},
@@ -57,6 +64,24 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
             "accounts" to publications.groupBy {it.capability+":"+sha(it.target)}.mapValues {(_,items)-> mapOf("verifiedAtSend" to items.count {it.state==SideEffectState.VERIFIED},"verifiedByReconciliation" to items.count(::reconciled),"unconfirmed" to items.count {it in unknown},"failedAsRecorded" to items.count {it.state==SideEffectState.FAILED})},
             "platforms" to publications.groupBy {it.capability}.mapValues {(_,items)-> mapOf("verifiedAtSend" to items.count {it.state==SideEffectState.VERIFIED},"verifiedByReconciliation" to items.count(::reconciled),"unconfirmed" to items.count {it in unknown},"failedAsRecorded" to items.count {it.state==SideEffectState.FAILED})})
     }
+
+        /** Only exact tuples already validated by YouTubeReceiptReconciliation
+         * reach this view's proof map. Admit its known fresh transition method for
+         * NEW work only; this cannot widen the 199 accepted historical proofs. */
+        internal fun freshRecoveryProof(tx:SideEffectTransaction,proof:String,legacy:Set<String>,cutover:Long):Boolean {
+            if(tx.capability!=CapabilityIds.POST_YOUTUBE_SHORT || tx.state!=SideEffectState.UNCERTAIN ||
+                tx.idempotencyKey in legacy || tx.createdAt<cutover)return false
+            return runCatching { val value=JSONObject(proof)
+                value.optString("method")=="new_public_id_after_retained_pre_dispatch_inventory" &&
+                    value.optString("source_key")==tx.idempotencyKey &&
+                    value.optString("original_evidence")==tx.evidence &&
+                    value.optString("video_id").matches(Regex("[A-Za-z0-9_-]{11}")) &&
+                    value.optString("channel_id").matches(Regex("UC[A-Za-z0-9_-]{22}")) &&
+                    value.optString("shop_scope").isNotBlank() &&
+                    value.optString("caption_hash").matches(Regex("[a-f0-9]{64}")) &&
+                    value.optLong("published_at")>0
+            }.getOrDefault(false)
+        }
 
         const val GRACE_MS=45L*60_000
         val capabilities=setOf(CapabilityIds.POST_TIKTOK,CapabilityIds.POST_YOUTUBE_SHORT,CapabilityIds.POST_INSTAGRAM)
@@ -81,20 +106,25 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
     @Synchronized fun refresh(transactions:List<SideEffectTransaction>,proofs:Map<String,String>,approvedProofs:Map<String,String>,now:Long):List<Alert> {
         val db=writableDatabase;db.beginTransaction()
         try {
-            check(db.rawQuery("SELECT 1 FROM metadata WHERE name='cutover'",null).use { it.moveToFirst() }) { "Reporting cutover is unavailable" }
+            val cutover=db.rawQuery("SELECT value FROM metadata WHERE name='cutover'",null).use {
+                check(it.moveToFirst()) { "Reporting cutover is unavailable" };it.getString(0).toLong() }
             val legacy=db.rawQuery("SELECT effect_key FROM legacy_keys",null).use { c -> buildSet {while(c.moveToNext())add(c.getString(0))} }
             val activeAgingAlerts=mutableSetOf<String>()
             for(tx in transactions.filter {it.capability in capabilities && it.state==SideEffectState.UNCERTAIN}) {
                 val tuple=fingerprint(tx);val proof=proofs[tuple]
-                val accepted=proof!=null && approvedProofs[tuple]==sha(proof)
-                // Only the 199 explicitly accepted historical proofs may reconcile this view.
+                val historicalAccepted=proof!=null && approvedProofs[tuple]==sha(proof)
+                val freshAccepted=proof!=null && freshRecoveryProof(tx,proof,legacy,cutover)
+                val accepted=historicalAccepted || freshAccepted
+                // Historical acceptance remains the immutable 199-item manifest.
+                // New exact automatic recovery receipts are reported separately.
                 if(accepted) {
                     val existing=db.rawQuery("SELECT tuple_hash,proof_digest FROM evidence WHERE effect_key=?",arrayOf(tx.idempotencyKey)).use { c ->
                         if(c.moveToFirst())c.getString(0) to c.getString(1) else null }
                     check(existing==null || existing.first==tuple) { "Reporting tuple changed; retain unresolved" }
                     if(existing?.second!=sha(proof!!)) check(db.insertWithOnConflict("evidence",null,ContentValues().apply {
                         put("effect_key",tx.idempotencyKey);put("tuple_hash",tuple);put("disposition","VERIFIED_BY_RECONCILIATION")
-                        put("evidence_method","public-metadata");put("reason","owner-accepted-exact-historical-proof;origin-unknown")
+                        put("evidence_method",if(historicalAccepted) "public-metadata" else "fresh-public-transition")
+                        put("reason",if(historicalAccepted) "owner-accepted-exact-historical-proof;origin-unknown" else "new-exact-original-upload-recovered;original-transaction-retained")
                         put("proof_digest",sha(proof!!));put("proof_evidence",proof);put("recorded_at",now)
                     },SQLiteDatabase.CONFLICT_REPLACE)!=-1L) { "Publication reporting proof write failed" }
                 } else if(tx.idempotencyKey in legacy) {
