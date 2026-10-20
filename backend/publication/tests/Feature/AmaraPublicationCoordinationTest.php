@@ -126,4 +126,42 @@ class AmaraPublicationCoordinationTest extends TestCase {
   $this->assertNull(DB::table('amara_publication_channels')->value('busy_claim_id'));
   $this->callApi($this->v2('a','e','e'))->assertOk()->assertJsonPath('allowed',true);
  }
+
+ private function legacyRecoveryFixture():array {
+  $p=$this->payload();$this->callApi($p)->assertOk();$p['operation']='arm';$this->callApi($p)->assertOk();
+  $p['operation']='finish';$p['outcome']='uncertain';$this->callApi($p)->assertOk();
+  $e=['effect_key_hash'=>$p['work_hash'],'capability_hash'=>hash('sha256','post_youtube_short'),
+   'target_hash'=>hash('sha256','@catalogue'),'content_hash_hash'=>hash('sha256','content'),
+   'created_at_hash'=>hash('sha256','1000'),'updated_at_hash'=>hash('sha256','2000'),
+   'original_evidence_hash'=>hash('sha256','original'),'proof_hash'=>hash('sha256','approved proof'),
+   'shop_scope_hash'=>hash('sha256','a:1'),'media_sha256'=>$p['media_sha256']];
+  $fields=['effect_key_hash','capability_hash','target_hash','content_hash_hash','created_at_hash','updated_at_hash','original_evidence_hash'];
+  $manifest=[hash('sha256',implode('|',array_map(fn($k)=>$e[$k],$fields)))=>$e['proof_hash']];
+  return [$p,$e,$manifest];
+ }
+ public function test_approved_legacy_proof_dry_run_never_changes_the_hold():void {
+  [$p,$e,$manifest]=$this->legacyRecoveryFixture();
+  $result=(new \App\Services\ApprovedYouTubeClaimRecovery(DB::connection(),$manifest))->reconcile($e);
+  $this->assertFalse($result['committed']);$this->assertTrue($result['would_release_own_busy_pointer']);
+  $this->assertSame('UNCERTAIN',DB::table('amara_publication_claims')->where('id',$p['claim_id'])->value('state'));
+  $this->assertSame($p['claim_id'],DB::table('amara_publication_channels')->value('busy_claim_id'));
+ }
+ public function test_approved_legacy_proof_requires_exact_manifest_and_claim_binding():void {
+  [$p,$e,$manifest]=$this->legacyRecoveryFixture();$recovery=new \App\Services\ApprovedYouTubeClaimRecovery(DB::connection(),$manifest);
+  foreach(['effect_key_hash','capability_hash','target_hash','content_hash_hash','created_at_hash','updated_at_hash','original_evidence_hash','proof_hash','shop_scope_hash','media_sha256'] as $field) {
+   $bad=$e;$bad[$field]=str_repeat('f',64);
+   try{$recovery->reconcile($bad,true,hash('sha256',$p['claim_id']));$this->fail('Altered envelope accepted: '.$field);}catch(\RuntimeException $exception){$this->assertNotEmpty($exception->getMessage());}
+  }
+  $this->assertSame('UNCERTAIN',DB::table('amara_publication_claims')->where('id',$p['claim_id'])->value('state'));
+ }
+ public function test_reviewed_legacy_reconciliation_preserves_history_and_cannot_clear_another_claim():void {
+  [$p,$e,$manifest]=$this->legacyRecoveryFixture();$recovery=new \App\Services\ApprovedYouTubeClaimRecovery(DB::connection(),$manifest);
+  try{$recovery->reconcile($e,true);$this->fail('Missing reviewed claim hash');}catch(\RuntimeException $exception){}
+  $result=$recovery->reconcile($e,true,hash('sha256',$p['claim_id']));$this->assertTrue($result['committed']);
+  $this->assertSame('VERIFIED',DB::table('amara_publication_claims')->where('id',$p['claim_id'])->value('state'));
+  $this->assertSame(1,DB::table('amara_publication_claims')->count());
+  $b=$this->payload('b','b');$this->callApi($b)->assertOk()->assertJsonPath('allowed',true);
+  $recovery->reconcile($e,true,hash('sha256',$p['claim_id']));
+  $this->assertSame($b['claim_id'],DB::table('amara_publication_channels')->value('busy_claim_id'));
+ }
 }
