@@ -66,6 +66,11 @@ class HumanConversationEngine(
         private const val SUMMARY_INTERVAL = 6 // Generate new summary every 6 messages
         internal const val REPLY_MODEL_BUDGET_MS = 25_000L
 
+        /** Unknown origin time stays unknown to the prompt/metrics. A screen
+         * observation still needs one durable clock across preparation retries. */
+        internal fun incomingMemoryAt(originalAt:Long,observedAt:Long,now:Long):Long =
+            originalAt.takeIf {it>0} ?: observedAt.takeIf {it>0} ?: now
+
         internal fun managerConsultationSource(inboundWorkKey: String, scopedKey: String, message: String): String =
             inboundWorkKey.ifBlank { "$scopedKey:${co.sanaa.agent.core.ContentHashing.hash(message)}" }
 
@@ -137,6 +142,7 @@ class HumanConversationEngine(
         originalMessageAt: Long = 0L,
         expectedShopScope: String = "",
         originRouteFromScreen: Boolean = false,
+        inboundObservedAt: Long = 0L,
     ): ReplyResult {
         try {
             if (!config.whatsAppAutomationEnabled || !config.whatsAppInboundEnabled) {
@@ -148,6 +154,7 @@ class HumanConversationEngine(
                 return ReplyResult.Escalate("Reply belongs to a different shop; current customer context needs review")
             val intent=SalesConversationPolicy.intent(message)
             val scopedKey = "${shop.scope}:" + conversationIdentity.ifBlank { chatKey }
+            val incomingAt=incomingMemoryAt(originalMessageAt,inboundObservedAt,System.currentTimeMillis())
             val draftKey = "${shop.scope}:$inboundWorkKey"
             val routed=conversationIdentity.isNotBlank() && (trustedWhatsAppNotification || originRouteFromScreen)
             if(routed && !actions.openWhatsAppOrigin(conversationIdentity,chatKey,message)) {
@@ -238,7 +245,7 @@ class HumanConversationEngine(
             // original message time; dedup on stable event identity).
             if(!(isGroup && routed)) chatStore.storeMessage(
                 scopedKey, customerName, "received", message,
-                originalAt = originalMessageAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                originalAt = incomingAt,
             )
             // Only a verified, durably stored inbound event can feed inquiry metrics.
             // Reply permission or automatic enrollment alone never establishes a customer.
@@ -278,7 +285,7 @@ class HumanConversationEngine(
             }
             // Enroll only freshly verified direct conversation context; no old DB replay.
             val coverage=co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot())
-            if(!isGroup && inboundWorkKey.isNotBlank()) coverage.use { it.observed(scopedKey,shop.scope,inboundWorkKey,originalMessageAt.takeIf {at->at>0} ?: System.currentTimeMillis()) }
+            if(!isGroup && inboundWorkKey.isNotBlank()) coverage.use { it.observed(scopedKey,shop.scope,inboundWorkKey,incomingAt) }
             else coverage.close()
             // Owner takeover suppresses a send, not the customer's durable history.
             if (visibleConversation.alreadyAnswered) {

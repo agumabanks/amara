@@ -10,6 +10,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class ConversationRecall291Test {
+    @Test fun retryingAScreenObservedIncomingCannotInflateItsOwnContext() {
+        val key="291:8:wa-origin:screen-clock"
+        ChatStore(ApplicationProvider.getApplicationContext()).use { store ->
+            for(now in listOf(1000L,2000L,3000L))store.storeMessage(key,"Synthetic person","received","New visible incoming",
+                originalAt=co.sanaa.agent.modules.HumanConversationEngine.incomingMemoryAt(0,900,now))
+            assertEquals(1,store.eventCount(key))
+            assertEquals(1,store.getRecentTurns(key).size)
+            assertEquals(900L,store.getRecentTurns(key).single().timestamp)
+        }
+    }
+    @Test fun knownOriginTimeTakesPrecedenceOverScreenObservation() {
+        assertEquals(500L,co.sanaa.agent.modules.HumanConversationEngine.incomingMemoryAt(500,900,1000))
+        assertEquals(1000L,co.sanaa.agent.modules.HumanConversationEngine.incomingMemoryAt(0,0,1000))
+    }
     @Test fun midThreadCorrectionSurvivesHundredsOfMatchingTurnsAndRestart() {
         val key="291:1:wa-origin:correction"
         ChatStore(ApplicationProvider.getApplicationContext()).use { store ->

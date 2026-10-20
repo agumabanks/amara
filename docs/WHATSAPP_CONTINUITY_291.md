@@ -21,6 +21,10 @@ Changes:
   new contact enrollment or fabricated notification trust is introduced. A later
   reply preparation must reverify the route against the newly observed message.
   An expired or unreadable route still holds.
+- A screen-observed incoming keeps its durable observation clock across retries.
+  It is not repeatedly appended with a new timestamp, so preparation cannot
+  manufacture its own context change. Unknown original message time remains
+  unknown in the prompt and inquiry metrics.
 - A scan cannot re-key the same original incoming or an unresolved original reply
   into a new send. Missing original context stays held. Only a different visible
   incoming can enter normal delayed preparation; original ledger holds remain.

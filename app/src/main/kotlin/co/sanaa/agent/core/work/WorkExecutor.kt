@@ -704,6 +704,7 @@ class WorkExecutor(
                     expectedShopScope = replyScope,
                     conversationIdentity = item.payload.optString("conversation_identity"),
                     originalMessageAt = item.payload.optLong("inbound_message_at"),
+                    inboundObservedAt = item.payload.optLong("inbound_observed_at"),
                     originRouteFromScreen = item.payload.optBoolean("screen_observed") && item.payload.optBoolean("verified_origin_screen"),
                     trustedWhatsAppNotification = item.payload.optBoolean("trusted_whatsapp_notification", false) ||
                         (item.payload.optBoolean("inbound", false) && item.dedupeKey.startsWith("wa-inbound:")),
