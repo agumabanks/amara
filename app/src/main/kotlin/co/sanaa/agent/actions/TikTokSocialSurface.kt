@@ -38,8 +38,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val header = headers.singleOrNull() ?: return revealRecycledProfileHeader()
         val bounds = Rect().also(header::getBoundsInScreen)
         val ownerSeen = direct.second.any { label(it).equals("Business Suite", true) || label(it).equals("Edit profile", true) }
-        if (!TikTokProfileHeaderScroll.permitted(direct.first, headers.size == 1, header.isVisibleToUser,
-                bounds.width() > 0 && bounds.bottom <= maxOf(window.top, bounds.top), ownerSeen, false)) return false
+        when (TikTokProfileHeaderScroll.recovery(direct.first, headers.size == 1, header.isVisibleToUser,
+                bounds.width() > 0 && bounds.bottom <= maxOf(window.top, bounds.top), ownerSeen, false,
+                actions.tikTokSoundFrame(r))) {
+            TikTokProfileHeaderScroll.Recovery.NONE -> return false
+            TikTokProfileHeaderScroll.Recovery.PANEL -> return revealRecycledProfileHeader()
+            TikTokProfileHeaderScroll.Recovery.ANCESTOR -> Unit
+        }
         var ancestor = header.parent
         repeat(12) {
             val node = ancestor ?: return@repeat
@@ -305,11 +310,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             val back = TikTokSearchNavigation.back(frame, liveFields,allowEmptyQuery=true) ?: return null
             val context = AccessibilityAgentService.instance?.applicationContext ?: return null
             if (!before.sameWindow(frame) || liveFields != originalFields || back != originalBack ||
-                !OwnerPower(context).isOn() || PostingAccountWarning.reason(frame.nodes.map { it.text + " " + it.description }) != null ||
+                !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive() || PostingAccountWarning.reason(frame.nodes.map { it.text + " " + it.description }) != null ||
                 ProtectedScreenClassifier.classify(frame.nodes.map { it.text + " " + it.description }) != null) return null
             return frame to back
         }
-        val returned = TikTokReadOnlyTransition.await(
+        val returned = TikTokSearchReturnRecovery.await(
             owned = { bound() != null },
             ready = {
                 refreshProfileTree()
@@ -325,6 +330,16 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             gesture = { bound()?.second?.let { actions.tapByPosition(
                 it.bounds.left + (it.bounds.right-it.bounds.left)/2,
                 it.bounds.top + (it.bounds.bottom-it.bounds.top)/2) } == true },
+            systemBack = {
+                if (bound() == null) false else {
+                    val dispatched = actions.globalBack()
+                    AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                        EvaluationJournal(context).record("tiktok_public_search_system_back", fields = JSONObject()
+                            .put("back_dispatched", dispatched).put("publication_attempted", false))
+                    }
+                    dispatched
+                }
+            },
             settle = { delay(250) })
         AccessibilityAgentService.instance?.applicationContext?.let {
             val after = root()?.let(actions::tikTokSoundFrame)
