@@ -73,7 +73,11 @@ class WhatsAppCoverage291Test {
                 payload=org.json.JSONObject().put("inbound",true).put("shop_scope",scope)
                     .put("conversation_identity",identity).put("sender","Synthetic person").put("message","Unresolved request"),
                 baseValueKes=1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=1,createdAt=100)
-            queue.offer(item);queue.requireReview(item,"Owner answer required")
+            queue.offer(item)
+            // Admission records the real receipt clock; explicitly age this
+            // synthetic request before testing archival of an older case.
+            queue.writableDatabase.execSQL("UPDATE work_items SET created_at=? WHERE dedupe_key=?",arrayOf(100,item.dedupeKey))
+            queue.requireReview(item,"Owner answer required")
             val cases=CustomerRecoveryCases(queue);assertEquals(1,cases.archive(200,300,emptyList()))
             if(WorkExecutor.settlesCustomerRecovery(pending))cases.observedFreshContext(
                 org.json.JSONObject(item.payload.toString()).put("inbound_message_at",500),600)
