@@ -298,6 +298,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         val budget=UiProgressBudget(45_000,180_000)
         var openedYou=false
         var openedLatest=false
+        var ownUploadsAttempts=0
         var returnedOwnGallery=false
         var openedOwnChannel=false
         var observedChannel=""
@@ -357,13 +358,31 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
                     continue
                 }
             }
+            val nativeLabels=actions.snapshot().visibleText.flatMap { it.lines() }
+                .map(String::trim).filter(String::isNotBlank)
+            val currentOwnLibrary=ShortsReceiptNavigationPolicy.currentOwnLibrary(nativeLabels,channel)
+            if (!openedLatest && (currentOwnLibrary ||
+                ShortsReceiptNavigationPolicy.canOpenOwnUploads(text,channel,observedChannel,observedChannelAt,System.currentTimeMillis()))) {
+                val before=actions.snapshot().signature
+                ownUploadsAttempts++
+                val clicked=actions.clickExactLabel("Your videos")
+                val transitioned=clicked && actions.waitForScreenChange(before,4_000)
+                co.sanaa.agent.core.EvaluationJournal(context).record("youtube_own_uploads_navigation",
+                    fields=org.json.JSONObject().put("current_native_channel",currentOwnLibrary)
+                        .put("click_acknowledged",clicked).put("transition_observed",transitioned)
+                        .put("attempt",ownUploadsAttempts).put("publication_attempted",false))
+                if (transitioned) {
+                    openedLatest=true;ownVideos=true;rowProof.anchorOwnChannel(channel)
+                    budget.progress("your_videos");delay(500);continue
+                }
+                // An accepted click alone is not arrival. Retry this read-only
+                // navigation at most once; never repeat an upload or edit a draft.
+                if(ownUploadsAttempts>=2)break
+                delay(500);continue
+            }
             if(!openedOwnChannel && ShortsReceiptNavigationPolicy.ownLibrary(text)) {
                 openedOwnChannel=true
                 if(actions.clickExactLabel("View channel")) { budget.progress("own_channel_identity");delay(700);continue }
-            }
-            if (!openedLatest && (text.any { it.equals(channel,true) } && "Your videos" in text ||
-                ShortsReceiptNavigationPolicy.canOpenOwnUploads(text,channel,observedChannel,observedChannelAt,System.currentTimeMillis()))) {
-                if (actions.clickExactLabel("Your videos")) { openedLatest=true; ownVideos=true;rowProof.anchorOwnChannel(channel);budget.progress("your_videos");delay(500);continue }
             }
             if (!openedYou && "You" in text) {
                 if (actions.clickExactLabel("You")) { openedYou=true;budget.progress("you");delay(1000);continue }
