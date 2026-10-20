@@ -41,7 +41,8 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
         fun reconciled(tx:SideEffectTransaction)=tx.state==SideEffectState.UNCERTAIN && rows[tx.idempotencyKey]?.let {
             it[0]==fingerprint(tx) && it[1]=="VERIFIED_BY_RECONCILIATION" && !it[3].isNullOrBlank() &&
                 it[4]!=null && sha(it[4]!!)==it[3] && (it[2]=="public-metadata" ||
-                (it[2]=="fresh-public-transition" && freshRecoveryProof(tx,it[4]!!,legacy,cutover))) }==true
+                (it[2]=="fresh-public-transition" && freshRecoveryProof(tx,it[4]!!,legacy,cutover)) ||
+                (it[2]=="reviewed-native-publication" && reviewedNativeProof(tx,it[4]!!,legacy,cutover))) }==true
         val unknown=publications.filter {it.state in setOf(SideEffectState.UNCERTAIN,SideEffectState.ACTING,SideEffectState.VERIFICATION_PENDING) && !reconciled(it)}
         return mapOf("cohort" to "all-retained-original-created-at", "cutover" to cutover,"scope" to "this-device;original-target-retained;legacy-shop-may-be-unknown",
             "verifiedAtSend" to publications.count {it.state==SideEffectState.VERIFIED},
@@ -49,6 +50,8 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
                 put("public-metadata",publications.count {reconciled(it) && rows[it.idempotencyKey]?.get(2)=="public-metadata"})
                 val fresh=publications.count {reconciled(it) && rows[it.idempotencyKey]?.get(2)=="fresh-public-transition"}
                 if(fresh>0)put("fresh-public-transition",fresh)
+                val native=publications.count {reconciled(it) && rows[it.idempotencyKey]?.get(2)=="reviewed-native-publication"}
+                if(native>0)put("reviewed-native-publication",native)
             },
             "unconfirmed" to unknown.size,"historicalUnconfirmed" to unknown.count {it.idempotencyKey in legacy},
             "newUnconfirmed" to unknown.count {it.idempotencyKey !in legacy},
@@ -83,6 +86,10 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
             }.getOrDefault(false)
         }
 
+        internal fun reviewedNativeProof(tx:SideEffectTransaction,proof:String,legacy:Set<String>,cutover:Long):Boolean =
+            tx.idempotencyKey !in legacy && tx.createdAt>=cutover &&
+                co.sanaa.agent.core.shorts.ReviewedNativeYouTubeReceipts.indexedProof(tx,proof)
+
         const val GRACE_MS=45L*60_000
         val capabilities=setOf(CapabilityIds.POST_TIKTOK,CapabilityIds.POST_YOUTUBE_SHORT,CapabilityIds.POST_INSTAGRAM)
         fun sha(value:String):String=MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -114,7 +121,8 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
                 val tuple=fingerprint(tx);val proof=proofs[tuple]
                 val historicalAccepted=proof!=null && approvedProofs[tuple]==sha(proof)
                 val freshAccepted=proof!=null && freshRecoveryProof(tx,proof,legacy,cutover)
-                val accepted=historicalAccepted || freshAccepted
+                val nativeAccepted=proof!=null && reviewedNativeProof(tx,proof,legacy,cutover)
+                val accepted=historicalAccepted || freshAccepted || nativeAccepted
                 // Historical acceptance remains the immutable 199-item manifest.
                 // New exact automatic recovery receipts are reported separately.
                 if(accepted) {
@@ -123,8 +131,8 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
                     check(existing==null || existing.first==tuple) { "Reporting tuple changed; retain unresolved" }
                     if(existing?.second!=sha(proof!!)) check(db.insertWithOnConflict("evidence",null,ContentValues().apply {
                         put("effect_key",tx.idempotencyKey);put("tuple_hash",tuple);put("disposition","VERIFIED_BY_RECONCILIATION")
-                        put("evidence_method",if(historicalAccepted) "public-metadata" else "fresh-public-transition")
-                        put("reason",if(historicalAccepted) "owner-accepted-exact-historical-proof;origin-unknown" else "new-exact-original-upload-recovered;original-transaction-retained")
+                        put("evidence_method",if(historicalAccepted) "public-metadata" else if(nativeAccepted) "reviewed-native-publication" else "fresh-public-transition")
+                        put("reason",if(historicalAccepted) "owner-accepted-exact-historical-proof;origin-unknown" else if(nativeAccepted) "explicitly-reviewed-native-publication;original-transaction-retained;exact-publication-time-not-asserted" else "new-exact-original-upload-recovered;original-transaction-retained")
                         put("proof_digest",sha(proof!!));put("proof_evidence",proof);put("recorded_at",now)
                     },SQLiteDatabase.CONFLICT_REPLACE)!=-1L) { "Publication reporting proof write failed" }
                 } else if(tx.idempotencyKey in legacy) {

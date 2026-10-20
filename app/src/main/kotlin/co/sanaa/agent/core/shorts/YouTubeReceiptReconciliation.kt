@@ -8,7 +8,7 @@ import co.sanaa.agent.core.*
 import org.json.JSONObject
 
 /** Additive proof journal. Original UNCERTAIN transactions and duplicate keys are immutable. */
-class YouTubeReceiptReconciliation(context:Context):SQLiteOpenHelper(context,"youtube_reconciliation.db",null,1),java.io.Closeable {
+class YouTubeReceiptReconciliation(private val context:Context):SQLiteOpenHelper(context,"youtube_reconciliation.db",null,1),java.io.Closeable {
     override fun onCreate(db:SQLiteDatabase) {
         db.execSQL("CREATE TABLE proofs(effect_key TEXT PRIMARY KEY,content_hash TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,target TEXT NOT NULL,video_id TEXT NOT NULL UNIQUE,evidence TEXT NOT NULL,verified_at INTEGER NOT NULL)")
     }
@@ -32,6 +32,21 @@ class YouTubeReceiptReconciliation(context:Context):SQLiteOpenHelper(context,"yo
             put("evidence",proof.toString());put("verified_at",System.currentTimeMillis())
         },SQLiteDatabase.CONFLICT_IGNORE)!=-1L
     }
+    /** Explicit DUMP-protected reviewed operation only; never called at startup. */
+    @Synchronized internal fun recordReviewedNative(tx:SideEffectTransaction,row:JSONObject,reviewId:String,approvalHash:String):Boolean {
+        if(!approvalHash.matches(Regex("[a-f0-9]{64}")))return false
+        val review=ReviewedNativeYouTubeReceipts.load(context,reviewId) ?: return false
+        if(!NativeReceiptReviewPolicy.matches(tx,row,review,System.currentTimeMillis()))return false
+        val existing=readableDatabase.rawQuery("SELECT evidence FROM proofs WHERE effect_key=?",arrayOf(tx.idempotencyKey)).use { c ->if(c.moveToFirst())c.getString(0) else null }
+        if(existing!=null)return contains(tx) && existing==review.proof
+        return writableDatabase.insertWithOnConflict("proofs",null,ContentValues().apply {
+            put("effect_key",tx.idempotencyKey);put("content_hash",tx.contentHash);put("created_at",tx.createdAt)
+            put("updated_at",tx.updatedAt);put("target",tx.target)
+            put("video_id",JSONObject(review.proof).getString("video_id"));put("evidence",review.proof)
+            put("verified_at",System.currentTimeMillis())
+        },SQLiteDatabase.CONFLICT_IGNORE)!=-1L
+    }
+
     fun reportingProofs(transactions:List<SideEffectTransaction>):Map<String,String> = buildMap {
         for(tx in transactions) {
             if(!this@YouTubeReceiptReconciliation.contains(tx))continue

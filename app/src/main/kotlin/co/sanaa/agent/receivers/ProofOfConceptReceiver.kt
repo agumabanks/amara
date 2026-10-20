@@ -59,6 +59,12 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
         }
         // DUMP-protected, individually reviewed public evidence. Cannot publish, retry,
         // cancel an effect, mutate its original transaction or alter owner settings.
+        if(intent.action=="co.sanaa.agent.action.APPLY_REVIEWED_NATIVE_YOUTUBE_RECEIPT") {
+            co.sanaa.agent.core.shorts.ReviewedNativeYouTubeReceiptWorker.enqueueApproved(context,
+                intent.getStringExtra("review_id").orEmpty(),intent.getBooleanExtra("owner_approved",false),
+                intent.getStringExtra("approval_reference").orEmpty())
+            return
+        }
         if(intent.action=="co.sanaa.agent.action.RECONCILE_YOUTUBE_RECEIPTS") {
             val pending=goAsync()
             CoroutineScope(Dispatchers.IO).launch {

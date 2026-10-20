@@ -9,7 +9,8 @@ import java.util.concurrent.TimeUnit
 
 /** Recovers verification only. No device action, editor, publication or replay is reachable. */
 class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):CoroutineWorker(context,parameters) {
-    override suspend fun doWork():Result {
+    override suspend fun doWork():Result = YouTubeReceiptRecoveryLock.serialized { recover() }
+    private suspend fun recover():Result {
         val runtime=AgentRuntime.get(applicationContext).awaitReady()
         if(!runtime.config.ownerAllowsWork() || !runtime.config.configSyncEnabled)return Result.success()
         val files=java.io.File(applicationContext.filesDir,"youtube-shared-claims").listFiles().orEmpty()
