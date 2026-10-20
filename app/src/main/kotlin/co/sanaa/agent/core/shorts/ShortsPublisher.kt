@@ -127,6 +127,35 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             PublicYouTubeReader().inventory(channel)
         } catch(e:Exception) { if(e is kotlinx.coroutines.CancellationException)throw e;null } else null
         sharedClaim?.bindPublicBefore(publicBefore,title,caption)
+        suspend fun preparationIdentityReady(): Boolean {
+            var remainingSeconds = 0L
+            return try {
+                YouTubePreparationIdentity.ensure(scope,
+                    readScope = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val fresh = TerminalShopIdentity.readFresh(context,YouTubePreparationIdentity.MINIMUM_REMAINING_SECONDS)
+                        remainingSeconds = fresh.expiresAt - System.currentTimeMillis()/1000
+                        fresh.scope
+                    } },
+                    reopen = { TerminalSessionScreenRecovery.reopen(context,actions) },
+                    settle = { delay(1000) },
+                    permitted = { OwnerPower(context).isOn() && !DeviceActivityMonitor.isUserLikelyActive() &&
+                        settings.enabled && settings.channel==channel })
+                runtime.evaluation.record("youtube_preparation_shop_proof",item.dedupeKey,org.json.JSONObject()
+                    .put("ready",true).put("remaining_seconds",remainingSeconds)
+                    .put("minimum_remaining_seconds",YouTubePreparationIdentity.MINIMUM_REMAINING_SECONDS)
+                    .put("publication_attempted",false))
+                true
+            } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch(error:Exception) {
+                runtime.evaluation.record("youtube_preparation_shop_proof",item.dedupeKey,org.json.JSONObject()
+                    .put("ready",false).put("failure_kind",error.javaClass.simpleName)
+                    .put("publication_attempted",false))
+                false
+            }
+        }
+        // Do this after rendering and public-before reads, not before those delays.
+        // The final dispatch still independently requires a fresh signed same-shop proof.
+        if(!preparationIdentityReady()) return held("Fresh same-shop preparation proof unavailable; no YouTube import or upload dispatched")
         val surface=ShortsDeviceSurface(context,actions)
         settings.status("Preparing Short for $channel")
         var retriedPreparation=false
@@ -144,6 +173,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
                 // Only our proven pre-dispatch editor was closed. Never enter this
                 // path after an upload, uncertainty, unknown editor or owner takeover.
                 retriedPreparation=true
+                if(!preparationIdentityReady()) return held("Fresh same-shop preparation proof unavailable before the bounded retry; no upload dispatched")
                 prepared=surface.prepare(normalized,title,caption,channel,visibility,madeForKids,allowSilentOriginal=original)
                 recovery.complete(channel,scope,failedStage,prepared)
                 runtime.evaluation.record("youtube_preparation_recovery_result",item.dedupeKey,org.json.JSONObject()
