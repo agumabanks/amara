@@ -187,6 +187,11 @@ class WorkExecutor(
             else WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
                 "Existing WhatsApp dispatch is ${outcome.existingState}; delivery is not verified and must not be replayed", false))
 
+        internal fun settlesCustomerRecovery(result:co.sanaa.agent.modules.ReplyResult):Boolean =
+            result is co.sanaa.agent.modules.ReplyResult.SendBurst && result.messages.isNotEmpty() ||
+                result is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered ||
+                result is co.sanaa.agent.modules.ReplyResult.HandedOff && !result.ownerResponsePending && result.messages.isNotEmpty()
+
         internal fun ownerStoppedBeforeDispatch(outcome: SideEffectOutcome): Boolean =
             outcome is SideEffectOutcome.Rejected && outcome.reason == "Amara is off by owner request"
         internal fun inboundRecovery(attempt: Int, summary: String, retryAfterMs: Long? = null): RecoveryDecision = when {
@@ -693,8 +698,7 @@ class WorkExecutor(
                     trustedWhatsAppNotification = item.payload.optBoolean("trusted_whatsapp_notification", false) ||
                         (item.payload.optBoolean("inbound", false) && item.dedupeKey.startsWith("wa-inbound:")),
                 )
-            if(result is co.sanaa.agent.modules.ReplyResult.SendBurst || result is co.sanaa.agent.modules.ReplyResult.HandedOff ||
-                result is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered)
+            if(settlesCustomerRecovery(result))
                 CustomerRecoveryCases(runtime.workQueue).observedFreshContext(org.json.JSONObject(item.payload.toString()).put("shop_scope",replyScope),System.currentTimeMillis())
             if(result is co.sanaa.agent.modules.ReplyResult.SendBurst || result is co.sanaa.agent.modules.ReplyResult.HandedOff)
                 runtime.managerConsultations.updateAfterVerifiedReply(replyScope,

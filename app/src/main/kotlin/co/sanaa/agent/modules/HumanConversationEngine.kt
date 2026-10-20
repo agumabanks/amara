@@ -524,7 +524,7 @@ class HumanConversationEngine(
             }
             if (managerHandoffMissing) return ReplyResult.Escalate("Customer acknowledgement verified, but manager handoff is unavailable; owner action required")
             if (shouldEscalate) {
-                return ReplyResult.HandedOff(listOf(completeReply), escalationReason)
+                return ReplyResult.HandedOff(listOf(completeReply), escalationReason, ownerResponsePending=ownerHandoff)
             }
             return ReplyResult.SendBurst(listOf(completeReply))
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -793,7 +793,7 @@ class HumanConversationEngine(
 }
 
 sealed class ReplyResult {
-    data class HandedOff(val messages: List<String>, val reason: String) : ReplyResult()
+    data class HandedOff(val messages: List<String>, val reason: String, val ownerResponsePending:Boolean = false) : ReplyResult()
     data class NoReplyNeeded(val reason: String) : ReplyResult()
     data class SendBurst(val messages: List<String>) : ReplyResult()
     data class AlreadyAnswered(val reason: String) : ReplyResult()

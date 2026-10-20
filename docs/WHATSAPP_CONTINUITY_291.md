@@ -27,7 +27,8 @@ Changes:
   still refused. Group/policy/identity/opt-out and send verification gates remain.
   A verified acknowledgement leaves OWNER_REVIEW open and stores the assistant's
   reply so a later coverage scan cannot mistake it for an owner answer. An older
-  acknowledgement cannot overwrite a newer incoming source. Immutable retained
+  acknowledgement cannot overwrite a newer incoming source or settle an older
+  unanswered recovery case. Immutable retained
   drafts and historical holds are not rewritten, replayed or marked answered.
 
 Limits: unreadable photo/audio content, missing origin routes, absent verified

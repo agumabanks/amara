@@ -64,6 +64,28 @@ class WhatsAppCoverage291Test {
             assertEquals("newer",coverage.row(key)!!.getString("source_key"))
         }
     }
+    @Test fun acknowledgementCannotSettleAnOlderUnansweredRecoveryCase() {
+        val pending=co.sanaa.agent.modules.ReplyResult.HandedOff(listOf("Assistant acknowledgement"),"Owner answer pending",true)
+        assertFalse(WorkExecutor.settlesCustomerRecovery(pending))
+        WorkQueue(context).use {queue ->
+            val scope="291:6";val identity="wa-origin:pending-owner"
+            val item=WorkItem("pending-owner-case",Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,
+                payload=org.json.JSONObject().put("inbound",true).put("shop_scope",scope)
+                    .put("conversation_identity",identity).put("sender","Synthetic person").put("message","Unresolved request"),
+                baseValueKes=1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=1,createdAt=100)
+            queue.offer(item);queue.requireReview(item,"Owner answer required")
+            val cases=CustomerRecoveryCases(queue);assertEquals(1,cases.archive(200,300,emptyList()))
+            if(WorkExecutor.settlesCustomerRecovery(pending))cases.observedFreshContext(
+                org.json.JSONObject(item.payload.toString()).put("inbound_message_at",500),600)
+            assertEquals(1,cases.snapshot(scope).size)
+        }
+    }
+    @Test fun recoveryStillRecognizesAVerifiedAnswerAndRefusesEmptyOrFailedReplies() {
+        assertTrue(WorkExecutor.settlesCustomerRecovery(co.sanaa.agent.modules.ReplyResult.SendBurst(listOf("Verified answer"))))
+        assertTrue(WorkExecutor.settlesCustomerRecovery(co.sanaa.agent.modules.ReplyResult.AlreadyAnswered("Owner answered")))
+        assertFalse(WorkExecutor.settlesCustomerRecovery(co.sanaa.agent.modules.ReplyResult.SendBurst(emptyList())))
+        assertFalse(WorkExecutor.settlesCustomerRecovery(co.sanaa.agent.modules.ReplyResult.Failed("No dispatch")))
+    }
     @Test fun sourceHoldReadsTheOriginalLedgerAndKeepsOtherShopsSeparate() {
         AmaraMemory(context).use { memory ->
             val prefix="human-reply:Synthetic 🌿 contact:291:3:wa-inbound:synthetic:"
