@@ -354,15 +354,25 @@ class WorkExecutor(
         if(item.payload.optString("shop_scope")!=scope || !chatKey.startsWith("$scope:") || lead==null || lead.optString("state") !in setOf("WAITING_CLIENT","NEEDS_REPLY","OWNER_REVIEW","OWNER_HANDLED"))
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Conversation no longer requires a coverage check"))
         runtime.clientCoverage.checked(chatKey)
-        val target=co.sanaa.agent.modules.WhatsAppFollowUpIdentity.target(runtime.contacts,chatKey)
+        val sourceKey=lead.getString("source_key")
+        val sourcePayload=runtime.workQueue.boundPayload(sourceKey)
+        val identity=chatKey.removePrefix("$scope:")
+        val phone=co.sanaa.agent.modules.WhatsAppFollowUpIdentity.target(runtime.contacts,chatKey)
+        val origin=if(phone==null)WhatsAppCoverageRecovery.origin(sourcePayload,scope,identity,
+            runtime.contacts.byId(identity)) else null
+        val target=phone ?: origin?.label
         if(target==null) {
             runtime.workBlockers.flag("client-coverage:"+co.sanaa.agent.core.ContentHashing.hash(chatKey),"Client inquiry follow-through",
-                "This active lead has no verified phone identity for a missed-message check.",true,
-                "Verify the contact phone in Contact control or review its original WhatsApp chat; no guessed search or send.")
-            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Lead retained with an identity blocker"))
+                "This active conversation has neither a verified phone nor a permitted original notification route for a missed-message check.",true,
+                "Verify the contact phone or review its original WhatsApp conversation; no guessed search or send.")
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Conversation retained with an identity blocker"))
         }
-        val visible=actions.readWhatsAppConversation(target,maxScrolls=0)
-            ?: return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Exact chat unavailable; lead retained for the next coverage check"))
+        val visible=if(origin!=null) {
+            if(!actions.openWhatsAppOrigin(origin.identity,origin.label,origin.message))null
+            else actions.readWhatsAppOriginConversation(origin.label,origin.message,maxScrolls=0)
+        } else actions.readWhatsAppConversation(target,maxScrolls=0)
+        if(visible==null)return WorkResult(item,WorkStatus.DONE,
+            outcomeFacts=listOf("Exact conversation unavailable; request retained for the next coverage check"))
         if(!visible.latestMessageComplete || visible.latestMessageText.isBlank() || visible.latestMessageOutgoing==null)
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Latest message unreadable; no answer inferred"))
         if(visible.latestMessageOutgoing==true) {
@@ -370,8 +380,6 @@ class WorkExecutor(
                 runtime.clientCoverage.stop(chatKey,"OWNER_HANDLED")
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Latest outgoing checked; owner replies suppress follow-up"))
         }
-        val sourceKey=lead.getString("source_key")
-        val sourcePayload=runtime.workQueue.boundPayload(sourceKey)
         val sourceTarget=sourcePayload?.optString("sender")?.let {
             co.sanaa.agent.modules.WhatsAppNotificationParser.cleanConversationTitle(it)
         }.orEmpty()
@@ -393,7 +401,8 @@ class WorkExecutor(
             payload=org.json.JSONObject().put("inbound",true).put("sender",target).put("conversation",target)
                 .put("message",visible.latestMessageText).put("shop_scope",scope)
                 .put("conversation_identity",chatKey.removePrefix("$scope:")).put("trusted_whatsapp_notification",false)
-                .put("screen_observed",true).put("inbound_observed_at",now).put("inbound_message_at",0)
+                .put("screen_observed",true).put("verified_origin_screen",origin!=null)
+                .put("inbound_observed_at",now).put("inbound_message_at",0)
                 .put("owner_takeover_at",delay).put("owner_always_on",runtime.config.whatsAppAlwaysOn),
             baseValueKes=300.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45,
             requires=setOf(Capability.SCREEN,Capability.NETWORK,Capability.GROQ,Capability.CONSENT_TIER_2)))
@@ -695,6 +704,7 @@ class WorkExecutor(
                     expectedShopScope = replyScope,
                     conversationIdentity = item.payload.optString("conversation_identity"),
                     originalMessageAt = item.payload.optLong("inbound_message_at"),
+                    originRouteFromScreen = item.payload.optBoolean("screen_observed") && item.payload.optBoolean("verified_origin_screen"),
                     trustedWhatsAppNotification = item.payload.optBoolean("trusted_whatsapp_notification", false) ||
                         (item.payload.optBoolean("inbound", false) && item.dedupeKey.startsWith("wa-inbound:")),
                 )

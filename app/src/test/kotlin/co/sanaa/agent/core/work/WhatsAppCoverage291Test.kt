@@ -86,6 +86,33 @@ class WhatsAppCoverage291Test {
         assertFalse(WorkExecutor.settlesCustomerRecovery(co.sanaa.agent.modules.ReplyResult.SendBurst(emptyList())))
         assertFalse(WorkExecutor.settlesCustomerRecovery(co.sanaa.agent.modules.ReplyResult.Failed("No dispatch")))
     }
+    private fun routeContact(permissions:Map<Operation,Permission> = ContactDirectoryStore.operationsForLevel(ContactPermission.REPLY)) =
+        DirectoryEntry("wa-origin:291-route","Synthetic person",null,emptySet(),false,EntrySource.WHATSAPP,
+            1,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,permissions,null,null)
+    private fun routePayload()=org.json.JSONObject().put("inbound",true).put("shop_scope","291:7")
+        .put("conversation_identity","wa-origin:291-route").put("sender","Synthetic person").put("message","Original inquiry")
+        .put("trusted_whatsapp_notification",true)
+    @Test fun permittedOriginCanBeVerifiedWithoutInventingAPhoneOrNewNotificationTrust() {
+        val contact=routeContact();assertNull(contact.normalizedPhone)
+        val origin=WhatsAppCoverageRecovery.origin(routePayload(),"291:7",contact.id,contact)!!
+        assertEquals(contact.id,origin.identity);assertEquals("Original inquiry",origin.message)
+        val screen=routePayload().put("trusted_whatsapp_notification",false).put("verified_origin_screen",true)
+        assertNotNull(WhatsAppCoverageRecovery.origin(screen,"291:7",contact.id,contact))
+        assertFalse(screen.getBoolean("trusted_whatsapp_notification"))
+        assertFalse(co.sanaa.agent.modules.HumanConversationEngine.shouldEnrollTrustedInbound(true,false,false))
+    }
+    @Test fun originRecoveryRefusesChangedShopContactPermissionAndGroupRoutes() {
+        val contact=routeContact();val payload=routePayload()
+        assertNull(WhatsAppCoverageRecovery.origin(payload,"other:shop",contact.id,contact))
+        assertNull(WhatsAppCoverageRecovery.origin(payload,"291:7","another-origin",contact))
+        assertNull(WhatsAppCoverageRecovery.origin(payload,"291:7",contact.id,null))
+        assertNull(WhatsAppCoverageRecovery.origin(payload,"291:7",contact.id,routeContact(emptyMap())))
+        assertNull(WhatsAppCoverageRecovery.origin(payload,"291:7",contact.id,contact.copy(isGroup=true)))
+        assertNull(WhatsAppCoverageRecovery.origin(payload,"291:7",contact.id,contact.copy(ambiguity=Ambiguity.AMBIGUOUS_NUMBER)))
+        for(flag in listOf("is_group","manager_report","manager_command_candidate"))
+            assertNull(WhatsAppCoverageRecovery.origin(routePayload().put(flag,true),"291:7",contact.id,contact))
+        assertNull(WhatsAppCoverageRecovery.origin(routePayload().put("trusted_whatsapp_notification",false),"291:7",contact.id,contact))
+    }
     @Test fun sourceHoldReadsTheOriginalLedgerAndKeepsOtherShopsSeparate() {
         AmaraMemory(context).use { memory ->
             val prefix="human-reply:Synthetic 🌿 contact:291:3:wa-inbound:synthetic:"

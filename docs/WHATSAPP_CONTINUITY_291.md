@@ -14,6 +14,13 @@ Changes:
   follow-up permission. Existing limits, shop enrollment, exact identity, owner
   activity, network and delayed reply guards still apply. Follow-up campaigns
   remain separately opt-in. A scan is not a send or proof of an answer.
+- If a phone binding is absent, an already-permitted direct contact may be read
+  through its original WhatsApp-owned notification route. Shop, directory identity,
+  stored source and full original message must bind, then the exact live route and
+  message are verified by the existing UI reader. No name search, guessed phone,
+  new contact enrollment or fabricated notification trust is introduced. A later
+  reply preparation must reverify the route against the newly observed message.
+  An expired or unreadable route still holds.
 - A scan cannot re-key the same original incoming or an unresolved original reply
   into a new send. Missing original context stays held. Only a different visible
   incoming can enter normal delayed preparation; original ledger holds remain.

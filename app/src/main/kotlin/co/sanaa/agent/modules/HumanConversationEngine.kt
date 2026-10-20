@@ -136,6 +136,7 @@ class HumanConversationEngine(
         conversationIdentity: String = "",
         originalMessageAt: Long = 0L,
         expectedShopScope: String = "",
+        originRouteFromScreen: Boolean = false,
     ): ReplyResult {
         try {
             if (!config.whatsAppAutomationEnabled || !config.whatsAppInboundEnabled) {
@@ -148,7 +149,7 @@ class HumanConversationEngine(
             val intent=SalesConversationPolicy.intent(message)
             val scopedKey = "${shop.scope}:" + conversationIdentity.ifBlank { chatKey }
             val draftKey = "${shop.scope}:$inboundWorkKey"
-            val routed=conversationIdentity.isNotBlank() && trustedWhatsAppNotification
+            val routed=conversationIdentity.isNotBlank() && (trustedWhatsAppNotification || originRouteFromScreen)
             if(routed && !actions.openWhatsAppOrigin(conversationIdentity,chatKey,message)) {
                 val bound = ContactDirectoryProvider.instance?.byId(conversationIdentity)
                 val recovered = !isGroup && bound != null && bound.canMonitor && bound.canReply &&
