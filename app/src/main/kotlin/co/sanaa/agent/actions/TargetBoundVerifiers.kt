@@ -236,13 +236,13 @@ class TargetBoundVerifiers(private val actions: AccessibilityActions) {
         }
     }
 
-    suspend fun verifyTikTokPost(caption: String): VerificationEvidence {
+    suspend fun verifyTikTokPost(caption: String, account: String = ""): VerificationEvidence {
         // TikTok commonly returns to Home after accepting Post. Text on Home cannot
-        // prove our publication, so reopen the signed-in profile's newest grid item
-        // and bind verification to the exact caption on that post.
+        // prove our publication. Pinned posts can occupy the first grid positions;
+        // inspect the bounded own-account grid and require the exact caption.
         return awaitTikTokPublication(
             observe = { actions.observeTikTokPublishedCaption(caption) },
-            openLatest = { actions.openLatestTikTokPost() },
+            openLatest = { actions.openVerifiedTikTokSource(caption, account) },
             timeoutMs = 180_000,
             progress = { actions.snapshot().visibleText.firstOrNull { it.contains(Regex("\\b\\d{1,3}%")) } },
             foregroundAllowed = { actions.snapshot().packageName.let { it.isBlank() || it == PublicationSurfaces.TIKTOK_PACKAGE } },

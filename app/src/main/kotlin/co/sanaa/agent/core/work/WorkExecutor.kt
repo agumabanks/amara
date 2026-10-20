@@ -1540,7 +1540,7 @@ class WorkExecutor(
                 }
             },
             verify = { co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Checking the published TikTok post", co.sanaa.agent.core.RuntimePhase.VERIFY)
-                co.sanaa.agent.actions.TargetBoundVerifiers(actions).verifyTikTokPost(caption) },
+                co.sanaa.agent.actions.TargetBoundVerifiers(actions).verifyTikTokPost(caption, item.payload.optString("posting_account")) },
         )
         if (ownerStoppedBeforeDispatch(publishOutcome)) {
             return WorkResult(item, WorkStatus.SKIPPED,

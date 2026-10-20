@@ -494,7 +494,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return saved
     }
 
-    suspend fun profile(): JSONObject? {
+    suspend fun profile(allowDraftRecovery: Boolean = true): JSONObject? {
         val launched = actions.openTikTok()
         recordProfileTransition("launch", launched)
         if (!launched) return null
@@ -514,7 +514,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         for(attempt in 0 until 12) {
             // Feed captions often contain @mentions. They are not profile identity
             // and must never stop navigation before owner controls are present.
-            if(draftRecoveries < 3 && saveObservedResumeDraft()) { draftRecoveries++; continue }
+            if(allowDraftRecovery && draftRecoveries < 3 && saveObservedResumeDraft()) { draftRecoveries++; continue }
             val current = visible()
             if(leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
             // The comments reader exposes an obscured Profile tab beneath its Share
@@ -578,7 +578,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         var headerScrollAttempts = 0
         for(wait in 0 until 20) {
             // Resume prompts can arrive after the Profile tab transition.
-            if(draftRecoveries < 3 && saveObservedResumeDraft()) {
+            if(allowDraftRecovery && draftRecoveries < 3 && saveObservedResumeDraft()) {
                 draftRecoveries++
                 continue
             }

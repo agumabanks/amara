@@ -18,6 +18,20 @@ class PublicationEvidenceView(private val context: Context) : SQLiteOpenHelper(c
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int)=Unit
     data class Alert(val key:String,val historical:Boolean)
     companion object {
+        // Runtime health/startup previously opened independent helpers each cycle.
+        // Keep one process-owned connection and serialize its reporting work so
+        // concurrent opens do not repeatedly compete to set SQLite journal mode.
+        // Read-only diagnostic processes retain their separate no-write reader.
+        private val sharedLock = Any()
+        private val sharedViews = mutableMapOf<String, PublicationEvidenceView>()
+        fun <T> withShared(context: Context, block: (PublicationEvidenceView) -> T): T = synchronized(sharedLock) {
+            val app = context.applicationContext
+            val path = app.getDatabasePath("publication_reporting.db").absolutePath
+            block(sharedViews.getOrPut(path) { PublicationEvidenceView(app) })
+        }
+        internal fun resetSharedForTests() = synchronized(sharedLock) {
+            sharedViews.values.forEach { it.close() }; sharedViews.clear()
+        }
         fun reportFrom(db:SQLiteDatabase,transactions:List<SideEffectTransaction>):Map<String,Any?> {
         val rows=db.rawQuery("SELECT effect_key,tuple_hash,disposition,evidence_method,proof_digest,proof_evidence FROM evidence",null).use { c ->
             buildMap {while(c.moveToNext())put(c.getString(0),listOf(c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5)))} }

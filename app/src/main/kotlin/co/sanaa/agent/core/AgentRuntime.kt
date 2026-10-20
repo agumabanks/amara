@@ -385,9 +385,9 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             YouTubeFailureCapture(context).prune()
             val transactions=memory.allSideEffectTransactions()
             val proofs=co.sanaa.agent.core.shorts.YouTubeReceiptReconciliation(context).use {it.reportingProofs(transactions)}
-            PublicationEvidenceView(context).use { view ->
+            PublicationEvidenceView.withShared(context) { view ->
                 val alerts=view.refresh(transactions,proofs,view.acceptedManifest(),System.currentTimeMillis())
-                if(!config.ownerAllowsWork())return@observe
+                if(!config.ownerAllowsWork())return@withShared
                 for(alert in alerts) {
                     val body=if(alert.historical) "Historical publication records remain unconfirmed. One legacy digest; no publication replay or per-item legacy alert. Open Amara publication evidence for separate counts."
                         else "A new publication is still unconfirmed after 45 minutes. Review its original attempt; Amara will not replay it. Reference: "+alert.key
@@ -848,7 +848,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 evaluation.startReleaseObservation()
                 memory.markInterruptedTasks()
                 memory.markOrphanedTransactionsUncertain()
-                runCatching { PublicationReportingControl(context).ifEnabled { PublicationReportingLocks.observe("startup-cutover") { PublicationEvidenceView(context).use { it.initialize(memory.allSideEffectTransactions(),System.currentTimeMillis()) } } } }
+                runCatching { PublicationReportingControl(context).ifEnabled { PublicationReportingLocks.observe("startup-cutover") { PublicationEvidenceView.withShared(context) { it.initialize(memory.allSideEffectTransactions(),System.currentTimeMillis()) } } } }
                     .onFailure { evaluation.record("publication_reporting_unavailable",fields=org.json.JSONObject().put("failure_kind",it.javaClass.simpleName).put("gate_changed",false)) }
                 runCatching { memory.scrubSecrets(vault) }
                     .onFailure { android.util.Log.w("AgentRuntime", "Memory secret scrub failed: ${it.message}") }

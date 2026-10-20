@@ -2731,52 +2731,37 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         else co.sanaa.agent.core.VerificationEvidence.impossible("Exact published caption is not visible outside an editor on the own-profile post")
     }
 
-    internal suspend fun openVerifiedTikTokSource(caption: String): Boolean {
-        // Newer uploads and pinned posts may precede the queued source. Inspect a
-        // bounded own-profile grid, requiring the full caption before any export.
-        for (index in 0 until 6) {
-            if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
-            if (!openLatestTikTokPost(index)) return false
-            if (observeTikTokPublishedCaption(caption).verified) return true
-        }
-        return false
+    internal suspend fun openVerifiedTikTokSource(caption: String, account: String = ""): Boolean {
+        var candidate = -1
+        return findTikTokPublishedPost(
+            openPost = { index -> candidate = index; openLatestTikTokPost(index, account) },
+            matchesCurrent = {
+                val matched = observeTikTokPublishedCaption(caption).verified
+                co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_publication_candidate",
+                    fields = org.json.JSONObject().put("grid_index", candidate).put("exact_caption_matched", matched)
+                        .put("publication_attempted", false))
+                matched
+            },
+            navigationAllowed = { co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                snapshot().packageName == TikTokSoundSelection.PACKAGE },
+        )
     }
 
-    suspend fun openLatestTikTokPost(tileIndex: Int = 0): Boolean {
-        if (!isAvailable()) return false
-        if (waitForForegroundPackage("com.zhiliaoapp.musically", 15_000) == null) return false
-        var profileOpened = false
-        var expandedPhotoReturns = 0
-        for (poll in 0 until 30) {
-            if (!co.sanaa.agent.core.OwnerPower(context).isOn() || !isAvailable()) return false
-            val screen = snapshot()
-            if (screen.packageName.isNotBlank() && screen.packageName != "com.zhiliaoapp.musically") return false
-            if (screen.packageName == "com.zhiliaoapp.musically") {
-                if (co.sanaa.agent.core.social.TikTokProfileIdentity.handle(screen.visibleText) != null) {
-                    profileOpened = true
-                    break
-                }
-                val root = foregroundRoot()
-                val tab = root?.let { findFirst(it) { node -> node.isVisibleToUser &&
-                    node.contentDescription?.toString()?.equals("Profile", true) == true } }
-                val bounds = tab?.let { Rect().also(it::getBoundsInScreen) }
-                val window = root?.let { Rect().also(it::getBoundsInScreen) }
-                if (bounds != null && !bounds.isEmpty && window?.contains(bounds) == true &&
-                    tapByPosition(bounds.centerX(), bounds.centerY())) {
-                    profileOpened = true
-                    break
-                }
-            }
-            // An upload may finish after we opened the previous newest post.
-            // Leave only an observed read-only video page, then refresh the profile.
-            if (screen.visibleText.any { it.startsWith("Share video", true) }) clickExactLabel("Back")
-            else if (expandedPhotoReturns < 2 && TikTokProfileReturn.canLeaveExpandedPhoto(observeTikTokSound())) {
+    suspend fun openLatestTikTokPost(tileIndex: Int = 0, expectedAccount: String = ""): Boolean {
+        if (!isAvailable() || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+            snapshot().packageName != TikTokSoundSelection.PACKAGE) return false
+        // Retain the earlier narrowly observed legacy expanded-photo return.
+        // Newer comments readers are closed by the shared profile navigator below.
+        repeat(2) {
+            if (TikTokProfileReturn.canLeaveExpandedPhoto(observeTikTokSound())) {
                 if (!globalBack()) return false
-                expandedPhotoReturns++
+                delay(400)
             }
-            delay(500)
         }
-        if (!profileOpened) return false
+        // Reuse the retained account/header, share-sheet, comments-reader and
+        // recycled-node navigation fixes. Verification must never save a draft.
+        val profile = TikTokSocialSurface(this).profile(allowDraftRecovery = false) ?: return false
+        if (!TikTokPublicationSearch.accountMatches(profile.optString("handle"), expectedAccount)) return false
         // Profile thumbnails can load later than the navigation animation. Poll
         // the known grid node rather than guessing coordinates or publishing again.
         repeat(20) {
