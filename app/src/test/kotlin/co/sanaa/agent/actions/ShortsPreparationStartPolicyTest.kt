@@ -20,4 +20,8 @@ class ShortsPreparationStartPolicyTest {
         assertTrue(ShortsPreparationStartPolicy.safe(idle+"Drafts",0))
         assertFalse(ShortsPreparationStartPolicy.safe(listOf("Drafts"),0))
     }
+    @Test fun unrelatedVideoTitlesAreNotMistakenForUploadProgress() {
+        assertTrue(ShortsPreparationStartPolicy.safe(idle+listOf("Food processing equipment","100% cotton shirts","20% off today"),0))
+        assertFalse(ShortsPreparationStartPolicy.safe(idle+"Processing HD version",0))
+    }
 }
