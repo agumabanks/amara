@@ -365,8 +365,22 @@ class WorkExecutor(
                 runtime.clientCoverage.stop(chatKey,"OWNER_HANDLED")
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Latest outgoing checked; owner replies suppress follow-up"))
         }
-        // The exact phone was verified and a new incoming is visible after Amara's
-        // prior verified reply. No old summary or unread badge becomes an answer.
+        val sourceKey=lead.getString("source_key")
+        val sourcePayload=runtime.workQueue.boundPayload(sourceKey)
+        val sourceTarget=sourcePayload?.optString("sender")?.let {
+            co.sanaa.agent.modules.WhatsAppNotificationParser.cleanConversationTitle(it)
+        }.orEmpty()
+        val unresolved=sourceTarget.isNotBlank() && WhatsAppCoverageRecovery.sourceUnresolved(
+            runtime.memory,sourceTarget,"$scope:$sourceKey")
+        WhatsAppCoverageRecovery.blocker(if(sourceTarget.isBlank()) "" else sourcePayload?.optString("message").orEmpty(),
+            visible.latestMessageText,unresolved)?.let {reason ->
+            runtime.workBlockers.flag("client-coverage:"+co.sanaa.agent.core.ContentHashing.hash(chatKey),
+                "Client inquiry follow-through",reason,true,
+                "Review the original inquiry or its delivery evidence. The scan has not answered or replayed it.")
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf(reason))
+        }
+        // Only a different, freshly visible incoming can enter normal delayed
+        // preparation. Original unresolved effects and held messages stay retained.
         val now=System.currentTimeMillis()
         val key="wa-screen-inbound:"+co.sanaa.agent.core.ContentHashing.hash(lead.getString("source_key")+visible.beforeSendEvidence())
         val delay=WhatsAppReplyTiming.eligibleAt(now,runtime.config.whatsAppReplyDelaySeconds)

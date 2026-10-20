@@ -13,25 +13,28 @@ class WhatsAppFollowUpSource(
     private val dormantDays: () -> Int = { 7 },
     private val coverage: co.sanaa.agent.core.ClientInquiryCoverage? = null,
     private val shopScope: () -> String = { "" },
+    private val coverageEnabled: () -> Boolean = enabled,
 ) : WorkSource {
 
     override val domain: Domain = Domain.WHATSAPP
 
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
-        if (!enabled() || !snapshot.networkAvailable || !snapshot.canSendExternal) return emptyList()
+        val followUps=enabled()
+        val scans=coverageEnabled()
+        if ((!followUps && !scans) || !snapshot.networkAvailable || !snapshot.canSendExternal) return emptyList()
         if (snapshot.ownerActive) return emptyList()
 
         val items = mutableListOf<WorkItem>()
         val scope=runCatching(shopScope).getOrDefault("")
         // No retroactive enrollment from old summaries or another shop.
         val now=System.currentTimeMillis()
-        coverage?.expire(scope,now)
+        if(followUps)coverage?.expire(scope,now)
         // Decisions and timers live in SQLite. Read the screen only for due recovery
         // or a bounded missed-notification check, never every source proposal.
-        val active=coverage?.active(scope,now).orEmpty().filter {
+        val active=(if(scans)coverage?.active(scope,now).orEmpty() else emptyList()).filter {
             val interval=if(it.optString("state")=="NEEDS_REPLY") 60_000L else 15*60_000L
             now>=it.optLong("due_at") && now-it.optLong("last_checked")>=interval &&
-                coverage?.followUpEligible(it,now)!=true
+                (!followUps || coverage?.followUpEligible(it,now)!=true)
         }
         if(active.isNotEmpty()) {
             val minute=System.currentTimeMillis()/60_000L
@@ -42,7 +45,7 @@ class WhatsAppFollowUpSource(
                 baseValueKes=250.0,urgencyHalfLifeHours=0.25,estimatedScreenSeconds=20,
                 requires=setOf(Capability.SCREEN,Capability.NETWORK),deadline=System.currentTimeMillis()+120_000L))
         }
-        val due=coverage?.due(scope).orEmpty().filter { coverage?.followUpEligible(it,now)==true }
+        val due=(if(followUps)coverage?.due(scope).orEmpty() else emptyList()).filter { coverage?.followUpEligible(it,now)==true }
         for (lead in due.take(3)) {
             val chatKey=lead.getString("chat_key")
             val stage = chatStore.getStage(chatKey)

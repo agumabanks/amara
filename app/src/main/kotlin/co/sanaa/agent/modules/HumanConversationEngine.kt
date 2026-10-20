@@ -292,7 +292,7 @@ class HumanConversationEngine(
             // Long-term recall: recent turns of any age plus keyword-matched older
             // evidence under a bounded budget — not just the last two days.
             val recentMessages = chatStore.getRecentTurns(scopedKey, MAX_RAW_MESSAGES)
-            if(intent in setOf(SalesConversationPolicy.Intent.WRONG_CHAT, SalesConversationPolicy.Intent.PERSONAL) ||
+            if(intent == SalesConversationPolicy.Intent.WRONG_CHAT ||
                 SalesConversationPolicy.needsQuietAcknowledgement(message,recentMessages.lastOrNull { it.direction=="sent" }?.text)) {
                 co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {it.stop(scopedKey,"NO_REPLY_NEEDED")}
                 return ReplyResult.NoReplyNeeded("${intent.name.lowercase()}: no sales reply required")
@@ -317,7 +317,8 @@ class HumanConversationEngine(
                 if (isGroup) groupContext(contact.id) else "", originalMessageAt, contact.classification.name,
             )
 
-            val commerce = ConversationOpening.greetingReply(message) ?: ConversationReplyPolicy.identityReply(message, shop.name) ?: if(isGroup) null else try {
+            val personalRequest=!isGroup && intent==SalesConversationPolicy.Intent.PERSONAL
+            val commerce = if(personalRequest)null else ConversationOpening.greetingReply(message) ?: ConversationReplyPolicy.identityReply(message, shop.name) ?: if(isGroup) null else try {
                 commerceReply(message, recentMessages.filter { it.direction == "received" }.joinToString("\n") { it.text })
             } catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch(_: Exception) { null }
@@ -342,14 +343,16 @@ class HumanConversationEngine(
                 val existing = if (inboundWorkKey.isNotBlank()) replyDrafts?.get(draftKey)?.takeIf(WhatsAppReplyDraftPolicy::usable) else null
                 if(commerce != null && existing != null && parseReplyBurst(existing).joinToString("\n\n") != commerce)
                     return ReplyResult.Escalate("Terminal delivery/payment details changed since the saved draft; fresh review required")
-                existing ?: (if(commerce != null) JSONObject().put("messages",org.json.JSONArray().put(commerce))
+                existing ?: (if(personalRequest) ConversationOwnerHandoff.response(currentStage)
+                    else if(commerce != null) JSONObject().put("messages",org.json.JSONArray().put(commerce))
                     .put("stage",currentStage.name).put("escalate",commerce.contains("manager",true))
                     .put("escalation_reason","Delivery/payment details need confirmation")
                     else completeReplyModel(prompt, correlationId)).let { generated ->
                     if(WhatsAppReplyDraftPolicy.messages(generated).any(SalesConversationPolicy::placeholder))
                         runCatching { co.sanaa.agent.core.SalesPilotLedger(actions.contextForSalesPilot()).use {
                             it.record(inboundWorkKey,shop.scope,"context","PLACEHOLDER_REJECTED") } }
-                    val useful = generated.takeIf(WhatsAppReplyDraftPolicy::usable)
+                    val contextual=if(isGroup)generated else ConversationOwnerHandoff.fromValidatedPersonal(generated,currentStage)
+                    val useful = contextual.takeIf(WhatsAppReplyDraftPolicy::usable)
                         ?: WhatsAppReplyFallback.forMessage(message, currentStage, products, shop.name)
                     if (inboundWorkKey.isNotBlank()) replyDrafts?.bind(draftKey, WhatsAppReplyDraftPolicy.bindContext(useful,contextFingerprint)) ?: useful else useful
                 }
@@ -367,8 +370,9 @@ class HumanConversationEngine(
                     modelFailure=true, retryAfterMs=60_000L)
             }
 
+            val ownerHandoff=ConversationOwnerHandoff.isHandoff(response)
             if(response.optString("conversation_intent")=="PERSONAL")
-                co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {it.stop(scopedKey,"PERSONAL")}
+                co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {it.hold(scopedKey)}
             SalesReplyUnderstanding.blocker(response, commerce!=null && parseReplyBurst(response).joinToString("\n\n")==commerce)?.let { reason ->
                 if (!isGroup) {
                     val source=managerConsultationSource(inboundWorkKey,scopedKey,message)
@@ -439,7 +443,7 @@ class HumanConversationEngine(
                 if (reference.isBlank() || !saved) managerHandoffMissing = true
                 if (modelUnavailable) return ReplyResult.Escalate("Group inquiry saved for owner review; no contextual answer could be verified")
             }
-            if (modelUnavailable && shouldEscalate && !isGroup) {
+            if ((modelUnavailable || ownerHandoff) && shouldEscalate && !isGroup) {
                 val source = managerConsultationSource(inboundWorkKey, scopedKey, message)
                 val reference = openConsultation(source, shop.scope, contact.id, chatKey, message)
                 if (reference.isBlank()) managerHandoffMissing = true
@@ -505,8 +509,12 @@ class HumanConversationEngine(
                 ?.let { "\nNext step: $it" }.orEmpty()).takeLast(8_000), newStage.name)
             if(!isGroup && response.optString("conversation_intent") in setOf("NEW_INQUIRY","EXISTING_ORDER","CORRECTION","SUPPORT"))
                 co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {it.answered(scopedKey,completeReply,source=inboundWorkKey)}
+            if(!isGroup && ownerHandoff)
+                co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {
+                    it.awaitOwner(scopedKey,completeReply,inboundWorkKey)
+                }
             trace(inboundWorkKey,"customer_state_updated")
-            if (!isGroup && !modelUnavailable && (shouldEscalate || (newStage != currentStage && newStage in setOf(ConversationStage.CLOSING, ConversationStage.CONFIRMED)))) {
+            if (!isGroup && !modelUnavailable && !ownerHandoff && (shouldEscalate || (newStage != currentStage && newStage in setOf(ConversationStage.CLOSING, ConversationStage.CONFIRMED)))) {
                 val source = managerConsultationSource(inboundWorkKey, scopedKey, message)
                 val reference = if (shouldEscalate) openConsultation(source, shop.scope, contact.id, chatKey, message) else ""
                 val reportSaved = managerReport(source, shop.scope,

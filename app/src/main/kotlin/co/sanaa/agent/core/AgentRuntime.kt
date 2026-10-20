@@ -580,7 +580,9 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 ?.let(groupSettings::due) ?: Long.MAX_VALUE },
             isPaused = { group -> contacts.byId(group.id)?.let { groupSettings.row(it)["paused"] == true } ?: true },
         ),
-        WhatsAppFollowUpSource(chatStore, { config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled }, { config.whatsAppFollowUpDays }, clientCoverage, { currentShopScope() }),
+        WhatsAppFollowUpSource(chatStore, { config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled },
+            { config.whatsAppFollowUpDays }, clientCoverage, { currentShopScope() },
+            coverageEnabled={ config.whatsAppAutomationEnabled && config.whatsAppInboundEnabled }),
         SokoWorkSource(enabled={ config.sokoAutoSync || config.proactiveReadOnlyAudits },
             managerAvailable={ config.managerWhatsApp.isNotBlank() }),
         TikTokWorkSource(

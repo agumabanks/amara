@@ -252,26 +252,42 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
     fun recallOlderEvidence(chatKey: String, summary: String?, recent: List<ChatMessage>,
                             budgetChars: Int = 1_500): String {
         if (budgetChars <= 200 || recent.isEmpty()) return ""
-        val keywords = (keywordSet(summary) + keywordSet(recent.joinToString(" ") { it.text })).take(8)
+        // Current questions must not disappear behind an old, wordy summary.
+        val keywords = (keywordSet(recent.takeLast(4).asReversed().joinToString(" ") { it.text }).take(8) +
+            keywordSet(summary).take(4) + keywordSet(recent.joinToString(" ") { it.text }).take(4)).distinct()
         if (keywords.isEmpty()) return ""
         val likeClause = keywords.joinToString(" OR ") { "message_text LIKE ?" }
         val args = buildList {
             add(chatKey); add(recent.first().timestamp.toString())
             keywords.forEach { add("%$it%") }
         }
-        readableDatabase.rawQuery(
-            "SELECT speaker, direction, message_text, original_at FROM chat_events " +
-                "WHERE chat_key = ? AND original_at < ? AND ($likeClause) " +
-                "ORDER BY original_at ASC LIMIT 12",
-            args.toTypedArray(),
-        ).use { cursor ->
-            val older = mutableListOf<String>()
-            while (cursor.moveToNext() && older.sumOf { it.length } < budgetChars) {
-                older.add("${cursor.getString(0)} (${cursor.getString(1)}, ${cursor.getLong(3)}): ${cursor.getString(2)}")
-            }
-            if (older.isEmpty()) return ""
-            return "EARLIER EVIDENCE (with original message times):\n" + older.joinToString("\n")
+        data class Evidence(val id:String,val at:Long,val line:String)
+        val base="SELECT event_id,speaker,direction,message_text,original_at FROM chat_events " +
+            "WHERE chat_key = ? AND original_at < ? AND ($likeClause) "
+        fun read(extra:String,order:String,limit:Int=4):List<Evidence> = readableDatabase.rawQuery(
+            base+extra+" ORDER BY original_at $order,event_id $order LIMIT $limit",args.toTypedArray()).use { cursor ->
+            buildList { while(cursor.moveToNext()) add(Evidence(cursor.getString(0),cursor.getLong(4),
+                "${cursor.getString(1)} (${cursor.getString(2)}, ${cursor.getLong(4)}): ${cursor.getString(3)}")) }
         }
+        // Keep original anchors, recent context and explicit corrections. An
+        // oldest-only LIMIT loses corrections in the middle of a long thread.
+        val correction=" AND (lower(message_text) LIKE '%correct%' OR lower(message_text) LIKE '%instead%' " +
+            "OR lower(message_text) LIKE '%actually%' OR lower(message_text) LIKE '%change%' " +
+            "OR lower(message_text) LIKE '%cancel%' OR lower(message_text) LIKE '%no longer%')"
+        val prioritized=(read(correction,"DESC")+read("","DESC")+read("","ASC",12)).distinctBy {it.id}
+        val heading="EARLIER EVIDENCE (with original message times):\n"
+        var remaining=budgetChars-heading.length
+        val selected=mutableListOf<Evidence>()
+        for(item in prioritized) {
+            val cost=item.line.length+(if(selected.isEmpty())0 else 1)
+            if(cost<=remaining) { selected.add(item);remaining-=cost }
+            else if(selected.isEmpty() && remaining>32) {
+                val suffix=" [truncated]"
+                selected.add(item.copy(line=item.line.take(remaining-suffix.length)+suffix));remaining=0
+            }
+        }
+        if(selected.isEmpty())return ""
+        return heading+selected.sortedWith(compareBy<Evidence> {it.at}.thenBy {it.id}).joinToString("\n") {it.line}
     }
 
     private fun keywordSet(text: String?): Set<String> {
