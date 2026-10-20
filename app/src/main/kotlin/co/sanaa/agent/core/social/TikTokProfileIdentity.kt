@@ -13,7 +13,8 @@ object TikTokProfileIdentity {
     }
 
     fun hasOwnerControls(labels: List<String>): Boolean =
-        labels.any { it.equals("Edit", true) || it.equals("Edit profile", true) || it.equals("Business Suite", true) } &&
+        (labels.any { it.equals("Edit", true) || it.equals("Edit profile", true) || it.equals("Business Suite", true) } ||
+                (labels.any { it.equals("TikTok Studio",true) } && labels.any { it.equals("Profile menu",true) })) &&
             labels.any { it.equals("Followers", true) }
 
     fun handle(labels: List<String>): String? = handle(labels, emptyList())

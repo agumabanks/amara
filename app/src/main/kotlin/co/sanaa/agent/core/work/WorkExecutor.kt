@@ -1385,7 +1385,8 @@ class WorkExecutor(
         }
         suspend fun checkDailyIdentity(scope: String): String? = DailyPostingIdentity.blocker(
             item.payload.optString("posting_account"),item.payload.optString("posting_shop"),scope,
-            observeHandle={ co.sanaa.agent.actions.TikTokSocialSurface(actions).profile()?.optString("handle") },
+            observeHandle={ co.sanaa.agent.actions.TikTokSocialSurface(actions).configuredPostingProfile(
+                item.payload.optString("posting_account"),item.payload.optString("posting_shop"))?.optString("handle") },
             settle={ kotlinx.coroutines.delay(600) })
         if(item.payload.optString("daily_plan").isNotBlank() || item.payload.optString("posting_account").isNotBlank()) {
             stage("account_check_started")
@@ -1605,7 +1606,8 @@ class WorkExecutor(
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"TikTok Stories are disabled",false))
         suspend fun storyAccountBlocker(): String? = DailyPostingIdentity.blocker(
             item.payload.optString("posting_account"), item.payload.optString("posting_shop"), runtime.currentShopScope(),
-            observeHandle = { co.sanaa.agent.actions.TikTokSocialSurface(actions).profile()?.optString("handle") },
+            observeHandle = { co.sanaa.agent.actions.TikTokSocialSurface(actions).configuredPostingProfile(
+                item.payload.optString("posting_account"),item.payload.optString("posting_shop"))?.optString("handle") },
             settle = { kotlinx.coroutines.delay(600) })
         storyAccountBlocker()?.let { return WorkResult(item, WorkStatus.ESCALATED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Story account check: $it",false)) }
@@ -1851,7 +1853,7 @@ class WorkExecutor(
                 val actual=recoverTerminalShop().scope
                 val identity=DailyPostingIdentity.blocker(handle,shop,actual,
                     observeHandle={ if(platform=="youtube") co.sanaa.agent.actions.YouTubeChannelReader(context,actions).read()
-                        else co.sanaa.agent.actions.TikTokSocialSurface(actions).profile()?.optString("handle") },
+                        else co.sanaa.agent.actions.TikTokSocialSurface(actions).configuredPostingProfile(handle,shop)?.optString("handle") },
                     settle={ kotlinx.coroutines.delay(600) },
                     platform=if(platform=="youtube") "YouTube" else "TikTok")
                 youtubeReady && identity==null && co.sanaa.agent.actions.PostingAccountWarning.reason(actions.snapshot().visibleText)==null
@@ -1859,7 +1861,7 @@ class WorkExecutor(
                 catch(_: Exception) { false }
             val restored=runtime.dailyPosting.recoveryObserved(plan,handle,shop,ready)
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf(
-                "Read-only posting recovery: ready=$ready, future opportunities restored=$restored. No post sent."))
+                "Posting account recovery: ready=$ready, future opportunities restored=$restored. No post sent."))
         }
         if(item.payload.optString("check_group_id").isNotBlank()) {
             val runtime=co.sanaa.agent.core.AgentRuntime.get(context)

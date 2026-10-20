@@ -2778,7 +2778,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     node.findAccessibilityNodeInfosByViewId("com.zhiliaoapp.musically:id/tv_play_count").isNotEmpty() &&
                     node.findAccessibilityNodeInfosByViewId("com.zhiliaoapp.musically:id/tv_draft").isEmpty()
             }
-            val newest = tiles.sortedWith(compareBy<AccessibilityNodeInfo> { Rect().also(it::getBoundsInScreen).top }
+            val recentTiles=tiles.filterNot { tile ->
+                val contents=mutableListOf<AccessibilityNodeInfo>()
+                collectNodes(tile,contents) {it.isVisibleToUser}
+                TikTokPublicationSearch.pinned(contents.flatMap {listOf(it.text?.toString().orEmpty(),it.contentDescription?.toString().orEmpty())})
+            }
+            val newest = recentTiles.sortedWith(compareBy<AccessibilityNodeInfo> { Rect().also(it::getBoundsInScreen).top }
                 .thenBy { Rect().also(it::getBoundsInScreen).left }).getOrNull(tileIndex) ?: return@repeat
             if (!newest.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
             delay(1_200)

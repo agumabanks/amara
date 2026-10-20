@@ -4,6 +4,10 @@ package co.sanaa.agent.actions
  * Read only a bounded own-account grid; a tap or unrelated caption is never proof. */
 internal object TikTokPublicationSearch {
     const val MAX_CANDIDATES = 6
+    /** Pinned tiles are retained, but cannot serve as evidence for a new upload. */
+    fun pinned(labels:List<String>):Boolean=labels.any {
+        it.trim().equals("Pinned",true) || it.trim().equals("Pinned post",true)
+    }
     fun accountMatches(observed: String, expected: String): Boolean {
         fun clean(value: String) = value.trim().removePrefix("@")
         val actual = clean(observed)

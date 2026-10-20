@@ -154,7 +154,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         // the observed header controls directly and refresh each returned node.
         val direct = (ownerHandleIds + setOf("alb", "t89")).flatMap {
             r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it")
-        } + listOf("Edit profile", "Edit", "Business Suite", "Followers").flatMap {
+        } + listOf("Edit profile", "Edit", "Business Suite", "Followers", "TikTok Studio", "Profile menu").flatMap {
             r.findAccessibilityNodeInfosByText(it)
         }
         val fresh = direct.filter { it.refresh() && it.isVisibleToUser && it.windowId == r.windowId }.distinct()
@@ -630,6 +630,61 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         return result
     }
+    /** Preparation only. Existing configured shop/account settings must still match. */
+    suspend fun configuredPostingProfile(expected:String,shop:String):JSONObject? {
+        val context=AccessibilityAgentService.instance?.applicationContext ?: return null
+        val runtime=AgentRuntime.get(context)
+        fun permitted()=OwnerPower(context).isOn() && runtime.config.tikTokTestMode && !DeviceActivityMonitor.isUserLikelyActive() &&
+            TikTokConfiguredAccount.valid(expected) && shop.isNotBlank() &&
+            runtime.dailyPosting.tikTokHandle().equals(expected,true) &&
+            runtime.dailyPosting.storedSettingsAccount("tiktok",expected)?.shop==shop
+        var observed:JSONObject?=null
+        fun frame()=root()?.let(actions::tikTokSoundFrame)
+        fun click(select:(TikTokSoundSelection.Frame?)->TikTokSoundSelection.Node?):Boolean {
+            if(!permitted() || !refreshProfileTree())return false
+            val before=frame() ?: return false;val target=select(before) ?: return false
+            val fresh=frame() ?: return false
+            if(!before.sameWindow(fresh) || select(fresh)!=target || !permitted())return false
+            var node=root() ?: return false
+            for(index in target.path.split("/").drop(1).map {it.toIntOrNull() ?: return false})
+                node=node.getChild(index) ?: return false
+            if(!node.refresh() || node.windowId!=target.windowId || !node.isVisibleToUser || !node.isEnabled ||
+                !node.isClickable || node.packageName?.toString()!=PACKAGE ||
+                node.viewIdResourceName.orEmpty()!=target.id || node.text?.toString().orEmpty()!=target.text ||
+                node.contentDescription?.toString().orEmpty()!=target.description ||
+                Rect().also(node::getBoundsInScreen)!=Rect(target.bounds.left,target.bounds.top,target.bounds.right,target.bounds.bottom))return false
+            return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        val restored=restoreConfiguredTikTokAccount(expected,::permitted,
+            observe={profile(allowDraftRecovery=false).also {observed=it}?.optString("handle")},
+            switchOnce={
+                val opened=click(TikTokConfiguredAccount::menu)
+                recordProfileTransition("configured_account_menu",opened)
+                if(!opened)return@restoreConfiguredTikTokAccount false
+                delay(500);refreshProfileTree()
+                if(TikTokConfiguredAccount.picker(frame(),expected)==null) {
+                    var switchOpened=click {f -> f?.let {TikTokConfiguredAccount.exactControl(it,setOf("Switch account","Switch accounts"))}}
+                    if(!switchOpened) {
+                        val settings=click {f -> f?.let {TikTokConfiguredAccount.exactControl(it,setOf("Settings and privacy"))}}
+                        if(!settings)return@restoreConfiguredTikTokAccount false
+                        delay(500);refreshProfileTree()
+                        switchOpened=click {f -> f?.let {TikTokConfiguredAccount.exactControl(it,setOf("Switch account","Switch accounts"))}}
+                    }
+                    if(!switchOpened)return@restoreConfiguredTikTokAccount false
+                    delay(500);refreshProfileTree()
+                }
+                recordProfileRead("configured_account_picker",visible())
+                val selected=click {TikTokConfiguredAccount.picker(it,expected)}
+                recordProfileTransition("configured_account_selected",selected)
+                if(selected)delay(800)
+                selected
+            })
+        EvaluationJournal(context).record("tiktok_configured_account_restore",fields=JSONObject()
+            .put("restored_or_already_matching",restored!=null).put("publication_attempted",false)
+            .put("settings_changed",false))
+        return observed?.takeIf {restored!=null}
+    }
+
     private fun homeVisible(): Boolean {
         val visibleNodes=visible()
         val home=visibleNodes.filter { label(it).equals("Home",true) }
