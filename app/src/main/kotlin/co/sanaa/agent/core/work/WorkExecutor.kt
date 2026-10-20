@@ -678,6 +678,16 @@ class WorkExecutor(
             if (inbound.isGroup && !runtime.config.whatsAppGroupsEnabled) {
                 return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp group autopilot is off", false))
             }
+            if (InboundStatusNotice.matches(item)) {
+                co.sanaa.agent.core.WhatsAppIntakeStore(context).use {
+                    it.disposition(item.dedupeKey, "NO_REPLY_NEEDED", "status_sticker_engagement_notice")
+                }
+                runtime.evaluation.record("inbound_reply_result", item.dedupeKey,
+                    org.json.JSONObject().put("result_type", "non_customer_status_notice")
+                        .put("reply_parts", 0).put("dispatch_attempted", false))
+                return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf(
+                    "WhatsApp Status sticker reaction notice; no customer message, chat navigation or reply sent"))
+            }
             if (inbound.isMissedCall) {
                 runtime.reporter.report("Missed WhatsApp call", inbound.sender, co.sanaa.agent.notifications.NotificationReporter.Priority.ACTION_NEEDED)
                 return WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Recorded a missed WhatsApp call and notified the owner"))

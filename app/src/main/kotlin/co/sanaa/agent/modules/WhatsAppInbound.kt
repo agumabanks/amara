@@ -97,7 +97,21 @@ object WhatsAppNotificationParser {
      * notifications. They contain no customer words Amara can answer safely. */
     internal fun isNonConversationalEvent(text: String): Boolean {
         val clean = text.trim().lowercase()
-        return clean.matches(Regex("^(?:liked|reacted .+) (?:your status|to .+)$"))
+        return clean.matches(Regex("^(?:liked|reacted .+) (?:your status|to .+)$")) ||
+            isStatusStickerReaction(text)
+    }
+
+    /** Exact WhatsApp system wording observed opening Status playback, not chat.
+     * Never discard arbitrary customer words or an emoji-only chat message. */
+    internal fun isStatusStickerReaction(text: String): Boolean {
+        val match = Regex("^Reacted to your status using your (.+) sticker$", RegexOption.IGNORE_CASE)
+            .matchEntire(text.trim()) ?: return false
+        val reaction = match.groupValues[1].trim()
+        fun pictograph(cp: Int) = cp in 0x1F000..0x1FAFF || cp in 0x2600..0x27BF
+        val points = reaction.codePoints().toArray()
+        return points.any(::pictograph) && points.all { cp ->
+            pictograph(cp) || cp == 0x200D || cp in 0xFE0E..0xFE0F || Character.isWhitespace(cp)
+        }
     }
 
     internal fun isUnreadableMedia(text:String):Boolean = text.trim().matches(
