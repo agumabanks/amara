@@ -7,10 +7,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 class AmaraPublicationCoordinationTest extends TestCase {
+ use \IsolatedPublicationApplication;
  protected function setUp():void {
   parent::setUp();config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:','cache.default'=>'array']);DB::purge('sqlite');
-  (require database_path('migrations/2026_08_20_053000_create_agent_tables.php'))->up();
+  (require __DIR__.'/../fixtures/2026_08_20_053000_create_agent_tables.php')->up();
   (require database_path('migrations/2026_10_19_000001_add_amara_publication_coordination.php'))->up();
+  (require database_path('migrations/2026_10_20_000001_add_youtube_uncertainty_identity.php'))->up();
   Route::post('/_test/publication',[AgentPublicationController::class,'coordinate']);
   $channel=DB::table('amara_publication_channels')->insertGetId(['handle'=>'@catalogue']);
   foreach(['a','b','unapproved'] as $id) {
@@ -63,5 +65,65 @@ class AmaraPublicationCoordinationTest extends TestCase {
   $this->callApi($a)->assertOk()->assertJsonPath('state','NOT_DISPATCHED');
   $this->assertSame($b['claim_id'],DB::table('amara_publication_channels')->value('busy_claim_id'));
   $a['outcome']='verified';$a['evidence_hash']=str_repeat('f',64);$this->callApi($a)->assertOk()->assertJsonPath('allowed',false);
+ }
+
+ private function v2($device='a',$media='a',$content='c'):array {
+  return array_merge($this->payload($device,$media),['isolation_version'=>2,'content_identity'=>str_repeat($content,64),'work_hash'=>hash('sha256',(string)Str::uuid())]);
+ }
+ private function uncertain(array $p):array {
+  $this->callApi($p)->assertOk()->assertJsonPath('allowed',true)->assertJsonPath('isolation_version',2);
+  $p['operation']='arm';$this->callApi($p)->assertOk()->assertJsonPath('allowed',true);
+  $p['operation']='finish';$p['outcome']='uncertain';$this->callApi($p)->assertOk()->assertJsonPath('state','UNCERTAIN');return $p;
+ }
+ public function test_v2_uncertainty_keeps_original_record_and_allows_distinct_content():void {
+  $a=$this->uncertain($this->v2());$b=$this->v2('b','b','d');
+  $this->callApi($b)->assertOk()->assertJsonPath('allowed',true);
+  $this->assertSame('UNCERTAIN',DB::table('amara_publication_claims')->where('id',$a['claim_id'])->value('state'));
+  $this->assertSame($b['claim_id'],DB::table('amara_publication_channels')->value('busy_claim_id'));
+  $this->assertSame(2,DB::table('amara_publication_claims')->count());
+ }
+ public function test_v2_does_not_replay_work_when_media_and_content_change():void {
+  $a=$this->uncertain($this->v2());$b=$this->v2('b','b','d');$b['work_hash']=$a['work_hash'];
+  $this->callApi($b)->assertOk()->assertJsonPath('state','WORK_ALREADY_DISPATCHED');
+ }
+ public function test_v2_does_not_replay_same_semantic_content_with_new_work_and_media():void {
+  $this->uncertain($this->v2());$this->callApi($this->v2('b','b'))->assertOk()->assertJsonPath('state','CONTENT_ALREADY_DISPATCHED');
+ }
+ public function test_v2_does_not_replay_media_when_work_and_content_change():void {
+  $this->uncertain($this->v2());$this->callApi($this->v2('b','a','d'))->assertOk()->assertJsonPath('state','MEDIA_ALREADY_DISPATCHED');
+ }
+ public function test_v2_still_serializes_active_upload_and_never_expires_it():void {
+  $a=$this->v2();$this->callApi($a)->assertOk();$a['operation']='arm';$this->callApi($a)->assertOk();
+  $this->travel(2)->days();$this->callApi($this->v2('b','b','d'))->assertOk()->assertJsonPath('allowed',false);
+ }
+ public function test_legacy_uncertainty_cannot_be_bypassed_by_v2_or_time():void {
+  $a=$this->payload();$this->callApi($a)->assertOk();$a['operation']='arm';$this->callApi($a)->assertOk();
+  $a['operation']='finish';$a['outcome']='uncertain';$this->callApi($a)->assertOk();$this->travel(2)->days();
+  $this->callApi($this->v2('b','b','d'))->assertOk()->assertJsonPath('state','LEGACY_UNCERTAINTY_REVIEW');
+  $this->assertSame($a['claim_id'],DB::table('amara_publication_channels')->value('busy_claim_id'));
+ }
+ public function test_v1_cannot_bypass_v2_uncertainty_and_claim_version_cannot_change():void {
+  $a=$this->uncertain($this->v2());$this->callApi($this->payload('b','b'))->assertOk()->assertJsonPath('allowed',false);
+  unset($a['isolation_version'],$a['content_identity']);$this->callApi($a)->assertConflict();
+ }
+ public function test_lost_uncertain_ack_and_late_verified_proof_do_not_release_another_upload():void {
+  $a=$this->uncertain($this->v2());$b=$this->v2('b','b','d');$this->callApi($b)->assertOk()->assertJsonPath('allowed',true);
+  $this->callApi($a)->assertOk()->assertJsonPath('allowed',true);
+  $a['outcome']='verified';$a['evidence_hash']=str_repeat('f',64);$this->callApi($a)->assertOk()->assertJsonPath('allowed',true);
+  $this->assertSame($b['claim_id'],DB::table('amara_publication_channels')->value('busy_claim_id'));
+ }
+ public function test_v2_requires_content_identity_and_original_grants():void {
+  $p=$this->v2();unset($p['content_identity']);$this->callApi($p)->assertUnprocessable();
+  $p=$this->v2();$p['shop_scope']='b:1';$this->callApi($p)->assertForbidden();
+  $p=$this->v2();$p['isolation_version']=3;$this->callApi($p)->assertUnprocessable();
+ }
+
+ public function test_expired_preparation_followed_by_duplicate_rejection_does_not_poison_destination():void {
+  $a=$this->v2();$this->callApi($a)->assertOk();$a['operation']='arm';$this->callApi($a)->assertOk();
+  $a['operation']='finish';$a['outcome']='verified';$a['evidence_hash']=str_repeat('f',64);$this->callApi($a)->assertOk();
+  $b=$this->v2('b','b','d');$this->callApi($b)->assertOk();$this->travel(11)->minutes();
+  $this->callApi($this->v2('a','a','c'))->assertOk()->assertJsonPath('state','MEDIA_ALREADY_DISPATCHED');
+  $this->assertNull(DB::table('amara_publication_channels')->value('busy_claim_id'));
+  $this->callApi($this->v2('a','e','e'))->assertOk()->assertJsonPath('allowed',true);
  }
 }

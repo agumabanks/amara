@@ -28,11 +28,13 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         if(channel!=settings.channel || !ShortsMediaPolicy.validHandle(channel) || (!prepareOnly && !settings.audioCleared))
             return held("Channel or soundtrack permission is not ready")
         val runtime=AgentRuntime.get(context)
-        // A new source key must not bypass an unresolved upload on this channel.
-        // Hold before rendering/importing media; reconciliation must establish the
-        // prior outcome before another automatic publication can be attempted.
-        if (!prepareOnly && runtime.memory.unresolvedSideEffectTransactions(CapabilityIds.POST_YOUTUBE_SHORT)
-                .any { it.target.trim().equals(channel.trim(), ignoreCase = true) }) {
+        // Legacy uncertainty and active effects retain the channel hold. A V2
+        // finished uncertainty remains protected by exact work/media/content on
+        // the coordinator; it cannot be retried under a fresh source key.
+        val claimRows=java.io.File(context.filesDir,"youtube-shared-claims").listFiles().orEmpty()
+            .mapNotNull { runCatching { org.json.JSONObject(it.readText()) }.getOrNull() }
+        if (!prepareOnly && YouTubeIsolationPolicy.channelHeld(
+                runtime.memory.unresolvedSideEffectTransactions(CapabilityIds.POST_YOUTUBE_SHORT),channel,claimRows)) {
             return held("A previous YouTube upload on this channel is unconfirmed. Review that upload before publishing another; no new upload dispatched")
         }
         val transactions=runtime.memory.allSideEffectTransactions()
@@ -112,7 +114,8 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             if(!runtime.workQueue.bindShortsPayload(item.dedupeKey,payload)) return held("Could not retain upload media proof")
         }
         if(!prepareOnly) {
-            val claim=SharedPublicationClaim(runtime.backend,channel,scope,item.dedupeKey,digest,context)
+            val identity=YouTubeIsolationPolicy.identity(scope,if(original)originalListingId else item.payload.optString("listing_id"),title,caption)
+            val claim=SharedPublicationClaim(runtime.backend,channel,scope,item.dedupeKey,digest,context,identity)
             sharedClaim=claim
             val acquired=try { claim.acquire() } catch(e:Exception) {
                 if(e is kotlinx.coroutines.CancellationException)throw e
@@ -126,11 +129,32 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         sharedClaim?.bindPublicBefore(publicBefore,title,caption)
         val surface=ShortsDeviceSurface(context,actions)
         settings.status("Preparing Short for $channel")
-        if(!surface.prepare(normalized,title,caption,channel,visibility,madeForKids,allowSilentOriginal=original)) {
+        var retriedPreparation=false
+        var prepared=surface.prepare(normalized,title,caption,channel,visibility,madeForKids,allowSilentOriginal=original)
+        if(!prepared) {
             val failedStage=surface.lastStage
             val closed=surface.discardPreparation()
-            return held("YouTube $failedStage could not be verified; no upload dispatched" +
-                if(closed) "; editor closed" else "; editor needs review")
+            val appVersion=runCatching { context.packageManager.getPackageInfo("com.google.android.youtube",0).versionName.orEmpty() }.getOrDefault("")
+            val recovery=YouTubePreparationRecovery(context,appVersion)
+            if(closed && appVersion.isNotBlank() && OwnerPower(context).isOn() &&
+                !DeviceActivityMonitor.isUserLikelyActive() && settings.enabled && settings.channel==channel &&
+                recovery.reserve(channel,scope,failedStage)) {
+                runtime.evaluation.record("youtube_preparation_recovery",item.dedupeKey,org.json.JSONObject()
+                    .put("stage",failedStage).put("publication_attempted",false).put("attempt",1))
+                // Only our proven pre-dispatch editor was closed. Never enter this
+                // path after an upload, uncertainty, unknown editor or owner takeover.
+                retriedPreparation=true
+                prepared=surface.prepare(normalized,title,caption,channel,visibility,madeForKids,allowSilentOriginal=original)
+                recovery.complete(channel,scope,failedStage,prepared)
+                runtime.evaluation.record("youtube_preparation_recovery_result",item.dedupeKey,org.json.JSONObject()
+                    .put("stage",failedStage).put("prepared",prepared).put("publication_attempted",false))
+            }
+            if(!prepared) {
+                val finalStage=surface.lastStage
+                val finalClosed=if(retriedPreparation)surface.discardPreparation() else closed
+                return held("YouTube $finalStage could not be verified; no upload dispatched" +
+                    if(finalClosed) "; editor closed" else "; editor needs review")
+            }
         }
         if (prepareOnly) {
             if(!surface.discardPreparation()) return held("Details verified, but the preparation editor still needs to be closed; no upload dispatched")

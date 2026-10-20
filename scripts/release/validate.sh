@@ -11,6 +11,10 @@ export ANDROID_SDK_ROOT=$ANDROID_HOME
 export PATH=/opt/flutter/bin:$PATH
 printf 'Validation output: %s\n' "$TASK_OUTPUT"
 java -version > "$TASK_OUTPUT/java.txt" 2>&1
+php --version > "$TASK_OUTPUT/php.txt"
+# Staged coordinator tests use only the tracked minimal app and in-memory DB.
+# This never deploys the controller or executes a production migration.
+/var/www/cards.sanaa.ug/vendor/bin/phpunit -c backend/publication/phpunit.xml --log-junit "$TASK_OUTPUT/backend.xml" > "$TASK_OUTPUT/backend.log" 2>&1
 flutter --version --machine > "$TASK_OUTPUT/flutter.json" 2>&1
 (cd flutter_ui && flutter pub get --offline && flutter analyze --no-pub && flutter test --no-pub --machine) > "$TASK_OUTPUT/flutter-tests.jsonl" 2> "$TASK_OUTPUT/flutter-tests.stderr"
 # Both variants must actually execute. Known test defects may make Gradle return 1.

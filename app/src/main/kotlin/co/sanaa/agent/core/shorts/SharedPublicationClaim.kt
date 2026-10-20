@@ -6,15 +6,18 @@ import java.util.UUID
 
 /** A confirmed shared lock precedes the external trigger. Lost acknowledgements never authorize it. */
 class SharedPublicationClaim(private val backend:BackendSync,private val channel:String,private val scope:String,
-    private val workKey:String,private val mediaSha256:String,private val context:android.content.Context?=null) {
+    private val workKey:String,private val mediaSha256:String,private val context:android.content.Context?=null,
+    private val isolationIdentity:String?=null) {
     private val id=UUID.randomUUID().toString()
     private val token=UUID.randomUUID().toString()+UUID.randomUUID().toString()
     private val workHash=ContentHashing.hash(workKey)
     private var acquired=false
+    private var negotiatedIsolation=if(isolationIdentity==null)1 else 0
     private var journal=org.json.JSONObject().put("claim_id",id).put("lease_token",token).put("channel",channel)
         .put("shop_scope",scope).put("work_key",workKey).put("work_hash",workHash).put("media_sha256",mediaSha256)
     private fun persist(state:String) {
-        journal.put("state",state).put("updated_at",System.currentTimeMillis())
+        journal.put("state",state).put("updated_at",System.currentTimeMillis()).put("isolation_version",negotiatedIsolation)
+        isolationIdentity?.let { journal.put("content_identity",it) }
         val c=context ?: return
         val directory=java.io.File(c.filesDir,"youtube-shared-claims").apply { mkdirs() }
         val file=android.util.AtomicFile(java.io.File(directory,"$id.json"))
@@ -33,10 +36,19 @@ class SharedPublicationClaim(private val backend:BackendSync,private val channel
     private var triggerEntered=false
     private suspend fun request(operation:String,outcome:String?=null,evidence:String?=null):Boolean =
         backend.coordinatePublication(operation,channel,scope,id,token,workHash,mediaSha256,outcome,
-            evidence?.let(ContentHashing::hash)).let { it.optBoolean("allowed") && it.optString("claim_id")==id }
+            evidence?.let(ContentHashing::hash),isolationIdentity).let {
+            if(operation=="acquire")negotiatedIsolation=it.optInt("isolation_version",1)
+            it.optBoolean("allowed") && it.optString("claim_id")==id
+        }
     suspend fun acquire():Boolean {
         persist("ACQUIRE_REQUESTED")
-        acquired=request("acquire");persist(if(acquired)"PREPARING" else "DENIED");return acquired
+        acquired=request("acquire");persist(if(acquired)"PREPARING" else "DENIED")
+        if(acquired && isolationIdentity!=null && negotiatedIsolation!=2) {
+            // An old coordinator may ignore new fields. Its acknowledgement does
+            // not authorize isolated dispatch; release only our own preparation.
+            abandonPreparation();return false
+        }
+        return acquired
     }
     suspend fun arm():Boolean {
         if(!acquired || armAttempted || finished)return false
@@ -56,6 +68,6 @@ class SharedPublicationClaim(private val backend:BackendSync,private val channel
     suspend fun abandonPreparation() {
         // No external primitive was entered: even a lost arm acknowledgement is
         // provably pre-dispatch. Once entered, only the runner outcome can release it.
-        if(acquired && !finished && !triggerEntered && request("finish","not_dispatched"))persist("NOT_DISPATCHED")
+        if(acquired && !finished && !triggerEntered && request("finish","not_dispatched")) { finished=true;persist("NOT_DISPATCHED") }
     }
 }

@@ -73,7 +73,7 @@ class BackendSync(private val context: Context, private val config: SecureConfig
 
     /** Explicit server grants bind this device/shop to a shared destination. */
     suspend fun coordinatePublication(operation:String,channel:String,scope:String,claimId:String,leaseToken:String,
-        workHash:String,mediaSha256:String,outcome:String?=null,evidenceHash:String?=null):JSONObject {
+        workHash:String,mediaSha256:String,outcome:String?=null,evidenceHash:String?=null,isolationIdentity:String?=null):JSONObject {
         require(config.configSyncEnabled && config.ownerAllowsWork() && config.agentToken.isNotBlank()) {
             "Shared publication coordination requires the existing authenticated connection"
         }
@@ -81,6 +81,7 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         val payload=JSONObject().put("device_id",config.deviceId).put("operation",operation)
             .put("channel",channel).put("shop_scope",scope).put("claim_id",claimId).put("lease_token",leaseToken)
             .put("work_hash",workHash).put("media_sha256",mediaSha256)
+        isolationIdentity?.let { require(it.matches(Regex("[a-f0-9]{64}")));payload.put("isolation_version",2).put("content_identity",it) }
         outcome?.let { payload.put("outcome",it) }
         if(outcome=="not_dispatched")payload.put("external_trigger_dispatched",false)
         evidenceHash?.let { payload.put("evidence_hash",it) }

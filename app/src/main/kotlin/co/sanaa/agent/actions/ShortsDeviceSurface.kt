@@ -14,6 +14,7 @@ import java.io.File
 
 /** Stage recognition uses live semantics and local OCR, never screen-specific coordinates. */
 internal class ShortsDeviceSurface(private val context: Context, private val actions: AccessibilityActions) {
+    private var ownsPreparation=false
     var lastStage="import"
         private set
     private fun stage(value: String) {
@@ -56,6 +57,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
     }
     suspend fun prepare(file: File, title: String, description: String, channel: String,
                         visibility: String = "Public", madeForKids: Boolean = false, allowSilentOriginal: Boolean = false): Boolean {
+        ownsPreparation=false
         stage("import")
         val tracks = ShortsMediaInspector.inspect(file)
         check(tracks.readyForImport(allowSilentOriginal)) { "Export needs audio duration normalization before YouTube import" }
@@ -69,6 +71,13 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
             actions.captureScreenshot("youtube_app_start_not_ready")
             return false
         }
+        stage("idle_surface")
+        if(!ShortsPreparationStartPolicy.safe(labels(),fields().size)) {
+            stage("existing_upload_or_editor")
+            actions.captureScreenshot("youtube_existing_upload_or_editor")
+            return false
+        }
+        val importSignature=actions.snapshot().signature
         stage("import")
         val uri = FileProvider.getUriForFile(context,"${context.packageName}.files",file)
         context.startActivity(Intent(Intent.ACTION_SEND).apply {
@@ -81,6 +90,9 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
             actions.captureScreenshot("youtube_import_app_not_ready")
             return false
         }
+        if(!actions.waitForScreenChange(importSignature,15_000)) {
+            stage("import_transition_unconfirmed");return false
+        }
         val budget=UiProgressBudget(30_000,180_000)
         var stage="import"
         while(!budget.expired()) {
@@ -88,6 +100,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
                 stage("import_left_youtube"); actions.captureScreenshot("youtube_import_left_app"); return false
             }
             val text=labels()
+            if(text.any { it in setOf("Add details","Add sound","Next") })ownsPreparation=true
             when {
                 "Add details" in text -> break
                 "Next" in text -> {
@@ -256,8 +269,12 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         return false
     }
     suspend fun discardPreparation(): Boolean {
+        if(!ownsPreparation)return actions.snapshot().packageName==PACKAGE &&
+            ShortsPreparationStartPolicy.safe(labels(),fields().size)
         repeat(6) {
-            if(actions.snapshot().packageName!=PACKAGE) return true
+            if(!co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())return false
+            if(actions.snapshot().packageName!=PACKAGE) return false
             val text=labels()
             if ("Delete edits?" in text && "Continue" in text) {
                 if(!tap("Continue")) return false
@@ -267,7 +284,11 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
                 if(!actions.clickExactLabel("Exit editor","Navigate up","Back")) {
                     if(!actions.globalBack()) return false
                 }
-            } else return text.any { it in setOf("You","Subscriptions","Home") }
+            } else {
+                val idle=ShortsPreparationStartPolicy.safe(text,fields().size)
+                if(idle)ownsPreparation=false
+                return idle
+            }
             delay(700)
         }
         return false

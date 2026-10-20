@@ -14,9 +14,11 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
         if(!runtime.config.ownerAllowsWork() || !runtime.config.configSyncEnabled)return Result.success()
         val files=java.io.File(applicationContext.filesDir,"youtube-shared-claims").listFiles().orEmpty()
         var pending=false
-        for(file in files.sortedBy{it.lastModified()}.takeLast(100)) {
-            val row=runCatching{JSONObject(file.readText())}.getOrNull() ?: continue
-            if(row.optString("state") in setOf("VERIFIED","NOT_DISPATCHED","DENIED"))continue
+        val progress=applicationContext.getSharedPreferences("youtube_proof_recovery",Context.MODE_PRIVATE)
+        val rows=files.mapNotNull { file -> runCatching { file.name to JSONObject(file.readText()) }.getOrNull() }
+        val batch=YouTubeIsolationPolicy.recoveryBatch(rows,progress.getString("after",null))
+        for((name,row) in batch) {
+            val file=java.io.File(applicationContext.filesDir,"youtube-shared-claims/$name")
             val tx=runtime.memory.findSideEffectTransaction(row.optString("work_key")) ?: continue
             val provenNoDispatch=tx.state in setOf(SideEffectState.FAILED,SideEffectState.CANCELLED,SideEffectState.EXPIRED)
             if(row.optString("work_hash")!=ContentHashing.hash(tx.idempotencyKey) || !row.optString("channel").equals(tx.target,true))continue
@@ -43,20 +45,25 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
                         }
                     }
                 }
-                if(verified || provenNoDispatch) {
-                    val outcome=if(verified)"verified" else "not_dispatched"
+                val finishedUncertainty=!verified && !provenNoDispatch && YouTubeIsolationPolicy.bindingMatches(tx,row)
+                if(verified || provenNoDispatch || finishedUncertainty) {
+                    val outcome=if(verified)"verified" else if(provenNoDispatch)"not_dispatched" else "uncertain"
                     val response=runtime.backend.coordinatePublication("finish",row.getString("channel"),row.getString("shop_scope"),
                         row.getString("claim_id"),row.getString("lease_token"),row.getString("work_hash"),row.getString("media_sha256"),
-                        outcome,ContentHashing.hash("${tx.idempotencyKey}:${tx.contentHash}:$outcome"))
-                    if(response.optBoolean("allowed")) {
+                        outcome,ContentHashing.hash("${tx.idempotencyKey}:${tx.contentHash}:$outcome"),
+                        row.optString("content_identity").takeIf { row.optInt("isolation_version")==2 })
+                    if(response.optBoolean("allowed") && response.optString("claim_id")==row.getString("claim_id") &&
+                        (row.optInt("isolation_version")!=2 || response.optInt("isolation_version")==2)) {
                         row.put("state",outcome.uppercase());val atomic=android.util.AtomicFile(file);val stream=atomic.startWrite()
                         try{stream.write(row.toString().toByteArray());atomic.finishWrite(stream)}catch(e:Exception){atomic.failWrite(stream);throw e}
                     } else pending=true
+                    if(finishedUncertainty)pending=true
                 } else pending=true
             }catch(e:CancellationException){throw e}
             catch(e:Exception){pending=true;runtime.evaluation.record("youtube_public_recovery_deferred",fields=JSONObject()
                 .put("failure_kind",e.javaClass.simpleName).put("publication_attempted",false))}
         }
+        batch.lastOrNull()?.let { progress.edit().putString("after",it.first).commit() }
         return if(pending && runAttemptCount<8)Result.retry() else Result.success()
     }
     companion object {
