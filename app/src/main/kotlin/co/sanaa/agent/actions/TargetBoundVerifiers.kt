@@ -47,8 +47,13 @@ internal suspend fun awaitTikTokPublication(
     timeoutMs: Long = 90_000,
     pollMs: Long = 3_000,
     progress: () -> String? = { null },
+    monotonicNow: () -> Long = { System.nanoTime() / 1_000_000 },
 ): VerificationEvidence = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-    val budget = UiProgressBudget(minOf(90_000L, timeoutMs), timeoutMs)
+    // A bounded six-candidate native scan itself can exceed 90 seconds. Give a
+    // delayed upload its already-authorized full verification window, never an
+    // unbounded extension or another Post tap. Repeating percentages add no time.
+    val limit=timeoutMs.coerceAtMost(180_000L)
+    val budget = UiProgressBudget(limit, limit, monotonicNow)
     while (true) {
         kotlinx.coroutines.delay(pollMs)
         if (!foregroundAllowed()) return@withTimeoutOrNull VerificationEvidence.impossible("TikTok verification yielded after the foreground app changed.")
