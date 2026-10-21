@@ -7,8 +7,17 @@ internal object TikTokDraftResume {
         if(frame?.packageName!=pkg) return null
         val nodes=frame.nodes.filter(frame::usable)
         if(nodes.any { it.editable || it.text.trim() in setOf("Post","Send","Your Story","Discard") }) return null
-        if(nodes.count { it.id=="$pkg:id/umo" && it.text=="Continue editing this post?" }!=1 ||
-            nodes.count { it.id=="$pkg:id/umk" && it.text=="Edit" }!=1) return null
-        return nodes.singleOrNull { it.id=="$pkg:id/v9g" && it.text=="Save draft" && it.clickable }
+        // Keep each captured version coherent; mixing controls from different
+        // layouts could bind an unrelated editor or a recycled node.
+        val layouts = listOf(
+            Triple("umo", "v9g", "umk"),
+            Triple("uk0", "v6l", "ujw"),
+        )
+        val matches = layouts.mapNotNull { (title, save, edit) ->
+            if (nodes.count { it.id=="$pkg:id/$title" && it.text=="Continue editing this post?" }!=1 ||
+                nodes.count { it.id=="$pkg:id/$edit" && it.text=="Edit" }!=1) return@mapNotNull null
+            nodes.singleOrNull { it.id=="$pkg:id/$save" && it.text=="Save draft" && it.clickable }
+        }
+        return matches.singleOrNull()
     }
 }
