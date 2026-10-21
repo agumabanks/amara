@@ -1579,7 +1579,8 @@ class WorkExecutor(
         // into permission to replay the same bytes on a newly observed account.
         if(runtime.memory.allSideEffectTransactions().any {
                 it.capability==CapabilityIds.POST_TIKTOK && TikTokActiveProfilePolicy.legacyReceiptBlocks(
-                    it.target,it.contentHash,publicationHash,it.state.noAutoRetry) })
+                    it.target,it.contentHash,publicationHash,it.state.noAutoRetry ||
+                        it.state==co.sanaa.agent.core.SideEffectState.CLAIMED) })
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
                 "Existing legacy TikTok content has a dispatched or verified receipt; no replay",false))
         co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Publishing the scheduled TikTok post")
