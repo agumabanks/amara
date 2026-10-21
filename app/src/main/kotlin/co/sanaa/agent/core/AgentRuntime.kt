@@ -524,6 +524,10 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     val businessCycleIntervalMinutes get()=tikTokCadence.effectiveIntervalMinutes(config.tikTokPostIntervalMinutes)
     val activityCycle=co.sanaa.agent.core.work.BusinessActivityCycle(context) { businessCycleIntervalMinutes }
     private val workSources: List<WorkSource> = listOf(
+        co.sanaa.agent.core.work.TikTokActiveProfileSource(
+            enabled={config.tikTokTestMode},alwaysOn={config.tikTokAlwaysOn},
+            account={dailyPosting.storedSettingsAccount("tiktok",dailyPosting.tikTokHandle())}),
+
         object : WorkSource {
             override val domain=co.sanaa.agent.core.work.Domain.INTERNAL
             override suspend fun propose(snapshot: co.sanaa.agent.core.work.WorldSnapshot): List<co.sanaa.agent.core.work.WorkItem> {

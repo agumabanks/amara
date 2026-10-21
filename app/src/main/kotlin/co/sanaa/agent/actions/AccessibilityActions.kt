@@ -2532,7 +2532,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         .put("reason",it.message.orEmpty().take(180)).put("publication_attempted",false))
             }.getOrNull()
         }
-        val shopScope = freshShopScope() ?: return tikTokPreparationFailed("terminal_shop_unverified")
+        // A failed demand refresh must enter bounded screen recovery too.
+        // Previously this early return bypassed the recovery immediately below it.
+        val expectedShop=co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context)
+            ?: return tikTokPreparationFailed("terminal_shop_unverified")
         val preparedScope = try {
             co.sanaa.agent.core.ShopSessionRecovery(
                 read = { checkNotNull(freshShopScope(150L)) { "Fresh shop proof required before TikTok import" } },
@@ -2545,7 +2548,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             ).ensure()
         } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
         catch(_:Exception) { return tikTokPreparationFailed("terminal_shop_refresh_unavailable") }
-        if(preparedScope!=shopScope)return tikTokPreparationFailed("terminal_shop_changed_or_expired")
+        if(preparedScope!=expectedShop)return tikTokPreparationFailed("terminal_shop_changed_or_expired")
+        val shopScope=preparedScope
         suspend fun shopStillMatches() = freshShopScope() == shopScope
         lastTikTokPreparationFailure = ""
         if (!isAvailable() || imageUrl.isBlank()) return tikTokPreparationFailed("prepare_step_3")

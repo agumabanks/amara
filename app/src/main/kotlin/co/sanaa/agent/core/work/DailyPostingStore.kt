@@ -61,6 +61,24 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         require(handle.matches(Regex("@[A-Za-z0-9._]{2,40}")))
         check(prefs.edit().putString("tiktok_handle",handle).commit())
     }
+    /** Owner-authorized follow-active-profile behavior. Never rewrites old plans or receipts.
+     * Preserve an existing destination's configuration; carry current limits only for a new one. */
+    @Synchronized fun followObservedTikTokProfile(previous:String,observed:String,shop:String):Boolean {
+        if(!TikTokActiveProfilePolicy.valid(observed) || !tikTokHandle().equals(previous,true))return false
+        val old=storedSettingsAccount("tiktok",previous) ?: return false
+        if(old.shop!=shop)return false
+        if(previous.equals(observed,true))return true
+        val next=PostingAccount("tiktok",observed,shop)
+        val existing=db.rawQuery("SELECT 1 FROM posting_configs WHERE account_key=?",arrayOf(next.key)).use {it.moveToFirst()}
+        if(!existing)db.execSQL("INSERT OR IGNORE INTO posting_configs(account_key,config) VALUES(?,?)",
+            arrayOf(next.key,configJson(config(old)).toString()))
+        check(prefs.edit().putString("tiktok_handle",observed).putString("account:tiktok",observed)
+            .putString("shop:tiktok",shop).commit())
+        event("profile:tiktok", "posting_profile_followed",JSONObject()
+            .put("previous_account",previous).put("account",observed).put("shop",shop)
+            .put("old_work_rebound",false).put("publication_attempted",false),System.currentTimeMillis())
+        return true
+    }
     // Cache the shared connection after background first use. Re-entering the
     // SQLiteOpenHelper monitor between beginTransaction/endTransaction can deadlock
     // against a queue reader holding that monitor while waiting for our connection.

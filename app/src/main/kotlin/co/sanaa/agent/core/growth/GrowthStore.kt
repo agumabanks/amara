@@ -27,7 +27,7 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
 
     fun unresolvedListingIds(audience: String): Set<String> {
         val rows=readableDatabase.rawQuery(
-            "SELECT work_key,listing_id FROM promotions WHERE audience=? AND outcome='UNCERTAIN'",arrayOf(audience),
+            "SELECT work_key,listing_id FROM promotions WHERE audience IN (?,?) AND outcome='UNCERTAIN'",arrayOf(audience,legacyTikTokAudience(audience)),
         ).use { c->buildList { while(c.moveToNext())add(c.getString(0) to c.getString(1)) } }
         if(!audience.startsWith("tiktok:") || rows.isEmpty())return rows.map{it.second}.toSet()
         val archive=co.sanaa.agent.core.OwnerBacklogArchive(context)
@@ -71,8 +71,8 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
 
     fun recentTikTokListingIds(audience: String): Set<String> =
         if (!audience.startsWith("tiktok:")) emptySet() else readableDatabase.rawQuery(
-            "SELECT DISTINCT listing_id FROM promotions WHERE audience=? AND outcome='VERIFIED' AND created_at>=?",
-            arrayOf(audience, (System.currentTimeMillis() - 6 * 60 * 60 * 1000L).toString()),
+            "SELECT DISTINCT listing_id FROM promotions WHERE audience IN (?,?) AND outcome='VERIFIED' AND created_at>=?",
+            arrayOf(audience, legacyTikTokAudience(audience), (System.currentTimeMillis() - 6 * 60 * 60 * 1000L).toString()),
         ).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
 
     fun bind(key: String, audience: String, listing: SokoListing) {
@@ -144,6 +144,14 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
     }
 
     companion object {
+        fun tikTokAudience(shop:String,profile:String):String {
+            require(shop.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")))
+            require(profile.matches(Regex("@[A-Za-z0-9._]{2,40}")))
+            return "tiktok:$shop:${profile.lowercase()}"
+        }
+        internal fun legacyTikTokAudience(audience:String)=
+            if(audience.matches(Regex("tiktok:[1-9][0-9]*:[1-9][0-9]*:@[A-Za-z0-9._]{2,40}")))
+                audience.substringBeforeLast(":") else audience
         fun groupAudience(shopScope: String, groupId: String): String {
             require(shopScope.isNotBlank() && groupId.isNotBlank())
             return "wa-group:$shopScope:$groupId"

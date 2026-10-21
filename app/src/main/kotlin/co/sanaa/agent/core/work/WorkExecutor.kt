@@ -1383,10 +1383,46 @@ class WorkExecutor(
             preparationJournal.record("tiktok_preparation_stage", item.dedupeKey,
             org.json.JSONObject().put("stage", name).put("elapsed_ms", System.currentTimeMillis() - startTime))
         }
+        // Follow the owner's current native profile only before NEW content is bound.
+        // Old transactions, saved ads and daily slots never move to another account.
+        val previousAccount=runtime.dailyPosting.tikTokHandle()
+        val initialShop=runtime.currentShopScope()
+        val storedShop=runtime.dailyPosting.storedSettingsAccount("tiktok",previousAccount)?.shop.orEmpty()
+        fun mayObserve()=TikTokActiveProfilePolicy.canObserve(
+            co.sanaa.agent.core.OwnerPower(context).isOn(),config.tikTokTestMode,
+            co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive(),initialShop,storedShop)
+        if(mayObserve()) {
+            stage("active_profile_observation")
+            val surface=co.sanaa.agent.actions.TikTokSocialSurface(actions)
+            val first=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
+            kotlinx.coroutines.delay(300)
+            val second=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
+            if(TikTokActiveProfilePolicy.sameProfile(first,second) && mayObserve() &&
+                recoverTerminalShop().scope==initialShop && mayObserve() &&
+                runtime.dailyPosting.followObservedTikTokProfile(previousAccount,second,initialShop)) {
+                val accountChanged=!item.payload.optString("posting_account").equals(second,true)
+                if(accountChanged && !TikTokActiveProfilePolicy.mayBindNewWork(
+                        runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null,
+                        item.payload.optString("product_fingerprint").isNotBlank(),
+                        item.payload.optString("daily_plan").isNotBlank()))
+                    return WorkResult(item,WorkStatus.SKIPPED,outcomeFacts=listOf(
+                        "Active TikTok profile recorded for future work; existing work retains its original account"),
+                        failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Existing TikTok work belongs to another profile; no publication replay",false))
+                if(accountChanged) {
+                    val binding=org.json.JSONObject(item.payload.toString()).put("posting_platform","tiktok")
+                        .put("posting_account",second).put("posting_shop",initialShop)
+                        .put("profile_observed_at",System.currentTimeMillis())
+                    if(!runtime.workQueue.bindTikTokPayload(item.dedupeKey,binding))
+                        return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(
+                            FailureClass.PRECONDITION_GONE,"Could not retain observed TikTok destination",false))
+                    item.payload.put("posting_platform","tiktok").put("posting_account",second)
+                        .put("posting_shop",initialShop).put("profile_observed_at",binding.getLong("profile_observed_at"))
+                }
+            }
+        }
         suspend fun checkDailyIdentity(scope: String): String? = DailyPostingIdentity.blocker(
             item.payload.optString("posting_account"),item.payload.optString("posting_shop"),scope,
-            observeHandle={ co.sanaa.agent.actions.TikTokSocialSurface(actions).configuredPostingProfile(
-                item.payload.optString("posting_account"),item.payload.optString("posting_shop"))?.optString("handle") },
+            observeHandle={ co.sanaa.agent.actions.TikTokSocialSurface(actions).profile(allowDraftRecovery=false)?.optString("handle") },
             settle={ kotlinx.coroutines.delay(600) })
         if(item.payload.optString("daily_plan").isNotBlank() || item.payload.optString("posting_account").isNotBlank()) {
             stage("account_check_started")
@@ -1413,7 +1449,8 @@ class WorkExecutor(
         // runs retain the normal rotation. Never silently substitute another product
         // when an explicit listing was requested.
         val requestedListingId = item.payload.optString("listing_id").trim()
-        val audience = "tiktok:${listings.first().raw.optString("shop_scope") }"
+        val audience = co.sanaa.agent.core.growth.GrowthStore.tikTokAudience(
+            listings.first().raw.optString("shop_scope"),item.payload.getString("posting_account"))
         val bound = item.payload.optString("product_fingerprint").isNotBlank()
         if (!item.payload.optBoolean("owner_canary") && requestedListingId.isNotBlank() &&
             requestedListingId in runtime.growthStore.recentTikTokListingIds(audience)) {
@@ -1506,7 +1543,7 @@ class WorkExecutor(
         }
 
         stage("payload_bound")
-        runtime.growthStore.bind(item.dedupeKey, "tiktok:$shopScope", listing)
+        runtime.growthStore.bind(item.dedupeKey, audience, listing)
         // Rendering is reversible preparation, before reserving an external publication.
         stage("render_started")
         val preparationContext = kotlin.coroutines.coroutineContext
@@ -1530,19 +1567,28 @@ class WorkExecutor(
         // Rendering can outlive the short signed identity lease. Refresh/reopen
         // before TikTok is opened, then bind to the same shop used for this media.
         val freshShop = co.sanaa.agent.core.ShopSessionRecovery(
-            read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context) },
+            read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context,150L) },
             reopen = { co.sanaa.agent.core.TerminalSessionScreenRecovery.reopen(context,actions) },
             settle = { kotlinx.coroutines.delay(1000) },
         ).ensure()
         check(freshShop.scope == shopScope) { "Shop changed while rendering the ad; nothing published" }
         stage("shop_revalidated")
+        val publicationContent="$caption\nmedia-sha256:$mediaDigest"
+        val publicationHash=co.sanaa.agent.core.ContentHashing.hash(publicationContent)
+        // Older receipts did not retain a profile. Never turn that missing identity
+        // into permission to replay the same bytes on a newly observed account.
+        if(runtime.memory.allSideEffectTransactions().any {
+                it.capability==CapabilityIds.POST_TIKTOK && TikTokActiveProfilePolicy.legacyReceiptBlocks(
+                    it.target,it.contentHash,publicationHash,it.state.noAutoRetry) })
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                "Existing legacy TikTok content has a dispatched or verified receipt; no replay",false))
         co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Publishing the scheduled TikTok post")
         val publishOutcome = sideEffects.execute(
             capabilityId = CapabilityIds.POST_TIKTOK,
-            inputs = mapOf("shop_scope" to shopScope, "target" to "tiktok", "message" to "$caption\nmedia-sha256:$mediaDigest"),
+            inputs = mapOf("shop_scope" to shopScope, "target" to item.payload.getString("posting_account"), "message" to "$caption\nmedia-sha256:$mediaDigest"),
             workKey = item.dedupeKey,
             idempotencyKey = item.dedupeKey,
-            target = "tiktok",
+            target = item.payload.getString("posting_account"),
             content = "$caption\nmedia-sha256:$mediaDigest",
             initiator = co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
             act = {
@@ -1606,8 +1652,7 @@ class WorkExecutor(
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"TikTok Stories are disabled",false))
         suspend fun storyAccountBlocker(): String? = DailyPostingIdentity.blocker(
             item.payload.optString("posting_account"), item.payload.optString("posting_shop"), runtime.currentShopScope(),
-            observeHandle = { co.sanaa.agent.actions.TikTokSocialSurface(actions).configuredPostingProfile(
-                item.payload.optString("posting_account"),item.payload.optString("posting_shop"))?.optString("handle") },
+            observeHandle = { co.sanaa.agent.actions.TikTokSocialSurface(actions).profile(allowDraftRecovery=false)?.optString("handle") },
             settle = { kotlinx.coroutines.delay(600) })
         storyAccountBlocker()?.let { return WorkResult(item, WorkStatus.ESCALATED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Story account check: $it",false)) }
@@ -1838,6 +1883,31 @@ class WorkExecutor(
     }
 
     private suspend fun executeInternalHealthCheck(item: WorkItem): WorkResult {
+        if(item.payload.optBoolean("tiktok_profile_observe")) {
+            val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+            val expected=item.payload.optString("posting_account")
+            val shop=item.payload.optString("posting_shop")
+            fun permitted()=TikTokActiveProfilePolicy.canObserve(
+                co.sanaa.agent.core.OwnerPower(context).isOn(),runtime.config.tikTokTestMode,
+                co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive(),shop,
+                runtime.dailyPosting.storedSettingsAccount("tiktok",expected)?.shop.orEmpty()) &&
+                runtime.dailyPosting.tikTokHandle().equals(expected,true)
+            if(!permitted())return WorkResult(item,WorkStatus.SKIPPED)
+            if(recoverTerminalShop().scope!=shop)return WorkResult(item,WorkStatus.SKIPPED)
+            val surface=co.sanaa.agent.actions.TikTokSocialSurface(actions)
+            val first=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
+            kotlinx.coroutines.delay(300)
+            val second=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
+            val ready=TikTokActiveProfilePolicy.sameProfile(first,second) && permitted() &&
+                recoverTerminalShop().scope==shop && permitted() &&
+                runtime.dailyPosting.followObservedTikTokProfile(expected,second,shop)
+            runtime.evaluation.record("tiktok_active_profile_observed",item.dedupeKey,org.json.JSONObject()
+                .put("ready",ready).put("profile_changed",ready && !second.equals(expected,true))
+                .put("publication_attempted",false).put("old_work_rebound",false))
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf(
+                if(ready) "Current native TikTok profile retained for future opportunities; no post sent"
+                else "Current native TikTok profile could not be verified; no account changed or post sent"))
+        }
         if(item.payload.optBoolean("client_coverage_scan"))return inspectClientCoverage(item)
         if(item.payload.optString("posting_recovery_plan").isNotBlank()) {
             val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
@@ -1853,7 +1923,7 @@ class WorkExecutor(
                 val actual=recoverTerminalShop().scope
                 val identity=DailyPostingIdentity.blocker(handle,shop,actual,
                     observeHandle={ if(platform=="youtube") co.sanaa.agent.actions.YouTubeChannelReader(context,actions).read()
-                        else co.sanaa.agent.actions.TikTokSocialSurface(actions).configuredPostingProfile(handle,shop)?.optString("handle") },
+                        else co.sanaa.agent.actions.TikTokSocialSurface(actions).profile(allowDraftRecovery=false)?.optString("handle") },
                     settle={ kotlinx.coroutines.delay(600) },
                     platform=if(platform=="youtube") "YouTube" else "TikTok")
                 youtubeReady && identity==null && co.sanaa.agent.actions.PostingAccountWarning.reason(actions.snapshot().visibleText)==null
