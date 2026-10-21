@@ -26,13 +26,36 @@ class OwnerGroupCampaignRestart(private val context: Context) {
         excludedListings: Set<String>, excludedCaptions: Set<String>, at: Long = System.currentTimeMillis()): Restart {
         require(groupId.isNotBlank() && scope.isNotBlank())
         require(effects.all { it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.state == SideEffectState.UNCERTAIN })
-        val restart = Restart(groupId, scope, at, effects.map(::fingerprint).toSet(), excludedListings, excludedCaptions)
+        // Historical exclusions constrain future work even when their record
+        // cannot establish owner authorization. Payload retention may have removed
+        // the old queue rows, so reconstructing only from the ledger is insufficient.
+        val preserved = preservedExclusions(groupId, scope)
+        val restart = Restart(groupId, scope, at, effects.map(::fingerprint).toSet(),
+            excludedListings + preserved.first, excludedCaptions + preserved.second)
         val id = "restart:${ContentHashing.hash("$groupId:$scope:$at") }"
         val json = JSONObject().put("group_id", groupId).put("scope", scope).put("at", at)
-            .put("effects", JSONArray(restart.retiredEffects.toList())).put("listings", JSONArray(excludedListings.toList()))
-            .put("captions", JSONArray(excludedCaptions.toList())).put("delivery_verified", false).put("authorization", "explicit_owner_restart_v1")
+            .put("effects", JSONArray(restart.retiredEffects.toList())).put("listings", JSONArray(restart.excludedListings.toList()))
+            .put("captions", JSONArray(restart.excludedCaptions.toList())).put("delivery_verified", false).put("authorization", "explicit_owner_restart_v1")
         check(prefs.edit().putString(id, json.toString()).putString("latest:$groupId", id).commit())
         return restart
+    }
+
+    /** Constraints are safe to retain; they never retire effects or permit a send. */
+    private fun preservedExclusions(groupId: String, scope: String): Pair<Set<String>, Set<String>> {
+        val listings = mutableSetOf<String>()
+        val captions = mutableSetOf<String>()
+        prefs.all.filterKeys { it.startsWith("restart:") }.values.forEach { raw ->
+            val row = (raw as? String)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                ?: return@forEach
+            if (row.optString("group_id") != groupId || row.optString("scope") != scope) return@forEach
+            fun collect(key: String, into: MutableSet<String>) {
+                val values = row.optJSONArray(key) ?: return
+                for (i in 0 until values.length()) values.optString(i).takeIf(String::isNotBlank)?.let(into::add)
+            }
+            collect("listings", listings)
+            collect("captions", captions)
+        }
+        return listings to captions
     }
 
     /** Called under the device-action lock, only after the owner's explicit acknowledgment. */

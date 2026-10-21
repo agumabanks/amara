@@ -101,4 +101,29 @@ class MaintenanceAuthorizationTest {
         assertEquals("reply_context_or_delivery_unresolved",WorkExecutor.inboundReviewReason(" "))
         assertEquals(500,WorkExecutor.inboundReviewReason("x".repeat(700)).length)
     }
+    @Test fun freshOwnerRestartRetainsLegacyExclusionsWhenOldQueuePayloadIsGone() {
+        val prefs=context.getSharedPreferences("owner_group_campaign_restarts",0)
+        val legacy=JSONObject().put("group_id","group").put("scope","shop").put("at",200)
+            .put("effects",org.json.JSONArray().put("untrusted-old-effect"))
+            .put("listings",org.json.JSONArray().put("legacy-listing"))
+            .put("captions",org.json.JSONArray().put("legacy-caption"))
+        prefs.edit().putString("restart:legacy",legacy.toString()).putString("latest:group","restart:legacy").commit()
+        val restarts=OwnerGroupCampaignRestart(context)
+        assertNull(restarts.latest("group"))
+        val fresh=restarts.authorize("group","shop",listOf(old),setOf("new-listing"),setOf("new-caption"),300)
+        assertEquals(setOf("legacy-listing","new-listing"),fresh.excludedListings)
+        assertEquals(setOf("legacy-caption","new-caption"),fresh.excludedCaptions)
+        assertEquals(setOf(OwnerGroupCampaignRestart.fingerprint(old)),fresh.retiredEffects)
+        assertEquals(fresh,restarts.latest("group"))
+        assertFalse(OwnerGroupCampaignRestart.permits(fresh,"group","shop",301,old.copy(idempotencyKey="untrusted-old-effect")))
+    }
+    @Test fun legacyConstraintsNeverCrossGroupOrShopAndSurviveLaterRestarts() {
+        val restarts=OwnerGroupCampaignRestart(context)
+        restarts.authorize("group","shop",listOf(old),setOf("keep"),setOf("keep-caption"),200)
+        val next=restarts.authorize("group","shop",listOf(old),emptySet(),emptySet(),300)
+        assertEquals(setOf("keep"),next.excludedListings)
+        assertEquals(setOf("keep-caption"),next.excludedCaptions)
+        assertTrue(restarts.authorize("other","shop",listOf(old),emptySet(),emptySet(),400).excludedListings.isEmpty())
+        assertTrue(restarts.authorize("group","other-shop",listOf(old),emptySet(),emptySet(),500).excludedCaptions.isEmpty())
+    }
 }
