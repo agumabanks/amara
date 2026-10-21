@@ -240,6 +240,10 @@ object AgentWorkScheduler {
 /** Administrative cleanup can outlive a broadcast and survives process restart. */
 class OwnerBacklogCleanupWorker(context: Context, params: WorkerParameters) : AgentWorker(context, params) {
     override suspend fun doWork(): Result {
+        // Old durable jobs did not retain the owner's acknowledgment. Do not
+        // turn a legacy retry into new retirement/restart authorization.
+        if (!inputData.getBoolean("explicit_owner_retirement_v1", false))
+            return Result.failure(androidx.work.workDataOf("reason" to "owner_acknowledgment_required"))
         if(co.sanaa.agent.core.UiStartupWindow.active()) return Result.retry()
         val runtime=AgentRuntime.get(applicationContext).awaitReady()
         val prefs=applicationContext.getSharedPreferences("owner_backlog_archive",Context.MODE_PRIVATE)

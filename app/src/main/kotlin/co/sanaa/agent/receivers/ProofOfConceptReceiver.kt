@@ -908,7 +908,8 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
         if (intent.action == "co.sanaa.agent.action.TEST_RETIRE_OWNER_BACKLOG") {
             if (!co.sanaa.agent.BuildConfig.DEBUG || !intent.getBooleanExtra("acknowledge_unknown", false)) return
             val now=System.currentTimeMillis()
-            val input=androidx.work.workDataOf("cutoff_at" to intent.getLongExtra("cutoff_at",now).coerceIn(1L,now),
+            val input=androidx.work.workDataOf("explicit_owner_retirement_v1" to true,
+                "cutoff_at" to intent.getLongExtra("cutoff_at",now).coerceIn(1L,now),
                 "enable_nightly" to intent.getBooleanExtra("enable_nightly",false),
                 "owner_timezone" to (intent.getStringExtra("owner_timezone") ?: "Africa/Kampala"))
             val request=androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.OwnerBacklogCleanupWorker>()

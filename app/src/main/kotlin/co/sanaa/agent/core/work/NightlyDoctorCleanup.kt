@@ -91,7 +91,7 @@ class NightlyDoctorCleanup(private val context: Context) {
             ?: return NightlyDoctorResult(false, "owner_timezone_missing")
         val day = sessionDay(now, zone, quiet)
             ?: return NightlyDoctorResult(false, "outside_quiet_hours")
-        val policyVersion = if (prefs.getBoolean("all_channel_backlog_cleanup", false)) 5 else 2
+        val policyVersion = 6
         if (prefs.getString("last_run_day", "") == day && prefs.getInt("last_policy_version", 1) == policyVersion)
             return NightlyDoctorResult(false, "already_ran_today")
 
@@ -117,82 +117,22 @@ class NightlyDoctorCleanup(private val context: Context) {
                 learned++
             }
         }
-        val backlog = if (prefs.getBoolean("all_channel_backlog_cleanup", false))
-            OwnerBacklogCleanup(context).run(runtime, quietStart, now,promotionalOnly=true) else org.json.JSONObject()
+        // A housekeeping preference is not acknowledgment of unknown delivery.
+        // Retirement and campaign restart belong only to explicit owner actions.
+        val backlog = org.json.JSONObject().put("authorization_required", true)
         val maintenance=runtime.queue.withExclusiveDeviceAction {
             MaintenanceReadiness.blocker(co.sanaa.agent.core.OwnerPower(context).isOn(),runtime.workQueue.activeClaimCount(now),runtime.memory.allSideEffectTransactions())?.let { throw MaintenanceDeferred(it) }
             val reclaimed=co.sanaa.agent.actions.BoundMediaCleanupPolicy(context.filesDir,runtime.memory,runtime.workQueue).reclaimOldVerified(now)
-            val released=if(prefs.getBoolean("all_channel_backlog_cleanup",false)) runtime.safetyGovernor.resetPublishingBefore(quietStart) else 0
+            val released=0
             val draftSaved=if(runtime.workLoop.idleForQuietMaintenance()) kotlinx.coroutines.withTimeoutOrNull(10_000L) {
                 co.sanaa.agent.actions.TikTokSocialSurface(runtime.actions).saveObservedResumeDraft()
             } ?: false else false
             org.json.JSONObject(reclaimed).put("old_publishing_cooldowns_reset",released).put("unfinished_popup_saved",draftSaved)
         }
-        // Owner-enabled nightly housekeeping closes stale group review tasks,
-        // not their delivery receipts. Preserve learning before removing holds.
-        val retiredGroupReviews = runtime.queue.withExclusiveDeviceAction {
-            val cutoff = now - 86_400_000L
-            val scope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope }.getOrNull()
-            if (scope != null) for (entry in runtime.contacts.listAll().filter {
-                it.isGroup && it.canSend && it.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE &&
-                    runtime.groupSettings.allows(it, "promote") &&
-                    !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(it.displayName)
-            }) {
-                val targets = entry.aliases + entry.displayName
-                val effects = runtime.memory.activeSideEffectTransactions().filter {
-                    it.capability == co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in targets &&
-                        it.state in setOf(co.sanaa.agent.core.SideEffectState.UNCERTAIN,
-                            co.sanaa.agent.core.SideEffectState.ACTING, co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING)
-                }
-                if (effects.isEmpty()) {
-                    val row = runtime.groupSettings.row(entry)
-                    if (row["paused"] == true && co.sanaa.agent.modules.GroupRecoveryPolicy.canRetry(
-                            row["lastWorkKey"].toString(), row["lastDispatchState"].toString(), false))
-                        runtime.groupSettings.update(runtime.contacts, entry.id, "resume", true)
-                    continue
-                }
-                // A fresh uncertainty or active send is not an old failure to retire.
-                if (!canRetireOldEffects(effects, now)) continue
-                val listings = mutableSetOf<String>()
-                val captions = mutableSetOf<String>()
-                for (effect in effects) runtime.workQueue.readableDatabase.rawQuery(
-                    "SELECT payload FROM work_items WHERE dedupe_key=?", arrayOf(effect.idempotencyKey)
-                ).use { rows -> if (rows.moveToFirst()) {
-                    val payload = org.json.JSONObject(rows.getString(0))
-                    payload.optString("listing_id").takeIf(String::isNotBlank)?.let(listings::add)
-                    payload.optString("message").takeIf(String::isNotBlank)?.let {
-                        captions.add(co.sanaa.agent.core.ContentHashing.hash(it))
-                    }
-                } }
-                val pending = runtime.workQueue.allPending().filter {
-                    it.kind == WorkKind.WA_BROADCAST && it.payload.optString("group_target") in targets && it.createdAt < cutoff
-                }
-                pending.forEach { runtime.workQueue.archivePending(it.dedupeKey) }
-                co.sanaa.agent.core.OwnerGroupCampaignRestart(context).authorize(entry.id, scope, effects, listings, captions, now)
-                runtime.groupSettings.update(runtime.contacts, entry.id, "resume", true)
-                runtime.groupSettings.recordCheck(entry, true,
-                    "Owner-enabled nightly reset retired old campaign work. ${effects.size} original receipts remain unknown; next campaign must verify its destination again.")
-            }
-            val keys = runtime.workQueue.readableDatabase.rawQuery(
-                "SELECT dedupe_key,payload FROM work_items WHERE kind='WA_BROADCAST' AND status='NEEDS_REVIEW' AND created_at<? LIMIT 1000",
-                arrayOf(cutoff.toString()),
-            ).use { rows -> buildList {
-                while (rows.moveToNext()) {
-                    val payload = org.json.JSONObject(rows.getString(1))
-                    val receipt=runtime.memory.findSideEffectTransaction(rows.getString(0))
-                    val safeReceipt=receipt==null || receipt.state !in setOf(
-                        co.sanaa.agent.core.SideEffectState.ACTING,co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING) &&
-                        receipt.createdAt < cutoff
-                    if (safeReceipt && payload.optString("group_id").isNotBlank() && payload.optString("group_target").isNotBlank() &&
-                        !payload.optBoolean("status_media")) add(rows.getString(0))
-                }
-            } }
-            runtime.workQueue.closeReviews(keys, "no_longer_needed")
-        }
-        val customerAttempts = if(prefs.getBoolean("customer_backlog_cleanup",false)) runtime.queue.withExclusiveDeviceAction {
-            MaintenanceReadiness.blocker(co.sanaa.agent.core.OwnerPower(context).isOn(),runtime.workQueue.activeClaimCount(now),runtime.memory.allSideEffectTransactions())?.let { throw MaintenanceDeferred(it) }
-            CustomerRecoveryCases(runtime.workQueue).archive(now-86_400_000L,now,runtime.memory.allSideEffectTransactions())
-        } else 0
+        // Retain review responsibility and owner pause semantics. A failed attempt
+        // may be compacted only by an explicit owner disposition, never by age.
+        val retiredGroupReviews = 0
+        val customerAttempts = 0
         val compacted = runtime.workQueue.compactPendingBacklog()
         val cleared = runtime.workBlockers.clearStaleWaits(runtime.workQueue.activeScopes())
         runtime.health.run()

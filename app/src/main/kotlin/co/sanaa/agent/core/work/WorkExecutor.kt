@@ -134,7 +134,8 @@ class WorkExecutor(
             // Initial shop/context failure may precede coverage enrollment. Keep
             // its original intake actionable without granting a replay route.
             runCatching { co.sanaa.agent.core.WhatsAppIntakeStore(context).use {
-                it.disposition(item.dedupeKey,"NEEDS_REVIEW","reply_context_or_delivery_unresolved")
+                it.disposition(item.dedupeKey,"NEEDS_REVIEW",
+                    inboundReviewReason(result.failure?.summary))
             } }
             runCatching {
                 val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
@@ -194,6 +195,12 @@ class WorkExecutor(
 
         internal fun ownerStoppedBeforeDispatch(outcome: SideEffectOutcome): Boolean =
             outcome is SideEffectOutcome.Rejected && outcome.reason == "Amara is off by owner request"
+        /** Preserve the actual failure without turning its prose into retry authority. */
+        internal fun inboundReviewReason(summary: String?): String =
+            summary?.takeIf(String::isNotBlank)?.let {
+                co.sanaa.agent.core.Redactor.redactCredentialShapes(it).take(500)
+            } ?: "reply_context_or_delivery_unresolved"
+
         internal fun inboundRecovery(attempt: Int, summary: String, retryAfterMs: Long? = null): RecoveryDecision = when {
             attempt <= 2 && retryAfterMs != null -> RecoveryDecision.Requeue(retryAfterMs.coerceIn(60_000L,300_000L))
             attempt <= 1 -> RecoveryDecision.Requeue(5_000L)

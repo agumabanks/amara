@@ -13,6 +13,7 @@ class OwnerGroupCampaignRestart(private val context: Context) {
     fun latest(groupId: String): Restart? = prefs.getString("latest:$groupId", null)?.let { id ->
         prefs.getString(id, null)?.let { raw -> runCatching {
             val json = JSONObject(raw)
+            require(json.optString("authorization") == "explicit_owner_restart_v1")
             fun strings(key: String) = json.getJSONArray(key).let { values ->
                 (0 until values.length()).map { values.getString(it) }.toSet()
             }
@@ -29,7 +30,7 @@ class OwnerGroupCampaignRestart(private val context: Context) {
         val id = "restart:${ContentHashing.hash("$groupId:$scope:$at") }"
         val json = JSONObject().put("group_id", groupId).put("scope", scope).put("at", at)
             .put("effects", JSONArray(restart.retiredEffects.toList())).put("listings", JSONArray(excludedListings.toList()))
-            .put("captions", JSONArray(excludedCaptions.toList())).put("delivery_verified", false)
+            .put("captions", JSONArray(excludedCaptions.toList())).put("delivery_verified", false).put("authorization", "explicit_owner_restart_v1")
         check(prefs.edit().putString(id, json.toString()).putString("latest:$groupId", id).commit())
         return restart
     }

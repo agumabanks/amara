@@ -11,12 +11,18 @@ class OwnerBacklogArchive(context: Context) {
         val editor = prefs.edit()
         eligible.forEach { effect ->
             editor.putString(fingerprint(effect), JSONObject().put("at", at)
-                .put("disposition", "no_longer_needed").put("delivery_verified", false).toString())
+                .put("authorization", "explicit_owner_retirement_v1").put("disposition", "no_longer_needed").put("delivery_verified", false).toString())
         }
         check(editor.commit())
         return eligible.size
     }
     fun contains(effect: SideEffectTransaction): Boolean =
+        effect.state == SideEffectState.UNCERTAIN && runCatching {
+            JSONObject(prefs.getString(fingerprint(effect), null) ?: return@runCatching false)
+                .optString("authorization") == "explicit_owner_retirement_v1"
+        }.getOrDefault(false)
+    /** Legacy retirement still blocks identical content; it cannot grant new dispatch. */
+    fun recorded(effect: SideEffectTransaction): Boolean =
         effect.state == SideEffectState.UNCERTAIN && prefs.contains(fingerprint(effect))
     companion object {
         fun eligible(effect: SideEffectTransaction, cutoff: Long): Boolean =

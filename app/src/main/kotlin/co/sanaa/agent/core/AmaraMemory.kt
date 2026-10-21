@@ -1597,7 +1597,7 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
     fun archivedContentBlocks(capability: String, target: String, contentHash: String): Boolean {
         val archive = OwnerBacklogArchive(appContext)
         return querySideEffectTransactions("capability=? AND target=? AND content_hash=? AND state='UNCERTAIN'",
-            arrayOf(capability, target, contentHash)).any(archive::contains)
+            arrayOf(capability, target, contentHash)).any(archive::recorded)
     }
 
     /** Full transaction listing remains available for audit/certification. */
