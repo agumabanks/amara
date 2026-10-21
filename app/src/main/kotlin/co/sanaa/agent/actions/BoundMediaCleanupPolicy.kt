@@ -28,6 +28,17 @@ class BoundMediaCleanupPolicy(
 
     private val approvals = mutableMapOf<String, Candidate>()
     private val storeNames = listOf("tiktok-bound-media", "tiktok-bound-video", "youtube-bound-video", "whatsapp-bound-media")
+    /** Match the durable work destination, never whichever profile is active now. */
+    private fun tikTokReceiptTarget(target:String,kind:String,profile:String?,archived:Boolean=false):Boolean {
+        val legacy=when(kind) {
+            "TIKTOK_POST_PUBLISH" -> "tiktok"
+            "TIKTOK_STORY_PUBLISH" -> "tiktok-story"
+            else -> return false
+        }
+        if(target==legacy)return true
+        if(!target.matches(Regex("@[A-Za-z0-9._]{2,40}")))return false
+        return archived || profile?.let {target.equals(it,true)}==true
+    }
     private val hashPattern = Regex("[a-f0-9]{64}")
     private val safeStates = setOf(SideEffectState.VERIFIED, SideEffectState.FAILED, SideEffectState.CANCELLED, SideEffectState.EXPIRED)
     // Proven non-publication outcomes: the attempt never dispatched an external
@@ -348,15 +359,15 @@ class BoundMediaCleanupPolicy(
                             // below still veto reclamation. Unknown receipts never qualify.
                             val archived = row == null && archivedVerifiedCutoff != null &&
                                 retainedState(transaction) && transaction.updatedAt <= archivedVerifiedCutoff &&
-                                transaction.contentHash.matches(hashPattern) && transaction.target ==
-                                (if(expectedKind == "TIKTOK_POST_PUBLISH") "tiktok" else "tiktok-story")
+                                transaction.contentHash.matches(hashPattern) &&
+                                tikTokReceiptTarget(transaction.target,expectedKind,null,archived=true)
                             if (!archived && (row == null || row.status !in terminalQueueStates ||
                                 row.kind != expectedKind || caption.isNullOrBlank() ||
                                 transaction.contentHash != co.sanaa.agent.core.ContentHashing.hash("$caption\nmedia-sha256:$digest") ||
-                                transaction.target != (if (expectedKind == "TIKTOK_POST_PUBLISH") "tiktok" else "tiktok-story"))) return@mapNotNull null
+                                !tikTokReceiptTarget(transaction.target,expectedKind,row?.let {JSONObject(it.payload).optString("posting_account")}))) return@mapNotNull null
                         } else if (row != null && (row.status !in terminalQueueStates ||
                                 row.kind != expectedKind ||
-                                transaction.target != (if (expectedKind == "TIKTOK_POST_PUBLISH") "tiktok" else "tiktok-story"))) return@mapNotNull null
+                                !tikTokReceiptTarget(transaction.target,expectedKind,row?.let {JSONObject(it.payload).optString("posting_account")}))) return@mapNotNull null
                         false
                     }) return@mapNotNull null
                     val keys = relatedTransactions.map { it.idempotencyKey }
