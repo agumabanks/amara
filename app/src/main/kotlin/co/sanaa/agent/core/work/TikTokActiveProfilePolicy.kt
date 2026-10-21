@@ -8,7 +8,7 @@ internal object TikTokActiveProfilePolicy {
         ownerOn && enabled && !userActive && shop.isNotBlank() && shop==storedShop
     fun mayBindNewWork(hasTransaction:Boolean,hasContent:Boolean,hasDailyPlan:Boolean)=
         !hasTransaction && !hasContent && !hasDailyPlan
-    fun legacyReceiptBlocks(target:String,storedContentHash:String,newContentHash:String,noRetry:Boolean)=
-        target.equals("tiktok",true) && storedContentHash==newContentHash && noRetry
+    fun legacyReceiptBlocks(target:String,storedContentHash:String,newContentHash:String,noRetry:Boolean,legacyTarget:String="tiktok")=
+        target.equals(legacyTarget,true) && storedContentHash==newContentHash && noRetry
     fun sameProfile(first:String,second:String)=valid(first) && valid(second) && first.equals(second,true)
 }

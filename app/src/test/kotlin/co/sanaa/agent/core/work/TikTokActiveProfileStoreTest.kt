@@ -44,4 +44,17 @@ class TikTokActiveProfileStoreTest {
   assertFalse(s.followObservedTikTokProfile(old.handle,"unreadable name",old.shop))
   assertEquals(old.handle,s.tikTokHandle());q.close()
  }
+ @Test fun outcomeReceiptUsesBoundDestinationEvenWhenLatestObservedProfileIsDifferent() {
+  val(q,s)=store()
+  val job=WorkItem("receipt-job",Domain.TIKTOK,WorkKind.TIKTOK_POST_PUBLISH,
+   org.json.JSONObject().put("posting_account","@actual.owner").put("shop_scope","1:2"),
+   baseValueKes=1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=1)
+  s.recordLegacyOutcome(job,WorkStatus.DONE,"@later.observed")
+  q.readableDatabase.rawQuery("SELECT detail FROM posting_events WHERE event='posting_outcome'",null).use {
+   assertTrue(it.moveToFirst())
+   assertEquals("@actual.owner",org.json.JSONObject(it.getString(0)).getString("account"))
+  }
+  q.close()
+ }
+
 }

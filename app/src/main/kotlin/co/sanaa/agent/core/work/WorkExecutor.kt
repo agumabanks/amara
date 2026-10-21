@@ -1702,10 +1702,17 @@ class WorkExecutor(
         // Account inspection may outlive the Terminal lease; refresh the same shop before dispatch.
         if (recoverTerminalShop().scope != shopScope) return WorkResult(item, WorkStatus.ESCALATED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Story shop changed during account check",false))
+        val storyHash=co.sanaa.agent.core.ContentHashing.hash("${content.caption}\nmedia-sha256:$digest")
+        if(runtime.memory.allSideEffectTransactions().any {
+                it.capability==CapabilityIds.POST_TIKTOK_STORY && TikTokActiveProfilePolicy.legacyReceiptBlocks(
+                    it.target,it.contentHash,storyHash,it.state.noAutoRetry ||
+                        it.state==co.sanaa.agent.core.SideEffectState.CLAIMED,"tiktok-story") })
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                "Existing legacy Story receipt may represent this content; no replay",false))
         val start = System.currentTimeMillis()
         val outcome = sideEffects.execute(
-            capabilityId=CapabilityIds.POST_TIKTOK_STORY,workKey=item.dedupeKey,idempotencyKey=item.dedupeKey,target="tiktok-story",
-            inputs=mapOf("shop_scope" to shopScope, "target" to "tiktok-story", "message" to "${content.caption}\nmedia-sha256:$digest"),
+            capabilityId=CapabilityIds.POST_TIKTOK_STORY,workKey=item.dedupeKey,idempotencyKey=item.dedupeKey,target=item.payload.getString("posting_account"),
+            inputs=mapOf("shop_scope" to shopScope, "target" to item.payload.getString("posting_account"), "message" to "${content.caption}\nmedia-sha256:$digest"),
             content="${content.caption}\nmedia-sha256:$digest",initiator=co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
             preflight={ if(runtime.config.tikTokStoriesEnabled && runtime.config.tikTokTestMode) null else "TikTok Stories disabled" },
             act={ actions.transacted { postTikTokStory(content.imageUrl,content.caption,item.dedupeKey) } },

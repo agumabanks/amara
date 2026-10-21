@@ -26,4 +26,10 @@ class TikTokActiveProfilePolicyTest {
   assertFalse(TikTokActiveProfilePolicy.legacyReceiptBlocks("tiktok","old","new",true))
   assertFalse(TikTokActiveProfilePolicy.legacyReceiptBlocks("tiktok","same","same",false))
  }
+ @Test fun storyLegacySuppressionCannotBeLostWhenNewReceiptsUseProfileTargets() {
+  assertTrue(TikTokActiveProfilePolicy.legacyReceiptBlocks("tiktok-story","same","same",true,"tiktok-story"))
+  assertFalse(TikTokActiveProfilePolicy.legacyReceiptBlocks("@other","same","same",true,"tiktok-story"))
+  assertFalse(TikTokActiveProfilePolicy.legacyReceiptBlocks("tiktok-story","old","new",true,"tiktok-story"))
+ }
+
 }

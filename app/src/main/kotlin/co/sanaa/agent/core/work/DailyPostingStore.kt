@@ -98,8 +98,11 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         if(item.payload.optBoolean("prepare_only")) return
         val platform=if(item.kind==WorkKind.YOUTUBE_SHORT_PUBLISH) "youtube" else "tiktok"
         val local=Instant.ofEpochMilli(now).atZone(ZoneId.of("Africa/Kampala")).toLocalDate()
-        event("fixed:$platform:$accountHandle:$local","posting_outcome",JSONObject().put("timestamp",now)
-            .put("account",accountHandle.ifBlank { "unknown:identity-not-observed" }).put("platform",platform)
+        // A later profile observation cannot relabel the destination bound to this work.
+        val receiptAccount=if(platform=="tiktok") item.payload.optString("posting_account")
+            .takeIf(TikTokActiveProfilePolicy::valid) ?: accountHandle else accountHandle
+        event("fixed:$platform:$receiptAccount:$local","posting_outcome",JSONObject().put("timestamp",now)
+            .put("account",receiptAccount.ifBlank { "unknown:identity-not-observed" }).put("platform",platform)
             .put("shop",item.payload.optString("shop_scope")).put("listing_id",item.payload.optString("listing_id"))
             .put("post_ref",item.payload.optString("published_post_url")).put("work_key",item.dedupeKey)
             .put("status",status.name).put("mode","fixed"),now)
