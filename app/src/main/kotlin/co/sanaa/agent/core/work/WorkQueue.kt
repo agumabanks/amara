@@ -209,7 +209,13 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             ).use { rows -> buildList {
                 while (rows.moveToNext()) {
                     val payload = org.json.JSONObject(rows.getString(1))
-                    if (!payload.optBoolean("owner_command") && !payload.optBoolean("owner_canary") &&
+                    fun scanFamily(p:org.json.JSONObject):String = when {
+                        p.optString("unfinished_whatsapp_source").isNotBlank() -> "unfinished_whatsapp"
+                        p.optBoolean("client_coverage_scan") -> "client_coverage"
+                        else -> "other_health"
+                    }
+                    val sameFamily=item.kind!=WorkKind.INTERNAL_HEALTH_CHECK || scanFamily(payload)==scanFamily(item.payload)
+                    if (sameFamily && !payload.optBoolean("owner_command") && !payload.optBoolean("owner_canary") &&
                         payload.optString("listing_id").isBlank() && rows.getInt(2) == 0) add(rows.getLong(0))
                 }
             } }
@@ -634,7 +640,8 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
     /** A bounded second preparation, only for a recent verified-origin route and
      * a fault known to precede dispatch. Normal context and send guards rerun. */
     @Synchronized fun recoverRecentInboundReviews(routeAvailable: (String) -> Boolean,
-        hasEffect: (String) -> Boolean, now: Long = System.currentTimeMillis()): Int {
+        hasEffect: (String) -> Boolean, now: Long = System.currentTimeMillis(),
+        hasSourceEffect: (String,org.json.JSONObject)->Boolean = { _, _ -> false }): Int {
         val pending=readableDatabase.rawQuery("SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND status IN ('PENDING','IN_FLIGHT')",null).use { it.moveToFirst();it.getInt(0) }
         val room=(20-pending).coerceIn(0,3)
         if(room==0)return 0
@@ -651,7 +658,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                 "Originating conversation changed during reply preparation")
             if(!payload.optBoolean("inbound") || payload.optBoolean("manager_command_candidate") || !preDispatch ||
                 scope.isBlank() || identity.isBlank() || payload.optInt("context_recovery_count")>=1 ||
-                !routeAvailable(identity) || hasEffect(key) || hasEffect("$scope:$key"))continue
+                !routeAvailable(identity) || hasEffect(key) || hasEffect("$scope:$key") || hasSourceEffect(key,payload))continue
             payload.put("context_recovery_count",1).put("context_recovery_at",now).remove("review_reason")
             writableDatabase.execSQL("UPDATE work_items SET status='PENDING',payload=?,not_before=?,attempt=0,in_flight_until=NULL WHERE dedupe_key=? AND status='NEEDS_REVIEW'",arrayOf(payload.toString(),now,key))
             recovered++
@@ -671,6 +678,8 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         val changed = writableDatabase.compileStatement(
             "UPDATE work_items SET status='OWNER_CLOSED',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status='NEEDS_REVIEW'",
         ).use { it.bindString(1, payload.toString()); it.bindString(2, dedupeKey); it.executeUpdateDelete() == 1 }
+        if (changed) WorkBlockers(context).clear("unfinished-whatsapp:"+co.sanaa.agent.core.ContentHashing.hash(dedupeKey),
+            "Owner explicitly closed this inquiry; no delivery or automatic repair claimed")
         if (changed) evaluation.record("owner_review_closed", dedupeKey,
             org.json.JSONObject().put("disposition", disposition).put("delivery_verified", false))
         return changed
@@ -921,13 +930,34 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
     fun expireStale(now: Long): Int {
         val ttl = now - (48L * 3_600_000) // 48h default TTL
         val db = writableDatabase
-        val statement = db.compileStatement(
-            "DELETE FROM work_items WHERE status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED') AND (deadline < ? OR created_at < ?) AND (status != 'IN_FLIGHT' OR in_flight_until < ?)",
-        )
-        statement.bindLong(1, now)
-        statement.bindLong(2, ttl)
-        statement.bindLong(3, now)
-        return statement.executeUpdateDelete()
+        // An elapsed scheduling window is not a completed customer obligation.
+        // Preserve original clocks and the prior reason; never turn expiry into proof.
+        val inbound=db.rawQuery("SELECT dedupe_key,payload,deadline,status FROM work_items WHERE kind='WA_REPLY_INBOUND' AND status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED','COMPLETED') AND (deadline<? OR created_at<?) AND (status!='IN_FLIGHT' OR in_flight_until<?)",
+            arrayOf(now.toString(),ttl.toString(),now.toString())).use { c -> buildList {
+            while(c.moveToNext()) add(arrayOf(c.getString(0),c.getString(1),if(c.isNull(2)) null else c.getLong(2),c.getString(3)))
+        } }
+        var retained=0
+        for(row in inbound) {
+            val raw=row[1] as String
+            val payload=org.json.JSONObject(raw)
+            if(UnfinishedWhatsAppRecovery.activePreparationWindow(payload,row[2] as Long?,now)) continue
+            payload.put("previous_review_reason",payload.optString("review_reason",payload.optString("previous_review_reason")))
+                .put("review_reason","Scheduling window expired without an established completed response; inspect the current conversation and any earlier transaction.")
+                .put("review_at",now)
+            retained+=db.compileStatement("UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND payload=? AND status=?").use {
+                it.bindString(1,payload.toString());it.bindString(2,row[0] as String)
+                it.bindString(3,raw);it.bindString(4,row[3] as String);it.executeUpdateDelete()
+            }
+        }
+        val deleted=db.compileStatement(
+            "DELETE FROM work_items WHERE status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED') AND (kind!='WA_REPLY_INBOUND' OR status='COMPLETED') AND (deadline < ? OR created_at < ?) AND (status != 'IN_FLIGHT' OR in_flight_until < ?)",
+        ).use { statement ->
+            statement.bindLong(1,now);statement.bindLong(2,ttl);statement.bindLong(3,now)
+            statement.executeUpdateDelete()
+        }
+        if(retained>0)evaluation.record("expired_inbound_retained",fields=org.json.JSONObject()
+            .put("count",retained).put("delivery_verified",false))
+        return deleted+retained
     }
 
     /**
@@ -1017,7 +1047,8 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             while (c.moveToNext()) timing[c.getString(0)] = c.getLong(1)
         }
         val pending = allPending()
-        val due = pending.filter { (timing[it.dedupeKey] ?: 0L) <= now && (it.deadline == null || it.deadline >= now) && it.createdAt >= now - 48L * 3_600_000 }
+        val due = pending.filter { (timing[it.dedupeKey] ?: 0L) <= now && (it.deadline == null || it.deadline >= now) && (it.createdAt >= now - 48L * 3_600_000 ||
+            (it.kind==WorkKind.WA_REPLY_INBOUND && UnfinishedWhatsAppRecovery.activePreparationWindow(it.payload,it.deadline,now))) }
         return mapOf(
             "inboundAdmission" to InboundAdmissionBacklog.summary(readableDatabase),
             "inboundAdmissionReviews" to InboundAdmissionBacklog.reviews(readableDatabase),

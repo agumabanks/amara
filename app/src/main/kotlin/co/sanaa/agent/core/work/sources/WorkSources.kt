@@ -14,6 +14,7 @@ class WhatsAppFollowUpSource(
     private val coverage: co.sanaa.agent.core.ClientInquiryCoverage? = null,
     private val shopScope: () -> String = { "" },
     private val coverageEnabled: () -> Boolean = enabled,
+    private val unfinished: (String, Long) -> UnfinishedWhatsAppRecovery.Candidate? = { _, _ -> null },
 ) : WorkSource {
 
     override val domain: Domain = Domain.WHATSAPP
@@ -36,7 +37,14 @@ class WhatsAppFollowUpSource(
             now>=it.optLong("due_at") && now-it.optLong("last_checked")>=interval &&
                 (!followUps || coverage?.followUpEligible(it,now)!=true)
         }
-        if(active.isNotEmpty()) {
+        val old=if(scans && (active.isEmpty() || now/60_000L%2L==0L)) unfinished(scope,now) else null
+        if(old!=null) items.add(WorkItem(
+            dedupeKey="wa-unfinished-scan:"+co.sanaa.agent.core.ContentHashing.hash(old.key)+":"+now/(15*60_000L),
+            domain=Domain.WHATSAPP,kind=WorkKind.INTERNAL_HEALTH_CHECK,
+            payload=org.json.JSONObject().put("unfinished_whatsapp_source",old.key).put("shop_scope",scope),
+            baseValueKes=250.0,urgencyHalfLifeHours=0.25,estimatedScreenSeconds=20,
+            requires=setOf(Capability.SCREEN,Capability.NETWORK),deadline=now+120_000L))
+        if(active.isNotEmpty() && old==null) {
             val minute=System.currentTimeMillis()/60_000L
             val lead=active.first()
             items.add(WorkItem(dedupeKey="wa-coverage-scan:$scope:$minute",domain=Domain.WHATSAPP,

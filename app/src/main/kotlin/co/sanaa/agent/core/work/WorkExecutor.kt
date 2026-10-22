@@ -351,6 +351,120 @@ class WorkExecutor(
         } finally { store.close() }
     }
 
+    /** Screen ownership is provided by the normal admitted INTERNAL_HEALTH_CHECK.
+     * Inspection never closes a request or renames an uncertain dispatch. */
+    private suspend fun inspectUnfinishedWhatsApp(item:WorkItem):WorkResult {
+        val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+        val key=item.payload.getString("unfinished_whatsapp_source")
+        val desk=UnfinishedWhatsAppRecovery(runtime.workQueue)
+        var inquiryLabel="record "+co.sanaa.agent.core.ContentHashing.hash(key).take(8)
+        fun retained(reason:String, action:String, responsibility:String="OWNER_REVIEW",
+            delay:Long=6*3_600_000L):WorkResult {
+            desk.checked(key,responsibility,reason,delay=delay)
+            runtime.workBlockers.flag("unfinished-whatsapp:"+co.sanaa.agent.core.ContentHashing.hash(key),
+                "Unfinished WhatsApp inquiry: $inquiryLabel",reason,responsibility=="OWNER_REVIEW",action)
+            runtime.evaluation.record("unfinished_whatsapp_checked",key,org.json.JSONObject()
+                .put("responsibility",responsibility).put("send_attempted",false).put("conversation_closed",false))
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf(reason,action))
+        }
+        if(!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled)
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Owner paused WhatsApp reassessment"))
+        val scope=runtime.currentShopScope()
+        if(scope.isBlank() || item.payload.optString("shop_scope")!=scope)
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Shop changed; no historical work rebound"))
+        val payload=runtime.workQueue.boundPayload(key) ?: return WorkResult(item,WorkStatus.DONE)
+        inquiryLabel=co.sanaa.agent.core.Redactor.redact(payload.optString("sender")).take(80).ifBlank { inquiryLabel }
+        if(payload.optString("shop_scope").isBlank()) {
+            if(desk.needsShopBinding(key)) {
+                desk.checked(key,"OWNER_REVIEW","Historical inquiry has no verified shop binding.",delay=24*3_600_000L)
+                runtime.workBlockers.flag("unfinished-whatsapp:unassigned","Historical WhatsApp inquiries need identification",
+                    "Preserved inquiries lack verified shop bindings. No historical inquiry was assigned to the current shop.",true,
+                    "Review the preserved customer recovery cases and their original chats. Identify the correct shop or answer the buyer directly; no replay or automatic closure.")
+            }
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Historical inquiry retained for identity review; no shop guessed"))
+        }
+        val source=desk.current(key,scope) ?: return WorkResult(item,WorkStatus.DONE,
+            outcomeFacts=listOf("Original work changed or owner closed it; no restart"))
+        // Persist a bounded retry time before navigation, including interrupted scans.
+        desk.checked(key,"AMARA_INSPECTION","Exact conversation check in progress; no send attempted",delay=15*60_000L)
+        val identity=source.payload.optString("conversation_identity")
+        val contact=runtime.contacts.byId(identity)
+        if(contact?.revocationEvidence!=null) return retained("Original contact permission was revoked.",
+            "Respect the contact's existing decision; do not reopen or send without the owner's explicit permission.")
+        val origin=WhatsAppCoverageRecovery.origin(source.payload,scope,identity,contact)
+            ?: return retained("Historical inquiry lacks a unique, permitted original route.",
+                "Review the original WhatsApp conversation and its contact permissions; no name search or new contact enrollment.")
+        val chatKey="$scope:$identity"
+        if(UnfinishedWhatsAppRecovery.reopeningStopped(runtime.chatStore.getStage(chatKey),
+                runtime.chatStore.getRecentTurns(chatKey,8).filter { it.direction=="received" }.map { it.text }))
+            return retained("Conversation is stopped or opted out; automatic reopening suppressed.",
+                "Respect the existing conversation decision; review only if the buyer makes a fresh eligible request.")
+        // Notification routes can expire. The existing unique phone binding is
+        // the only fallback; a historical display name never becomes a search.
+        val phone=co.sanaa.agent.modules.WhatsAppFollowUpIdentity.target(runtime.contacts,chatKey)
+        val fromOrigin=if(actions.openWhatsAppOrigin(origin.identity,origin.label,origin.message))
+            actions.readWhatsAppOriginConversation(origin.label,origin.message,maxScrolls=0) else null
+        val visible=fromOrigin ?: phone?.let { actions.readWhatsAppConversation(it,maxScrolls=0) }
+            ?: return retained("Exact original conversation route and verified-phone fallback are unavailable.",
+                "Review this contact's original chat and existing phone binding; neither route could be verified. No guessed search or send.")
+        if(!visible.latestMessageComplete || visible.latestMessageText.isBlank() || visible.latestMessageOutgoing==null)
+            return retained("Current conversation is incomplete or unreadable.",
+                "Review the latest incoming and outgoing messages; Amara cannot infer an answer from this screen.")
+        if(visible.alreadyAnswered || visible.latestMessageOutgoing==true)
+            return retained("A later outgoing reply is visible; automatic retry suppressed. Outstanding questions are not proven resolved.",
+                "Review whether that reply addressed the buyer's outstanding questions; the inquiry was not automatically closed.",
+                delay=24*3_600_000L)
+        if(UnfinishedWhatsAppRecovery.hasOriginalEffect(runtime.memory,source))
+            return retained("The original inquiry has a reply transaction; preparation recovery cannot replay it.",
+                "Inspect the existing native reply and transaction evidence. Acknowledgement, delivery and business completion are separate.")
+        val original=co.sanaa.agent.core.ContentHashing.hash(origin.message)
+        val latest=co.sanaa.agent.core.ContentHashing.hash(visible.latestMessageText)
+        if(origin.message.isBlank())
+            return retained("Original inquiry cannot be compared reliably with the current thread.",
+                "Review the original message and current conversation; no inferred restart.")
+        if(latest!=original) {
+            // A genuinely different current incoming, not a renamed old attempt.
+            // It uses the existing delayed preparation and final thread/owner guards.
+            val now=System.currentTimeMillis()
+            val freshKey="wa-screen-inbound:"+co.sanaa.agent.core.ContentHashing.hash(key+visible.beforeSendEvidence())
+            val eligibleAt=WhatsAppReplyTiming.eligibleAt(now,runtime.config.whatsAppReplyDelaySeconds)
+            val offered=runtime.workQueue.offer(WorkItem(freshKey,Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,
+                payload=org.json.JSONObject().put("inbound",true).put("sender",origin.label).put("conversation",origin.label)
+                    .put("message",visible.latestMessageText).put("shop_scope",scope).put("conversation_identity",identity)
+                    .put("trusted_whatsapp_notification",false).put("verified_origin_screen",true).put("screen_observed",true)
+                    .put("inbound_observed_at",now).put("inbound_message_at",0).put("owner_takeover_at",eligibleAt)
+                    .put("owner_always_on",runtime.config.whatsAppAlwaysOn),
+                baseValueKes=300.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45,
+                requires=setOf(Capability.SCREEN,Capability.NETWORK,Capability.GROQ,Capability.CONSENT_TIER_2)))
+            if(offered.name.startsWith("REJECTED"))
+                return retained("Current incoming was verified but queue admission is temporarily full.",
+                    "Amara will recheck this exact thread before preparing it; no message or completion was claimed.",
+                    "AMARA_INSPECTION",15*60_000L)
+            runtime.evaluation.record("unfinished_whatsapp_current_incoming",key,org.json.JSONObject()
+                .put("offered",offered.name).put("send_attempted",false).put("old_request_closed",false))
+            return retained("Different current incoming retained for normal delayed handling; original unfinished request remains open.",
+                "Amara will verify the current thread and owner takeover before any response.",
+                "AMARA_PREPARATION",15*60_000L)
+        }
+        if(!UnfinishedWhatsAppRecovery.preparationFailure(source.payload.optString("review_reason")))
+            return retained("The previous failure is not proven to precede sending.",
+                "Review the original failure and native thread. Unknown delivery is retained; no automatic replay.")
+        val now=System.currentTimeMillis()
+        val eligibleAt=WhatsAppReplyTiming.eligibleAt(now,runtime.config.whatsAppReplyDelaySeconds)
+        val resumed=desk.resume(key,scope,eligibleAt,
+            hasEffect={ UnfinishedWhatsAppRecovery.hasOriginalEffect(runtime.memory,it) },now=now)
+        if(!resumed && desk.current(key,scope)==null) return WorkResult(item,WorkStatus.DONE,
+            outcomeFacts=listOf("Original work or owner decision changed during the check; no restart"))
+        if(!resumed) return retained("Original work could not safely resume, or its bounded recovery is exhausted.",
+            "Review the remaining blocker; existing owner decisions and transaction holds remain authoritative.")
+        runtime.workBlockers.clear("unfinished-whatsapp:"+co.sanaa.agent.core.ContentHashing.hash(key),
+            "Exact live incoming retained under its original work identity for normal delayed preparation; no send claimed")
+        runtime.evaluation.record("unfinished_whatsapp_preparation_resumed",key,org.json.JSONObject()
+            .put("send_attempted",false).put("new_dispatch_identity",false).put("eligible_at",eligibleAt))
+        return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf(
+            "Original unsent preparation resumed after a fresh thread check; normal owner grace and send verification still apply"))
+    }
+
     private suspend fun inspectClientCoverage(item:WorkItem):WorkResult {
         val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
         val scope=runtime.currentShopScope()
@@ -727,7 +841,7 @@ class WorkExecutor(
                         (item.payload.optBoolean("inbound", false) && item.dedupeKey.startsWith("wa-inbound:")),
                 )
             if(settlesCustomerRecovery(result))
-                CustomerRecoveryCases(runtime.workQueue).observedFreshContext(org.json.JSONObject(item.payload.toString()).put("shop_scope",replyScope),System.currentTimeMillis())
+                CustomerRecoveryCases(runtime.workQueue).observedFreshContext(org.json.JSONObject(item.payload.toString()).put("shop_scope",replyScope),System.currentTimeMillis(),verifiedWorkKey=item.dedupeKey)
             if(result is co.sanaa.agent.modules.ReplyResult.SendBurst || result is co.sanaa.agent.modules.ReplyResult.HandedOff)
                 runtime.managerConsultations.updateAfterVerifiedReply(replyScope,
                     item.payload.optString("conversation_identity"),inbound.message,
@@ -1923,6 +2037,7 @@ class WorkExecutor(
                 if(ready) "Current native TikTok profile retained for future opportunities; no post sent"
                 else "Current native TikTok profile could not be verified; no account changed or post sent"))
         }
+        if(item.payload.optString("unfinished_whatsapp_source").isNotBlank())return inspectUnfinishedWhatsApp(item)
         if(item.payload.optBoolean("client_coverage_scan"))return inspectClientCoverage(item)
         if(item.payload.optString("posting_recovery_plan").isNotBlank()) {
             val runtime=co.sanaa.agent.core.AgentRuntime.get(context)

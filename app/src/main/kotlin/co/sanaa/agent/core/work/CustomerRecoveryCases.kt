@@ -56,11 +56,11 @@ class CustomerRecoveryCases(private val queue: WorkQueue) {
     }
 
     /** Only a later successful read/reply in the same scoped conversation settles a case. */
-    fun observedFreshContext(payload: JSONObject, now: Long) = synchronized(queue) {
+    fun observedFreshContext(payload: JSONObject, now: Long, verifiedWorkKey: String = "") = synchronized(queue) {
         val scope=payload.optString("shop_scope");val identity=payload.optString("conversation_identity")
         if(scope.isBlank() || identity.isBlank()) return@synchronized
-        database().execSQL("UPDATE customer_recovery_cases SET status='FRESH_CONTEXT_HANDLED',resolved_at=? WHERE shop_scope=? AND conversation_identity=? AND last_at<? AND uncertain_count=0",
-            arrayOf(now,scope,identity,payload.optLong("inbound_message_at",0L)))
+        database().execSQL("UPDATE customer_recovery_cases SET status='FRESH_CONTEXT_HANDLED',resolved_at=? WHERE shop_scope=? AND conversation_identity=? AND (last_at<? OR (latest_work_key=? AND ?!='')) AND uncertain_count=0",
+            arrayOf(now,scope,identity,payload.optLong("inbound_message_at",0L),verifiedWorkKey,verifiedWorkKey))
     }
 
     fun unassignedCount(): Int = synchronized(queue) {

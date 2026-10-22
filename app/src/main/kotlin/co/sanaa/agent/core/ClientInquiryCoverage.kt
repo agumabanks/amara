@@ -27,7 +27,7 @@ class ClientInquiryCoverage(context:Context):SQLiteOpenHelper(context,"amara_cli
  }
  /** A verified acknowledgement is not an owner answer or a completed request. */
  @Synchronized fun awaitOwner(chatKey:String,reply:String,source:String,now:Long=System.currentTimeMillis()) {
-  writableDatabase.execSQL("UPDATE coverage SET state='OWNER_REVIEW',last_reply=?,due_at=?,updated_at=? WHERE chat_key=? AND state='NEEDS_REPLY' AND source_key=?",
+  writableDatabase.execSQL("UPDATE coverage SET state='OWNER_REVIEW',last_reply=?,due_at=?,updated_at=? WHERE chat_key=? AND state IN ('NEEDS_REPLY','WAITING_CLIENT') AND source_key=?",
    arrayOf<Any>(reply,now+15*60_000L,now,chatKey,source))
  }
  @Synchronized fun stop(chatKey:String,reason:String,now:Long=System.currentTimeMillis()) {

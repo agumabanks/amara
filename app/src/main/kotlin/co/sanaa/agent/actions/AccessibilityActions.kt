@@ -1826,9 +1826,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val service = AccessibilityAgentService.instance ?: return false
         var submittedPin = false
         var workspaceRetried = false
+        var lastRecoveryState = ""
         repeat(40) {
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
             val screen = snapshot()
+            val recoveryState=TerminalRecoveryObservation.classify(screen.packageName,screen.visibleText)
+            if(recoveryState!=lastRecoveryState) {
+                lastRecoveryState=recoveryState
+                co.sanaa.agent.core.EvaluationJournal(context).record("terminal_home_recovery_observation",
+                    fields=org.json.JSONObject().put("screen_class",recoveryState)
+                        .put("workspace_retry_attempted",workspaceRetried).put("staff_submit_attempted",submittedPin)
+                        .put("screen_hash",co.sanaa.agent.core.ContentHashing.hash(screen.signature))
+                        .put("app_version",runCatching { context.packageManager.getPackageInfo(SOKO_PACKAGE,0).versionName }.getOrNull().orEmpty())
+                        .put("publication_attempted",false).put("raw_text_retained",false))
+            }
             if (screen.packageName != SOKO_PACKAGE) {
                 if (!openSokoTerminal()) return false
                 delay(700)
@@ -1847,6 +1858,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 service.refreshScreenObservation()
                 return@repeat
             }
+            // Unknown retry surfaces are evidence, not authorization to click or
+            // dismiss a possibly transactional/account error.
+            if(recoveryState=="unclassified_retry") return false
             if (screen.contains("Staff Login")) {
                 // Remaining on login is not evidence of a bad credential. Never
                 // turn a slow response or selector mismatch into repeated guesses.

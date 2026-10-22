@@ -339,7 +339,10 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                     fun hasReceipt(key:String)=key in receiptKeys || Redactor.redact(key) in receiptKeys
                     workQueue.recoverUnsentWhatsApp(hasReceipt = ::hasReceipt)
                     workQueue.recoverRecentInboundReviews(routeAvailable={ co.sanaa.agent.modules.WhatsAppConversationRoutes.available(it) },
-                        hasEffect=::hasReceipt)
+                        hasEffect=::hasReceipt,hasSourceEffect={ key,payload ->
+                            co.sanaa.agent.core.work.UnfinishedWhatsAppRecovery.hasOriginalEffect(memory,
+                                co.sanaa.agent.core.work.UnfinishedWhatsAppRecovery.Candidate(key,payload,false))
+                        })
                 }
             co.sanaa.agent.core.work.WorkBlockers(context).reconcileGroups(contacts.listAll().filter { it.isGroup }.map {
                 co.sanaa.agent.core.work.WorkBlockers.GroupPromotionEvidence(it.id, it.displayName,
@@ -586,7 +589,8 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         ),
         WhatsAppFollowUpSource(chatStore, { config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled },
             { config.whatsAppFollowUpDays }, clientCoverage, { currentShopScope() },
-            coverageEnabled={ config.whatsAppAutomationEnabled && config.whatsAppInboundEnabled }),
+            coverageEnabled={ config.whatsAppAutomationEnabled && config.whatsAppInboundEnabled },
+            unfinished={ scope, now -> co.sanaa.agent.core.work.UnfinishedWhatsAppRecovery(workQueue).next(scope,now) }),
         SokoWorkSource(enabled={ config.sokoAutoSync || config.proactiveReadOnlyAudits },
             managerAvailable={ config.managerWhatsApp.isNotBlank() }),
         TikTokWorkSource(
