@@ -36,6 +36,7 @@ class UnfinishedWhatsAppRecovery(private val queue: WorkQueue) {
             var unassigned:Candidate?=null
             while(c.moveToNext()) {
                 val row=candidate(c.getString(0)) ?: continue
+                if(row.payload.optLong("provider_retry_not_before") > now) continue
                 if(row.payload.optString("shop_scope")==scope) return@use row
                 if(row.payload.optString("shop_scope").isBlank() && unassigned==null) unassigned=row
             }
@@ -58,6 +59,7 @@ class UnfinishedWhatsAppRecovery(private val queue: WorkQueue) {
     fun resume(key: String, scope: String, eligibleAt: Long, hasEffect: (Candidate)->Boolean,
         now: Long=System.currentTimeMillis()): Boolean = synchronized(queue) {
         val c=current(key,scope) ?: return@synchronized false
+        if (c.payload.optLong("provider_retry_not_before") > now) return@synchronized false
         if(c.uncertain || !preparationFailure(c.payload.optString("review_reason")) ||
             c.payload.optInt("unfinished_recovery_count")>=2 || hasEffect(c)) return@synchronized false
         val pending=queue.readableDatabase.rawQuery("SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND status IN ('PENDING','IN_FLIGHT')",null)

@@ -75,14 +75,14 @@ class GroqClient(
      * task id threaded into every durable brain-failure row for this call.
      */
     suspend fun completeJson(prompt: String, schema: ModelSchema?, correlationId: String,
-        includePrivateDeviceContext: Boolean = true): JSONObject {
+        includePrivateDeviceContext: Boolean = true, deferRateLimited: Boolean = false): JSONObject {
         val key = configuredKeys().firstOrNull() ?: throw IllegalStateException("Groq API key is not configured")
         val stage = schema?.name ?: STAGE_CHAT_JSON
         // Defense in depth: no credential material can reach the provider request body
         // even if an upstream caller forgot to redact.
         val safePrompt = co.sanaa.agent.core.Redactor.redact(prompt)
         return withContext(Dispatchers.IO) {
-            gateway.execute(stage, config.groqModel, allowRepair = true, correlationId = correlationId) { ctx ->
+            gateway.execute(stage, config.groqModel, allowRepair = true, correlationId = correlationId, deferRateLimited = deferRateLimited) { ctx ->
                 val messages = JSONArray()
                     .put(JSONObject().put("role", "system").put("content", systemPrompt(jsonMode = true, includePrivateDeviceContext = includePrivateDeviceContext)))
                     .put(JSONObject().put("role", "user").put("content", safePrompt))

@@ -51,6 +51,7 @@ open class ModelResponseException(
     val validationErrors: List<String> = emptyList(),
     val rawRedactedExcerpt: String? = null,
     cause: Throwable? = null,
+    val retryAfterMs: Long? = null,
 ) : IllegalStateException(message, cause)
 
 /**
@@ -366,6 +367,7 @@ class ModelGateway(
         model: String,
         allowRepair: Boolean,
         correlationId: String = "",
+        deferRateLimited: Boolean = false,
         block: suspend (CallContext) -> AttemptResult<T>,
     ): T {
         var repair: RepairDirective? = null
@@ -402,6 +404,15 @@ class ModelGateway(
                     // regenerating. Classified and persisted; retry bounds unchanged.
                     val replayed = error.responseHash.isNotBlank() && !rejectedHashes.add(error.responseHash)
                     val lastAttempt = attemptNumber >= maxAttempts
+                    if (deferRateLimited && error.kind == ModelFailureKind.RATE_LIMITED) {
+                        record(stage, model, requestId(error), error.responseHash, attemptNumber, retryable = true,
+                            errors = error.validationErrors, correctiveAction = "DEFER_TO_TASK_QUEUE",
+                            disposition = FailureDispositions.RETRY_SCHEDULED, correlationId, error)
+                        throw ModelResponseException(error.message ?: "Model rate limited", error.kind,
+                            error.stage, error.responseHash, error.attemptCount, error.validationErrors,
+                            error.rawRedactedExcerpt, error.cause,
+                            (outcome.retryAfterMs ?: 60_000L).coerceAtLeast(60_000L))
+                    }
                     if (!error.kind.retryable) {
                         record(stage, model, requestId(error), error.responseHash, attemptNumber, retryable = false,
                             errors = error.validationErrors, correctiveAction = prefixIf(replayed, "NO_RETRY_PERMANENT"),
@@ -444,7 +455,7 @@ class ModelGateway(
     private fun enrich(raw: ModelResponseException, attemptNumber: Int): ModelResponseException =
         if (raw.attemptCount == attemptNumber) raw else ModelResponseException(
             raw.message ?: "model call failed", raw.kind, raw.stage, raw.responseHash,
-            attemptNumber, raw.validationErrors, raw.rawRedactedExcerpt, raw.cause,
+            attemptNumber, raw.validationErrors, raw.rawRedactedExcerpt, raw.cause, raw.retryAfterMs,
         )
 
     /** Marks corrective actions where the provider echoed an already-rejected body. */
@@ -534,6 +545,8 @@ class ModelGateway(
 
         /** Parses a Retry-After header in seconds; returns null when absent/invalid. */
         fun parseRetryAfterSeconds(header: String?): Long? =
-            header?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.times(1000)
+            header?.trim()?.toLongOrNull()?.takeIf { it >= 0 }?.let { seconds ->
+                if (seconds > Long.MAX_VALUE / 1000L) Long.MAX_VALUE else seconds * 1000L
+            }
     }
 }

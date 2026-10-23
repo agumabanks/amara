@@ -202,7 +202,9 @@ class WorkExecutor(
             } ?: "reply_context_or_delivery_unresolved"
 
         internal fun inboundRecovery(attempt: Int, summary: String, retryAfterMs: Long? = null): RecoveryDecision = when {
-            attempt <= 2 && retryAfterMs != null -> RecoveryDecision.Requeue(retryAfterMs.coerceIn(60_000L,300_000L))
+            retryAfterMs != null && retryAfterMs > 86_400_000L ->
+                RecoveryDecision.Escalate("$summary; provider wait exceeds the automatic recovery window; owner review required")
+            attempt <= 2 && retryAfterMs != null -> RecoveryDecision.Requeue(retryAfterMs.coerceAtLeast(60_000L))
             attempt <= 1 -> RecoveryDecision.Requeue(5_000L)
             attempt == 2 -> RecoveryDecision.Requeue(20_000L)
             else -> RecoveryDecision.Escalate(summary)
@@ -902,6 +904,9 @@ class WorkExecutor(
                     is co.sanaa.agent.modules.ReplyResult.HandedOff -> result.messages.size
                     else -> 0
                 }))
+            if (result is co.sanaa.agent.modules.ReplyResult.Failed && result.modelFailure && result.retryAfterMs != null) {
+                runtime.workQueue.retainInboundPreparationWait(item.dedupeKey, result.retryAfterMs)
+            }
             return WorkResult(
                 item,
                 if (success) WorkStatus.DONE else if (result is co.sanaa.agent.modules.ReplyResult.Escalate) WorkStatus.ESCALATED else WorkStatus.FAILED,

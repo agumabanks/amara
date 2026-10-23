@@ -653,6 +653,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             if(recovered>=room)break
             val identity=payload.optString("conversation_identity");val scope=payload.optString("shop_scope")
             val reason=payload.optString("review_reason")
+            if(payload.optLong("provider_retry_not_before") > now) continue
             val preDispatch=isDefinitelyPreDispatchWhatsAppReview(reason) || reason in setOf(
                 "WhatsApp conversation changed before send; reply held","WhatsApp thread changed during reply preparation; stale draft held without sending",
                 "Originating conversation changed during reply preparation")
@@ -828,6 +829,18 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             it.bindLong(1, until); it.bindString(2, dedupeKey); it.executeUpdateDelete()
         }
         return count == 1
+    }
+
+    /** Persist provider wait before any retry or review transition. */
+    @Synchronized
+    fun retainInboundPreparationWait(key: String, delayMs: Long, now: Long = System.currentTimeMillis()) {
+        val delay = delayMs.coerceAtLeast(0L)
+        val until = if (delay > Long.MAX_VALUE - now) Long.MAX_VALUE else now + delay
+        val payload = boundPayload(key) ?: return
+        payload.put("provider_retry_not_before", maxOf(until, payload.optLong("provider_retry_not_before")))
+        writableDatabase.execSQL(
+            "UPDATE work_items SET payload=?,not_before=MAX(not_before,?) WHERE dedupe_key=? AND kind='WA_REPLY_INBOUND' AND status IN ('PENDING','IN_FLIGHT','NEEDS_REVIEW')",
+            arrayOf(payload.toString(), until, key))
     }
 
     /**

@@ -375,7 +375,7 @@ class HumanConversationEngine(
                 // A bounded queue retry must reopen and verify the live thread again.
                 return ReplyResult.Failed("Reply model preparation failed: ${kind?.name ?: "CONFIGURATION_OR_CLIENT"}; no send attempted",
                     recoverable=kind?.let { it.retryable || it==co.sanaa.agent.api.ModelFailureKind.CIRCUIT_OPEN } ?: false,
-                    modelFailure=true, retryAfterMs=60_000L)
+                    modelFailure=true, retryAfterMs=(e as? co.sanaa.agent.api.ModelResponseException)?.retryAfterMs ?: 60_000L)
             }
 
             val ownerHandoff=ConversationOwnerHandoff.isHandoff(response)
@@ -546,7 +546,7 @@ class HumanConversationEngine(
     private suspend fun completeReplyModel(prompt: String, correlationId: String): JSONObject {
         try {
             val result=kotlinx.coroutines.withTimeoutOrNull(REPLY_MODEL_BUDGET_MS) {
-                groq.completeJson(prompt, SalesReplyUnderstanding.schema, correlationId, includePrivateDeviceContext=false)
+                groq.completeJson(prompt, SalesReplyUnderstanding.schema, correlationId, includePrivateDeviceContext=false, deferRateLimited=true)
             } ?: throw co.sanaa.agent.api.ModelResponseException("Reply preparation budget exhausted",
                 co.sanaa.agent.api.ModelFailureKind.TIMEOUT, "sales_reply")
             co.sanaa.agent.api.BrainFailureFinalizer.markRecovered(memory,correlationId,"sales_reply")
