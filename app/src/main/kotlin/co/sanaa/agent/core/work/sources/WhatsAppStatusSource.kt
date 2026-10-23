@@ -17,11 +17,21 @@ class WhatsAppStatusSource(
     private val hasUnresolvedEffect: () -> Boolean,
     private val now: () -> Long = System::currentTimeMillis,
     private val hasPending: () -> Boolean = { false },
+    private val unresolvedObserved: (Boolean) -> Unit = {},
 ) : WorkSource {
     override val domain = Domain.WHATSAPP
+    private var lastObservedUnresolved: Boolean? = null
 
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
-        if (!enabled() || !snapshot.canSendExternal || snapshot.quietHours || hasUnresolvedEffect() || hasPending()) return emptyList()
+        if (!enabled()) return emptyList()
+        // Report the durable hold even while the owner is active or quiet hours apply.
+        // Observation never releases uncertainty or proposes another publication.
+        val unresolved = hasUnresolvedEffect()
+        if (lastObservedUnresolved != unresolved) {
+            unresolvedObserved(unresolved)
+            lastObservedUnresolved = unresolved
+        }
+        if (!snapshot.canSendExternal || snapshot.quietHours || unresolved || hasPending()) return emptyList()
         val interval = intervalMinutes().coerceIn(10, 10080).toLong() * 60_000L
         val at = now()
         if (at < latestAttemptAt() + interval) return emptyList()

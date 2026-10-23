@@ -571,6 +571,15 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             latestAttemptAt = { memory.latestSideEffectAttemptAt(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS) },
             hasUnresolvedEffect = { memory.unresolvedSideEffectTransactions(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).isNotEmpty() },
             hasPending = { workQueue.allPending().any { it.kind == co.sanaa.agent.core.work.WorkKind.WA_BROADCAST && it.payload.optBoolean("status_media") } },
+            unresolvedObserved = { unresolved ->
+                val key = "whatsapp:status:unresolved-publication"
+                if (unresolved) workBlockers.flag(key, "WhatsApp Status",
+                    "Status posting is held because an earlier publication could not be verified.",
+                    ownerAction = true,
+                    action = "Review the affected Status and its publication evidence. If the old Status is no longer visible, its result remains unknown; do not repost or mark it sent without evidence. Other eligible work can continue.",
+                    failureClass = "UNCERTAIN_PUBLICATION")
+                else workBlockers.clear(key, "No unresolved Status publication remains; this does not prove a new post")
+            },
         ),
         co.sanaa.agent.core.work.sources.MeetingReminderSource(context) {
             config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled

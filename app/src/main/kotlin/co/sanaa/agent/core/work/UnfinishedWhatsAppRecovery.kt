@@ -92,6 +92,10 @@ class UnfinishedWhatsAppRecovery(private val queue: WorkQueue) {
             stage.uppercase() in setOf("DECLINED","OPTED_OUT","CLOSED") ||
                 co.sanaa.agent.modules.LeadFollowUpPolicy.stopped("",recentIncoming)
         fun preparationFailure(reason: String): Boolean = WorkQueue.isDefinitelyPreDispatchWhatsAppReview(reason) ||
+            reason in setOf(
+                "WhatsApp conversation changed before send; reply held",
+                "WhatsApp thread changed during reply preparation; stale draft held without sending",
+                "Originating conversation changed during reply preparation") ||
             reason.matches(Regex("Reply model preparation failed: (RATE_LIMITED|TIMEOUT|TRANSPORT|CIRCUIT_OPEN|SERVER_RETRYABLE); no send attempted"))
         /** All original transaction states block preparation recovery, including verified.
          * Reporting proofs and elapsed time cannot release this guard. */
