@@ -1120,7 +1120,7 @@ class WorkExecutor(
                 !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(target) }
             ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
                 FailureClass.POLICY_BLOCKED, "Group destination identity changed or is missing; no send attempted", false))
-        fun allowed() = runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled &&
+        fun allowed() = runtime.config.ownerAllowsWork() && runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled &&
             runtime.contacts.listAll().filter { it.isGroup }.let { groups ->
                 co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(groupId, target,
                     groups.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) }) &&
@@ -1133,6 +1133,13 @@ class WorkExecutor(
             failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Group send permission is unavailable", false))
         if(!item.payload.optBoolean("owner_command") && runtime.groupSettings.due(groupEntry)>System.currentTimeMillis()) return WorkResult(item,WorkStatus.SKIPPED,
             failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Group schedule is paused or not due",false))
+        val scheduleReassessment=item.payload.optBoolean("schedule_reassessment")
+        val scheduleOriginalDue=if(scheduleReassessment) item.payload.optLong("schedule_original_due",-1L) else null
+        if(scheduleReassessment && (runtime.groupSettings.row(groupEntry)["paused"]==true ||
+            scheduleOriginalDue!=runtime.groupSettings.due(groupEntry) ||
+            !runtime.workQueue.settledGroupSchedule(item.payload.optString("schedule_original_key"),groupId,target)))
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                "Group schedule changed during reassessment; original occurrence retained",false))
         // A manual resume or a stale queued item cannot bypass a possibly dispatched effect.
         // Legacy receipts lack a stable destination binding: conservatively hold matching names.
         // Do not resolve them from a matching old caption; that does not identify this attempt.
@@ -1142,7 +1149,7 @@ class WorkExecutor(
             catch (_: Exception) { "" }
         val previousEffects = runtime.memory.allSideEffectTransactions().filter {
             it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in (groupEntry.aliases + target) &&
-                it.state in setOf(co.sanaa.agent.core.SideEffectState.ACTING, co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING,
+                it.state in setOf(co.sanaa.agent.core.SideEffectState.CLAIMED, co.sanaa.agent.core.SideEffectState.ACTING, co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING,
                     co.sanaa.agent.core.SideEffectState.UNCERTAIN)
         }
         if (campaign != null && item.createdAt < campaign.at && !item.payload.optBoolean("read_only"))
@@ -1157,7 +1164,7 @@ class WorkExecutor(
             !reconciled(it) && !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(campaign, groupId, campaignScope, item.createdAt, it)
         }
         val recoveryRow = runtime.groupSettings.row(groupEntry)
-        if (recoveryRow["paused"] == true || unresolvedDispatch) {
+        if (recoveryRow["paused"] == true || unresolvedDispatch || item.payload.optBoolean("schedule_reassessment")) {
             if (unresolvedDispatch) runtime.groupSettings.retainUnresolvedHold(groupEntry)
             val lastWorkKey = recoveryRow["lastWorkKey"].toString()
             val lastDispatchState = recoveryRow["lastDispatchState"].toString()
@@ -1170,9 +1177,9 @@ class WorkExecutor(
                 it.state == co.sanaa.agent.core.SideEffectState.VERIFIED &&
                     it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in (groupEntry.aliases + target)
             } == true
-            val canResumeFuture = co.sanaa.agent.modules.GroupRecoveryPolicy.canResumeFuture(
+            val canResumeFuture = (!scheduleReassessment || verifiedReceiptMatches || reconciledDelivery) && (co.sanaa.agent.modules.GroupRecoveryPolicy.canResumeFuture(
                 lastWorkKey, lastDispatchState, unresolvedDispatch, verifiedReceiptMatches) ||
-                (lastWorkKey.isNotBlank() && !unresolvedDispatch && reconciledDelivery)
+                (lastWorkKey.isNotBlank() && !unresolvedDispatch && reconciledDelivery))
             // Inspect first; a verified occurrence resumes a NEW future schedule,
             // never its original work key or creative.
             val catalogueReady = if (canResumeFuture) try {
@@ -1191,7 +1198,7 @@ class WorkExecutor(
                     runtime.groupSettings.update(runtime.contacts, groupEntry.id, "resume", true)
                 } else {
                     val freshEntry = runtime.contacts.byId(groupId)
-                    if (freshEntry == null || !runtime.groupSettings.resumeVerifiedSchedule(freshEntry, lastWorkKey, reconciledDelivery))
+                    if (freshEntry == null || !runtime.groupSettings.resumeVerifiedSchedule(freshEntry, lastWorkKey, reconciledDelivery, scheduleOriginalDue))
                         return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
                             "Group settings changed during recovery; no send attempted", false))
                 }

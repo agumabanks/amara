@@ -109,10 +109,15 @@ class UnfinishedWhatsAppRecovery(private val queue: WorkQueue) {
             val prefixes=listOf("human-reply:$target:$scope:"+c.key+":","human-reply:$target:"+c.key+":")
                 .flatMap { listOf(it,Redactor.redact(it)) }.distinct()
             val conversationPrefixes=listOf("human-reply:$target:$scope:").flatMap { listOf(it,Redactor.redact(it)) }
+            // Display names can change after an attempt. The original scoped
+            // inquiry still owns that effect regardless of the current label.
+            val scopedInquiryMarkers=listOf(":$scope:"+c.key+":")
+                .flatMap { listOf(it,Redactor.redact(it)) }.distinct()
             return memory.readableDatabase.rawQuery("SELECT idempotency_key,state FROM side_effect_transactions WHERE capability=?",arrayOf(CapabilityIds.REPLY_WHATSAPP)).use { rows ->
                 while(rows.moveToNext()) {
                     val k=rows.getString(0)
                     if(k in exact || prefixes.any(k::startsWith) ||
+                        (k.startsWith("human-reply:") && scopedInquiryMarkers.any(k::contains)) ||
                         (rows.getString(1) in setOf("CLAIMED","ACTING","VERIFICATION_PENDING","UNCERTAIN") &&
                             conversationPrefixes.any(k::startsWith))) return@use true
                 }

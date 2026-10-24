@@ -150,6 +150,19 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         readableDatabase.rawQuery("SELECT 1 FROM work_items WHERE dedupe_key=? AND kind='TIKTOK_POST_PUBLISH' AND status IN ('COMPLETED','OWNER_CLOSED')", arrayOf(key))
             .use { it.moveToFirst() }
 
+    /** A settled occurrence remains immutable. This only authorizes a separate
+     * read-only schedule check; the executor still requires original receipts. */
+    @Synchronized fun settledGroupSchedule(key:String,groupId:String,target:String):Boolean =
+        readableDatabase.rawQuery("SELECT status,payload FROM work_items WHERE dedupe_key=? AND kind='WA_BROADCAST'",
+            arrayOf(key)).use { rows ->
+            if(!rows.moveToFirst()) return@use false
+            val payload=org.json.JSONObject(rows.getString(1))
+            if(payload.optString("group_id")!=groupId || payload.optString("group_target")!=target ||
+                payload.optBoolean("read_only") || payload.optBoolean("recovery_check")) return@use false
+            rows.getString(0)=="COMPLETED" ||
+                (rows.getString(0)=="OWNER_CLOSED" && payload.optString("owner_disposition")=="cancelled_before_claim")
+        }
+
     @Synchronized
     fun offer(item: WorkItem): OfferResult {
         val db = writableDatabase

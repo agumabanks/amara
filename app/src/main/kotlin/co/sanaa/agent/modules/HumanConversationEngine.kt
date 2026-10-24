@@ -55,6 +55,7 @@ class HumanConversationEngine(
     private val preparationObservation: (String, String, JSONObject) -> Unit = { _, _, _ -> },
     private val revenueIngestion: co.sanaa.agent.core.commerce.RevenueIngestion? = null,
     private val inquiryObservation: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    private val originSurface: WhatsAppReplyOriginSurface = NativeWhatsAppReplyOriginSurface(actions),
 ) {
     private fun trace(key: String, stage: String, fields: JSONObject = JSONObject()) {
         runCatching { preparationObservation(key, stage, fields) }
@@ -157,7 +158,7 @@ class HumanConversationEngine(
             val incomingAt=incomingMemoryAt(originalMessageAt,inboundObservedAt,System.currentTimeMillis())
             val draftKey = "${shop.scope}:$inboundWorkKey"
             val routed=conversationIdentity.isNotBlank() && (trustedWhatsAppNotification || originRouteFromScreen)
-            if(routed && !actions.openWhatsAppOrigin(conversationIdentity,chatKey,message)) {
+            if(routed && !originSurface.open(conversationIdentity,chatKey,message)) {
                 val bound = ContactDirectoryProvider.instance?.byId(conversationIdentity)
                 val recovered = !isGroup && bound != null && bound.canMonitor && bound.canReply &&
                     bound.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE &&
@@ -165,7 +166,7 @@ class HumanConversationEngine(
                     (ContactDirectoryProvider.instance?.resolve(ContactQuery(phone=bound.normalizedPhone, isGroup=false))
                         as? Resolution.Unique)?.entry?.id == bound.id &&
                     actions.readWhatsAppConversation(bound.normalizedPhone, maxScrolls=0, inboundMessage=message) != null &&
-                    actions.isVerifiedWhatsAppOrigin(chatKey,message)
+                    originSurface.verified(chatKey,message)
                 if (!recovered) return ReplyResult.Failed(
                     "Originating WhatsApp conversation could not be verified: ${actions.lastWhatsAppNavigationFailure}",
                     recoverable=WhatsAppOriginRouteRecovery.recoverableFailure(actions.lastWhatsAppNavigationFailure))
@@ -226,7 +227,7 @@ class HumanConversationEngine(
                 // openWhatsAppOrigin already proved the exact notification route.
                 // Reopening a phone-number target here loses that proof and fails on
                 // WhatsApp builds whose contact-info screen hides the raw number.
-                actions.readWhatsAppOriginConversation(chatKey, message, maxScrolls = 0)
+                originSurface.read(chatKey,message)
             } else actions.readWhatsAppConversation(
                 chatKey, maxScrolls = 0, inboundMessage = message,
             )
@@ -336,11 +337,27 @@ class HumanConversationEngine(
                     .put(org.json.JSONArray(recentMessages.map { org.json.JSONArray().put(it.timestamp).put(it.direction).put(it.text) }))
                     .put(org.json.JSONArray(products.sorted())).put(ownerContext()).toString().toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
-            // A prior draft remains immutable. Context changes require review rather than
-            // manufacturing a new message under a possibly dispatched event.
             val retainedDraft=if(inboundWorkKey.isNotBlank()) replyDrafts?.get(draftKey) else null
+            val changedDraft=retainedDraft!=null &&
+                !WhatsAppReplyDraftPolicy.contextMatches(retainedDraft,contextFingerprint)
+            fun revisionPermitted(): Boolean {
+                if(isGroup || !routed || inboundWorkKey.isBlank() || conversationIdentity.isBlank() ||
+                    !contactKnownBeforeEnrollment || expectedShopScope != shop.scope ||
+                    !config.ownerAllowsWork() || !config.whatsAppAutomationEnabled || !config.whatsAppInboundEnabled ||
+                    shopIdentity().scope != shop.scope ||
+                    !visibleConversation.latestMessageComplete || visibleConversation.latestMessageOutgoing != false ||
+                    ContentHashing.hash(visibleConversation.latestMessageText) != ContentHashing.hash(message)) return false
+                val current=directory?.byId(conversationIdentity) ?: return false
+                if(current.isGroup || current.ambiguity != co.sanaa.agent.core.Ambiguity.UNIQUE ||
+                    !current.canMonitor || !current.canReply || current.revocationEvidence!=null) return false
+                val source=co.sanaa.agent.core.work.UnfinishedWhatsAppRecovery.Candidate(inboundWorkKey,
+                    JSONObject().put("shop_scope",shop.scope).put("sender",chatKey),false)
+                return !co.sanaa.agent.core.work.UnfinishedWhatsAppRecovery.hasOriginalEffect(memory,source)
+            }
+            val reviseDraft=changedDraft && retainedDraft!=null &&
+                WhatsAppReplyDraftPolicy.usable(retainedDraft) && revisionPermitted()
             if(retainedDraft!=null && (!WhatsAppReplyDraftPolicy.usable(retainedDraft) ||
-                    !WhatsAppReplyDraftPolicy.contextMatches(retainedDraft,contextFingerprint))) {
+                    (changedDraft && !reviseDraft))) {
                 runCatching { co.sanaa.agent.core.SalesPilotLedger(actions.contextForSalesPilot()).use {
                     it.record(inboundWorkKey,shop.scope,"context","STALE_DRAFT_HELD") } }
                 return ReplyResult.Escalate("Saved reply context is missing or changed; stale draft held for review")
@@ -348,7 +365,7 @@ class HumanConversationEngine(
             // 4. Call LLM
             val correlationId = "human-conv-${System.currentTimeMillis()}"
             val response = try {
-                val existing = if (inboundWorkKey.isNotBlank()) replyDrafts?.get(draftKey)?.takeIf(WhatsAppReplyDraftPolicy::usable) else null
+                val existing = if (!reviseDraft && inboundWorkKey.isNotBlank()) replyDrafts?.get(draftKey)?.takeIf(WhatsAppReplyDraftPolicy::usable) else null
                 if(commerce != null && existing != null && parseReplyBurst(existing).joinToString("\n\n") != commerce)
                     return ReplyResult.Escalate("Terminal delivery/payment details changed since the saved draft; fresh review required")
                 existing ?: (if(personalRequest) ConversationOwnerHandoff.response(currentStage)
@@ -362,7 +379,16 @@ class HumanConversationEngine(
                     val contextual=if(isGroup)generated else ConversationOwnerHandoff.fromValidatedPersonal(generated,currentStage)
                     val useful = contextual.takeIf(WhatsAppReplyDraftPolicy::usable)
                         ?: WhatsAppReplyFallback.forMessage(message, currentStage, products, shop.name)
-                    if (inboundWorkKey.isNotBlank()) replyDrafts?.bind(draftKey, WhatsAppReplyDraftPolicy.bindContext(useful,contextFingerprint)) ?: useful else useful
+                    val bound=WhatsAppReplyDraftPolicy.bindContext(useful,contextFingerprint)
+                    if(reviseDraft) {
+                        val current=originSurface.read(chatKey,message)
+                        if(current==null || current.alreadyAnswered ||
+                            !ConversationContextWindow.unchangedBeforeSend(visibleConversation.beforeSendEvidence(),current.beforeSendEvidence()) ||
+                            replyDrafts?.reviseUnsent(draftKey,requireNotNull(retainedDraft),bound,{revisionPermitted()})!=true)
+                            return ReplyResult.Escalate("Unsent draft revision could not be verified; original draft retained for review")
+                        trace(inboundWorkKey,"unsent_draft_revised",JSONObject().put("send_attempted",false).put("original_preserved",true))
+                        bound
+                    } else if (inboundWorkKey.isNotBlank()) replyDrafts?.bind(draftKey,bound) ?: useful else useful
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -482,11 +508,11 @@ class HumanConversationEngine(
                 }
                 return ReplyResult.Escalate("Repeated answer held; customer needs a useful next step")
             }
-            if(routed && !actions.isVerifiedWhatsAppOrigin(chatKey,message))
+            if(routed && !originSurface.verified(chatKey,message))
                 return ReplyResult.Failed("Originating conversation changed during reply preparation")
             // Groq and catalogue lookup can take longer than the owner's selected
             // window. Check again at the send boundary, not only when the chat opens.
-            val beforeSend = if (routed) actions.readWhatsAppOriginConversation(chatKey, message, maxScrolls = 0)
+            val beforeSend = if (routed) originSurface.read(chatKey,message)
                 else actions.readWhatsAppConversation(chatKey, maxScrolls = 0, inboundMessage = message)
             if (beforeSend == null) return ReplyResult.Failed("WhatsApp conversation changed before send; reply held",recoverable=true)
             if (beforeSend.alreadyAnswered) {

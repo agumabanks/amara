@@ -133,6 +133,33 @@ class UnfinishedWhatsAppRecoveryTest {
             }
         }
     }
+    @Test fun renamedBuyerOriginalScopedEffectBlocksEveryState() {
+        WorkQueue(context).use { q ->
+            review(q); val c=UnfinishedWhatsAppRecovery(q).next("12:34",1_000)!!
+            AmaraMemory(context).use { memory ->
+                for(state in SideEffectState.values()) {
+                    memory.writableDatabase.execSQL("DELETE FROM side_effect_transactions")
+                    memory.upsertSideEffectTransaction(SideEffectTransaction(
+                        "human-reply:Previous display name:12:34:old:draft",
+                        CapabilityIds.REPLY_WHATSAPP,"Previous display name","hash",null,state,100,100,"synthetic"))
+                    assertTrue("renamed state="+state,UnfinishedWhatsAppRecovery.hasOriginalEffect(memory,c))
+                }
+            }
+        }
+    }
+    @Test fun otherScopedInquiryDoesNotBlockRenamedBuyerRecovery() {
+        WorkQueue(context).use { q ->
+            review(q); val c=UnfinishedWhatsAppRecovery(q).next("12:34",1_000)!!
+            AmaraMemory(context).use { memory ->
+                for(key in listOf("human-reply:Previous display name:56:78:old:draft",
+                    "human-reply:Previous display name:12:34:older:draft")) {
+                    memory.upsertSideEffectTransaction(SideEffectTransaction(key,CapabilityIds.REPLY_WHATSAPP,
+                        "Previous display name","hash",null,SideEffectState.VERIFIED,100,100,"synthetic"))
+                }
+                assertFalse(UnfinishedWhatsAppRecovery.hasOriginalEffect(memory,c))
+            }
+        }
+    }
     @Test fun legacyRedactedEffectKeysStillBlockAndAnotherBuyerIsIndependent() {
         WorkQueue(context).use { q ->
             review(q);val c=UnfinishedWhatsAppRecovery(q).next("12:34",1_000)!!

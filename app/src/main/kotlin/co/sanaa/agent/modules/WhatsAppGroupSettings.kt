@@ -89,9 +89,10 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         check(prefs.edit().putString(id,data.toString()).commit())
     }
     /** Resume one future opportunity without replaying the verified occurrence. */
-    @Synchronized fun resumeVerifiedSchedule(entry: DirectoryEntry, expectedWorkKey: String, reconciledDelivery: Boolean = false): Boolean {
+    @Synchronized fun resumeVerifiedSchedule(entry: DirectoryEntry, expectedWorkKey: String, reconciledDelivery: Boolean = false, expectedUnpausedDue: Long? = null): Boolean {
         if (!entry.isGroup || !entry.canSend || entry.ambiguity != Ambiguity.UNIQUE || expectedWorkKey.isBlank()) return false
         val data = JSONObject(prefs.getString(entry.id, "{}")!!)
+        if(expectedUnpausedDue!=null && (data.optBoolean("paused") || data.optLong("nextDue")!=expectedUnpausedDue)) return false
         if (data.optString("lastWorkKey") != expectedWorkKey ||
             (data.optString("lastDispatchState") != "VERIFIED" && !(reconciledDelivery && data.optString("lastDispatchState")=="UNCERTAIN"))) return false
         val lastSuccess = data.optLong("lastSuccess", data.optLong("lastAttempt"))

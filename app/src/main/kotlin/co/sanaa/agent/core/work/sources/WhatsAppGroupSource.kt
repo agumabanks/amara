@@ -26,27 +26,40 @@ class WhatsAppGroupSource(
     private val nextDue: ((GroupDestination) -> Long)? = null,
     private val recoveryDue: ((GroupDestination) -> Long)? = null,
     private val isPaused: ((GroupDestination) -> Boolean)? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val settledSchedule: (String, GroupDestination) -> Boolean = { _, _ -> false },
+    private val scheduleReviewAt: (GroupDestination) -> Long = { 0L },
 ) : WorkSource {
     override val domain = Domain.WHATSAPP
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
         if (!enabled() || !snapshot.canSendExternal || snapshot.quietHours) return emptyList()
-        val now = System.currentTimeMillis()
-        return groups().filter { it.id.isNotBlank() && it.name.isNotBlank() }.distinctBy { it.id }.mapNotNull { group ->
+        val now = clock()
+        return groups().filter { it.id.isNotBlank() && it.name.isNotBlank() &&
+            !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(it.name) }.distinctBy { it.id }.mapNotNull { group ->
             val paused = isPaused?.invoke(group) ?: false
             val due = (if (paused) recoveryDue?.invoke(group) else null)
                 ?: nextDue?.invoke(group)
                 ?: (now / (intervalFor(group).coerceIn(60, 10080) * 60_000L))
             if (due > now) return@mapNotNull null
+            val identityHash=co.sanaa.agent.core.ContentHashing.hash(group.id + ":" + group.name)
+            val originalKey="wa-group-period:$due:$identityHash"
+            val scheduleReview=!paused && settledSchedule(originalKey,group)
+            val reviewAt=if(scheduleReview) scheduleReviewAt(group) else 0L
+            if(scheduleReview && reviewAt>now) return@mapNotNull null
+            val readOnly=paused || scheduleReview
             WorkItem(
-                dedupeKey = "${if (paused) "wa-group-recovery" else "wa-group-period"}:$due:${co.sanaa.agent.core.ContentHashing.hash(group.id + ":" + group.name)}",
+                dedupeKey = if(scheduleReview) "wa-group-schedule-review:$due:$reviewAt:$identityHash"
+                    else "${if (paused) "wa-group-recovery" else "wa-group-period"}:$due:$identityHash",
                 domain = domain, kind = WorkKind.WA_BROADCAST,
                 payload = JSONObject().put("group_id", group.id).put("group_target", group.name)
-                    .put("recovery_check", paused).put("read_only", paused),
-                baseValueKes = if (paused) 120.0 else 240.0,
-                urgencyHalfLifeHours = 8.0, estimatedScreenSeconds = if (paused) 30 else 60,
-                requires = if (paused) setOf(Capability.SCREEN, Capability.NETWORK)
+                    .put("recovery_check", readOnly).put("read_only", readOnly)
+                    .put("schedule_reassessment",scheduleReview)
+                    .also { if(scheduleReview) it.put("schedule_original_key",originalKey).put("schedule_original_due",due) },
+                baseValueKes = if (readOnly) 120.0 else 240.0,
+                urgencyHalfLifeHours = 8.0, estimatedScreenSeconds = if (readOnly) 30 else 60,
+                requires = if (readOnly) setOf(Capability.SCREEN, Capability.NETWORK)
                     else setOf(Capability.SCREEN, Capability.NETWORK, Capability.CONSENT_TIER_2),
-                riskTier = if (paused) RiskTier.LOW else RiskTier.MEDIUM,
+                riskTier = if (readOnly) RiskTier.LOW else RiskTier.MEDIUM,
             )
         }
     }

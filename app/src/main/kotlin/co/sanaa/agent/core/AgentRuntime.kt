@@ -595,6 +595,11 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             nextDue = { group -> contacts.byId(group.id)?.takeIf { it.isGroup && it.displayName == group.name }
                 ?.let(groupSettings::due) ?: Long.MAX_VALUE },
             isPaused = { group -> contacts.byId(group.id)?.let { groupSettings.row(it)["paused"] == true } ?: true },
+            settledSchedule = { key, group -> workQueue.settledGroupSchedule(key,group.id,group.name) },
+            scheduleReviewAt = { group -> contacts.byId(group.id)?.let {
+                val last=groupSettings.row(it)["lastCheckAt"] as? Long ?: 0L
+                if(last>0) last+6*3_600_000L else 0L
+            } ?: Long.MAX_VALUE },
         ),
         WhatsAppFollowUpSource(chatStore, { config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled },
             { config.whatsAppFollowUpDays }, clientCoverage, { currentShopScope() },
