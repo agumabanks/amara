@@ -1626,10 +1626,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         // Give the just-sent preview time to return to its exact chat. Relaunching immediately
         // loses the newest outgoing row in busy groups before its delivery marker settles.
         for (attempt in 0 until 16) {
-            if (isExactWhatsAppConversation(target)) break
+            // The message composer can disappear while WhatsApp settles an outgoing photo.
+            // Read-only verification needs the exact chat, not a send-ready composer.
+            if (isExactWhatsAppConversation(target, requireComposer = false)) break
             delay(250)
         }
-        if (!openWhatsAppTarget(target)) return co.sanaa.agent.core.VerificationEvidence.impossible("Exact photo destination unavailable")
+        if (!isExactWhatsAppConversation(target, requireComposer = false) && !openWhatsAppTarget(target))
+            return co.sanaa.agent.core.VerificationEvidence.impossible("Exact photo destination unavailable")
         val wanted = co.sanaa.agent.core.ContentHashing.normalize(caption)
         if (wanted.isBlank()) return co.sanaa.agent.core.VerificationEvidence.impossible("Empty photo caption")
         var photoSeen = false
@@ -1643,7 +1646,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             // outlive the return to this chat on the captured Android 11 device.
             if (attempt % 3 == 0) AccessibilityAgentService.instance?.refreshScreenObservation()
             val root = AccessibilityAgentService.instance?.rootInActiveWindow
-            if (root?.packageName?.toString() == "com.whatsapp" && isExactWhatsAppConversation(target)) {
+            if (root?.packageName?.toString() == "com.whatsapp" &&
+                isExactWhatsAppConversation(target, requireComposer = false)) {
                 val captions = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption").filter { it.isVisibleToUser && !it.isEditable }
                 for (node in captions) {
                     val observed = co.sanaa.agent.core.ContentHashing.normalize(node.text?.toString().orEmpty())
@@ -1719,7 +1723,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             .put("observed_package", observed?.packageName?.toString().orEmpty())
             .put("target_hash", co.sanaa.agent.core.ContentHashing.hash(target))
             .put("caption_hash", co.sanaa.agent.core.ContentHashing.hash(caption))
-            .put("exact_conversation", isExactWhatsAppConversation(target))
+            .put("exact_conversation", isExactWhatsAppConversation(target, requireComposer = false))
+            .put("composer_visible", observed?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
+                ?.any { it.isVisibleToUser && it.isEditable } == true)
             .put("visible_caption_count", captions.count { it.isVisibleToUser })
             .put("matching_caption_count", captions.count {
                 it.isVisibleToUser && co.sanaa.agent.core.ContentHashing.normalize(it.text?.toString().orEmpty()) == wanted })
