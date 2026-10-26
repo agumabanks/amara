@@ -236,8 +236,13 @@ class TargetBoundVerifiers(private val actions: AccessibilityActions) {
         captionlessMediaStatusEvidence(caption)?.let { return it }
         // Sending often returns to Chats. Reopen the published owner Status for read-only proof.
         actions.openOwnWhatsAppStatus()
+        var expansionAttempted=false
         return pollPublication(caption, "WhatsApp media Status", PublicationSurfaces.WHATSAPP_PACKAGE) {
-            actions.observeOwnMediaStatus(caption)
+            val evidence=actions.observeOwnMediaStatus(caption)
+            if(!evidence.verified && !expansionAttempted) {
+                expansionAttempted=actions.expandOwnStatusCaption(caption)
+                actions.observeOwnMediaStatus(caption)
+            } else evidence
         }
     }
 

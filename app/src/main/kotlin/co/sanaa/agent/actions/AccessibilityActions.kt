@@ -866,6 +866,33 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return false
     }
 
+    /** Expand only the matching caption's Read more span, never an adjacent URL/control. */
+    internal suspend fun expandOwnStatusCaption(caption: String): Boolean {
+        val root=foregroundRoot() ?: return false
+        val frame=tikTokSoundFrame(root) ?: return false
+        val candidate=WhatsAppStatusCaption.candidate(frame,caption,mediaStatusSentAt,System.currentTimeMillis()) ?: return false
+        val node=root.findAccessibilityNodeInfosByViewId(candidate.id).singleOrNull { it.isVisibleToUser && it.text?.toString()==candidate.text } ?: return false
+        if(!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
+        val text=node.text as? android.text.Spanned
+        val span=text?.getSpans(0,text.length,android.text.style.ClickableSpan::class.java)?.singleOrNull {
+            text.subSequence(text.getSpanStart(it),text.getSpanEnd(it)).toString().trim().equals("Read more",true)
+        }
+        if(span!=null) { span.onClick(android.view.View(context)); delay(250); return true }
+        if(android.os.Build.VERSION.SDK_INT<26) return false
+        val start=candidate.text.lastIndexOf("Read more",ignoreCase=true)
+        val request=Bundle().apply {
+            putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX,start)
+            putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH,9)
+        }
+        if(!node.refreshWithExtraData(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY,request)) return false
+        val bounds=Rect().also(node::getBoundsInScreen)
+        val box=node.extras.getParcelableArray(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY)
+            ?.filterIsInstance<android.graphics.RectF>()?.firstOrNull { !it.isEmpty && bounds.contains(it.centerX().toInt(),it.centerY().toInt()) } ?: return false
+        val expanded=tapByPosition(box.centerX().toInt(),box.centerY().toInt())
+        if(expanded) delay(250)
+        return expanded
+    }
+
     /** Read-only proof gate: preview/recipient chooser text is never a published Status. */
     internal fun observeOwnMediaStatus(caption: String): co.sanaa.agent.core.VerificationEvidence {
         val root = AccessibilityAgentService.instance?.rootInActiveWindow
