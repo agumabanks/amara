@@ -26,6 +26,20 @@ class CustomerRecoveryCasesTest {
    assertFalse(JSONObject(q.boundPayload("one").toString()).optBoolean("delivery_verified_by_maintenance"))
   }
  }
+ @Test fun explicitOwnerRetirementKeepsHistoryAndExcludesFreshCases() {
+  WorkQueue(context).use {q->
+   review(q,"old",identity="old",created=100);review(q,"fresh",identity="fresh",created=300)
+   val desk=CustomerRecoveryCases(q);assertEquals(2,desk.archive(400,500,emptyList()))
+   assertEquals(1,desk.retireOwnerBefore(200,600))
+   assertEquals(1,desk.snapshot().size)
+   assertEquals(0,desk.retireOwnerBefore(200,700))
+   q.readableDatabase.rawQuery("SELECT status,latest_payload FROM customer_recovery_cases WHERE latest_work_key='old'",null).use {c->
+    assertTrue(c.moveToFirst());assertEquals("OWNER_ARCHIVED",c.getString(0))
+    assertEquals("Please confirm the price",JSONObject(c.getString(1)).getString("message"))
+   }
+   assertTrue(q.isOwnerClosed("old"))
+  }
+ }
  @Test fun shopsAndUnknownIdentitiesNeverMerge() {
   WorkQueue(context).use { q ->
    review(q,"one");review(q,"two",scope="329:42");review(q,"three",identity="");review(q,"four",identity="")

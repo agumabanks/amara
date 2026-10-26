@@ -9,6 +9,7 @@ Before changes, the app writes and syncs the current blocker/effect snapshot in 
 Scope:
 - Retire eligible old WhatsApp uncertain attempts through the existing owner archive. Original unknown outcomes remain unchanged; original keys and identical content remain blocked.
 - Close old WhatsApp review/pending work and admission overflow. Retain fresh work, running work and future scheduled slots.
+- Retire old unresolved customer recovery cases and follow-through records; retain their original message clocks and payloads. Only a genuinely newer inbound can reopen coverage.
 - Archive old intake attention records without deleting event identities. Archived notifications cannot be proposed again.
 - Archive eligible old WhatsApp task notices. Current device/security/permission/policy warnings remain visible.
 - Resume only existing authorized, uniquely identified group uncertainty holds using existing signed-shop restart rules and listing/caption exclusions.

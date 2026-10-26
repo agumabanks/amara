@@ -69,10 +69,14 @@ class OwnerBacklogCleanup(private val context: Context) {
         val activeScopes = runtime.workQueue.activeScopes()
         val notices = runtime.workBlockers.retireOwnerBacklog(cutoff, activeScopes, promotionalOnly,whatsAppOnly)
         val waits = if(whatsAppOnly) 0 else runtime.workBlockers.clearStaleWaits(activeScopes)
+        val coverageArchived=if(whatsAppOnly) runtime.clientCoverage.archiveBefore(cutoff,now) else emptyList()
+        coverageArchived.forEach { key -> runtime.workBlockers.clear("client-coverage:"+ContentHashing.hash(key),
+            "Owner archived the historical inquiry; no answer or delivery is claimed.") }
+        val casesArchived=if(whatsAppOnly) CustomerRecoveryCases(runtime.workQueue).retireOwnerBefore(cutoff,now) else 0
         val intakeArchived=if(whatsAppOnly) WhatsAppIntakeStore(context).use { it.archiveBefore(cutoff,now) } else 0
         val media=if(whatsAppOnly) emptyMap<String,Any>() else co.sanaa.agent.actions.BoundMediaCleanupPolicy(context.filesDir,runtime.memory,runtime.workQueue).reclaimOldVerified(now)
         val cooldowns=if(whatsAppOnly) 0 else runtime.safetyGovernor.resetPublishingBefore(cutoff)
-        val result = JSONObject().put("whatsapp_only",whatsAppOnly).put("archived_intake",intakeArchived).put("media_cleanup",JSONObject(media)).put("old_cooldowns_reset",cooldowns).put("cutoff", cutoff).put("at", now).put("retired_uncertain", retired)
+        val result = JSONObject().put("whatsapp_only",whatsAppOnly).put("archived_intake",intakeArchived).put("archived_coverage",coverageArchived.size).put("archived_recovery_cases",casesArchived).put("media_cleanup",JSONObject(media)).put("old_cooldowns_reset",cooldowns).put("cutoff", cutoff).put("at", now).put("retired_uncertain", retired)
             .put("customer_attempts_preserved",customerAttempts).put("closed_reviews", counts.reviews).put("archived_pending", counts.pending)
             .put("archived_inbound", counts.inbound).put("resumed_uncertainty_groups", groups)
             .put("cleared_stale_waits", waits).put("archived_task_notices", notices).put("delivery_verified", false)

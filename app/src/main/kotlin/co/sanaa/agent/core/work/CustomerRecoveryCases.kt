@@ -55,6 +55,13 @@ class CustomerRecoveryCases(private val queue: WorkQueue) {
         return archived
     }
 
+    /** Owner closes historical unresolved cases without claiming an answer or delivery. */
+    fun retireOwnerBefore(cutoff: Long, now: Long): Int = synchronized(queue) {
+        database().compileStatement("UPDATE customer_recovery_cases SET status='OWNER_ARCHIVED',resolved_at=? WHERE status='CONTEXT_REQUIRED' AND last_at<?").use {
+            it.bindLong(1,now); it.bindLong(2,cutoff); it.executeUpdateDelete()
+        }
+    }
+
     /** Only a later successful read/reply in the same scoped conversation settles a case. */
     fun observedFreshContext(payload: JSONObject, now: Long, verifiedWorkKey: String = "") = synchronized(queue) {
         val scope=payload.optString("shop_scope");val identity=payload.optString("conversation_identity")

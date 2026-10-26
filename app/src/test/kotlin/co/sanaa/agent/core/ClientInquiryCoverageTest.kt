@@ -62,6 +62,23 @@ class ClientInquiryCoverageTest {
   assertEquals(0,s.row(key)!!.getInt("followups"))
   assertEquals(due+1+30_000L,s.row(key)!!.getLong("due_at"))
  }
+ @Test fun ownerArchiveStopsOldRecoveryButFreshInboundCanReopen()=store().use {s->
+  val key="shop:old";s.observed(key,"shop","old-event",100,100)
+  s.observed("shop:fresh","shop","new-event",300,300)
+  s.observed("shop:updated","shop","updated-event",100,100);s.hold("shop:updated",300)
+  assertEquals(listOf(key),s.archiveBefore(200,400))
+  assertEquals("OWNER_ARCHIVED",s.row(key)!!.getString("state"))
+  assertFalse(s.active("shop",500).any {it.optString("chat_key")==key})
+  assertFalse(s.due("shop",Long.MAX_VALUE).any {it.optString("chat_key")==key})
+  assertFalse(s.followUpEligible(s.row(key)!!,500))
+  s.observed(key,"shop","replayed",100,500)
+  assertEquals("OWNER_ARCHIVED",s.row(key)!!.getString("state"))
+  assertTrue(s.archiveBefore(200,500).isEmpty())
+  assertEquals("NEEDS_REPLY",s.row("shop:fresh")!!.getString("state"))
+  assertEquals("OWNER_REVIEW",s.row("shop:updated")!!.getString("state"))
+  s.observed(key,"shop","fresh-event",600,600)
+  assertEquals("NEEDS_REPLY",s.row(key)!!.getString("state"))
+ }
  @Test fun databaseReopenKeepsSchedule() {
   val key="12:34:wa-origin:c"
   store().use {s->s.observed(key,"12:34","one",1000,1000);s.answered(key,"Answer",2000)}

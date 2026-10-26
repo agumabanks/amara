@@ -30,6 +30,17 @@ class ClientInquiryCoverage(context:Context):SQLiteOpenHelper(context,"amara_cli
   writableDatabase.execSQL("UPDATE coverage SET state='OWNER_REVIEW',last_reply=?,due_at=?,updated_at=? WHERE chat_key=? AND state IN ('NEEDS_REPLY','WAITING_CLIENT') AND source_key=?",
    arrayOf<Any>(reply,now+15*60_000L,now,chatKey,source))
  }
+ /** Explicit owner retirement; keep the original inbound clock to suppress old replay. */
+ @Synchronized fun archiveBefore(cutoff:Long,now:Long):List<String> {
+  val db=writableDatabase
+  db.beginTransaction()
+  try {
+   val keys=db.rawQuery("SELECT chat_key FROM coverage WHERE last_inbound<? AND updated_at<? AND state IN ('NEEDS_REPLY','WAITING_CLIENT','OWNER_REVIEW')",arrayOf(cutoff.toString(),cutoff.toString())).use {c->buildList {while(c.moveToNext())add(c.getString(0))}}
+   db.execSQL("UPDATE coverage SET state='OWNER_ARCHIVED',due_at=0,updated_at=? WHERE last_inbound<? AND updated_at<? AND state IN ('NEEDS_REPLY','WAITING_CLIENT','OWNER_REVIEW')",arrayOf<Any>(now,cutoff,cutoff))
+   db.setTransactionSuccessful()
+   return keys
+  } finally {db.endTransaction()}
+ }
  @Synchronized fun stop(chatKey:String,reason:String,now:Long=System.currentTimeMillis()) {
   require(reason in setOf("OWNER_HANDLED","PERSONAL","CLOSED","NO_REPLY_NEEDED"))
   writableDatabase.execSQL("UPDATE coverage SET state=?,due_at=0,updated_at=? WHERE chat_key=?",arrayOf<Any>(reason,now,chatKey))
