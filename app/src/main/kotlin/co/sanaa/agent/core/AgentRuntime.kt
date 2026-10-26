@@ -88,7 +88,8 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     val sideEffects = SideEffectRunner(SideEffectLedger.from(memory)).apply {
         ownerAllowsWork = { OwnerPower(context).isOn() }
         businessScopeGuard = { capability, inputs ->
-            val creativeHold = CreativeQualityHold(context).blocker(capability)
+            val creativeHold = config.remoteWorkBlocker()
+                ?: CreativeQualityHold(context).blocker(capability)
                 ?: PublicationDeviceGate(context).blocker(capability)
             if (creativeHold != null) creativeHold
             else if (capability == CapabilityIds.NOTIFY_OWNER_WHATSAPP) {

@@ -9,6 +9,12 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
     private val shopIdentityPrefs = context.getSharedPreferences("terminal_shop_identity", Context.MODE_PRIVATE)
     private val ownerPower = OwnerPower(context)
     fun ownerAllowsWork(): Boolean = ownerPower.isOn()
+    /** Remote work holds are checked at dispatch; config sync retains its owner gate. */
+    fun remoteWorkBlocker(): String? = when {
+        systemLockout -> "System access is locked by remote control"
+        remoteWorkPaused -> "Work is paused by remote control"
+        else -> null
+    }
     private val masterKey = if (!useEncryptedPrefs) null else MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
     private val prefs = if (!useEncryptedPrefs) {
         // Test/JVM mode only: production always constructs with encryption enabled.

@@ -917,15 +917,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     internal suspend fun openWhatsAppOrigin(identity: String, label: String, inbound: String): Boolean {
         lastWhatsAppNavigationFailure = ""
-        if (isVerifiedWhatsAppOrigin(label,inbound)) return true
-        // If the intended chat is already open, give its Read more expansion a
-        // bounded moment to expose the full text before launching the route.
-        if (lastWhatsAppNavigationFailure.startsWith("Full incoming WhatsApp message remains collapsed")) {
-            repeat(5) {
-                delay(200)
-                if (isVerifiedWhatsAppOrigin(label,inbound,expandCollapsed=false)) return true
-            }
-        }
+        // Equal labels and inbound text cannot identify a notification origin.
+        // Launch this event's WhatsApp-owned route before accepting the visible UI.
         if(!co.sanaa.agent.modules.WhatsAppOriginRouteRecovery.open(identity,
                 attempt={ co.sanaa.agent.modules.WhatsAppConversationRoutes.open(it) },
                 listenerBound={ co.sanaa.agent.services.AgentNotificationListenerService.instance!=null },

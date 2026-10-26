@@ -302,7 +302,13 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
                 return SideEffectOutcome.Failed("The approval was not consumable at the final boundary; nothing was done.")
             }
             currentCoroutineContext().ensureActive()
-            ledger.transition(idempotencyKey, SideEffectState.ACTING, "Preflight and authority checks passed; acting once.")
+            // A CLAIMED record can be observed by overlapping preflights. Only
+            // one atomic CLAIMED -> ACTING winner may cross the dispatch boundary.
+            if (!ledger.beginActing(idempotencyKey, "Preflight and authority checks passed; acting once.")) {
+                val state = ledger.find(idempotencyKey)?.state
+                return if (state != null) SideEffectOutcome.DuplicateBlocked(state)
+                    else SideEffectOutcome.Rejected("The dispatch claim no longer exists; nothing was sent.")
+            }
             observed("ACTING", capabilityId, idempotencyKey, target, contentHash, workKey)
             val deadlineMs = clock() + spec.timeoutMs
             fun overDeadline(): Boolean = clock() > deadlineMs
@@ -414,6 +420,11 @@ interface SideEffectLedger {
     fun find(idempotencyKey: String): SideEffectTransaction?
     fun upsert(transaction: SideEffectTransaction): Boolean
     fun transition(idempotencyKey: String, newState: SideEffectState, evidence: String): Boolean
+    /** Exactly one dispatch winner. Persistent implementations must use database CAS. */
+    fun beginActing(idempotencyKey: String, evidence: String): Boolean = synchronized(this) {
+        if (find(idempotencyKey)?.state != SideEffectState.CLAIMED) false
+        else transition(idempotencyKey, SideEffectState.ACTING, evidence)
+    }
     fun finalize(idempotencyKey: String, finalState: SideEffectState, evidence: String) {
         transition(idempotencyKey, finalState, evidence)
     }
@@ -427,6 +438,8 @@ interface SideEffectLedger {
             override fun upsert(transaction: SideEffectTransaction): Boolean = memory.upsertSideEffectTransaction(transaction)
             override fun transition(idempotencyKey: String, newState: SideEffectState, evidence: String): Boolean =
                 memory.transitionSideEffectTransaction(idempotencyKey, newState, evidence)
+            override fun beginActing(idempotencyKey: String, evidence: String): Boolean =
+                memory.beginSideEffectAct(idempotencyKey, evidence)
         }
     }
 }

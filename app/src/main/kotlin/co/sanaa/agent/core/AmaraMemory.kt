@@ -1648,6 +1648,17 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
         return true
     }
 
+    /** Atomic across ledger wrappers and database connections; ACTING is never reacquired. */
+    fun beginSideEffectAct(idempotencyKey: String, evidence: String): Boolean =
+        writableDatabase.compileStatement(
+            "UPDATE side_effect_transactions SET state='ACTING', updated_at=?, evidence=? WHERE idempotency_key=? AND state='CLAIMED'",
+        ).use { statement ->
+            statement.bindLong(1, clockNow())
+            statement.bindString(2, evidence.take(2_000))
+            statement.bindString(3, idempotencyKey)
+            statement.executeUpdateDelete() == 1
+        }
+
     /**
      * Atomically applies one legal transition. Returns false for unknown keys, illegal
      * transitions, and lost races — callers must treat false as enforcement, not retry.
