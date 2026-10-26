@@ -79,6 +79,9 @@ class FakeSurfaceShadow {
     fun `isExactWhatsAppConversation$app_debug`(target: String): Boolean = openedTarget == target
 
     @Implementation
+    fun `isExactWhatsAppConversation$app_release`(target: String): Boolean = openedTarget == target
+
+    @Implementation
     fun snapshot(): WhatsAppScreenSnapshot = WhatsAppScreenSnapshot(
         packageName = "com.whatsapp",
         visibleText = listOf(openedTarget, lastTyped, "Sent"),

@@ -24,7 +24,8 @@ class SharedPublicationClaimTest {
         return c to BackendSync(c,config)
     }
     private fun respond(request:RecordedRequest,allowed:Boolean=true):MockResponse {
-        val body=JSONObject(request.body.readUtf8())
+        // Keep the recorded request available for the dispatch-safety assertions.
+        val body=JSONObject(request.body.clone().readUtf8())
         return MockResponse().setHeader("Content-Type","application/json").setBody(JSONObject()
             .put("allowed",allowed).put("claim_id",body.getString("claim_id")).toString())
     }
