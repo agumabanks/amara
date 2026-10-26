@@ -1559,7 +1559,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         delay(400)
         fun permitted() = ownerPower.isOn() && canSend() &&
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null
-        return WhatsAppMediaStatusFlow.publish(
+        val dispatched = WhatsAppMediaStatusFlow.publish(
             preview = {
                 val frame = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame)
                 when {
@@ -1609,6 +1609,17 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             },
             settle = { delay(250) },
         )
+        if (!dispatched) {
+            val frame = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame)
+            co.sanaa.agent.core.EvaluationJournal(context).record("group_photo_composer_unverified", fields = org.json.JSONObject()
+                .put("whatsapp_foreground", frame?.packageName == "com.whatsapp")
+                .put("recipient_chips", frame?.nodes?.count { it.visible && it.id == "com.whatsapp:id/recipient_chips" } ?: 0)
+                .put("media_layout", frame?.nodes?.count { it.visible && it.id == "com.whatsapp:id/media_composer_layout" } ?: 0)
+                .put("editable_captions", frame?.nodes?.count { it.visible && it.editable && it.id == "com.whatsapp:id/caption" } ?: 0)
+                .put("send_controls", frame?.nodes?.count { it.visible && it.id == "com.whatsapp:id/send" } ?: 0))
+            return stopped("recipient_composer_unverified")
+        }
+        return true
     }
 
     suspend fun verifyCaptionedPhoto(target: String, caption: String): co.sanaa.agent.core.VerificationEvidence {

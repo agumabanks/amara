@@ -48,6 +48,11 @@ object GroupRecoveryState {
     fun classify(reason: String): ReasonCode = when {
         reason.isBlank() -> ReasonCode.NO_FAILURE
         reason.contains("Pre-send catalogue network failure", true) -> ReasonCode.PRE_SEND_TRANSIENT
+        // The transaction ledger records FAILED only when the final external send
+        // trigger was not dispatched. Keep the next normal cadence available;
+        // a second failure still trips WhatsAppGroupSettings' failure hold.
+        reason == "Group publication: Failed(reason=external trigger was never dispatched.)" ||
+            reason == "Group publication: recipient_composer_unverified" -> ReasonCode.PRE_SEND_TRANSIENT
         reason.contains("recipient_unavailable", true) -> ReasonCode.DESTINATION_NOT_FOUND
         reason.contains("recipient_not_unique", true) -> ReasonCode.DESTINATION_AMBIGUOUS
         reason.contains("posting restricted", true) || reason.contains("admin", true) -> ReasonCode.POSTING_RESTRICTED

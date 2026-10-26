@@ -12,6 +12,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class WhatsAppGroupSettingsTest {
+    @Test fun provenNoTriggerGroupFailureGetsOneNormalCadenceThenHolds() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val entry=DirectoryEntry("pre-send-group-failure","Permitted group",null,emptySet(),true,
+            EntrySource.WHATSAPP,1L,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,emptyMap(),null,null)
+        val settings=WhatsAppGroupSettings(context)
+        val reason="Group publication: Failed(reason=external trigger was never dispatched.)"
+        settings.outcome(entry,"FAILED",reason,"first","FAILED")
+        assertEquals(false,settings.row(entry)["paused"])
+        assertEquals("FAILED",settings.row(entry)["lastDispatchState"])
+        settings.outcome(entry,"FAILED","Group publication: recipient_composer_unverified","second","FAILED")
+        assertEquals(true,settings.row(entry)["paused"])
+    }
+
     @Test fun dispatchEvidenceSurvivesSettingsReloadAndUnknownOutcomeReplacesIt() {
         val context=ApplicationProvider.getApplicationContext<Context>()
         val entry=DirectoryEntry("recovery-proof","Recovery group",null,emptySet(),true,

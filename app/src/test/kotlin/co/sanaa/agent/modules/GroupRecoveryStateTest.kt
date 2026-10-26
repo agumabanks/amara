@@ -65,6 +65,16 @@ class GroupRecoveryStateTest {
     }
 
     @Test
+    fun `proven pre-send group failure keeps future cadence while uncertain delivery holds`() {
+        assertEquals(GroupRecoveryState.ReasonCode.PRE_SEND_TRANSIENT,
+            GroupRecoveryState.classify("Group publication: Failed(reason=external trigger was never dispatched.)"))
+        assertEquals(GroupRecoveryState.ReasonCode.PRE_SEND_TRANSIENT,
+            GroupRecoveryState.classify("Group publication: recipient_composer_unverified"))
+        assertTrue(GroupRecoveryState.isUncertain(GroupRecoveryState.classify(
+            "Group publication: Uncertain(reason=Could not prove whether the action took effect.)")))
+    }
+
+    @Test
     fun `uncertain codes include dispatch uncertain and verify pending`() {
         assertTrue(GroupRecoveryState.isUncertain(GroupRecoveryState.ReasonCode.DISPATCH_UNCERTAIN))
         assertTrue(GroupRecoveryState.isUncertain(GroupRecoveryState.ReasonCode.VERIFY_PENDING))
