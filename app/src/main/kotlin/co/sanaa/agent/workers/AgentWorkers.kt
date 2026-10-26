@@ -250,18 +250,19 @@ class OwnerBacklogCleanupWorker(context: Context, params: WorkerParameters) : Ag
         try {
             val now=System.currentTimeMillis()
             val cutoff=inputData.getLong("cutoff_at",now).coerceIn(1L,now)
-            if(inputData.getBoolean("enable_nightly",false)) {
+            if(!inputData.getBoolean("whatsapp_only",false) && inputData.getBoolean("enable_nightly",false)) {
                 val zone=java.time.ZoneId.of(inputData.getString("owner_timezone") ?: "Africa/Kampala")
                 check(applicationContext.getSharedPreferences("nightly_doctor",Context.MODE_PRIVATE).edit()
                     .putString("owner_timezone",zone.id).putBoolean("all_channel_backlog_cleanup",true)
                     .putBoolean("customer_backlog_cleanup",true).commit())
                 runtime.config.nightlyDoctorEnabled=true
             }
-            co.sanaa.agent.core.work.OwnerBacklogCleanup(applicationContext).run(runtime,cutoff,now)
+            val whatsappOnly=inputData.getBoolean("whatsapp_only",false)
+            co.sanaa.agent.core.work.OwnerBacklogCleanup(applicationContext).run(runtime,cutoff,now,whatsAppOnly=whatsappOnly)
             var reclaimed=0L
             // Small independent batches release database locks between passes.
             // Ordinary health maintenance continues trimming after this catch-up.
-            for(batch in 0 until 8) {
+            for(batch in 0 until if(whatsappOnly) 0 else 8) {
                 kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.let { if(!it.isActive) throw kotlinx.coroutines.CancellationException("Maintenance cancelled") }
                 val bytes=runtime.queue.withExclusiveDeviceAction {
                     if(!runtime.workLoop.idleForQuietMaintenance()) throw co.sanaa.agent.core.work.MaintenanceDeferred("waiting_for_current_work")

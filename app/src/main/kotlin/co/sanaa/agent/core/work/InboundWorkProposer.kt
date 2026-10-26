@@ -10,7 +10,11 @@ import org.json.JSONObject
 object InboundWorkProposer {
     fun offerWhatsApp(runtime: AgentRuntime, inbound: WhatsAppInbound, observedAt: Long = System.currentTimeMillis()) {
         val intake = co.sanaa.agent.core.WhatsAppIntakeStore(runtime.applicationContext)
-        val intakeId = intake.use { it.received(inbound, inbound.conversationIdentity, observedAt) }
+        val intakeId = intake.use {
+            val id=it.received(inbound, inbound.conversationIdentity, observedAt)
+            if(it.state(id)=="OWNER_ARCHIVED") return
+            id
+        }
         fun retained(state: String, reason: String) {
             co.sanaa.agent.core.WhatsAppIntakeStore(runtime.applicationContext).use { it.disposition(intakeId, state, reason) }
         }

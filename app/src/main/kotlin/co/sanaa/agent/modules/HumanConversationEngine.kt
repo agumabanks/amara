@@ -794,8 +794,15 @@ class HumanConversationEngine(
                         when {
                             current == null -> "Originating conversation changed before dispatch"
                             current.alreadyAnswered -> "Owner answered before dispatch"
-                            expectedThread != null && !ConversationContextWindow.unchangedBeforeSend(expectedThread, current.beforeSendEvidence()) ->
+                            expectedThread != null && !ConversationContextWindow.unchangedBeforeSend(expectedThread, current.beforeSendEvidence()) -> {
+                                trace(workKey,"preflight_thread_changed",JSONObject()
+                                    .put("expected_hash",co.sanaa.agent.core.ContentHashing.hash(expectedThread))
+                                    .put("observed_hash",co.sanaa.agent.core.ContentHashing.hash(current.beforeSendEvidence()))
+                                    .put("expected_length",expectedThread.length)
+                                    .put("observed_length",current.beforeSendEvidence().length)
+                                    .put("send_attempted",false))
                                 "WhatsApp thread changed before dispatch; stale draft held"
+                            }
                             else -> null
                         }
                     }

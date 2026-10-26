@@ -42,10 +42,14 @@ class WhatsAppIntakeStore(context: Context) :
     @Synchronized fun disposition(id: String, state: String, reason: String, now: Long = System.currentTimeMillis()) {
         require(state in setOf("QUEUED", "QUEUE_RECORDED", "DEFERRED", "HELD_POLICY", "NEEDS_REVIEW", "NON_MESSAGE", "DELIVERY_VERIFIED", "ANSWERED", "NO_REPLY_NEEDED"))
         writableDatabase.execSQL("""UPDATE intake SET state=?,reason=?,updated_at=? WHERE id=?
-            AND state NOT IN ('DELIVERY_VERIFIED','ANSWERED','NO_REPLY_NEEDED')
+            AND state NOT IN ('DELIVERY_VERIFIED','ANSWERED','NO_REPLY_NEEDED','OWNER_ARCHIVED')
             AND NOT (state='NEEDS_REVIEW' AND ?='QUEUE_RECORDED')""",
             arrayOf<Any>(state, reason, now, id, state))
     }
+    /** Retain event identities and payloads; retirement is not an answered/delivered claim. */
+    @Synchronized fun archiveBefore(cutoff: Long, now: Long): Int = writableDatabase.compileStatement(
+        "UPDATE intake SET state='OWNER_ARCHIVED',reason='owner_retired_no_delivery_claim',updated_at=? WHERE first_seen<? AND updated_at<? AND state IN ('RECEIVED','NEEDS_REVIEW','HELD_POLICY','DEFERRED','QUEUED','QUEUE_RECORDED')"
+    ).use { it.bindLong(1,now); it.bindLong(2,cutoff); it.bindLong(3,cutoff); it.executeUpdateDelete() }
     fun state(id: String): String? = readableDatabase.rawQuery("SELECT state FROM intake WHERE id=?", arrayOf(id))
         .use { if (it.moveToFirst()) it.getString(0) else null }
 

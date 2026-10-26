@@ -61,6 +61,21 @@ class WhatsAppIntakeStoreTest {
         it.disposition(review,"QUEUE_RECORDED","queue_deduped",5000)
         assertEquals("NEEDS_REVIEW",it.state(review))
     }
+    @Test fun ownerArchivePreservesIdentityAndFreshOrAnsweredRecords() = store().use {
+        val old=it.received(incoming(),"old",1000)
+        val fresh=it.received(incoming(3000),"fresh",3000)
+        val answered=it.received(incoming(1001),"answered",1001)
+        it.disposition(answered,"ANSWERED","owner_replied",1002)
+        assertEquals(1,it.archiveBefore(2000,4000))
+        assertEquals("OWNER_ARCHIVED",it.state(old))
+        assertEquals(old,it.received(incoming(),"old",5000))
+        it.disposition(old,"NEEDS_REVIEW","rescan",5000)
+        assertEquals("OWNER_ARCHIVED",it.state(old))
+        assertEquals("RECEIVED",it.state(fresh))
+        assertEquals("ANSWERED",it.state(answered))
+        assertEquals(1,it.needsAttention())
+        assertEquals(0,it.archiveBefore(2000,6000))
+    }
     @Test fun groupContentIsNotPersistedBeforeListeningPermission() = store().use {
         val id=it.received(incoming().copy(isGroup=true,message="private group body"),"group",1000)
         it.readableDatabase.rawQuery("SELECT payload FROM intake WHERE id=?",arrayOf(id)).use { cursor ->

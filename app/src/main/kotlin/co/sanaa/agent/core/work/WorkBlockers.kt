@@ -189,11 +189,12 @@ class WorkBlockers(private val context: Context) {
     }
 
     /** Owner retires stale task notices; active work and permission/device safeguards remain visible. */
-    @Synchronized fun retireOwnerBacklog(cutoff: Long, activeScopes: Set<String>, promotionalOnly: Boolean = false): Int {
+    @Synchronized fun retireOwnerBacklog(cutoff: Long, activeScopes: Set<String>, promotionalOnly: Boolean = false, whatsAppOnly: Boolean = false): Int {
         val keys = prefs.all.entries.mapNotNull { (key, value) ->
             val row = runCatching { JSONObject(value.toString()) }.getOrNull() ?: return@mapNotNull null
             val scope = key.removePrefix("failure:")
             if (promotionalOnly && scope.substringBefore(':') !in setOf("TIKTOK_POST_PUBLISH", "TIKTOK_STORY_PUBLISH", "YOUTUBE_SHORT_PUBLISH", "INSTAGRAM_PUBLISH", "TIKTOK_COMMENT_REPLY", "WA_BROADCAST", "WA_MEDIA_STATUS", "MARKET_ANALYSIS")) return@mapNotNull null
+            if (whatsAppOnly && scope.substringBefore(':') !in setOf("WA_REPLY_INBOUND", "WA_FOLLOWUP", "WA_MEETING_REMINDER", "WA_BROADCAST", "WA_MEDIA_STATUS")) return@mapNotNull null
             val category = runCatching { BlockerCategory.valueOf(row.optString("category")) }.getOrDefault(BlockerCategory.GENERIC)
             val failure = row.optString("failure_class")
             val unknown = category == BlockerCategory.GROUP_RECOVERY_UNRESOLVED

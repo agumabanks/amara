@@ -21,6 +21,19 @@ import kotlinx.coroutines.launch
 /** Shell-only calibration hook. Android's DUMP permission prevents third-party apps from invoking it. */
 class ProofOfConceptReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Explicit ADB owner maintenance. Uses the same guarded archive as owner housekeeping;
+        // no send hook, receipt rewriting, nightly scheduling or other-channel cleanup.
+        if (intent.action == "co.sanaa.agent.action.OWNER_ARCHIVE_WHATSAPP") {
+            val cutoff=intent.getLongExtra("cutoff_at",0L)
+            if(!intent.getBooleanExtra("acknowledge_unknown",false) ||
+                cutoff !in 1L..(System.currentTimeMillis()-86_400_000L)) return
+            val request=androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.OwnerBacklogCleanupWorker>()
+                .setInputData(androidx.work.workDataOf("explicit_owner_retirement_v1" to true,
+                    "whatsapp_only" to true,"cutoff_at" to cutoff)).build()
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("owner-whatsapp-cleanup",
+                androidx.work.ExistingWorkPolicy.KEEP,request)
+            return
+        }
         // This owner-requested hold only blocks promotional publication. It cannot send or resume ads.
         if (intent.action == "co.sanaa.agent.action.OWNER_HOLD_AD_PUBLISHING") {
             co.sanaa.agent.core.CreativeQualityHold(context).holdForReview()

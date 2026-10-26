@@ -153,6 +153,19 @@ class OwnerBacklogArchiveTest {
         }
     }
 
+    @Test fun whatsAppOnlyRetirementLeavesOtherChannelsAndFreshWorkUntouched() {
+        WorkQueue(context).use { queue ->
+            val db=queue.writableDatabase
+            for((key,kind,at) in listOf(Triple("old-wa","WA_REPLY_INBOUND",100),
+                Triple("fresh-wa","WA_REPLY_INBOUND",300),Triple("tiktok","TIKTOK_POST_PUBLISH",100)))
+                db.execSQL("INSERT INTO work_items(dedupe_key,domain,kind,payload,base_value_kes,urgency_half_life_hours,estimated_screen_seconds,status,created_at) VALUES(?,?,?,'{}',1,1,0,'PENDING',?)",arrayOf(key,if(kind.startsWith("WA_")) "WHATSAPP" else "TIKTOK",kind,at))
+            assertEquals(WorkQueue.OwnerCleanup(0,1,0),queue.retireOwnerBacklog(200,250,whatsAppOnly=true) { false })
+            assertTrue(queue.isOwnerClosed("old-wa"))
+            assertFalse(queue.isOwnerClosed("fresh-wa"))
+            assertFalse(queue.isOwnerClosed("tiktok"))
+            assertEquals(WorkQueue.OwnerCleanup(0,0,0),queue.retireOwnerBacklog(200,250,whatsAppOnly=true) { false })
+        }
+    }
     @Test fun nightlyPromotionalCleanupNeverClosesCustomerRepliesOrInboundOverflow() {
         WorkQueue(context).use { queue ->
             val db=queue.writableDatabase

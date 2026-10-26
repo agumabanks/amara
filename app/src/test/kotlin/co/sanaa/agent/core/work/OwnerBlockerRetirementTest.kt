@@ -52,6 +52,14 @@ class OwnerBlockerRetirementTest {
         row("failure:uncertain",failure="POLICY_BLOCKED",category="GROUP_RECOVERY_UNRESOLVED")
         assertEquals(1,WorkBlockers(context).retireOwnerBacklog(200,emptySet()))
     }
+    @Test fun whatsAppCleanupPreservesOtherModulesAndLiveSafeguards() {
+        row("failure:WA_BROADCAST:old")
+        row("failure:TIKTOK_POST_PUBLISH:old")
+        row("failure:WA_REPLY_INBOUND:permission",failure="PERMISSION_DENIED")
+        row("failure:WA_REPLY_INBOUND:fresh",at=300)
+        assertEquals(1,WorkBlockers(context).retireOwnerBacklog(200,emptySet(),whatsAppOnly=true))
+        assertEquals(3,WorkBlockers(context).rows().size)
+    }
     @Test fun permissionAndDeviceWarningsCannotBeArchivedAsOldWork() {
         row("failure:permission",failure="POLICY_BLOCKED",category="GROUP_PERMISSION_DENIED")
         row("failure:device",failure="UI_MISMATCH",category="DEVICE_NOT_READY")

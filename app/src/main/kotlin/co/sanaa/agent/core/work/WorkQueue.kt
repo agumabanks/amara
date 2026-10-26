@@ -733,7 +733,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
 
     data class OwnerCleanup(val reviews: Int, val pending: Int, val inbound: Int)
 
-    @Synchronized fun retireOwnerBacklog(cutoff: Long, now: Long, promotionalOnly:Boolean=false, activeEffect: (String) -> Boolean): OwnerCleanup {
+    @Synchronized fun retireOwnerBacklog(cutoff: Long, now: Long, promotionalOnly:Boolean=false, whatsAppOnly:Boolean=false, activeEffect: (String) -> Boolean): OwnerCleanup {
         val rows = readableDatabase.rawQuery(
             "SELECT dedupe_key,status,created_at,not_before,deadline,payload,kind FROM work_items WHERE status IN ('NEEDS_REVIEW','PENDING') AND created_at<?",
             arrayOf(cutoff.toString()),
@@ -743,6 +743,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                 val status = c.getString(1)
                 val payload = org.json.JSONObject(c.getString(5))
                 if(promotionalOnly && c.getString(6) !in setOf("TIKTOK_POST_PUBLISH","TIKTOK_STORY_PUBLISH","YOUTUBE_SHORT_PUBLISH","INSTAGRAM_PUBLISH","TIKTOK_COMMENT_REPLY","WA_BROADCAST","WA_MEDIA_STATUS","MARKET_ANALYSIS")) continue
+                if (whatsAppOnly && c.getString(6) !in setOf("WA_REPLY_INBOUND", "WA_FOLLOWUP", "WA_MEETING_REMINDER", "WA_BROADCAST")) continue
                 val futureSlot = payload.optString("daily_plan").isNotBlank() && !c.isNull(4) && c.getLong(4) > now
                 if (OwnerBacklogPolicy.retireWork(status, c.getLong(2), cutoff, c.getLong(3), now, futureSlot, activeEffect(key)))
                     add(key to status)
