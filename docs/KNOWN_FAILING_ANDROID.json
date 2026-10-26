@@ -1,22 +1,4 @@
 {
-  "Debug": [
-    {
-      "class": "co.sanaa.agent.core.shorts.SharedPublicationClaimTest",
-      "name": "lostArmAcknowledgementNeverEntersTheTriggerAndReleasesOnlyProvenPreparation"
-    }
-  ],
-  "Release": [
-    {
-      "class": "co.sanaa.agent.core.shorts.SharedPublicationClaimTest",
-      "name": "lostArmAcknowledgementNeverEntersTheTriggerAndReleasesOnlyProvenPreparation"
-    },
-    {
-      "class": "co.sanaa.agent.modules.FollowUpIsolationTest",
-      "name": "verified send is counted and durably journaled"
-    },
-    {
-      "class": "co.sanaa.agent.modules.FollowUpIsolationTest",
-      "name": "model failure isolates to one candidate while the next still sends"
-    }
-  ]
+  "Debug": [],
+  "Release": []
 }
