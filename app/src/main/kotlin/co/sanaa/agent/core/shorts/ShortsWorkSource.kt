@@ -12,6 +12,15 @@ class ShortsWorkSource(private val context: Context) : WorkSource {
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
         val settings = ShortsSettings(context)
         if (!settings.enabled || !snapshot.canSendExternal) return emptyList()
+        val policy = YouTubePolicyGuard(context).observe(co.sanaa.agent.core.AgentRuntime.get(context).actions)
+        if(policy != YouTubePolicyStore.State.OWNER_REVIEWED) {
+            val reason=if(policy==YouTubePolicyStore.State.DETECTED) "POLICY_STATE_DETECTED" else "POLICY_STATE_UNKNOWN"
+            WorkQueue(context).use { it.parkYouTubePolicy(reason) }
+            settings.status("$reason: Owner policy review required; existing jobs remain parked")
+            runCatching { WorkBlockers(context).flag("youtube-policy", "YouTube policy review", reason,
+                ownerAction=true,action="Owner review is required. Parked jobs are never automatically replayed.",failureClass="POLICY_BLOCKED") }
+            return emptyList()
+        }
         if (!ShortsMediaPolicy.validHandle(settings.channel) || !settings.audioCleared) {
             settings.status("Choose the destination channel and confirm soundtrack permission in Settings")
             return emptyList()

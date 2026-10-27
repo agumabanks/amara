@@ -1097,8 +1097,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ListTile(
                       title: const Text('Status'),
                       subtitle: Text(
-                        _settings['youtubeStatus'] as String? ??
-                            'Not yet checked',
+                        _settings['youtubePolicyState'] == 'OWNER_REVIEWED'
+                            ? (_settings['youtubeStatus'] as String? ?? 'Not yet checked')
+                            : _settings['youtubePolicyState'] == 'DETECTED'
+                                ? 'POLICY_STATE_DETECTED: YouTube is held for owner review. Queued jobs remain parked.'
+                                : 'POLICY_STATE_UNKNOWN: Owner policy review is required before YouTube actions.',
                       ),
                     ),
                     ListTile(

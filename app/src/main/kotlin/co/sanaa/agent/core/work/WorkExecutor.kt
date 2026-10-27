@@ -2052,6 +2052,9 @@ class WorkExecutor(
     }
 
     private suspend fun executeInternalHealthCheck(item: WorkItem): WorkResult {
+        // Passive inspection only: never open Studio or interact with a notice.
+        runCatching { co.sanaa.agent.core.shorts.YouTubePolicyGuard(context).observe(actions) }
+
         if(item.payload.optBoolean("tiktok_profile_observe")) {
             val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
             val expected=item.payload.optString("posting_account")

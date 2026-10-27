@@ -632,14 +632,29 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         }
     }
 
+    /** Policy parking preserves original job identity and cannot be released by retry code. */
+    @Synchronized fun parkYouTubePolicy(reason: String): Int {
+        require(reason in setOf("POLICY_STATE_DETECTED", "POLICY_STATE_UNKNOWN"))
+        val rows = writableDatabase.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE kind='YOUTUBE_SHORT_PUBLISH' AND status IN ('PENDING','IN_FLIGHT')",null).use { c ->
+            buildList { while(c.moveToNext()) add(c.getString(0) to org.json.JSONObject(c.getString(1))) }
+        }
+        for ((key,payload) in rows) {
+            payload.put("policy_block_reason",reason)
+            writableDatabase.execSQL("UPDATE work_items SET status='BLOCKED_POLICY',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status IN ('PENDING','IN_FLIGHT')",arrayOf(payload.toString(),key))
+            evaluation.record("policy_parked",key,org.json.JSONObject().put("reason_code",reason))
+        }
+        return rows.size
+    }
+    fun isPolicyParked(key: String): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM work_items WHERE dedupe_key=? AND status='BLOCKED_POLICY'",arrayOf(key)).use { it.moveToFirst() }
+
     /** Complete an item while retaining its dedupe key until stale cleanup. */
     @Synchronized
     fun complete(dedupeKey: String) {
-        writableDatabase.execSQL(
-            "UPDATE work_items SET status = 'COMPLETED', in_flight_until = NULL WHERE dedupe_key = ?",
-            arrayOf(dedupeKey),
-        )
-        evaluation.record("completed", dedupeKey)
+        val changed = writableDatabase.compileStatement(
+            "UPDATE work_items SET status='COMPLETED',in_flight_until=NULL WHERE dedupe_key=? AND status!='BLOCKED_POLICY'"
+        ).use { it.bindString(1,dedupeKey); it.executeUpdateDelete() }
+        if(changed>0) evaluation.record("completed",dedupeKey)
     }
 
     /** Unresolved customer work remains visible and is never silently called complete. */
@@ -652,8 +667,9 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             // Preserve the durable payload; the stale scheduling copy must not erase it.
             val payload=boundPayload(item.dedupeKey) ?: return
             payload.put("review_reason",reason).put("review_at",System.currentTimeMillis())
-            db.execSQL("UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=?",
+            db.execSQL("UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status!='BLOCKED_POLICY'",
                 arrayOf(payload.toString(),item.dedupeKey))
+            if(db.rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0) } == 0) return
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         evaluation.record("needs_review",item.dedupeKey,org.json.JSONObject().put("kind",item.kind.name))
@@ -906,11 +922,10 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
      */
     @Synchronized
     fun requeue(dedupeKey: String, notBefore: Long, attempt: Int) {
-        writableDatabase.execSQL(
-            "UPDATE work_items SET status = 'PENDING', not_before = ?, attempt = ?, in_flight_until = NULL WHERE dedupe_key = ?",
-            arrayOf(notBefore.toString(), attempt.toString(), dedupeKey)
-        )
-        evaluation.record("deferred", dedupeKey, org.json.JSONObject().put("not_before", notBefore).put("attempt", attempt))
+        val changed=writableDatabase.compileStatement(
+            "UPDATE work_items SET status='PENDING',not_before=?,attempt=?,in_flight_until=NULL WHERE dedupe_key=? AND status!='BLOCKED_POLICY'"
+        ).use { it.bindLong(1,notBefore);it.bindLong(2,attempt.toLong());it.bindString(3,dedupeKey);it.executeUpdateDelete() }
+        if(changed>0)evaluation.record("deferred",dedupeKey,org.json.JSONObject().put("not_before",notBefore).put("attempt",attempt))
     }
 
     /** Remove not-yet-started work when its owner-controlled channel is disabled. */
@@ -1021,7 +1036,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             }
         }
         val deleted=db.compileStatement(
-            "DELETE FROM work_items WHERE status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED') AND (kind!='WA_REPLY_INBOUND' OR status='COMPLETED') AND (deadline < ? OR created_at < ?) AND (status != 'IN_FLIGHT' OR in_flight_until < ?)",
+            "DELETE FROM work_items WHERE status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED','BLOCKED_POLICY') AND (kind!='WA_REPLY_INBOUND' OR status='COMPLETED') AND (deadline < ? OR created_at < ?) AND (status != 'IN_FLIGHT' OR in_flight_until < ?)",
         ).use { statement ->
             statement.bindLong(1,now);statement.bindLong(2,ttl);statement.bindLong(3,now)
             statement.executeUpdateDelete()

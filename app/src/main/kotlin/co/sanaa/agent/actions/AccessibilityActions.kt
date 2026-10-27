@@ -26,6 +26,7 @@ import co.sanaa.agent.core.ProtectedScreenKind
 import co.sanaa.agent.core.RecoveryStep
 import co.sanaa.agent.core.RequiresTransaction
 import co.sanaa.agent.core.ScreenController
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -284,6 +285,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     fun scrollUp(): Boolean = scroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
 
     fun tapByPosition(x: Int, y: Int): Boolean {
+        if(!youtubeMutationAllowed(positional=true)) return false
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val service = AccessibilityAgentService.instance ?: return false
         val root = service.rootInActiveWindow ?: return false
@@ -1974,6 +1976,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 delay(600)
                 return@repeat
             }
+            if(!youtubeMutationAllowed("global_navigation")) return false
             service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             delay(500)
         }
@@ -2234,6 +2237,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     suspend fun setEditFieldByOrder(fieldIndex: Int, value: String): Boolean {
+        if(!youtubeMutationAllowed("set_text")) return false
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         val fields = mutableListOf<AccessibilityNodeInfo>()
         collectEditable(root, fields)
@@ -2880,6 +2884,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     fun clickLabel(vararg labels: String): Boolean {
+        if(labels.any { !youtubeMutationAllowed(it) }) return false
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val root = foregroundRoot() ?: return false
         labels.forEach { label ->
@@ -2894,7 +2899,27 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return false
     }
 
+    /** Never interact with a YouTube notice or unidentified positional control. */
+    private fun youtubeMutationAllowed(label: String = "", positional: Boolean = false): Boolean {
+        val currentPackage=foregroundRoot()?.packageName?.toString().orEmpty()
+        if(currentPackage !in co.sanaa.agent.core.shorts.YouTubePolicyGuard.PACKAGES) return true
+        val screen = snapshot()
+        if(screen.packageName != currentPackage) return false
+        val store = co.sanaa.agent.core.shorts.YouTubePolicyStore(context)
+        val text = screen.visibleText.joinToString("\n")
+        if(co.sanaa.agent.core.shorts.YouTubePolicyGuard.detected(text)) {
+            store.latch(text)
+            co.sanaa.agent.core.work.WorkQueue(context).use { it.parkYouTubePolicy("POLICY_STATE_DETECTED") }
+            co.sanaa.agent.core.shorts.ShortsQueue(context).use { it.parkPolicy() }
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { co.sanaa.agent.core.shorts.YouTubePolicyGuard(context).observe(this@AccessibilityActions) }
+            }
+        }
+        return co.sanaa.agent.core.shorts.YouTubePolicyGuard.canMutate(screen.packageName,store.state(),label,positional)
+    }
+
     fun clickExactLabel(vararg labels: String): Boolean {
+        if(labels.any { !youtubeMutationAllowed(it) }) return false
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val root = foregroundRoot() ?: return false
         val nodes = mutableListOf<AccessibilityNodeInfo>()
@@ -2915,6 +2940,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     /** Listing names must be exact and unique; a prefix or duplicate must never pick a different product. */
     private fun clickUniqueExactLabel(label: String): Boolean {
+        if(!youtubeMutationAllowed(label)) return false
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val root = foregroundRoot() ?: return false
         if (root.packageName?.toString() != SOKO_PACKAGE) return false
@@ -2933,6 +2959,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     /** Read navigation must scroll a clipped category row fully into view first. */
     fun clickFullyVisibleLabel(label: String): Boolean {
+        if(!youtubeMutationAllowed(label)) return false
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         val window = Rect().also(root::getBoundsInScreen)
@@ -2943,6 +2970,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     fun clickViewId(viewId: String): Boolean {
+        if(!youtubeMutationAllowed(viewId)) return false
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val root = foregroundRoot() ?: return false
         val node = root.findAccessibilityNodeInfosByViewId(viewId).firstOrNull() ?: return false
@@ -2978,6 +3006,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private fun setFirstEditable(text: String): Boolean {
+        if(!youtubeMutationAllowed("set_text")) return false
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         val input = findFirst(root) { it.className == "android.widget.EditText" && it.isEditable } ?: return false
         val value = Bundle().apply {
@@ -2997,6 +3026,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private fun scroll(action: Int): Boolean {
+        if(!youtubeMutationAllowed("scroll")) return false
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         val candidates = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, candidates) { it.isScrollable }
@@ -3149,6 +3179,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     @RequiresTransaction(reason = "foregrounds a target app (externally visible launch)")
     fun launchTargetPackage(packageName: String): Boolean {
+        if(packageName in co.sanaa.agent.core.shorts.YouTubePolicyGuard.PACKAGES &&
+            co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state() != co.sanaa.agent.core.shorts.YouTubePolicyStore.State.OWNER_REVIEWED) return false
         val intent = context.packageManager.getLaunchIntentForPackage(packageName)
         if (intent == null) {
             Log.w(TAG, "launchTargetPackage: no launcher intent for $packageName")
@@ -3222,11 +3254,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     /** Taps an already-vetted dismissible node; no-op unless clickable. */
     private fun dismissSafeDialogByNode(node: AccessibilityNodeInfo?): Boolean {
+        if(!youtubeMutationAllowed("dismiss")) return false
         if (node == null || !node.isClickable) return false
         return runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
     }
 
     private fun performGlobalAction(action: Int): Boolean {
+        if(!youtubeMutationAllowed("global_navigation")) return false
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val service = AccessibilityAgentService.instance ?: return false
         return runCatching { service.performGlobalAction(action) }.getOrDefault(false)

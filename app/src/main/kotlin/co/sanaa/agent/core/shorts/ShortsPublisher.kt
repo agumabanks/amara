@@ -22,6 +22,14 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,reason,false))
         }
         if(!settings.enabled) return WorkResult(item,WorkStatus.SKIPPED)
+        val policy = YouTubePolicyGuard(context).observe(actions)
+        if (policy != YouTubePolicyStore.State.OWNER_REVIEWED) {
+            val reason = if (policy == YouTubePolicyStore.State.DETECTED) "POLICY_STATE_DETECTED" else "POLICY_STATE_UNKNOWN"
+            WorkQueue(context).use { it.parkYouTubePolicy(reason) }
+            settings.status("$reason: Owner policy review required; parked jobs will not be retried")
+            return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
+        }
+
         val channel=item.payload.optString("youtube_channel")
         val visibility=settings.visibility
         val madeForKids=settings.madeForKids

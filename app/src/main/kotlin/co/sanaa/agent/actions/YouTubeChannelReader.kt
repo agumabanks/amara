@@ -7,6 +7,8 @@ import kotlinx.coroutines.delay
 
 internal class YouTubeChannelReader(private val context: Context, private val actions: AccessibilityActions) {
     suspend fun read(): String {
+        check(co.sanaa.agent.core.shorts.YouTubePolicyGuard(context).observe(actions) ==
+            co.sanaa.agent.core.shorts.YouTubePolicyStore.State.OWNER_REVIEWED) { "Owner YouTube policy review required before automated account inspection" }
         check(context.packageManager.getLaunchIntentForPackage(ShortsDeviceSurface.PACKAGE) != null) { "YouTube is not installed" }
         // The launcher intent can resume a stale Shorts editor from YouTube's task.
         // Opening the canonical home URL preserves drafts while reliably exposing

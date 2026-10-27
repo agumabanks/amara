@@ -104,11 +104,14 @@ class ShortsQueue(context: Context) : SQLiteOpenHelper(context, "shorts_queue.db
         "SELECT payload FROM shorts WHERE source=?",arrayOf(source)).use {
         if(it.moveToFirst()) JSONObject(it.getString(0)) else null
     }
+    fun parkPolicy(): Int = writableDatabase.compileStatement(
+        "UPDATE shorts SET state='BLOCKED_POLICY',detail='POLICY_STATE_DETECTED' WHERE state IN ('PENDING','HELD')"
+    ).use { it.executeUpdateDelete() }
     fun update(source: String, state: String, detail: String) {
         require(state in setOf("PENDING", "HELD", "UNCERTAIN", "VERIFIED"))
         // A later preparation failure or retry must never erase dispatch evidence.
         writableDatabase.update("shorts", ContentValues().apply { put("state", state); put("detail", detail.take(500)) },
-            "source=? AND state NOT IN ('UNCERTAIN','VERIFIED')", arrayOf(source))
+            "source=? AND state NOT IN ('UNCERTAIN','VERIFIED','BLOCKED_POLICY')", arrayOf(source))
     }
     /** Owner-requested recovery only for proven preparation failures with retained exports.
      * The caller also checks the publication ledger and owner-closed work items.

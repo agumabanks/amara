@@ -21,10 +21,13 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         lastStage=value
         co.sanaa.agent.core.EvaluationJournal(context).record("youtube_preparation_stage",fields=org.json.JSONObject().put("stage",value))
     }
+    private suspend fun policyReady(): Boolean = co.sanaa.agent.core.shorts.YouTubePolicyGuard(context).observe(actions) ==
+        co.sanaa.agent.core.shorts.YouTubePolicyStore.State.OWNER_REVIEWED
     private val ocr = LocalScreenText(actions)
     private suspend fun labels(): List<String> = (actions.snapshot().visibleText + ocr.read(PACKAGE).map { it.text })
         .flatMap { it.lines() }.map(String::trim).filter(String::isNotBlank).distinct()
     private suspend fun tap(label: String): Boolean {
+        if(co.sanaa.agent.core.shorts.YouTubePolicyGuard.ownerOnly(label) || !policyReady()) return false
         if(actions.snapshot().packageName != PACKAGE || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
             co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
         val before=actions.snapshot().signature
@@ -45,6 +48,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         return collect(root)
     }
     private suspend fun fill(value: String): Boolean {
+        if (!policyReady()) return false
         val input = fields().singleOrNull() ?: return false
         if(!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
@@ -58,6 +62,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
     suspend fun prepare(file: File, title: String, description: String, channel: String,
                         visibility: String = "Public", madeForKids: Boolean = false, allowSilentOriginal: Boolean = false): Boolean {
         ownsPreparation=false
+        if (!policyReady()) { stage("POLICY_STATE_DETECTED_OR_UNKNOWN"); return false }
         if (!co.sanaa.agent.core.shorts.YouTubeLinkPolicy.allowed(title, description,
                 co.sanaa.agent.core.shorts.ShortsSettings(context).linksEnabled)) {
             stage("LINK_BLOCKED")
@@ -212,6 +217,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
     suspend fun dispatch(channel: String, title: String, description: String, canDispatch: () -> Boolean = { true }): Boolean {
         val settings=co.sanaa.agent.core.shorts.ShortsSettings(context)
         stage("dispatch")
+        if (!policyReady()) return reject("POLICY_STATE_DETECTED_OR_UNKNOWN")
         if (!co.sanaa.agent.core.shorts.YouTubeLinkPolicy.allowed(title, description, settings.linksEnabled))
             return reject("LINK_BLOCKED")
         if(actions.snapshot().packageName!=PACKAGE) return reject(ShortsDispatchGuards.WINDOW_NOT_READY)
@@ -301,6 +307,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         return false
     }
     suspend fun verify(title: String, channel: String): VerificationEvidence {
+        if(!policyReady()) return VerificationEvidence(false,0.0,PACKAGE,null,System.currentTimeMillis(),"POLICY_STATE_DETECTED_OR_UNKNOWN")
         val visibility=co.sanaa.agent.core.shorts.ShortsSettings(context).visibility
         val budget=UiProgressBudget(45_000,180_000)
         var openedYou=false
@@ -317,6 +324,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         stage("receipt")
         var lastForegroundAt=android.os.SystemClock.elapsedRealtime()
         while(!budget.expired()) {
+            if(!policyReady()) return VerificationEvidence(false,0.0,PACKAGE,null,System.currentTimeMillis(),"POLICY_STATE_DETECTED_OR_UNKNOWN")
             if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
                 co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) break
             if(actions.snapshot().packageName!=PACKAGE) {
