@@ -76,6 +76,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             settle={delay(1000)}).ensure()
         if(scope.isBlank() || scope!=shop.scope) return held("Shorts source belongs to a different Terminal shop")
         var originalListingId=""
+        if(!original) return held("LINK_BLOCKED: Existing video pixels have no link-free media review; export reuse is unavailable")
         val originalContent=if(original) {
             val listings=runtime.soko.promotableOfferings().filter { it.raw.optString("shop_scope")==scope }
             val prepared=co.sanaa.agent.modules.AdOfferingPreparation.choose(listings,"",
@@ -98,6 +99,8 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
                 prepared.listing.raw.optString("shop_name"),prepared.headline,creativeVariant=item.dedupeKey.hashCode())
                 ?: return held("Catalogue creative is incomplete; no upload dispatched")
         } else null
+        val youtubeAd=originalContent?.ad?.let(YouTubeLinkPolicy::artwork)
+        val mediaBindingKey="${item.dedupeKey}:youtube-link-free-v1"
         val sourceCaption=originalContent?.caption ?: item.payload.optString("caption")
         val caption=YouTubeLinkPolicy.clean(sourceCaption,
             YouTubeLinkPolicy.Surface.DESCRIPTION, settings.linksEnabled)
@@ -105,7 +108,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             YouTubeLinkPolicy.Surface.TITLE).take(100)
         if(title.isBlank()) return held("Source ad title is missing")
         if(originalContent!=null) {
-            val payload=org.json.JSONObject(item.payload.toString()).put("caption",caption).put("ad",originalContent.ad.toJson())
+            val payload=org.json.JSONObject(item.payload.toString()).put("caption",caption).put("ad",youtubeAd!!.toJson())
                 .put("listing_id",originalListingId).put("image_url",originalContent.imageUrl)
             if(!runtime.workQueue.bindShortsPayload(item.dedupeKey,payload)) return held("Could not retain original Short before upload")
             if(ShortsQueue(context).use { it.offer(source,payload,"catalogue_variant") } == ShortsQueue.Admission.FULL) return held("Shorts preparation queue is full; no upload dispatched")
@@ -113,7 +116,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         settings.status(if(original) "Preparing original catalogue video" else "Retrieving verified TikTok video and soundtrack")
         IncomingReplyCheckpoint.yield(item, runtime.workQueue,
             { runtime.memory.findSideEffectTransaction(it) != null })?.let { yieldedPreparation=true;return it }
-        val file=try { if(originalContent!=null) actions.prepareBoundTikTokAd(originalContent.imageUrl,item.dedupeKey,originalContent.ad,mediaStore="youtube-bound-video")
+        val file=try { if(originalContent!=null) actions.prepareBoundTikTokAd(originalContent.imageUrl,mediaBindingKey,youtubeAd!!,mediaStore="youtube-bound-video")
             else TikTokFinishedExport(context,actions).capture(sourceCaption,source) }
             catch(e: Exception) { if(e is kotlinx.coroutines.CancellationException) throw e;return held(e.message ?: "TikTok export failed") }
         if(original) originalMedia=file
@@ -137,7 +140,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             return held("Amara or YouTube settings changed during preparation")
         val digest=BoundTikTokMedia.sha256(normalized)
         if(original) {
-            val payload=org.json.JSONObject(item.payload.toString()).put("caption",caption).put("ad",originalContent!!.ad.toJson()).put("listing_id",originalListingId).put("image_url",originalContent.imageUrl)
+            val payload=org.json.JSONObject(item.payload.toString()).put("caption",caption).put("ad",youtubeAd!!.toJson()).put("listing_id",originalListingId).put("image_url",originalContent.imageUrl)
             payload.put("bound_media_sha256",BoundTikTokMedia.sha256(file)).put("upload_media_sha256",digest)
             if(!runtime.workQueue.bindShortsPayload(item.dedupeKey,payload)) return held("Could not retain upload media proof")
         }

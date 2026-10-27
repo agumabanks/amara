@@ -5,9 +5,10 @@ import org.json.JSONObject
 import java.util.Locale
 
 /** Public catalogue facts only. Never infer a seller contact from the device owner's number. */
-data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: String?, val brand: String, val gallery: List<String> = emptyList(), val template: String = "editorial", val background: Int = 0, val format: String = "video", val aspect: String = "portrait", val stampWording: String = "", val offeringType: String = "PRODUCT", val motion: AmaraMotionPlan? = null, val catalogueTitle:String="") {
+data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: String?, val brand: String, val gallery: List<String> = emptyList(), val template: String = "editorial", val background: Int = 0, val format: String = "video", val aspect: String = "portrait", val stampWording: String = "", val offeringType: String = "PRODUCT", val motion: AmaraMotionPlan? = null, val catalogueTitle:String="", val youtubeLinkFree:Boolean=false) {
+    init { require(!youtubeLinkFree || aspect=="portrait" && motion?.version==AmaraMotionPlan.CONVERSION_VERSION) { "Unsupported link-free YouTube artwork" } }
     fun toJson(): JSONObject = JSONObject().put("version", VERSION).put("offering_type", offeringType).put("headline", headline)
-        .put("aspect", aspect).put("background", background).put("format", format).put("gallery", org.json.JSONArray(gallery)).put("template", template).put("price", price).put("whatsapp", whatsapp ?: "").put("brand", brand).also { if(stampWording.isNotBlank()) it.put("stamp_wording", stampWording); motion?.let { plan -> it.put("motion", plan.toJson()) }; if(catalogueTitle.isNotBlank()) it.put("catalogue_title",catalogueTitle) }
+        .put("aspect", aspect).put("background", background).put("format", format).put("gallery", org.json.JSONArray(gallery)).put("template", template).put("price", price).put("whatsapp", whatsapp ?: "").put("brand", brand).also { if(stampWording.isNotBlank()) it.put("stamp_wording", stampWording); motion?.let { plan -> it.put("motion", plan.toJson()) }; if(catalogueTitle.isNotBlank()) it.put("catalogue_title",catalogueTitle); if(youtubeLinkFree) it.put("youtube_link_free",true) }
 
     companion object {
         const val VERSION = "amara-creative-v17"
@@ -34,7 +35,7 @@ data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: St
             json.optJSONArray("gallery")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
             json.optString("template","editorial"),json.optInt("background",0),json.optString("format","video"),json.optString("aspect","portrait").also { require(it in setOf("portrait","square")) { "Unsupported creative aspect" } },json.optString("stamp_wording", "").also { require(it.isBlank() || StampPhotoWording.known(it)) { "Unsupported stamp wording" } }, json.optString("offering_type","PRODUCT").also {
                 require(it in setOf("PRODUCT","SERVICE")) { "Unsupported offering type" }
-            }, json.optJSONObject("motion")?.let(AmaraMotionPlan::fromJson),json.optString("catalogue_title")).also {
+            }, json.optJSONObject("motion")?.let(AmaraMotionPlan::fromJson),json.optString("catalogue_title"),json.optBoolean("youtube_link_free",false)).also {
                 require(it.motion == null || it.format == "video" && it.aspect == "portrait") { "Motion needs a portrait video" }
             }
         fun from(listing: SokoListing, publicWhatsApp: String = "", businessName: String = "Sanaa Media", headline: String? = null, historicalReplay:Boolean=false): AmaraAdSpec {

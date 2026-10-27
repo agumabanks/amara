@@ -46,8 +46,8 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val price=type(ad.price,45f,28f,62,fg,heavy=true)
     private val panelColor=if(dark && ad.whatsapp!=null)green else if(dark)paper else ink
     private val panelInk=if(dark)ink else paper
-    private val contact=type(ad.whatsapp ?: "soko24.co →",39f,26f,56,panelInk,heavy=true,available=500)
-    private val destination=type(if(ad.whatsapp!=null) "Explore ${ad.brand} on soko24.co" else ad.brand,
+    private val contact=type(ad.whatsapp ?: if(ad.youtubeLinkFree) "Search Soko 24" else "soko24.co →",39f,26f,56,panelInk,heavy=true,available=500)
+    private val destination=type(if(ad.youtubeLinkFree) ad.brand else if(ad.whatsapp!=null) "Explore ${ad.brand} on soko24.co" else ad.brand,
         21f,18f,60,fg,light=true)
     private val question=type(ad.motion?.takeIf{it.detailSource=="description"}?.detail
         ?: ad.motion?.question ?: if(ad.offeringType=="SERVICE")"Tell us what you need." else "Let’s talk about your order.",
@@ -184,7 +184,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
             c.restore()
             c.save();c.translate(32f*(1f-reveal),0f)
             draw(c,type("Find it. Make it yours.",21f,18f,54,fg,light=true,available=340),signatureTop+8f,left+181f)
-            draw(c,type("soko24.co",19f,19f,26,if(dark)green else ink,available=340),signatureTop+34f,left+181f)
+            draw(c,type(if(ad.youtubeLinkFree) "Search Soko 24" else "soko24.co",19f,19f,26,if(dark)green else ink,available=340),signatureTop+34f,left+181f)
             c.restore()
             c.restore()
         }

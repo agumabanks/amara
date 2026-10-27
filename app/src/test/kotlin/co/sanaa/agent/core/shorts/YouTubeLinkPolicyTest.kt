@@ -43,4 +43,25 @@ class YouTubeLinkPolicyTest {
         assertEquals(clean, YouTubeLinkPolicy.clean(clean, YouTubeLinkPolicy.Surface.DESCRIPTION))
         assertTrue(clean.contains("Search Soko 24"))
     }
+    private fun creative()=co.sanaa.agent.modules.AmaraAdSpec(
+        "Aprons https://soko24.co/product/1","UGX 20000", "+256700000001","Shop example.com",
+        motion=co.sanaa.agent.modules.AmaraMotionPlan("kinetic","Try aprons www.example.com","Details soko24.co/service/1",
+            "Ask at https://example.com","description"))
+    @Test fun youtubeArtworkSanitizesEveryDisplayedFieldWithoutChangingSource() {
+        val source=creative();val clean=YouTubeLinkPolicy.artwork(source)
+        assertTrue(clean.youtubeLinkFree);assertFalse(source.youtubeLinkFree)
+        for(value in listOf(clean.headline,clean.brand,clean.price,clean.motion!!.hook,clean.motion.detail,clean.motion.question))
+            assertTrue(value,YouTubeLinkPolicy.allowed(value,"",false))
+        assertTrue(source.headline.contains("https://"))
+        assertEquals(source.whatsapp,clean.whatsapp)
+        assertFalse(source.toJson().has("youtube_link_free"))
+        assertTrue(co.sanaa.agent.modules.AmaraAdSpec.fromJson(clean.toJson()).youtubeLinkFree)
+    }
+    @Test fun unsupportedArtworkAndEmptyIdentityDoNotFallBackToLinkedTemplates() {
+        assertThrows(IllegalArgumentException::class.java) { YouTubeLinkPolicy.artwork(creative().copy(motion=null)) }
+        assertThrows(IllegalArgumentException::class.java) { YouTubeLinkPolicy.artwork(creative().copy(aspect="square")) }
+        assertThrows(IllegalArgumentException::class.java) { YouTubeLinkPolicy.artwork(creative().copy(headline="https://example.com")) }
+        assertThrows(IllegalArgumentException::class.java) { creative().copy(youtubeLinkFree=true,motion=null) }
+    }
+
 }

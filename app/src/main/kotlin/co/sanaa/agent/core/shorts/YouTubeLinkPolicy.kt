@@ -18,6 +18,19 @@ internal object YouTubeLinkPolicy {
             .filter { it.isNotBlank() }.joinToString("\n")
     }
 
+    /** Only generated text is sanitized; image pixels still need independent media review. */
+    fun artwork(ad:co.sanaa.agent.modules.AmaraAdSpec):co.sanaa.agent.modules.AmaraAdSpec {
+        fun text(value:String)=clean(value,Surface.TITLE)
+        val motion=requireNotNull(ad.motion) { "Current portrait artwork required" }
+        require(motion.version==co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION && ad.aspect=="portrait")
+        val headline=text(ad.headline);val brand=text(ad.brand)
+        require(headline.isNotBlank() && brand.isNotBlank()) { "Artwork identity is missing after URL removal" }
+        return ad.copy(headline=headline,brand=brand,price=text(ad.price).ifBlank { "Ask for a quote" },
+            motion=motion.copy(hook=text(motion.hook).ifBlank { headline },
+                detail=text(motion.detail).ifBlank { "Ask us for details." },
+                question=text(motion.question).ifBlank { "What would you like to know?" }),youtubeLinkFree=true)
+    }
+
     fun allowed(title: String, description: String, linksEnabled: Boolean, comment: String = ""): Boolean {
         if (url.containsMatchIn(title) || url.containsMatchIn(comment)) return false
         val links = url.findAll(description).map { it.value }.toList()
