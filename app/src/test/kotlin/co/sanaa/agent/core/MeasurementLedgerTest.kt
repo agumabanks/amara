@@ -59,6 +59,66 @@ class MeasurementLedgerTest {
         }
     }
 
+    @Test fun latestCorrectionOfOneOriginalCannotLeaveAStaleVerifiedDispatch() {
+        open().use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000)
+            val original = l.event(o, "BLOCKED", "PAUSED", 1100)!!
+            l.correct(o, original, "VERIFIED", "REPLY_VERIFIED", "REVIEW", "reviewer", 2000)
+            l.correct(o, original, "FAILED", "WRONG_RECIPIENT", "REVIEW", "reviewer", 3000)
+            val r = l.report("shop", 0, 10000, maturityWindowMs = 1000)
+            assertEquals(0, r.getInt("verified"))
+            assertEquals(0, r.getInt("dispatched"))
+            assertEquals(1, r.getInt("failed"))
+            assertEquals(2, r.getInt("restatements"))
+            assertEquals("BLOCKED", l.opportunityEvents(o).single().getString("kind"))
+        }
+    }
+
+    @Test fun equalTimestampCorrectionsUseLatestInsertionAndKeepOtherOriginals() {
+        open().use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000)
+            val original = l.event(o, "VERIFIED", "REPLY_VERIFIED", 1100)!!
+            val blocked = l.event(o, "BLOCKED", "PAUSED", 1200)!!
+            l.correct(o, original, "FAILED", "SEND_FAILED", "REVIEW", "reviewer", 2000)
+            l.correct(o, original, "VERIFIED", "REPLY_VERIFIED", "REVIEW", "reviewer", 2000)
+            l.correct(o, blocked, "OWNER_HANDLED", "OWNER_REPLIED", "REVIEW", "reviewer", 2000)
+            val r = l.report("shop", 0, 10000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("verified"))
+            assertEquals(0, r.getInt("failed"))
+            assertEquals(0, r.getInt("blocked"))
+            assertEquals(1, r.getInt("owner_handled"))
+            assertEquals(3, r.getInt("restatements"))
+            assertEquals(2, l.opportunityEvents(o).size)
+        }
+    }
+
+    @Test fun repeatedQualityReviewsAreOneSampleWithLatestLabel() {
+        open().use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000)
+            repeat(5) { l.review(o, "rubric-v1", "reviewer", true, true, true, true, at = 2000) }
+            l.review(o, "rubric-v1", "reviewer", false, true, true, true, at = 2000)
+            val q = l.report("shop", 0, 10000, maturityWindowMs = 1000).getJSONObject("quality")
+            assertEquals(1, q.getInt("reviews"))
+            assertEquals(6, q.getInt("review_records"))
+            assertEquals(0, q.getInt("correct"))
+            assertEquals(1, q.getInt("incorrect"))
+            assertEquals(0, q.getInt("critical_defects"))
+            assertEquals(SalesPilotLedger.wilson(0, 1)[1], q.getJSONObject("interval").getDouble("high"), 0.000001)
+        }
+    }
+
+    @Test fun backdatedQualityReviewCannotReplaceLatestCriticalLabel() {
+        open().use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000)
+            l.review(o, "rubric-v1", "reviewer", true, true, true, true, criticalDefect = "WRONG_PRICE", at = 3000)
+            l.review(o, "rubric-v1", "reviewer", true, true, true, true, at = 2000)
+            val q = l.report("shop", 0, 10000, maturityWindowMs = 1000).getJSONObject("quality")
+            assertEquals(1, q.getInt("reviews"))
+            assertEquals(0, q.getInt("correct"))
+            assertEquals(1, q.getInt("critical_defects"))
+        }
+    }
+
     @Test fun documentedExclusionsRemainVisibleAndUndocumentedOnesAreRejected() {
         open().use { l ->
             val o = l.opportunity("shop", "spam-work", "WHATSAPP_INQUIRY", 1000)

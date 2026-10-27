@@ -338,7 +338,7 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
         var missingObservation = 0; var restatements = 0
         val latencies = mutableListOf<Long>()
         val builds = sortedSetOf<Int>()
-        var reviews = 0; var reviewCorrect = 0; var criticalDefects = 0
+        var reviews = 0; var reviewRecords = 0; var reviewCorrect = 0; var criticalDefects = 0
         for (opp in rows) {
             val events = mutableListOf<Ev>()
             var order = 0L
@@ -349,15 +349,19 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
             restatements += readableDatabase.rawQuery("SELECT COUNT(*) FROM opportunity_corrections WHERE opportunity_id=?", arrayOf(opp.id)).use {
                 if (it.moveToFirst()) it.getInt(0) else 0
             }
+            // A reviewer may revise the same original more than once. Retain all
+            // audit rows, but only the latest correction of each original is effective.
+            val effectiveCorrections = linkedMapOf<String, Ev>()
             readableDatabase.rawQuery("SELECT * FROM opportunity_corrections WHERE opportunity_id=? ORDER BY at,rowid", arrayOf(opp.id)).use { c ->
                 while (c.moveToNext()) {
                     val superseded = c.getString(c.getColumnIndexOrThrow("supersedes_event_id"))
-                    events.removeAll { it.id == superseded }
-                    events.add(Ev("correction:${c.getString(c.getColumnIndexOrThrow("correction_id"))}",
+                    effectiveCorrections[superseded] = Ev("correction:${c.getString(c.getColumnIndexOrThrow("correction_id"))}",
                         c.getLong(c.getColumnIndexOrThrow("at")), c.getString(c.getColumnIndexOrThrow("corrected_kind")),
-                        c.getString(c.getColumnIndexOrThrow("corrected_outcome")), "CORRECTED", order++))
+                        c.getString(c.getColumnIndexOrThrow("corrected_outcome")), "CORRECTED", order++)
                 }
             }
+            events.removeAll { it.id in effectiveCorrections }
+            events.addAll(effectiveCorrections.values)
             val kinds = events.map { it.kind }.toSet()
             val matureAt = if (opp.deadlineAt > 0) opp.deadlineAt else opp.eligibleAt + maturityWindowMs
             val isMatured = matureAt <= until
@@ -379,11 +383,16 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
                 else -> { pending++; if (!wasAttempted) missingObservation++ }
             }
             builds.add(opp.buildCode)
-            readableDatabase.rawQuery("SELECT factual_correct,relevant,language_tone,routing_correct,critical_defect FROM quality_reviews WHERE opportunity_id=?", arrayOf(opp.id)).use { c ->
+            reviewRecords += readableDatabase.rawQuery("SELECT COUNT(*) FROM quality_reviews WHERE opportunity_id=?", arrayOf(opp.id)).use {
+                if (it.moveToFirst()) it.getInt(0) else 0
+            }
+            // Re-reviewing one inquiry is a revision, not an independent sample.
+            readableDatabase.rawQuery("SELECT factual_correct,relevant,language_tone,routing_correct,critical_defect FROM quality_reviews WHERE opportunity_id=? ORDER BY at DESC,rowid DESC LIMIT 1", arrayOf(opp.id)).use { c ->
                 while (c.moveToNext()) {
                     reviews++
                     val correct = c.getInt(0) == 1 && c.getInt(1) == 1 && c.getInt(2) == 1 && c.getInt(3) == 1 && c.getString(4).isEmpty()
-                    if (correct) reviewCorrect++ else criticalDefects++
+                    if (correct) reviewCorrect++
+                    if (c.getString(4).isNotEmpty()) criticalDefects++
                 }
             }
         }
@@ -416,7 +425,8 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
             .put("latency", JSONObject().put("n", latencies.size)
                 .put("p50_ms", percentile(latencies, 0.50)).put("p95_ms", percentile(latencies, 0.95)))
             .put("verified_interval", JSONObject().put("low", verifiedInterval[0]).put("high", verifiedInterval[1]))
-            .put("quality", JSONObject().put("reviews", reviews).put("correct", reviewCorrect)
+            .put("quality", JSONObject().put("reviews", reviews).put("review_records", reviewRecords)
+                .put("correct", reviewCorrect).put("incorrect", reviews - reviewCorrect)
                 .put("critical_defects", criticalDefects)
                 .put("interval", JSONObject().put("low", qualityInterval[0]).put("high", qualityInterval[1])))
             .put("builds", JSONArray(builds.toList()))
