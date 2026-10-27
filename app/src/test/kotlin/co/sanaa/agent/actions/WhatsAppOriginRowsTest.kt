@@ -23,6 +23,19 @@ class WhatsAppOriginRowsTest {
   assertFalse(WhatsAppOriginText.matchesMediaCaption(body,"📷 Updated reference details",false))
   assertFalse(WhatsAppOriginText.matchesMediaCaption(body,"📷 Updated reference details and more",true))
  }
+ @Test fun oppoImageAndAlbumCaptionsRequireTheirOwnMediaMessageRow() {
+  for (row in WhatsAppOriginRows.mediaRows) {
+   val ancestors=listOf("com.whatsapp:id/text_and_date", "com.whatsapp:id/main_layout", row, "android:id/list")
+   assertTrue(WhatsAppOriginRows.captionAllowed(ancestors))
+   val body=WhatsAppOriginRows.body("com.whatsapp:id/caption", "Updated reference details", null,
+    captionInMediaRow=WhatsAppOriginRows.captionAllowed(ancestors))
+   assertTrue(WhatsAppOriginText.matchesMediaCaption(body,"📷 Updated reference details",true))
+   assertFalse(WhatsAppOriginText.matchesMediaCaption(body,"📷 Different reference details",true))
+  }
+  assertFalse(WhatsAppOriginRows.captionAllowed(listOf("com.whatsapp:id/quoted_text", "com.whatsapp:id/conversation_row_image")))
+  assertFalse(WhatsAppOriginRows.captionAllowed(listOf("com.whatsapp:id/text_and_date", "android:id/list")))
+  assertEquals("",WhatsAppOriginRows.body("com.whatsapp:id/caption","Quoted caption",null))
+ }
  @Test fun quotedTextButtonsAndImageLabelsAreNotIncomingBodies() {
   for(id in listOf("quoted_text","template_button_text","entry","image"))
    assertEquals("",WhatsAppOriginRows.body("com.whatsapp:id/$id","😍","😍"))

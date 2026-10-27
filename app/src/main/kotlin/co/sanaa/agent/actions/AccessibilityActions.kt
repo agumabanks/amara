@@ -1008,10 +1008,41 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 .put("package", observedRoot?.packageName?.toString().orEmpty())
                 .put("exact_header", exactHeader).put("visible_message_rows", visibleRows.size)
                 .put("matching_message_rows", visibleRows.count {
-                    WhatsAppOriginText.matches(WhatsAppOriginRows.body(it.viewIdResourceName, it.text?.toString(), it.contentDescription?.toString()), inbound) })
+                    WhatsAppOriginText.matchesMediaCaption(originBody(it), inbound, isMediaRow(it)) })
                 .put("collapsed_matching_rows", visibleRows.count {
-                    WhatsAppOriginText.expandablePrefix(it.text?.toString().orEmpty(), inbound) })
+                    WhatsAppOriginText.expandableMediaPrefix(originBody(it), inbound, isMediaRow(it)) })
                 .put("route_opened", true).put("dispatch_attempted", false))
+        return false
+    }
+
+    private fun captionInMediaRow(node: AccessibilityNodeInfo): Boolean {
+        if (node.viewIdResourceName != "com.whatsapp:id/caption") return false
+        var parent = node.parent
+        val ancestorIds = mutableListOf<String?>()
+        while (parent != null && ancestorIds.size < 5) {
+            val ancestor = parent ?: break
+            ancestorIds.add(ancestor.viewIdResourceName)
+            if (ancestor.viewIdResourceName == "android:id/list") break
+            parent = ancestor.parent
+        }
+        return WhatsAppOriginRows.captionAllowed(ancestorIds)
+    }
+
+    private fun originBody(node: AccessibilityNodeInfo): String = WhatsAppOriginRows.body(
+        node.viewIdResourceName, node.text?.toString(), node.contentDescription?.toString(),
+        captionInMediaRow(node))
+
+    private fun isMediaRow(node: AccessibilityNodeInfo): Boolean {
+        if (captionInMediaRow(node)) return true
+        var container = node.parent
+        repeat(5) {
+            val row = container ?: return false
+            if (row.viewIdResourceName == "android:id/list") return false
+            if (listOf("com.whatsapp:id/image", "com.whatsapp:id/thumbnail", "com.whatsapp:id/video")
+                    .any { id -> row.findAccessibilityNodeInfosByViewId(id).any { it.isVisibleToUser } }) return true
+            if (row.viewIdResourceName == "com.whatsapp:id/conversation_text_row") return false
+            container = row.parent
+        }
         return false
     }
 
@@ -1020,27 +1051,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val root=AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         val rows=WhatsAppOriginRows.ids.flatMap { root.findAccessibilityNodeInfosByViewId(it) }
             .filter { it.isVisibleToUser }
-        fun body(node: AccessibilityNodeInfo) = WhatsAppOriginRows.body(
-            node.viewIdResourceName, node.text?.toString(), node.contentDescription?.toString())
-        fun isMediaRow(message: AccessibilityNodeInfo): Boolean {
-            var container = message.parent
-            repeat(5) {
-                val row = container ?: return false
-                if (row.viewIdResourceName == "android:id/list") return false
-                if (listOf("com.whatsapp:id/image", "com.whatsapp:id/thumbnail", "com.whatsapp:id/video")
-                        .any { id -> row.findAccessibilityNodeInfosByViewId(id).any { it.isVisibleToUser } }) return true
-                if (row.viewIdResourceName == "com.whatsapp:id/conversation_text_row") return false
-                container = row.parent
-            }
-            return false
-        }
         if (rows.any { message ->
-            WhatsAppOriginText.matchesMediaCaption(body(message), inbound, isMediaRow(message))
+            WhatsAppOriginText.matchesMediaCaption(originBody(message), inbound, isMediaRow(message))
         }) return true
         if (!expandCollapsed) return false
         // Only a unique matching collapsed row may be expanded. The next fresh
         // observation must contain the entire message before a send is allowed.
-        val collapsed=rows.filter { WhatsAppOriginText.expandableMediaPrefix(body(it), inbound, isMediaRow(it)) }
+        val collapsed=rows.filter { WhatsAppOriginText.expandableMediaPrefix(originBody(it), inbound, isMediaRow(it)) }
         if (collapsed.isNotEmpty()) {
             lastWhatsAppNavigationFailure = "Full incoming WhatsApp message remains collapsed; no reply sent"
             collapsed.singleOrNull()?.takeIf { it.isClickable }
