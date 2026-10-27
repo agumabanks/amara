@@ -122,6 +122,37 @@ class MainActivity : FlutterActivity() {
                     val payload = co.sanaa.agent.core.business.KnownChannelInventory(applicationContext).snapshot()
                     withContext(Dispatchers.Main) { result.success(payload) }
                 }
+                "businessDraftKnowledge" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val knowledge=co.sanaa.agent.core.business.BusinessProfileStore(applicationContext).draftKnowledge(
+                            call.argument<String>("businessId").orEmpty(),call.argument<Int>("revision") ?: 0)
+                        withContext(Dispatchers.Main) { result.success(knowledge.toString()) }
+                    } catch (_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("FACTS_UNAVAILABLE","Reviewed facts could not be verified. No unreviewed fallback was used.",null) }
+                    }
+                }
+                "reviewBusinessFacts" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val id=call.argument<String>("businessId").orEmpty()
+                        val revision=call.argument<Int>("revision") ?: 0
+                        val days=call.argument<Int>("validDays") ?: 0
+                        require(days in 1..90)
+                        val store=co.sanaa.agent.core.business.BusinessProfileStore(applicationContext)
+                        val profile=store.read(id) ?: error("PROFILE_MISSING")
+                        check(profile.getInt("revision")==revision)
+                        val request=co.sanaa.agent.core.owner.OwnerActionChallenge.Request(
+                            co.sanaa.agent.core.owner.OwnerActionChallenge.Purpose.REVIEW_BUSINESS_FACTS,id,revision,
+                            ContentHashing.hash("REVIEW_BUSINESS_FACTS:$id:$revision:$days"))
+                        withContext(Dispatchers.Main) {
+                            val flow=ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization=it }
+                            flow.request(request,"Review public details for ${profile.getString("public_name")} for drafting only, valid for $days days. This does not allow posting or customer messages.",result) {
+                                store.reviewFacts(id,revision,days).toString()
+                            }
+                        }
+                    } catch (_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("FACT_REVIEW_UNAVAILABLE","Save the complete business draft and reopen it before reviewing its facts.",null) }
+                    }
+                }
                 "deleteBusinessProfile" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val id=call.argument<String>("businessId").orEmpty()

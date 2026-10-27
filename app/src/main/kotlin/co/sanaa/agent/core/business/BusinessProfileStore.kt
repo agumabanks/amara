@@ -11,7 +11,7 @@ import java.util.Currency
 import java.util.UUID
 
 /** Owner-entered drafts only. These records never replace Terminal identity or grant action authority. */
-class BusinessProfileStore(context: Context, private val codec: SecretCodec = AndroidKeystoreCodec(),
+class BusinessProfileStore(private val context: Context, private val codec: SecretCodec = AndroidKeystoreCodec(),
     private val terminalIdentity: () -> TerminalShopIdentity = { TerminalShopIdentity.read(context) }) {
     private val prefs = context.getSharedPreferences("business_profile_drafts", Context.MODE_PRIVATE)
 
@@ -38,6 +38,7 @@ class BusinessProfileStore(context: Context, private val codec: SecretCodec = An
 
     /** CAS prevents a slow/stale screen from replacing a newer owner correction. */
     fun save(input: JSONObject, expectedRevision: Int): JSONObject = synchronized(lock) {
+        require(expectedRevision in 0 until Int.MAX_VALUE) { "PROFILE_REVISION_INVALID" }
         val requested = input.optString("business_id")
         val id = requested.ifBlank { UUID.randomUUID().toString() }
         requireId(id)
@@ -92,6 +93,66 @@ class BusinessProfileStore(context: Context, private val codec: SecretCodec = An
         return JSONObject(draft.toString())
     }
 
+    /** Only the bound native system-owner callback may approve current public data for drafting. */
+    internal fun reviewFacts(id:String,expectedRevision:Int,validDays:Int,now:Long=System.currentTimeMillis()):JSONObject=synchronized(lock) {
+        require(validDays in 1..90 && now>0)
+        val current=read(id) ?: error("PROFILE_MISSING")
+        check(current.getInt("revision")==expectedRevision && expectedRevision<Int.MAX_VALUE) { "PROFILE_CHANGED_RELOAD" }
+        val fields=JSONObject()
+        for(field in publicFactFields) {
+            val value=current.optString(field).trim()
+            if(value.isNotBlank()) {
+                require(!co.sanaa.agent.core.Redactor.containsSecretShape(value)) { "PRIVATE_DATA_NOT_PUBLIC_FACT" }
+                fields.put(field,value)
+            }
+        }
+        check(fields.optString("public_name").isNotBlank() && fields.optString("category").isNotBlank() &&
+            fields.optString("timezone").isNotBlank() && fields.optString("currency").isNotBlank()) { "PROFILE_INCOMPLETE" }
+        ZoneId.of(fields.getString("timezone"))
+        Currency.getInstance(fields.getString("currency"))
+        val revision=expectedRevision+1
+        val until=Math.addExact(now,validDays*86_400_000L)
+        val snapshot=JSONObject().put("schema_version",1).put("business_id",id).put("profile_revision",revision)
+            .put("approved_at",now).put("valid_until",until).put("method","ANDROID_DEVICE_CREDENTIAL").put("fields",fields)
+        val parent=current.optJSONObject("fact_review")?.optLong("artifact_revision")?.takeIf { it>0 }
+        val reference=BusinessFactArchive(context,codec).append(id,snapshot,parent,now)
+        // Archive candidates are inert until this exact profile reference commits.
+        val approved=JSONObject(current.toString()).put("revision",revision).put("updated_at",now)
+            .put("fact_review",JSONObject().put("artifact_revision",reference.id).put("hash",reference.hash)
+                .put("profile_revision",revision).put("approved_at",now).put("valid_until",until))
+        persist(approved,id,ids())
+    }
+
+    internal fun draftKnowledge(id:String,expectedRevision:Int,now:Long=System.currentTimeMillis()):JSONObject=synchronized(lock) {
+        val current=read(id) ?: return JSONObject().put("status","UNKNOWN").put("reason","PROFILE_MISSING")
+        if(current.getInt("revision")!=expectedRevision)return JSONObject().put("status","UNKNOWN").put("reason","PROFILE_CHANGED_RELOAD")
+        val review=current.optJSONObject("fact_review")
+            ?: return JSONObject().put("status","UNKNOWN").put("reason","OWNER_REVIEW_REQUIRED")
+        if(review.optInt("profile_revision")!=expectedRevision || review.optLong("approved_at")>now || review.optLong("valid_until")<=now)
+            return JSONObject().put("status","UNKNOWN").put("reason","FACT_REVIEW_EXPIRED_OR_STALE")
+        val snapshot=BusinessFactArchive(context,codec).read(id,BusinessFactArchive.Reference(review.getLong("artifact_revision"),review.getString("hash")))
+        check(snapshot.getInt("profile_revision")==expectedRevision && snapshot.getLong("approved_at")==review.getLong("approved_at") &&
+            snapshot.getLong("valid_until")==review.getLong("valid_until") && snapshot.getString("method")=="ANDROID_DEVICE_CREDENTIAL")
+        val fields=snapshot.getJSONObject("fields")
+        val source="business-fact-review:$id:${review.getLong("artifact_revision")}"
+        val facts=publicFactFields.filter { fields.optString(it).isNotBlank() }.map { field ->
+            check(current.optString(field)==fields.getString(field)) { "FACT_PROFILE_MISMATCH" }
+            BusinessFactResolver.Fact("$source:$field",id,expectedRevision,field,fields.getString(field),
+                BusinessFactResolver.Source.OWNER_PROFILE,source,expectedRevision,true,"authenticated-device-owner",
+                review.getLong("approved_at"),review.getLong("approved_at"),review.getLong("valid_until"),
+                BusinessFactResolver.Classification.PUBLIC,BusinessFactResolver.Use.values().toSet())
+        }
+        val policy=BusinessFactResolver.Policy(id,expectedRevision,publicFactFields.associateWith { setOf(BusinessFactResolver.Source.OWNER_PROFILE) })
+        val result=JSONObject()
+        for(field in publicFactFields) {
+            val resolution=BusinessFactResolver.resolve(field,BusinessFactResolver.Use.GENERAL_DRAFT,facts,policy,now)
+            if(resolution is BusinessFactResolver.Resolution.Known)result.put(field,JSONObject().put("value",resolution.value)
+                .put("source_ref",source).put("profile_revision",expectedRevision).put("valid_until",review.getLong("valid_until")))
+        }
+        JSONObject().put("status","REVIEWED_FOR_DRAFTS_ONLY").put("business_id",id).put("profile_revision",expectedRevision)
+            .put("facts",result).put("external_actions_authorized",false)
+    }
+
     /** Only the native authenticated owner callback calls this for a bound revision. */
     internal fun delete(id:String,expectedRevision:Int):Boolean=synchronized(lock) {
         val existing=read(id) ?: error("PROFILE_MISSING")
@@ -107,6 +168,9 @@ class BusinessProfileStore(context: Context, private val codec: SecretCodec = An
 
     private fun ids(): Set<String> = prefs.getStringSet("ids", emptySet()).orEmpty().toSet()
     private fun requireId(id: String) { require(runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) { "PROFILE_ID_INVALID" } }
-    private fun alias(id: String) = "amara_business_draft_$id"
-    companion object { private val lock = Any() }
+    private fun alias(id: String) = BusinessFactArchive.profileKeyAlias(id)
+    companion object {
+        private val lock = Any()
+        private val publicFactFields=listOf("public_name","category","description","timezone","currency","offerings","faq")
+    }
 }

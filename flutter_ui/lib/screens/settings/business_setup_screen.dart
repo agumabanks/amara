@@ -15,15 +15,28 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
   bool _importing = false;
   String? _importError;
   Future<void> _importTerminal() async {
-    if(_importing) return;
-    setState(() { _importing=true;_importError=null; });
+    if (_importing) return;
+    setState(() {
+      _importing = true;
+      _importError = null;
+    });
     try {
-      final profile=await AgentChannel.importTerminalBusinessProfile();
-      if(mounted) await _edit(profile);
+      final profile = await AgentChannel.importTerminalBusinessProfile();
+      if (mounted) await _edit(profile);
     } catch (_) {
-      if(mounted) setState(() { _importError='Could not verify the signed-in Soko business. Open Soko Terminal, check its business, then try again. Existing drafts are kept.'; });
-    } finally { if(mounted) setState(() { _importing=false; }); }
+      if (mounted)
+        setState(() {
+          _importError =
+              'Could not verify the signed-in Soko business. Open Soko Terminal, check its business, then try again. Existing drafts are kept.';
+        });
+    } finally {
+      if (mounted)
+        setState(() {
+          _importing = false;
+        });
+    }
   }
+
   @override
   void initState() {
     super.initState();
@@ -34,7 +47,8 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
     _apps = AgentChannel.businessChannelInventory().timeout(
       const Duration(seconds: 10),
     );
-    _apps.ignore(); // The app inventory may finish before the profile list builds.
+    _apps
+        .ignore(); // The app inventory may finish before the profile list builds.
     _profiles = AgentChannel.businessProfiles().timeout(
       const Duration(seconds: 10),
     );
@@ -92,9 +106,19 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
               'Drafts only. Saving does not connect accounts or turn on posting or customer replies.',
             ),
             const SizedBox(height: 12),
-            OutlinedButton(onPressed: _importing ? null : _importTerminal,
-              child: Text(_importing ? 'Checking Soko business…' : 'Use business signed into Soko Terminal')),
-            if(_importError!=null) Text(_importError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+            OutlinedButton(
+              onPressed: _importing ? null : _importTerminal,
+              child: Text(
+                _importing
+                    ? 'Checking Soko business…'
+                    : 'Use business signed into Soko Terminal',
+              ),
+            ),
+            if (_importError != null)
+              Text(
+                _importError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             const SizedBox(height: 20),
             if (profiles.isEmpty)
               const Text('No business saved yet. Tap Add business to begin.'),
@@ -115,12 +139,21 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
                 return ExpansionTile(
                   title: const Text('Channel apps on this phone'),
                   subtitle: Text(
-                    apps.data!.isEmpty ? 'No inventory returned. Account readiness is unknown.' : 'An installed app still needs account verification. Paid ads are unavailable.',
+                    apps.data!.isEmpty
+                        ? 'No inventory returned. Account readiness is unknown.'
+                        : 'An installed app still needs account verification. Paid ads are unavailable.',
                   ),
                   children: [
-                    if (apps.data!.isNotEmpty && apps.data!.first['observedAt'] is num)
-                      ListTile(title: const Text('Last checked on this phone'), subtitle: Text(
-                        DateTime.fromMillisecondsSinceEpoch((apps.data!.first['observedAt'] as num).toInt()).toLocal().toString())),
+                    if (apps.data!.isNotEmpty &&
+                        apps.data!.first['observedAt'] is num)
+                      ListTile(
+                        title: const Text('Last checked on this phone'),
+                        subtitle: Text(
+                          DateTime.fromMillisecondsSinceEpoch(
+                            (apps.data!.first['observedAt'] as num).toInt(),
+                          ).toLocal().toString(),
+                        ),
+                      ),
                     for (final app in apps.data!)
                       ListTile(
                         title: Text(app['channel'].toString()),
@@ -172,6 +205,9 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
 
   final _fields = <String, TextEditingController>{};
   bool _saving = false;
+  late int _revision;
+  int _validDays = 30;
+  bool _publicFactsConfirmed = false;
   String? _error;
   static const _labels = {
     'public_name': 'Business name',
@@ -187,6 +223,7 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
   void initState() {
     super.initState();
     _businessId = widget.profile['business_id']?.toString() ?? _newBusinessId();
+    _revision = (widget.profile['revision'] as num? ?? 0).toInt();
     for (final key in _labels.keys) {
       _fields[key] = TextEditingController(
         text:
@@ -209,52 +246,120 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
   }
 
   Future<void> _delete() async {
-    if(_saving)return;
-    final confirm=await showDialog<bool>(context:context,builder:(dialogContext)=>AlertDialog(
-      title:const Text('Delete saved business draft?'),
-      content:const Text('Remove this draft from this phone? Other business records and activity receipts are kept. Android will ask you to confirm with your screen lock.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('Cancel')),
-        TextButton(onPressed:()=>Navigator.pop(dialogContext,true),child:const Text('Delete draft'))],
-    ));
-    if(confirm!=true || !mounted)return;
-    setState(() { _saving=true;_error=null; });
-    try {
-      final response=await AgentChannel.deleteBusinessProfile(_businessId,(widget.profile['revision'] as num).toInt());
-      if(response['deleted']!=true)throw StateError('Deletion was not confirmed');
-      if(mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(response['keyCleanupConfirmed']==true
-          ? 'Saved business draft deleted' : 'Draft removed. Encryption key cleanup could not be confirmed.')));
-        Navigator.of(context).pop();
-      }
-    } catch(error) {
-      if(mounted)setState(() { _error=error is PlatformException ? error.message ?? 'Deletion was not confirmed. Reopen the business list before trying again.'
-        : 'Deletion was not confirmed. Reopen the business list before trying again.'; });
-    } finally { if(mounted)setState(() { _saving=false; }); }
-  }
-
-  Future<void> _save() async {
-    if (_saving || !_form.currentState!.validate()) return;
+    if (_saving) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete saved business draft?'),
+        content: const Text(
+          'Remove this draft from this phone? Other business records and activity receipts are kept. Android will ask you to confirm with your screen lock.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete draft'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      await AgentChannel.saveBusinessProfile({
+      final response = await AgentChannel.deleteBusinessProfile(
+        _businessId,
+        _revision,
+      );
+      if (response['deleted'] != true)
+        throw StateError('Deletion was not confirmed');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              response['keyCleanupConfirmed'] == true
+                  ? 'Saved business draft deleted'
+                  : 'Draft removed. Encryption key cleanup could not be confirmed.',
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+      }
+    } catch (error) {
+      if (mounted)
+        setState(() {
+          _error = error is PlatformException
+              ? error.message ??
+                    'Deletion was not confirmed. Reopen the business list before trying again.'
+              : 'Deletion was not confirmed. Reopen the business list before trying again.';
+        });
+    } finally {
+      if (mounted)
+        setState(() {
+          _saving = false;
+        });
+    }
+  }
+
+  Future<void> _save({bool review = false}) async {
+    if (_saving ||
+        (review && !_publicFactsConfirmed) ||
+        !_form.currentState!.validate())
+      return;
+    var draftSaved = false;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final saved = await AgentChannel.saveBusinessProfile({
         ...widget.profile,
         'business_id': _businessId,
+        'revision': _revision,
         for (final field in _fields.entries) field.key: field.value.text.trim(),
       });
+      if (saved['business_id'] != _businessId ||
+          saved['revision'] != _revision + 1) {
+        throw StateError('Save acknowledgement did not match');
+      }
+      _revision = (saved['revision'] as num).toInt();
+      draftSaved = true;
+      if (review) {
+        final reviewed = await AgentChannel.reviewBusinessFacts(
+          _businessId,
+          _revision,
+          _validDays,
+        );
+        if (reviewed['business_id'] != _businessId ||
+            reviewed['revision'] != _revision + 1 ||
+            reviewed['fact_review'] is! Map) {
+          throw StateError('Review acknowledgement did not match');
+        }
+        _revision = (reviewed['revision'] as num).toInt();
+      }
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Business draft saved')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              review
+                  ? 'Public facts approved for drafting only'
+                  : 'Business draft saved',
+            ),
+          ),
+        );
         Navigator.of(context).pop();
       }
     } catch (_) {
       if (mounted)
         setState(() {
-          _error =
-              'Could not save. Your entries are still here. Check the time zone and currency. If another edit was saved, reopen the business before trying again.';
+          _error = draftSaved
+              ? 'Draft saved. Fact review was not confirmed. Your entries are kept. You can try again; Android will ask for your screen lock.'
+              : 'Could not save. Your entries are still here. Check the time zone and currency. If another edit was saved, reopen the business before trying again.';
         });
     } finally {
       if (mounted)
@@ -324,12 +429,58 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
             ),
           const SizedBox(height: 20),
           FilledButton(
-            onPressed: _saving ? null : _save,
+            onPressed: _saving ? null : () => _save(),
             child: Text(_saving ? 'Saving…' : 'Save business draft'),
           ),
-          if(widget.profile['business_id'] != null && (widget.profile['revision'] as num? ?? 0)>0)
-            TextButton(onPressed:_saving ? null : _delete,child:const Text('Delete saved draft')),
-
+          const SizedBox(height: 20),
+          const Text(
+            'Approve public facts for drafting',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const Text(
+            'Amara may use approved facts in drafts. This does not connect accounts, send data to a model, or allow posting or customer messages. Editing the saved information cancels the previous review.',
+          ),
+          DropdownButtonFormField<int>(
+            initialValue: _validDays,
+            decoration: const InputDecoration(
+              labelText: 'Review expires after',
+            ),
+            items: [
+              for (final days in [7, 30, 90])
+                DropdownMenuItem(value: days, child: Text('$days days')),
+            ],
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                    _validDays = value!;
+                  }),
+          ),
+          CheckboxListTile(
+            value: _publicFactsConfirmed,
+            onChanged: _saving
+                ? null
+                : (value) => setState(() {
+                    _publicFactsConfirmed = value == true;
+                  }),
+            title: const Text(
+              'I checked these public business details and they are correct.',
+            ),
+            contentPadding: EdgeInsets.zero,
+          ),
+          OutlinedButton(
+            onPressed: _saving || !_publicFactsConfirmed
+                ? null
+                : () => _save(review: true),
+            child: const Text('Save and approve for drafting'),
+          ),
+          const Text(
+            'Android will ask you to confirm with your screen lock. Private customer information and human-only topics are not public marketing facts.',
+          ),
+          if (_revision > 0)
+            TextButton(
+              onPressed: _saving ? null : _delete,
+              child: const Text('Delete saved draft'),
+            ),
         ],
       ),
     ),

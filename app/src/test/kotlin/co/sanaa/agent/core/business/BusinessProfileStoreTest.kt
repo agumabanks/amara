@@ -23,6 +23,7 @@ class BusinessProfileStoreTest {
     @Before fun setup() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("business_profile_drafts", Context.MODE_PRIVATE).edit().clear().commit()
+        context.deleteDatabase(co.sanaa.agent.core.AmaraMemory.DATABASE_NAME)
     }
     private fun store() = BusinessProfileStore(context, codec)
     private fun profile(name: String = "Village Repairs") = JSONObject().put("public_name", name)
@@ -155,6 +156,81 @@ class BusinessProfileStoreTest {
         store().save(profile(), 0)
         assertNull(store().read("00000000-0000-0000-0000-000000000000"))
         assertThrows(IllegalArgumentException::class.java) { store().read("wrong-business") }
+    }
+    @Test fun unreviewedAndForgedFactsRemainUnknown() {
+        val draft=store().save(profile().put("fact_review",JSONObject().put("valid_until",Long.MAX_VALUE)),0)
+        assertFalse(draft.has("fact_review"))
+        assertEquals("OWNER_REVIEW_REQUIRED",store().draftKnowledge(draft.getString("business_id"),1).getString("reason"))
+    }
+    @Test fun reviewIsRevisionBoundEncryptedAndOnlyAuthorizesDraftFacts() {
+        val draft=store().save(profile().put("human_only_topics","Private wealth"),0)
+        val id=draft.getString("business_id");val now=1_800_000_000_000L
+        assertThrows(IllegalStateException::class.java) { store().reviewFacts(id,9,30,now) }
+        val reviewed=store().reviewFacts(id,1,30,now)
+        assertEquals(2,reviewed.getInt("revision"))
+        val knowledge=store().draftKnowledge(id,2,now+1)
+        assertEquals("REVIEWED_FOR_DRAFTS_ONLY",knowledge.getString("status"))
+        assertFalse(knowledge.getBoolean("external_actions_authorized"))
+        val facts=knowledge.getJSONObject("facts")
+        assertEquals("Village Repairs",facts.getJSONObject("public_name").getString("value"))
+        assertTrue(facts.getJSONObject("public_name").getString("source_ref").contains(id))
+        assertFalse(facts.has("human_only_topics"))
+        co.sanaa.agent.core.AmaraMemory(context).use { memory ->
+            memory.readableDatabase.rawQuery("SELECT spec_json FROM artifact_revisions",null).use {
+                assertTrue(it.moveToFirst());val disk=it.getString(0)
+                assertFalse(disk.contains("Village Repairs"));assertFalse(disk.contains("Bicycle repair"))
+                assertTrue(JSONObject(disk).has("cipher"))
+            }
+        }
+    }
+    @Test fun expiryClockRollbackAndEditsInvalidateReviewWithoutFallback() {
+        val now=1_800_000_000_000L
+        val draft=store().save(profile(),0);val id=draft.getString("business_id")
+        val reviewed=store().reviewFacts(id,1,1,now)
+        assertEquals("UNKNOWN",store().draftKnowledge(id,2,now-1).getString("status"))
+        assertEquals("UNKNOWN",store().draftKnowledge(id,2,now+86_400_000L).getString("status"))
+        assertEquals("UNKNOWN",store().draftKnowledge(id,1,now+1).getString("status"))
+        val edited=store().save(reviewed.put("public_name","Corrected name"),2)
+        assertFalse(edited.has("fact_review"))
+        assertEquals("OWNER_REVIEW_REQUIRED",store().draftKnowledge(id,3,now+2).getString("reason"))
+    }
+    @Test fun corruptArchiveCannotReturnUnreviewedProfileAsKnowledge() {
+        val draft=store().save(profile(),0);val id=draft.getString("business_id")
+        store().reviewFacts(id,1,1)
+        co.sanaa.agent.core.AmaraMemory(context).use { memory ->
+            memory.writableDatabase.execSQL("UPDATE artifact_revisions SET spec_json='{}'")
+        }
+        assertThrows(Exception::class.java) { store().draftKnowledge(id,2) }
+    }
+    @Test fun businessIsolationAndDeletionAlsoApplyToApprovedFacts() {
+        val first=store().save(profile("Business A"),0);val second=store().save(profile("Business B"),0)
+        val a=first.getString("business_id");val b=second.getString("business_id")
+        store().reviewFacts(a,1,1)
+        assertEquals("UNKNOWN",store().draftKnowledge(b,1).getString("status"))
+        assertTrue(store().delete(a,2))
+        assertEquals("PROFILE_MISSING",store().draftKnowledge(a,2).getString("reason"))
+        assertEquals("Business B",store().read(b)!!.getString("public_name"))
+    }
+    @Test fun oversizedEncryptedReviewIsRejectedWithoutChangingDraft() {
+        val draft=store().save(profile().put("description","z".repeat(15000)),0)
+        val id=draft.getString("business_id")
+        assertThrows(IllegalArgumentException::class.java) { store().reviewFacts(id,1,1) }
+        assertEquals(1,store().read(id)!!.getInt("revision"))
+        assertEquals("UNKNOWN",store().draftKnowledge(id,1).getString("status"))
+    }
+    @Test fun reviewValidityIsBoundedAndIncompleteImportsCannotBeApproved() {
+        val identity=TerminalShopIdentity(22,7,"Signed Shop",System.currentTimeMillis()/1000+120,"synthetic-proof")
+        val importer=BusinessProfileStore(context,codec) { identity }
+        val draft=importer.importTerminalBusiness();val id=draft.getString("business_id")
+        assertThrows(IllegalStateException::class.java) { importer.reviewFacts(id,1,30) }
+        for(days in listOf(0,91))assertThrows(IllegalArgumentException::class.java) { importer.reviewFacts(id,1,days) }
+        assertEquals(1,importer.read(id)!!.getInt("revision"))
+    }
+    @Test fun secretShapesAndRevisionOverflowCannotBeApprovedOrSaved() {
+        val draft=store().save(profile().put("description","password: confidential"),0)
+        assertThrows(IllegalArgumentException::class.java) { store().reviewFacts(draft.getString("business_id"),1,1) }
+        assertThrows(IllegalArgumentException::class.java) { store().save(profile(),Int.MAX_VALUE) }
+        assertEquals(1,store().list().single().getInt("revision"))
     }
     private class TestCodec: SecretCodec {
         private val keys = mutableMapOf<String, javax.crypto.SecretKey>()
