@@ -14,8 +14,8 @@ class ShortsSettings(private val context: Context) {
     val audioCleared get() = prefs.getBoolean("audio_cleared", false)
     val visibility get() = prefs.getString("visibility", "Public").orEmpty()
     val madeForKids get() = prefs.getBoolean("made_for_kids", false)
-    fun all(): Map<String, Any> = mapOf("youtubeEnabled" to enabled, "youtubeChannel" to channel,
-        "youtubeIntervalMinutes" to intervalMinutes, "youtubeDailyCap" to dailyCap,
+    fun all(intervalOverride: Int? = null): Map<String, Any> = mapOf("youtubeEnabled" to enabled, "youtubeChannel" to channel,
+        "youtubeIntervalMinutes" to (intervalOverride ?: intervalMinutes), "youtubeDailyCap" to dailyCap,
         "youtubeTimezone" to zone.id,
         "youtubeAudioCleared" to audioCleared,
         "youtubeVisibility" to visibility, "youtubeMadeForKids" to madeForKids,

@@ -1,0 +1,154 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sanaa_agent_ui/screens/settings/settings_screen.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('com.sanaa.agent/core');
+  final messenger = TestDefaultBinaryMessengerBinding.instance;
+
+  setUp(() {
+    messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+  });
+  tearDown(() {
+    messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+  });
+
+  testWidgets(
+    'slow history does not block controls or overwrite owner changes',
+    (tester) async {
+      final history = Completer<Map<String, dynamic>>();
+      var ownerOn = true;
+      final reads = <Map>[];
+      messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'amaraSettings') {
+          final args = call.arguments as Map;
+          reads.add(args);
+          if (args['detailsOnly'] == true) return history.future;
+          return {'amaraOn': ownerOn};
+        }
+        if (call.method == 'setAmaraSetting') {
+          ownerOn = (call.arguments as Map)['value'] as bool;
+          return true;
+        }
+        return <String, dynamic>{};
+      });
+      await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('Posting plan'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Refreshing activity…'), findsOneWidget);
+      expect(reads.first['summaryOnly'], true);
+      expect(reads.last['detailsOnly'], true);
+
+      await tester.ensureVisible(find.text('Amara is on'));
+      final row = find.ancestor(
+        of: find.text('Amara is on'),
+        matching: find.byType(SwitchListTile),
+      );
+      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(ownerOn, false);
+      expect(find.text('Amara is off'), findsOneWidget);
+
+      // Even an old/incorrect bridge result must not reinstate an owner switch.
+      history.complete({'amaraOn': true, 'moduleStats': <String, dynamic>{}});
+      await tester.pumpAndSettle();
+      expect(find.text('Amara is off'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'failed history leaves controls available without invented counts',
+    (tester) async {
+      messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'amaraSettings') {
+          if ((call.arguments as Map)['detailsOnly'] == true) {
+            throw PlatformException(code: 'SETTINGS_READ');
+          }
+          return {'amaraOn': false};
+        }
+        return <String, dynamic>{};
+      });
+      await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('Activity details unavailable'), findsOneWidget);
+      expect(find.text('Posting plan'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Module activity and statistics'),
+        300,
+      );
+      await tester.tap(find.text('Module activity and statistics'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Activity unavailable. Refresh to try again.'),
+        findsWidgets,
+      );
+      expect(find.textContaining('0 tasks completed'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'failed preferences require retry rather than showing false switches',
+    (tester) async {
+      var attempts = 0;
+      messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'amaraSettings') {
+          if ((call.arguments as Map)['detailsOnly'] == true)
+            return <String, dynamic>{};
+          attempts++;
+          if (attempts == 1) throw PlatformException(code: 'SETTINGS_READ');
+          return {'amaraOn': true};
+        }
+        return <String, dynamic>{};
+      });
+      await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load settings.'), findsOneWidget);
+      expect(find.byType(Switch), findsNothing);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Posting plan'), findsOneWidget);
+      expect(attempts, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('periodic preference refresh does not repeatedly scan history', (
+    tester,
+  ) async {
+    var summaries = 0;
+    var details = 0;
+    messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'amaraSettings') {
+        if ((call.arguments as Map)['detailsOnly'] == true) {
+          details++;
+          return <String, dynamic>{};
+        }
+        summaries++;
+        return {'amaraOn': false};
+      }
+      return <String, dynamic>{};
+    });
+    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(summaries, 2);
+    expect(details, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}

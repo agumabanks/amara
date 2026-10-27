@@ -9,9 +9,8 @@ import android.content.Context
  * The Flutter UI reads/writes these via MethodChannel.
  * Settings are persisted in SecureConfig.
  */
-class AmaraSettings(private val context: Context, useEncryptedPrefs: Boolean = true) {
-
-    private val config = SecureConfig(context, useEncryptedPrefs)
+class AmaraSettings(private val context: Context, useEncryptedPrefs: Boolean = true,
+    private val config: SecureConfig = SecureConfig(context, useEncryptedPrefs)) {
     private val power = OwnerPower(context)
     private val creativeQuality=CreativeQualityHold(context)
     private val cyclePrefs=context.getSharedPreferences("business_activity_cycle",Context.MODE_PRIVATE)
@@ -160,7 +159,17 @@ class AmaraSettings(private val context: Context, useEncryptedPrefs: Boolean = t
     /**
      * Get all settings as a map for the Flutter UI.
      */
-    fun getAll(): Map<String, Any> = shorts.all() + instagram.all() + mapOf(
+    fun managerPendingUpdates(): List<String> =
+        (ManagerConsultations(context).pending(TerminalShopIdentity.observedScopeHint(context).orEmpty()) +
+            ManagerDigest(context).preview(TerminalShopIdentity.observedScopeHint(context).orEmpty(),config.managerWhatsApp)).distinct()
+
+    fun getAll(includeManagerUpdates: Boolean = true): Map<String, Any> = shorts.all(
+        // Read the same cadence without constructing the complete automation runtime.
+        intervalOverride = if (cyclePrefs.getBoolean("enabled", false))
+            co.sanaa.agent.core.work.TikTokCadence(context).effectiveIntervalMinutes(config.tikTokPostIntervalMinutes).toInt()
+            else null,
+    ) + instagram.all() +
+        (if (includeManagerUpdates) mapOf("managerPendingUpdates" to managerPendingUpdates()) else emptyMap()) + mapOf(
         "amaraOn" to power.isOn(),
         "businessActivityCycleEnabled" to cyclePrefs.getBoolean("enabled",false),
         "publicAdWhatsApp" to config.publicAdWhatsApp,
@@ -177,8 +186,6 @@ class AmaraSettings(private val context: Context, useEncryptedPrefs: Boolean = t
         "managerReportCadence" to config.managerReportCadence,
         "managerReportHour" to config.managerReportHour,
         "managerReportDay" to config.managerReportDay,
-        "managerPendingUpdates" to (ManagerConsultations(context).pending(TerminalShopIdentity.observedScopeHint(context).orEmpty()) +
-            ManagerDigest(context).preview(TerminalShopIdentity.observedScopeHint(context).orEmpty(),config.managerWhatsApp)).distinct(),
         "whatsAppEnabled" to whatsAppEnabled,
         "whatsAppInboundEnabled" to whatsAppInboundEnabled,
         "whatsAppFollowUpsEnabled" to whatsAppFollowUpsEnabled,

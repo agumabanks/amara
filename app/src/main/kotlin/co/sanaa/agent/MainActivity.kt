@@ -831,22 +831,29 @@ class MainActivity : FlutterActivity() {
                 }
                 "amaraSettings" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
-                    val settings = co.sanaa.agent.core.AmaraSettings(this@MainActivity)
-                    val payload = settings.getAll() + mapOf(
+                    val settings = co.sanaa.agent.core.AmaraSettings(applicationContext, config = config)
+                    // Preferences must not wait for ledger scans or Terminal provider IPC.
+                    // Defaults preserve the full snapshot for existing bridge callers.
+                    val summaryOnly = call.argument<Boolean>("summaryOnly") == true
+                    val detailsOnly = call.argument<Boolean>("detailsOnly") == true
+                    val basic = if (detailsOnly) emptyMap() else settings.getAll(includeManagerUpdates = false) + mapOf(
                         "appVersion" to BuildConfig.VERSION_NAME,
                         "appBuild" to BuildConfig.VERSION_CODE,
                         "deviceModel" to listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
                             .filter(String::isNotBlank).joinToString(" "),
-                        "publicationEvidence" to co.sanaa.agent.core.PublicationReportRead.read(applicationContext,countsOnly=false),
                         "publicationReportingEnabled" to co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled(),
                         "youtubeFailureCaptureEnabled" to (co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled() && applicationContext.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).getBoolean("youtube_failure_capture",false)),
+                    )
+                    val details = if (summaryOnly) emptyMap() else mapOf(
+                        "managerPendingUpdates" to settings.managerPendingUpdates(),
+                        "publicationEvidence" to co.sanaa.agent.core.PublicationReportRead.read(applicationContext,countsOnly=false),
                         "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },
                         "moduleStats" to co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { it.dashboard(runtime.memory.allSideEffectTransactions()) },
                         "tiktokCommentInbox" to co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() },
                         "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },
                         "terminalShop" to co.sanaa.agent.core.SokoTerminalBridge(applicationContext).shopStatus(),
                     )
-                    withContext(Dispatchers.Main) { result.success(payload) }
+                    withContext(Dispatchers.Main) { result.success(basic + details) }
                     } catch(e: Exception) { withContext(Dispatchers.Main) { result.error("SETTINGS_READ",e.message,null) } }
                 }
                 "checkAppUpdate" -> CoroutineScope(Dispatchers.IO).launch {

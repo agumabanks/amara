@@ -22,6 +22,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   Map<String, dynamic> _settings = const {};
   bool _loading = true;
   bool _refreshing = false;
+  bool _loadFailed = false;
+  bool _detailsRefreshing = false;
+  bool _detailsFailed = false;
+  DateTime? _lastDetailsAt;
   bool _checkingUpdate = false;
   Map<String, dynamic> _update = const {};
   Timer? _refreshTimer;
@@ -34,20 +38,22 @@ class _SettingsScreenState extends State<SettingsScreen>
     _checkAppUpdate();
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 15),
-      (_) => _loadSettings(),
+      (_) => _loadSettings(refreshDetails: false),
     );
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadSettings();
+    if (state == AppLifecycleState.resumed) {
+      _loadSettings(refreshDetails: false);
+    }
   }
 
   @override
   void didUpdateWidget(covariant SettingsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active) {
-      _loadSettings();
+      _loadSettings(refreshDetails: false);
       _checkAppUpdate();
     }
   }
@@ -59,7 +65,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.dispose();
   }
 
-  Future<void> _loadSettings() async {
+  Future<void> _loadSettings({bool refreshDetails = true}) async {
     if (!widget.active ||
         !mounted ||
         _refreshing ||
@@ -70,17 +76,67 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
     _refreshing = true;
     try {
-      final settings = await AgentChannel.amaraSettings();
+      final settings = await AgentChannel.amaraSettings(
+        summaryOnly: true,
+      ).timeout(const Duration(seconds: 10));
       if (mounted) {
         setState(() {
-          _settings = settings;
+          _settings = {..._settings, ...settings};
           _loading = false;
+          _loadFailed = false;
         });
+        unawaited(_loadDetails(force: refreshDetails));
       }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadFailed = true;
+        });
+      }
     } finally {
       _refreshing = false;
+    }
+  }
+
+  Future<void> _loadDetails({required bool force}) async {
+    if (!mounted || !widget.active || _detailsRefreshing) return;
+    if (!force &&
+        _lastDetailsAt != null &&
+        DateTime.now().difference(_lastDetailsAt!) <
+            const Duration(minutes: 1)) {
+      return;
+    }
+    _lastDetailsAt = DateTime.now();
+    setState(() {
+      _detailsRefreshing = true;
+      _detailsFailed = false;
+    });
+    try {
+      final details = await AgentChannel.amaraSettings(detailsOnly: true);
+      if (!mounted) return;
+      // A delayed read must never overwrite newer owner switches or controls.
+      const detailKeys = {
+        'managerPendingUpdates',
+        'publicationEvidence',
+        'youtubeQueue',
+        'moduleStats',
+        'tiktokCommentInbox',
+        'sokoPinStored',
+        'terminalShop',
+      };
+      setState(() {
+        _settings = {
+          ..._settings,
+          ...Map.fromEntries(
+            details.entries.where((entry) => detailKeys.contains(entry.key)),
+          ),
+        };
+      });
+    } catch (_) {
+      if (mounted) setState(() => _detailsFailed = true);
+    } finally {
+      if (mounted) setState(() => _detailsRefreshing = false);
     }
   }
 
@@ -170,6 +226,16 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Widget _moduleStats(String module) {
     final all = _settings['moduleStats'] as Map? ?? {};
+    if (all[module] is! Map) {
+      return ListTile(
+        title: Text('$module activity'),
+        subtitle: Text(
+          _detailsRefreshing
+              ? 'Loading recent activity…'
+              : 'Activity unavailable. Refresh to try again.',
+        ),
+      );
+    }
     final stats = all[module] as Map? ?? {};
     final recent = (stats['recent'] as List? ?? []).whereType<Map>();
     return ExpansionTile(
@@ -487,9 +553,31 @@ class _SettingsScreenState extends State<SettingsScreen>
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : _loadFailed && _settings.isEmpty
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Could not load settings.'),
+                  TextButton(
+                    onPressed: _loadSettings,
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            )
           : ListView(
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
               children: [
+                if (_detailsRefreshing)
+                  const ListTile(title: Text('Refreshing activity…')),
+                if (_detailsFailed)
+                  const ListTile(
+                    title: Text('Activity details unavailable'),
+                    subtitle: Text(
+                      'Settings remain available. Tap refresh to try again.',
+                    ),
+                  ),
                 _buildSectionHeader('Posting plan'),
                 Card(
                   child: Column(
@@ -587,7 +675,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Verify logged-in shop'),
                       subtitle: Text(
-                        (_settings['terminalShop'] as Map?)?['verified'] == true
+                        !_settings.containsKey('terminalShop')
+                            ? (_detailsRefreshing
+                                  ? 'Checking shop identity…'
+                                  : 'Shop identity unavailable. Tap to inspect.')
+                            : (_settings['terminalShop']
+                                      as Map?)?['verified'] ==
+                                  true
                             ? 'Verified: ${(_settings['terminalShop'] as Map)['shopName']}. Tap to inspect its catalogue.'
                             : 'Open Terminal to refresh its shop identity. Automation stays held without verification.',
                       ),
@@ -693,7 +787,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Soko Terminal PIN'),
                       subtitle: Text(
-                        _settings['sokoPinStored'] == true
+                        !_settings.containsKey('sokoPinStored')
+                            ? (_detailsRefreshing
+                                  ? 'Checking secure PIN status…'
+                                  : 'PIN status unavailable. Tap to manage.')
+                            : _settings['sokoPinStored'] == true
                             ? 'Stored securely on this phone'
                             : 'Not configured or locked — enter a working PIN',
                       ),
