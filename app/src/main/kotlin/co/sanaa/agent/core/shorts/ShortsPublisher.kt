@@ -78,8 +78,11 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
                 prepared.listing.raw.optString("shop_name"),prepared.headline,creativeVariant=item.dedupeKey.hashCode())
                 ?: return held("Catalogue creative is incomplete; no upload dispatched")
         } else null
-        val caption=originalContent?.caption ?: item.payload.optString("caption")
-        val title=(originalContent?.ad?.headline ?: item.payload.optJSONObject("ad")?.optString("headline").orEmpty()).take(100)
+        val sourceCaption=originalContent?.caption ?: item.payload.optString("caption")
+        val caption=YouTubeLinkPolicy.clean(sourceCaption,
+            YouTubeLinkPolicy.Surface.DESCRIPTION, settings.linksEnabled)
+        val title=YouTubeLinkPolicy.clean(originalContent?.ad?.headline ?: item.payload.optJSONObject("ad")?.optString("headline").orEmpty(),
+            YouTubeLinkPolicy.Surface.TITLE).take(100)
         if(title.isBlank()) return held("Source ad title is missing")
         if(originalContent!=null) {
             val payload=org.json.JSONObject(item.payload.toString()).put("caption",caption).put("ad",originalContent.ad.toJson())
@@ -91,7 +94,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         IncomingReplyCheckpoint.yield(item, runtime.workQueue,
             { runtime.memory.findSideEffectTransaction(it) != null })?.let { yieldedPreparation=true;return it }
         val file=try { if(originalContent!=null) actions.prepareBoundTikTokAd(originalContent.imageUrl,item.dedupeKey,originalContent.ad,mediaStore="youtube-bound-video")
-            else TikTokFinishedExport(context,actions).capture(caption,source) }
+            else TikTokFinishedExport(context,actions).capture(sourceCaption,source) }
             catch(e: Exception) { if(e is kotlinx.coroutines.CancellationException) throw e;return held(e.message ?: "TikTok export failed") }
         if(original) originalMedia=file
         val normalizationSource=if(original) java.io.File(java.io.File(context.cacheDir,"agent-creatives").apply { mkdirs() },"youtube-${BoundTikTokMedia.sha256(item.dedupeKey.toByteArray())}.mp4").also { file.copyTo(it,overwrite=true);temporaryMedia.add(it) } else file

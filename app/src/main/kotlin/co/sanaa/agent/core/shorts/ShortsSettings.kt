@@ -4,6 +4,7 @@ import android.content.Context
 
 class ShortsSettings(private val context: Context) {
     private val prefs = context.getSharedPreferences("youtube_shorts", Context.MODE_PRIVATE)
+    val linksEnabled get() = prefs.getBoolean("links_enabled", false)
     val enabled get() = prefs.getBoolean("enabled", false)
     val channel get() = prefs.getString("channel", "").orEmpty()
     val intervalMinutes get() = if(context.getSharedPreferences("business_activity_cycle",Context.MODE_PRIVATE).getBoolean("enabled",false))
@@ -14,7 +15,7 @@ class ShortsSettings(private val context: Context) {
     val audioCleared get() = prefs.getBoolean("audio_cleared", false)
     val visibility get() = prefs.getString("visibility", "Public").orEmpty()
     val madeForKids get() = prefs.getBoolean("made_for_kids", false)
-    fun all(intervalOverride: Int? = null): Map<String, Any> = mapOf("youtubeEnabled" to enabled, "youtubeChannel" to channel,
+    fun all(intervalOverride: Int? = null): Map<String, Any> = mapOf("youtubeEnabled" to enabled, "youtubeChannel" to channel, "youtubeLinksEnabled" to linksEnabled,
         "youtubeIntervalMinutes" to (intervalOverride ?: intervalMinutes), "youtubeDailyCap" to dailyCap,
         "youtubeTimezone" to zone.id,
         "youtubeAudioCleared" to audioCleared,
@@ -24,6 +25,7 @@ class ShortsSettings(private val context: Context) {
     fun set(key: String, value: Any): Boolean {
         val edit = prefs.edit()
         when (key) {
+            "youtubeLinksEnabled" -> edit.putBoolean("links_enabled", value as Boolean)
             "youtubeEnabled" -> edit.putBoolean("enabled", value as Boolean)
             "youtubeChannel" -> {
                 val channel = (value as String).trim()

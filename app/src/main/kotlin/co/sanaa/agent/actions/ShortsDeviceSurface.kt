@@ -58,6 +58,11 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
     suspend fun prepare(file: File, title: String, description: String, channel: String,
                         visibility: String = "Public", madeForKids: Boolean = false, allowSilentOriginal: Boolean = false): Boolean {
         ownsPreparation=false
+        if (!co.sanaa.agent.core.shorts.YouTubeLinkPolicy.allowed(title, description,
+                co.sanaa.agent.core.shorts.ShortsSettings(context).linksEnabled)) {
+            stage("LINK_BLOCKED")
+            return false
+        }
         stage("import")
         val tracks = ShortsMediaInspector.inspect(file)
         check(tracks.readyForImport(allowSilentOriginal)) { "Export needs audio duration normalization before YouTube import" }
@@ -207,6 +212,8 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
     suspend fun dispatch(channel: String, title: String, description: String, canDispatch: () -> Boolean = { true }): Boolean {
         val settings=co.sanaa.agent.core.shorts.ShortsSettings(context)
         stage("dispatch")
+        if (!co.sanaa.agent.core.shorts.YouTubeLinkPolicy.allowed(title, description, settings.linksEnabled))
+            return reject("LINK_BLOCKED")
         if(actions.snapshot().packageName!=PACKAGE) return reject(ShortsDispatchGuards.WINDOW_NOT_READY)
         var text=labels()
         if(!ShortsDispatchGuards.onDetailsScreen(text)) return reject(ShortsDispatchGuards.DETAILS_NOT_VISIBLE)

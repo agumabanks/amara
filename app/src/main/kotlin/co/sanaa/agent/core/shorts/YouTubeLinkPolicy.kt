@@ -1,0 +1,26 @@
+package co.sanaa.agent.core.shorts
+
+/** YouTube-only policy: source text/media for other platforms is never mutated. */
+internal object YouTubeLinkPolicy {
+    private const val ROOT = "https://soko24.co"
+    private val url = Regex(
+        """(?i)(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>]+|(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?::[0-9]+)?(?:[/?#][^\s<>]*)?|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:[\p{L}]{2,63}|xn--[\p{L}\p{N}-]+)(?::[0-9]+)?(?:[/?#][^\s<>]*)?""")
+    enum class Surface { TITLE, DESCRIPTION, SHORTS_CAPTION, PINNED_COMMENT, COMMENT }
+
+    fun clean(text: String, surface: Surface, linksEnabled: Boolean = false): String {
+        val hadLink = url.containsMatchIn(text)
+        val stripped = text.replace(url, "").lines()
+            .filterNot { it.trim().matches(Regex("(?i)(?:book|product details|shop|link)\\s*:\\s*")) }
+            .joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
+        val description = surface == Surface.DESCRIPTION || surface == Surface.SHORTS_CAPTION
+        val cta = if (description && !stripped.contains("search Soko 24", true)) "Search Soko 24 for details." else ""
+        return listOf(stripped, cta, if (description && linksEnabled && hadLink) ROOT else "")
+            .filter { it.isNotBlank() }.joinToString("\n")
+    }
+
+    fun allowed(title: String, description: String, linksEnabled: Boolean, comment: String = ""): Boolean {
+        if (url.containsMatchIn(title) || url.containsMatchIn(comment)) return false
+        val links = url.findAll(description).map { it.value }.toList()
+        return if (!linksEnabled) links.isEmpty() else links.size <= 1 && links.all { it == ROOT }
+    }
+}

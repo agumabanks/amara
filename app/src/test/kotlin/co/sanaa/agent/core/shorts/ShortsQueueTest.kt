@@ -163,7 +163,11 @@ class ShortsQueueTest {
     @Test fun defaultsAreOffAndControlsPersistWithBounds() {
         val context=ApplicationProvider.getApplicationContext<android.content.Context>()
         val s=ShortsSettings(context)
-        assertFalse(s.enabled);assertFalse(s.audioCleared)
+        assertFalse(s.enabled);assertFalse(s.audioCleared);assertFalse(s.linksEnabled)
+        assertTrue(s.set("youtubeLinksEnabled", true))
+        assertTrue(ShortsSettings(context).linksEnabled)
+        assertTrue(s.set("youtubeLinksEnabled", false))
+        assertFalse(ShortsSettings(context).linksEnabled)
         assertEquals("Public",s.visibility);assertFalse(s.madeForKids)
         assertFalse(s.set("youtubeVisibility","Everyone"))
         assertTrue(s.set("youtubeVisibility","Private"))
