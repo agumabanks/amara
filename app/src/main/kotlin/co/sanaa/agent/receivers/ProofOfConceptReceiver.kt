@@ -129,6 +129,7 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                 try {
                     val runtime = AgentRuntime.get(context).awaitReady()
                     runtime.evaluation.record("queue_inspection", fields = org.json.JSONObject()
+                        .put("reply_wait_evidence", co.sanaa.agent.core.WhatsAppIntakeStore(context).use { it.waitEvidence() })
                         .put("queue", runtime.workQueue.evaluationSnapshot())
                         .put("ad_publishing_hold", co.sanaa.agent.core.CreativeQualityHold(context).active)
                         .put("ad_publishing_hold_reason", if(co.sanaa.agent.core.CreativeQualityHold(context).active) co.sanaa.agent.core.CreativeQualityHold.REASON else "")

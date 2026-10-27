@@ -53,6 +53,20 @@ class WhatsAppIntakeStore(context: Context) :
     fun state(id: String): String? = readableDatabase.rawQuery("SELECT state FROM intake WHERE id=?", arrayOf(id))
         .use { if (it.moveToFirst()) it.getString(0) else null }
 
+    /** Hashed identities and timing only; no conversation bodies or names. */
+    fun waitEvidence(): org.json.JSONArray {
+        val result = org.json.JSONArray()
+        val exists = readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reply_wait_evidence'", null).use { it.moveToFirst() }
+        if (!exists) return result
+        readableDatabase.rawQuery("SELECT id,first_seen,message_at,state,state_at,last_observed,durations FROM reply_wait_evidence ORDER BY first_seen DESC LIMIT 1000", null).use { c ->
+            while (c.moveToNext()) result.put(JSONObject().put("key", ContentHashing.hash(c.getString(0)))
+                .put("observed_at", c.getLong(1)).put("message_at", c.getLong(2)).put("state", c.getString(3))
+                .put("state_observed_at", c.getLong(4)).put("last_sample_at", c.getLong(5))
+                .put("sampled_durations_ms", JSONObject(c.getString(6))))
+        }
+        return result
+    }
+
     /** A disappeared notification cannot be reopened from an invented route.
      * Keep interrupted admission visible; never send from this journal. */
     fun reviewInterrupted(now: Long): Int {

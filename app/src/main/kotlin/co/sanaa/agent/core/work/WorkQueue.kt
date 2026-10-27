@@ -426,6 +426,12 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         return rows
     }
 
+    /** Read-only checkpoint; never claims work or bypasses its eligibility time. */
+    fun hasReadyIncomingReply(now: Long = System.currentTimeMillis(),
+        excludeKinds: Set<WorkKind> = emptySet(), excludeKeys: Set<String> = emptySet()): Boolean =
+        peekBest(now, excludeKinds = excludeKinds, excludeKeys = excludeKeys)?.let { it.kind == WorkKind.WA_REPLY_INBOUND &&
+            it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report") } == true
+
     fun nextWakeDelayMillis(now: Long): Long = readableDatabase.rawQuery(
         "SELECT MIN(not_before) FROM work_items WHERE status = 'PENDING' AND not_before > ?",
         arrayOf(now.toString()),

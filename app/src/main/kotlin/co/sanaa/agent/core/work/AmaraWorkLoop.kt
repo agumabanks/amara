@@ -102,6 +102,29 @@ class AmaraWorkLoop(
      */
     suspend fun run(scope: CoroutineScope) {
         startedAt.compareAndSet(0L, System.currentTimeMillis())
+        val waitObserver = scope.launch {
+            val monitor = ReplyWaitMonitor(executor.context, queue)
+            while (isActive) {
+                try {
+                    val config = co.sanaa.agent.core.SecureConfig(executor.context)
+                    val reason = when {
+                        !co.sanaa.agent.core.OwnerPower(executor.context).isOn() || config.remoteWorkPaused || config.systemLockout -> "OWNER_PAUSED"
+                        ownerMonitor.isOwnerActive() -> "OWNER_ACTIVE"
+                        inspectionPaused() -> "INSPECTION_HOLD"
+                        !executor.networkAvailable() -> "NETWORK_UNAVAILABLE"
+                        currentState == LoopState.EXECUTING -> "DEVICE_BUSY"
+                        else -> "ADMISSION_CHECK"
+                    }
+                    monitor.observe(reason)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) {
+                    co.sanaa.agent.core.EvaluationJournal(executor.context).record("reply_wait_monitor_failed",
+                        fields = org.json.JSONObject().put("error_class", error.javaClass.simpleName))
+                }
+                delay(5_000)
+            }
+        }
+        try {
         while (scope.isActive && currentState != LoopState.HALTED) {
             try {
                 // SLEEPING: wait for a wake event
@@ -280,6 +303,7 @@ class AmaraWorkLoop(
                 delay(30_000) // Wait 30s before retrying
             }
         }
+        } finally { waitObserver.cancel() }
     }
 
     /**
@@ -377,6 +401,9 @@ class AmaraWorkLoop(
     private suspend fun discoverAndEnqueue(snapshot: WorldSnapshot) {
         refreshInboundAdmission()
         for (source in sources) {
+            // Sources may claim scheduled opportunities while proposing. Finish
+            // the current proposal, but do not start another ahead of a person.
+            if (queue.hasReadyIncomingReply()) return
             val sourceName="${source.domain}:${source.javaClass.simpleName}"
             try {
                 val items = boundedProposal { source.propose(snapshot) }
@@ -414,7 +441,8 @@ class AmaraWorkLoop(
             // A session can span several minutes, while saved slots have a 60s
             // claim window. Discover their existing due work between atomic tasks.
             refreshInboundAdmission()
-            DeadlineWorkDiscovery.refresh(queue, sources, liveSnapshot)
+            DeadlineWorkDiscovery.refresh(queue, sources, liveSnapshot,
+                replyReady = { queue.hasReadyIncomingReply(excludeKinds = excludedKinds, excludeKeys = excludedKeys) })
 
             // One bounded turn per enabled promotional lane in this interval.
             // Customer replies and maintenance remain independent of this rotation.
@@ -606,7 +634,8 @@ class AmaraWorkLoop(
             }
 
             lastSummary.set("${item.kind.name}: ${result.status.name}" + (result.failure?.let { " — ${it.summary}" } ?: ""))
-            if (Capability.SCREEN in item.requires && !ownerMonitor.isOwnerActive()) {
+            if (Capability.SCREEN in item.requires && !ownerMonitor.isOwnerActive() &&
+                !queue.hasReadyIncomingReply(excludeKinds = excludedKinds, excludeKeys = excludedKeys)) {
                 safelyReport { withTimeoutOrNull(8_000L) { executionBoundary {
                     val actions=co.sanaa.agent.actions.AccessibilityActions(executor.context)
                     val returned=ReturnToAmara.recover(ownerActive={ownerMonitor.isOwnerActive()},
