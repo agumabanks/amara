@@ -18,6 +18,14 @@ object InboundWorkProposer {
         fun retained(state: String, reason: String) {
             co.sanaa.agent.core.WhatsAppIntakeStore(runtime.applicationContext).use { it.disposition(intakeId, state, reason) }
         }
+        // Pure identity read, moved before the policy returns so measurement can
+        // distinguish a customer inquiry from an owner command. It grants nothing.
+        val managerCommand = !inbound.isGroup && !inbound.isMissedCall &&
+            runtime.actions.isManagerCandidate(runtime.config.managerWhatsApp,inbound.sender,inbound.senderPhone)
+        // Open the opportunity before any policy return or queue decision. Later
+        // ClientInquiryCoverage events join it by the same work identity and scope.
+        val inquiry = InboundInquiryMeasurement.open(runtime.applicationContext, inbound, observedAt,
+            customerInquiry = !managerCommand)
         runtime.evaluation.record("inbound_observed", "wa-inbound:${ContentHashing.hash(inbound.signature)}",
             JSONObject().put("observed_at", observedAt).put("is_group", inbound.isGroup)
                 .put("automation_enabled", runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppInboundEnabled))
@@ -54,6 +62,8 @@ object InboundWorkProposer {
             }
         }
         if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled) {
+            InboundInquiryMeasurement.disposition(runtime.applicationContext, inquiry,
+                "BLOCKED", "AUTOMATION_PAUSED", "AUTOMATION_PAUSED", observedAt)
             retained("HELD_POLICY", "whatsapp_replies_paused"); return
         }
         if (inbound.isGroup && !runtime.config.whatsAppGroupsEnabled) {
@@ -64,6 +74,8 @@ object InboundWorkProposer {
         if (inbound.target.isBlank() || inbound.target.equals("WhatsApp", true) ||
             inbound.target.equals("Unknown", true) || inbound.message.startsWith("Sending ", true) ||
             (!inbound.isMissedCall && WhatsAppNotificationParser.isNonConversationalEvent(inbound.message))) {
+            InboundInquiryMeasurement.disposition(runtime.applicationContext, inquiry,
+                "BLOCKED", "UNRESOLVED_TARGET", "UNRESOLVED_TARGET", observedAt)
             retained("NEEDS_REVIEW", "unresolved_target_or_non_conversation"); return
         }
         // An observed scheduling phrase is a candidate only. Neither a proposed
@@ -90,8 +102,6 @@ object InboundWorkProposer {
                 }
             }
         }
-        val managerCommand = !inbound.isGroup && !inbound.isMissedCall &&
-            runtime.actions.isManagerCandidate(runtime.config.managerWhatsApp,inbound.sender,inbound.senderPhone)
         val ownerTakeoverAt = WhatsAppReplyTiming.eligibleAt(observedAt,
             runtime.config.whatsAppReplyDelaySeconds, managerCommand || inbound.isMissedCall)
         val offered=runtime.workQueue.offer(
@@ -129,6 +139,11 @@ object InboundWorkProposer {
             WorkQueue.OfferResult.DEFERRED_CAP -> "DEFERRED"
             WorkQueue.OfferResult.REJECTED_CAP -> "NEEDS_REVIEW"
         }, "queue_${offered.name.lowercase()}")
+        // Admission outcomes stay in the denominator. Deferred work is not success;
+        // rejected work is blocked; accepted work still needs a later verified reply.
+        val admission = InboundInquiryMeasurement.admission(offered)
+        InboundInquiryMeasurement.disposition(runtime.applicationContext, inquiry,
+            admission.kind, admission.outcome, admission.reason, observedAt)
         runCatching { co.sanaa.agent.core.SalesPilotLedger(runtime.applicationContext).use { ledger ->
             ledger.record("wa-inbound:${ContentHashing.hash(inbound.signature)}",
                 co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(runtime.applicationContext).orEmpty(),
