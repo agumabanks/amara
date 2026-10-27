@@ -65,6 +65,8 @@ data class WorkResult(
     val outcomeFacts: List<String> = emptyList(),
     val screenSecondsUsed: Int = 0,
     val failure: FailureInfo? = null,
+    /** Cooperative preparation handoff only; not a failed attempt or publication. */
+    val yieldedBeforeDispatch: Boolean = false,
 )
 
 /**

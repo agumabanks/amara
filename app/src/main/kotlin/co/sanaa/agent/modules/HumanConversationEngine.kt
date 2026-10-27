@@ -557,7 +557,7 @@ class HumanConversationEngine(
                 ?.let { "\nNext step: $it" }.orEmpty()).takeLast(8_000), newStage.name)
             if(!isGroup && response.optString("conversation_intent") in setOf("NEW_INQUIRY","EXISTING_ORDER","CORRECTION","SUPPORT"))
                 co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {it.answered(scopedKey,completeReply,source=inboundWorkKey)}
-            if(!isGroup && ownerHandoff)
+            if(!isGroup && (ownerHandoff || shouldEscalate || managerHandoffMissing))
                 co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {
                     it.awaitOwner(scopedKey,completeReply,inboundWorkKey)
                 }
@@ -567,12 +567,15 @@ class HumanConversationEngine(
                 val reference = if (shouldEscalate) openConsultation(source, shop.scope, contact.id, chatKey, message) else ""
                 val reportSaved = managerReport(source, shop.scope,
                     "${if(shouldEscalate) "Customer inquiry $reference" else "Customer ready to order — not yet confirmed in Soko"}\n${if(reference.isNotBlank()) "Reply with $reference followed by the customer-facing answer.\n" else ""}Chat: $customerName\nCustomer: ${message.take(500)}\nContext: ${newSummary.take(600)}\nNext step: ${if(shouldEscalate) escalationReason else "Review item, quantity, delivery and payment in Terminal"}")
-                if (shouldEscalate && !reportSaved)
-                    return ReplyResult.Escalate("Customer reply verified, but manager handoff could not be saved")
+                if (shouldEscalate && !reportSaved) {
+                    return ReplyResult.verifiedOwnerHandoff(outcome, completeReply,
+                        "Customer reply verified, but manager handoff could not be saved", false)
+                }
             }
-            if (managerHandoffMissing) return ReplyResult.Escalate("Customer acknowledgement verified, but manager handoff is unavailable; owner action required")
+            if (managerHandoffMissing) return ReplyResult.verifiedOwnerHandoff(outcome, completeReply,
+                "Customer acknowledgement verified, but manager handoff is unavailable; owner action required", false)
             if (shouldEscalate) {
-                return ReplyResult.HandedOff(listOf(completeReply), escalationReason, ownerResponsePending=ownerHandoff)
+                return ReplyResult.verifiedOwnerHandoff(outcome, completeReply, escalationReason, true)
             }
             return ReplyResult.SendBurst(listOf(completeReply))
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -617,6 +620,30 @@ class HumanConversationEngine(
             .put("send_attempted",false).put("delivery_verified",false)
     }
 
+    /** Fixed asset fixture only. Same production prompt/model/schema path, with
+     * synthetic history and catalogue; no UI, store update or send capability. */
+    internal suspend fun evaluateReplyQuality(fixture: JSONObject): JSONObject {
+        require(fixture.optBoolean("synthetic") && fixture.getString("id").matches(Regex("R8-[A-Z]+-[0-9]{2}")))
+        val history = fixture.getJSONArray("history")
+        val turns = (0 until history.length()).map { index ->
+            val turn = history.getJSONObject(index)
+            require(turn.getString("direction") in setOf("sent", "received"))
+            ChatMessage("Synthetic participant", turn.getString("direction"), turn.getString("text"), (index + 1) * 1000L)
+        }
+        val catalogue = fixture.getJSONArray("catalogue")
+        val prompt = buildPrompt("Synthetic participant", fixture.getString("incoming"), ConversationStage.DISCOVERY,
+            null, turns, (0 until catalogue.length()).map(catalogue::getString), emptyList(),
+            fixture.optBoolean("is_group"), turns.joinToString("\n") { "${it.direction}: ${it.text}" },
+            shopName = "Synthetic reference shop", contactRelationship = fixture.optString("relationship", "UNKNOWN"),
+            evaluationOwnerContext = "Synthetic evaluation: only the supplied catalogue and conversation are business evidence. No payment, dispatch, booking or completed edit is verified.")
+        val response = completeReplyModel(prompt, "quality-${fixture.getString("id")}-${java.util.UUID.randomUUID()}")
+        return JSONObject().put("case_id", fixture.getString("id")).put("category", fixture.getString("category"))
+            .put("synthetic", true).put("schema_valid", SalesReplyUnderstanding.schema.validate(response).isEmpty())
+            .put("context_review_required", SalesReplyUnderstanding.blocker(response) != null)
+            .put("response", response).put("human_grade", JSONObject.NULL)
+            .put("send_attempted", false).put("delivery_verified", false)
+    }
+
     /**
      * Build the prompt for the LLM.
      * Includes persona, current stage, summary, recent messages, products/services,
@@ -638,6 +665,7 @@ class HumanConversationEngine(
         groupGuidance: String = "",
         originalMessageAt: Long = 0L,
         contactRelationship: String = "UNKNOWN",
+        evaluationOwnerContext: String? = null,
     ): String {
         return buildString {
             appendLine(getPersona(shopName))
@@ -649,7 +677,7 @@ class HumanConversationEngine(
             appendLine()
             appendLine("OWNER BUSINESS AND WHATSAPP CONTEXT:")
             appendLine(co.sanaa.agent.core.BusinessOperatingBrief.TEXT)
-            appendLine(ConversationOwnerContext.render(ownerContext()))
+            appendLine(ConversationOwnerContext.render(evaluationOwnerContext ?: ownerContext()))
             appendLine("Use only the current verified catalogue for business facts.")
             appendLine("Use owner context for tone and confirmed business facts. Never disclose owner-private material, secrets, or another customer’s information.")
             appendLine("You are Amara, the business assistant. Sound natural without inventing a human age, personal life, experiences, or physical presence. If asked whether automated, answer honestly. Never claim a booking, stock check, payment or delivery is confirmed without evidence.")
@@ -848,10 +876,18 @@ class HumanConversationEngine(
 }
 
 sealed class ReplyResult {
-    data class HandedOff(val messages: List<String>, val reason: String, val ownerResponsePending:Boolean = false) : ReplyResult()
+    data class HandedOff(val messages: List<String>, val reason: String, val ownerResponsePending:Boolean = false,
+        val managerHandoffSaved:Boolean = true) : ReplyResult()
     data class NoReplyNeeded(val reason: String) : ReplyResult()
     data class SendBurst(val messages: List<String>) : ReplyResult()
     data class AlreadyAnswered(val reason: String) : ReplyResult()
     data class Escalate(val reason: String) : ReplyResult()
     data class Failed(val error: String, val recoverable: Boolean = true, val modelFailure: Boolean = false, val retryAfterMs: Long? = null) : ReplyResult()
+    companion object {
+        internal fun verifiedOwnerHandoff(outcome: SideEffectOutcome.Verified, message: String,
+            reason: String, saved: Boolean): HandedOff {
+            require(outcome.evidence.verified && message.isNotBlank())
+            return HandedOff(listOf(message), reason, ownerResponsePending = true, managerHandoffSaved = saved)
+        }
+    }
 }

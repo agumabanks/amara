@@ -54,6 +54,9 @@ class WorkExecutor(
         }
         val result = try {
             co.sanaa.agent.core.AgentRuntime.get(context).modeManager.forWork(item.kind.name)
+            val checkpointRuntime = co.sanaa.agent.core.AgentRuntime.get(context)
+            IncomingReplyCheckpoint.yield(item, checkpointRuntime.workQueue,
+                { checkpointRuntime.memory.findSideEffectTransaction(it) != null })?.let { return it }
             if(Capability.SCREEN in item.requires &&
                 !item.payload.optBoolean("manager_report") && !item.payload.optBoolean("manager_command_candidate") &&
                 needsSharedShopRecovery(item) &&
@@ -856,7 +859,9 @@ class WorkExecutor(
                 is co.sanaa.agent.modules.ReplyResult.SendBurst -> "Sent ${result.messages.size} verified WhatsApp reply message(s)"
                 is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered -> "Skipped duplicate WhatsApp reply: ${result.reason}"
                 is co.sanaa.agent.modules.ReplyResult.NoReplyNeeded -> "No reply needed: ${result.reason}"
-                is co.sanaa.agent.modules.ReplyResult.HandedOff -> "Reply delivered; manager notification queued: ${result.reason}"
+                is co.sanaa.agent.modules.ReplyResult.HandedOff -> if (result.managerHandoffSaved)
+                    "Reply verified; owner response pending: ${result.reason}"
+                    else "Reply verified; manager handoff needs owner action: ${result.reason}"
                 is co.sanaa.agent.modules.ReplyResult.Escalate -> "Escalated WhatsApp conversation: ${result.reason}"
                 is co.sanaa.agent.modules.ReplyResult.Failed -> result.error
             }
@@ -865,7 +870,7 @@ class WorkExecutor(
             // reporting never treats a completed task as a delivered reply.
             val resultType = when (result) {
                 is co.sanaa.agent.modules.ReplyResult.SendBurst -> "reply_sent"
-                is co.sanaa.agent.modules.ReplyResult.HandedOff -> "manager_handoff"
+                is co.sanaa.agent.modules.ReplyResult.HandedOff -> if (result.managerHandoffSaved) "manager_handoff" else "reply_verified_owner_action_required"
                 is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered -> "already_answered"
                 is co.sanaa.agent.modules.ReplyResult.NoReplyNeeded -> "no_reply_needed"
                 is co.sanaa.agent.modules.ReplyResult.Escalate -> "escalated"
@@ -893,13 +898,19 @@ class WorkExecutor(
                         is co.sanaa.agent.modules.ReplyResult.Failed -> if (result.recoverable) "RETRYABLE_REPLY_FAILURE" else "REPLY_REQUIRES_REVIEW"
                     })
             } }
-            if(!success) {
+            val ownerResponsePending = result is co.sanaa.agent.modules.ReplyResult.HandedOff && result.ownerResponsePending
+            if (ownerResponsePending) runtime.workBlockers.flag("reply-owner-response:"+co.sanaa.agent.core.ContentHashing.hash(item.dedupeKey),
+                "WhatsApp owner response", "An outgoing acknowledgement was verified; the customer's request still needs the owner's answer.",
+                ownerAction=true,action="Review the original inquiry in Work and WhatsApp. Do not resend the verified acknowledgement.")
+            if(!success || ownerResponsePending) {
                 co.sanaa.agent.core.ManagerDigest(context).retain("inbound-review:${item.dedupeKey}",replyScope,
                     runtime.config.managerWhatsApp,
                     "Customer inquiry needs review: ${inbound.sender.take(80)}. ${summary.take(500)}. Open the original WhatsApp chat to resolve it.")
             }
             runtime.evaluation.record("inbound_reply_result", item.dedupeKey,
                 org.json.JSONObject().put("result_type", resultType)
+                    .put("owner_response_pending", ownerResponsePending)
+                    .put("manager_handoff_saved", (result as? co.sanaa.agent.modules.ReplyResult.HandedOff)?.managerHandoffSaved ?: org.json.JSONObject.NULL)
                     .put("observed_to_result_ms", item.payload.optLong("inbound_observed_at")
                         .takeIf { it > 0 }?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) } ?: -1L)
                     .put("dispatch_verified", (result is co.sanaa.agent.modules.ReplyResult.SendBurst && result.messages.isNotEmpty()) ||
@@ -984,6 +995,14 @@ class WorkExecutor(
         if (item.payload.optBoolean("status_media", false)) return executeWhatsAppMediaStatus(item)
         if (item.payload.optBoolean("run_module", false)) {
             val result = co.sanaa.agent.core.AgentRuntime.get(context).morning.run()
+            val legs = result.metadata["legs"] as? List<*>
+            val tiktok = legs?.filterIsInstance<Map<*, *>>()?.firstOrNull {
+                it["leg"].toString().startsWith("tiktok", ignoreCase=true)
+            }?.get("state")?.toString()?.takeIf { it in setOf("VERIFIED","DUPLICATE_SUPPRESSED","FAILED","UNCERTAIN","SKIPPED") } ?: "UNOBSERVED"
+            co.sanaa.agent.core.EvaluationJournal(context).record("morning_broadcast_scope", item.dedupeKey,
+                org.json.JSONObject().put("whatsapp_groups", "SEPARATE_SCHEDULER")
+                    .put("whatsapp_status", "SEPARATE_SCHEDULER").put("tiktok_state", tiktok)
+                    .put("module_success", result.success))
             return WorkResult(
                 item,
                 if (result.success) WorkStatus.DONE else WorkStatus.FAILED,
@@ -1685,12 +1704,16 @@ class WorkExecutor(
         // Rendering is reversible preparation, before reserving an external publication.
         stage("render_started")
         val preparationContext = kotlin.coroutines.coroutineContext
+        IncomingReplyCheckpoint.yield(item, runtime.workQueue,
+            { runtime.memory.findSideEffectTransaction(it) != null })?.let { return it }
         val adFile = actions.prepareBoundTikTokAd(productContent.imageUrl, item.dedupeKey, productContent.ad) {
             preparationContext[kotlinx.coroutines.Job]?.let { job ->
                 if (!job.isActive) throw kotlinx.coroutines.CancellationException("Ad preparation cancelled")
             }
         }
         stage("render_ready")
+        IncomingReplyCheckpoint.yield(item, runtime.workQueue,
+            { runtime.memory.findSideEffectTransaction(it) != null })?.let { return it }
         val mediaDigest = co.sanaa.agent.actions.BoundTikTokMedia.sha256(adFile.readBytes())
         if(item.payload.optString("daily_plan").isNotBlank() || item.payload.optString("posting_account").isNotBlank()) {
             // A user can switch accounts in TikTok while Amara is preparing.

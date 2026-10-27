@@ -580,6 +580,21 @@ class AmaraWorkLoop(
                 screenSecondsUsed = if (Capability.SCREEN in item.requires) (itemTimeoutMs(item.kind) / 1000).toInt() else 0,
                 failure = FailureInfo(FailureClass.UNKNOWN,
                     "Task exceeded its time budget; saved for review. Any external effect is unproven and must not be blindly retried.", false))
+            if (result.yieldedBeforeDispatch) {
+                val memory = co.sanaa.agent.core.AgentRuntime.get(executor.context).memory
+                val released = queue.releaseForIncomingReply(result, { memory.findSideEffectTransaction(it) != null })
+                if (!released) {
+                    queue.requireReview(item, "Priority handoff lacked proven pre-dispatch ownership; inspect the existing effect before retry")
+                    blockers.flag("priority-handoff:" + co.sanaa.agent.core.ContentHashing.hash(item.dedupeKey),
+                        "Preparation handoff", "Work could not safely yield to an incoming inquiry; original occurrence retained for review", true)
+                }
+                excludedKeys.add(item.dedupeKey)
+                co.sanaa.agent.core.EvaluationJournal(executor.context).record("reply_priority_handoff", item.dedupeKey,
+                    org.json.JSONObject().put("kind", item.kind.name).put("attempt", item.attempt)
+                        .put("release_proven", released).put("this_attempt_dispatch_attempted", false))
+                wake(WakeReason.ExternalEvent("reply_priority_handoff", ""))
+                continue
+            }
             results.add(result)
             co.sanaa.agent.core.EvaluationJournal(executor.context).record("outcome", item.dedupeKey,
                 org.json.JSONObject().put("kind", item.kind.name).put("status", result.status.name)

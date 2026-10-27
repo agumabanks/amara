@@ -35,6 +35,27 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
      * the UI, logs, telemetry, or a model prompt.
      */
     var groqApiKeys: String by stringPreference("groq_api_keys")
+
+    internal fun groqCooldowns(): Map<String, Long> = runCatching {
+        val value = org.json.JSONObject(prefs.getString("groq_cooldowns", "{}")!!)
+        value.keys().asSequence().filter { it.matches(Regex("[a-f0-9]{64}")) }
+            .associateWith { value.getLong(it) }
+    }.getOrDefault(emptyMap())
+
+    internal fun retainGroqCooldowns(value: Map<String, Long>) {
+        require(value.keys.all { it.matches(Regex("[a-f0-9]{64}")) })
+        check(prefs.edit().putString("groq_cooldowns", org.json.JSONObject(value).toString()).commit())
+    }
+
+    internal fun retainGroqCapacity(observation: org.json.JSONObject) {
+        // Fields originate from the bounded structural allowlist in GroqClient.
+        require(observation.keys().asSequence().all { it in setOf("observed_at", "http_status",
+            "limit_requests_rpd", "remaining_requests_rpd", "limit_tokens_tpm", "remaining_tokens_tpm", "model", "stage", "request_bytes") })
+        check(prefs.edit().putString("groq_capacity", observation.toString()).commit())
+    }
+    fun groqCapacityObservation(): org.json.JSONObject = runCatching {
+        org.json.JSONObject(prefs.getString("groq_capacity", "{}")!!)
+    }.getOrDefault(org.json.JSONObject())
     var groqEndpoint: String by stringPreference("groq_endpoint", DEFAULT_ENDPOINT)
     var groqModel: String by stringPreference("groq_model", DEFAULT_MODEL)
     var groqVisionModel: String by stringPreference("groq_vision_model")

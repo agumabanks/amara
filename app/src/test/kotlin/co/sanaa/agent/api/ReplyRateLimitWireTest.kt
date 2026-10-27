@@ -22,12 +22,14 @@ class ReplyRateLimitWireTest {
         val server=MockWebServer()
         server.start()
         try {
-            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","600").setBody("{}"))
+            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","600")
+                .setHeader("x-ratelimit-limit-requests", "14400").setHeader("x-ratelimit-remaining-requests", "0")
+                .setHeader("x-ratelimit-limit-tokens", "invalid-synthetic-header").setBody("{}"))
             val config=SecureConfig(context,useEncryptedPrefs=false)
             config.groqApiKey="synthetic-test-key"
             config.groqEndpoint=server.url("/v1/chat/completions").toString()
             val sleeps=mutableListOf<Long>()
-            val client=GroqClient(config,memory,allowInsecureTestEndpoint=true,sleeper={sleeps.add(it)})
+            val client=GroqClient(config,memory,allowInsecureTestEndpoint=true,sleeper={sleeps.add(it)},clock={1000L})
             try {
                 client.completeJson("Synthetic buyer asks a price",null,"synthetic-rate-test",
                     includePrivateDeviceContext=false,deferRateLimited=true)
@@ -39,6 +41,14 @@ class ReplyRateLimitWireTest {
             }
             assertEquals(1,server.requestCount)
             assertTrue(sleeps.isEmpty())
+            val capacity = config.groqCapacityObservation()
+            assertEquals(14400L, capacity.getLong("limit_requests_rpd"))
+            assertEquals(0L, capacity.getLong("remaining_requests_rpd"))
+            assertFalse(capacity.has("limit_tokens_tpm"))
+            assertFalse(capacity.toString().contains("synthetic-test-key"))
+            val recreated = GroqClient(config, memory, allowInsecureTestEndpoint = true, sleeper = {}, clock={1000L})
+            assertTrue((recreated.replyCredentialWaitMs() ?: 0) > 590_000L)
+            assertEquals(1, server.requestCount)
             val failures=memory.readableDatabase.rawQuery(
                 "SELECT corrective_action FROM brain_failures WHERE correlation_id=?",arrayOf("synthetic-rate-test"))
             failures.use {

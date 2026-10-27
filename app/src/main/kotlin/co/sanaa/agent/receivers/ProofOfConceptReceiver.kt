@@ -55,6 +55,24 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                 androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.ReplyPreparationProbeWorker>().build())
             return
         }
+        if (intent.action == "co.sanaa.agent.action.TEST_WHATSAPP_QUALITY_CASE") {
+            val id = intent.getStringExtra("case_id").orEmpty()
+            if (!id.matches(Regex("R8-(FOLLOWUP|CORRECTION|PRODUCT|SERVICE|PERSONAL|TOPIC)-(0[1-9]|10)"))) return
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("reply-quality-$id",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.WhatsAppQualityWorker>()
+                    .setInputData(androidx.work.workDataOf("case_id" to id)).build())
+            return
+        }
+        if (intent.action == "co.sanaa.agent.action.INSPECT_WHATSAPP_GROUP") {
+            val hash = intent.getStringExtra("group_hash").orEmpty()
+            if (!hash.matches(Regex("[a-f0-9]{64}"))) return
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("group-read-$hash",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.WhatsAppGroupReadWorker>()
+                    .setInputData(androidx.work.workDataOf("group_hash" to hash)).build())
+            return
+        }
         if (intent.action == "co.sanaa.agent.action.TEST_TERMINAL_SESSION_READ") {
             androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("terminal-session-read",
                 androidx.work.ExistingWorkPolicy.KEEP,
@@ -130,6 +148,7 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                     val runtime = AgentRuntime.get(context).awaitReady()
                     runtime.evaluation.record("queue_inspection", fields = org.json.JSONObject()
                         .put("reply_wait_evidence", co.sanaa.agent.core.WhatsAppIntakeStore(context).use { it.waitEvidence() })
+                        .put("reply_effect_audit", runtime.workQueue.replyEffectAudit { runtime.memory.findSideEffectTransaction(it) })
                         .put("queue", runtime.workQueue.evaluationSnapshot())
                         .put("ad_publishing_hold", co.sanaa.agent.core.CreativeQualityHold(context).active)
                         .put("ad_publishing_hold_reason", if(co.sanaa.agent.core.CreativeQualityHold(context).active) co.sanaa.agent.core.CreativeQualityHold.REASON else "")
@@ -177,7 +196,8 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                         .put("model_credentials", org.json.JSONObject()
                             .put("configured_count", runtime.groq.configuredKeyCount())
                             .put("all_rejected", runtime.groq.replyCredentialsRejected())
-                            .put("reply_wait_ms", runtime.groq.replyCredentialWaitMs() ?: 0L))
+                            .put("reply_wait_ms", runtime.groq.replyCredentialWaitMs() ?: 0L)
+                            .put("capacity_headers", runtime.config.groqCapacityObservation()))
                         .put("verified_by_capability", verifiedCounts).put("uncertain_by_capability", uncertainCounts)
                         .put("community", runtime.tikTokSocialStore.summary()))
                     co.sanaa.agent.core.shorts.ShortsQueue(context).use { queue ->

@@ -171,6 +171,10 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             .use { it.moveToFirst() }
         if (alreadyKnown) return OfferResult.DEDUPED
         if (InboundAdmissionBacklog.contains(db, item.dedupeKey)) return OfferResult.DEFERRED_CAP
+        if (item.kind == WorkKind.WA_REPLY_INBOUND && item.payload.optBoolean("inbound") &&
+            (item.payload.optBoolean("trusted_whatsapp_notification") || item.payload.optBoolean("verified_origin_screen"))) {
+            co.sanaa.agent.core.WhatsAppIntakeStore(context).use { it.retainWorkReference(item) }
+        }
         evaluation.record("offered", item.dedupeKey, org.json.JSONObject().put("kind", item.kind.name)
             .put("observed_at", item.payload.optLong("inbound_observed_at"))
             .put("eligible_at", item.payload.optLong("owner_takeover_at")))
@@ -407,6 +411,27 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         }
     }
 
+    /** Inspection only: a verified acknowledgement is not proof the underlying
+     * customer request or manager handoff was resolved. No queue rows change. */
+    fun replyEffectAudit(find: (String) -> co.sanaa.agent.core.SideEffectTransaction?): org.json.JSONArray {
+        val result = org.json.JSONArray()
+        readableDatabase.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE kind='WA_REPLY_INBOUND' AND status='NEEDS_REVIEW' ORDER BY created_at DESC LIMIT 1000", null).use { c ->
+            while (c.moveToNext()) {
+                val key = c.getString(0)
+                val payload = org.json.JSONObject(c.getString(1))
+                if (!payload.optBoolean("inbound") || payload.optBoolean("manager_report")) continue
+                val scope = payload.optString("shop_scope")
+                val effect = if (scope.isNotBlank()) find("$scope:$key") else null
+                val bound = effect?.takeIf { it.capability == co.sanaa.agent.core.CapabilityIds.REPLY_WHATSAPP }
+                result.put(org.json.JSONObject().put("key", co.sanaa.agent.core.ContentHashing.hash(key))
+                    .put("shop_bound", scope.isNotBlank()).put("effect_state", bound?.state?.name ?: "NO_BOUND_REPLY_EFFECT")
+                    .put("local_reply_verified", bound?.state == co.sanaa.agent.core.SideEffectState.VERIFIED)
+                    .put("owner_resolution_inferred", false).put("requires_thread_review", true))
+            }
+        }
+        return result
+    }
+
     fun evaluationSnapshot(): org.json.JSONArray {
         val rows = org.json.JSONArray()
         readableDatabase.rawQuery("SELECT dedupe_key,kind,status,payload,not_before,created_at,deadline,attempt FROM work_items WHERE status!='COMPLETED'", null).use { c ->
@@ -416,6 +441,10 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                     .put("kind",c.getString(1)).put("queue_status",c.getString(2))
                     .put("observed_at",payload.optLong("inbound_observed_at"))
                     .put("message_at",payload.optLong("inbound_message_at"))
+                    .put("group_id_hash", payload.optString("group_id").takeIf(String::isNotBlank)
+                        ?.let(co.sanaa.agent.core.ContentHashing::hash) ?: org.json.JSONObject.NULL)
+                    .put("read_only", payload.optBoolean("read_only") || payload.optBoolean("recovery_check"))
+                    .put("provider_retry_not_before", payload.optLong("provider_retry_not_before"))
                     .put("review_reason",co.sanaa.agent.core.Redactor.redact(payload.optString("review_reason")).take(600))
                     .put("owner_disposition",payload.optString("owner_disposition"))
                     .put("not_before",c.getLong(4)).put("created_at",c.getLong(5))
@@ -544,6 +573,15 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         val claimed = statement.use { it.executeUpdateDelete() == 1 }
         if (claimed) evaluation.record("started", dedupeKey)
         return claimed
+    }
+
+    /** Return the same proven pre-dispatch occurrence to pending; no attempt,
+     * payload, content identity or owner schedule is reset. */
+    @Synchronized fun releaseForIncomingReply(result: WorkResult, hasEffect: (String) -> Boolean): Boolean {
+        if (!IncomingReplyCheckpoint.valid(result) || hasEffect(result.item.dedupeKey)) return false
+        return writableDatabase.compileStatement("UPDATE work_items SET status='PENDING',in_flight_until=NULL WHERE dedupe_key=? AND status='IN_FLIGHT' AND in_flight_until>=?").use {
+            it.bindString(1, result.item.dedupeKey); it.bindLong(2, System.currentTimeMillis()); it.executeUpdateDelete() == 1
+        }
     }
 
     /** Expired leases are retained evidence, not currently executing work. */

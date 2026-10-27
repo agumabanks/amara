@@ -62,7 +62,7 @@ class GroqClient(
 
     internal val gateway = ModelGateway(memory = memory, sleeper = sleeper, clock = clock)
     private val replyGateway = ModelGateway(memory = memory, sleeper = sleeper, clock = clock)
-    private val credentials = GroqCredentialPool(clock)
+    private val credentials = GroqCredentialPool(config.groqCooldowns(), config::retainGroqCooldowns, clock)
 
     /** A local reply preflight; no app navigation or provider request. */
     fun replyCredentialWaitMs(): Long? = credentials.waitMillis(configuredKeys())
@@ -247,7 +247,8 @@ class GroqClient(
         val endpoint = trustedHttpsEndpoint(config.groqEndpoint)
         val request = Request.Builder().url(endpoint).header("Authorization", "Bearer $key")
             .post(body.toString().toRequestBody(JSON)).build()
-        Log.i(TAG, "Model call: stage=$stage model=${body.optString("model")} requestBytes=${body.length()}")
+        val requestBytes = body.toString().toByteArray(Charsets.UTF_8).size
+        Log.i(TAG, "Model call: stage=$stage model=${body.optString("model")} requestBytes=$requestBytes")
         val exchange = try {
             cancellableExchange((if (stage == "tiktok_contextual_interaction") client.newBuilder()
                 .callTimeout(6, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build() else client).newCall(request))
@@ -255,6 +256,18 @@ class GroqClient(
             return WireOutcome.Failed(classifiedTransportFailure(error, stage))
         }
         val outcome = exchange.first.use { resp ->
+            val capacity = JSONObject().put("observed_at", System.currentTimeMillis()).put("http_status", resp.code)
+                .put("request_bytes", requestBytes)
+            body.optString("model").takeIf { it.matches(Regex("[a-zA-Z0-9_./-]{1,120}")) }
+                ?.let { capacity.put("model", co.sanaa.agent.core.Redactor.redact(it)) }
+            stage.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,80}")) }?.let { capacity.put("stage", it) }
+            mapOf("x-ratelimit-limit-requests" to "limit_requests_rpd",
+                "x-ratelimit-remaining-requests" to "remaining_requests_rpd",
+                "x-ratelimit-limit-tokens" to "limit_tokens_tpm",
+                "x-ratelimit-remaining-tokens" to "remaining_tokens_tpm").forEach { (header, field) ->
+                resp.header(header)?.toLongOrNull()?.takeIf { it >= 0 }?.let { capacity.put(field, it) }
+            }
+            config.retainGroqCapacity(capacity)
             val rawBody = exchange.second
             val hash = ModelGateway.sha256Hex(rawBody)
             val requestId = resp.header(REQUEST_ID_HEADER).orEmpty()

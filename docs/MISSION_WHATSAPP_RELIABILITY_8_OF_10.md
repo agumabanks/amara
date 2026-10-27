@@ -177,6 +177,7 @@ Do not label the mission complete if acceptance depends on unprovisioned provide
 |---|---|---|
 | 2026-10-27 | Plan prepared | Clean canonical source verified at 94fc931; existing scheduler, credential pool, recovery, group source and test entry points inspected. Start R8-01 and the first implementation increment. No code, device data or runtime configuration changed by planning. |
 | 2026-10-27 | First increment implemented and Debug-verified | Ready incoming replies now stop the next ordinary/deadline discovery source and skip the optional return-to-Amara detour after the current job is durably settled. Existing proposals and possible external effects are not interrupted. Added sampled durable direct-notification wait evidence and a throttled local overdue-owner alert. Focused final-tree regression run: 111 passed; full Android Debug run: 2,427 tests across 430 suites passed, zero failures/errors/skips. No on-device release acceptance yet. |
+| 2026-10-27 | Second increment / candidate 311 | See `WHATSAPP_RELIABILITY_311.md`: pre-dispatch cooperative handoff, screen-recovery intake, durable credential cooldown, structural quota diagnostics, verified-acknowledgement handoff classification, read-only review/group audits and 60 synthetic quality cases. Focused development run passed 109 tests; final clean release gate and live acceptance remain pending. No historical case or group outcome was cleared. |
 
 ### First increment scope and operational behavior
 

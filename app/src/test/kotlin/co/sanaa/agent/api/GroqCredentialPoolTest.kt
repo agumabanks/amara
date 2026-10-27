@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GroqCredentialPoolTest {
+    @Test fun knownCooldownSurvivesRecreationWithoutPersistingCredentialMaterial() {
+        var now = 1000L
+        var saved = emptyMap<String, Long>()
+        GroqCredentialPool(save = { saved = it }, clock = { now }).rateLimited("synthetic-credential", 120_000)
+        assertEquals(1, saved.size)
+        assertTrue(saved.keys.single().matches(Regex("[a-f0-9]{64}")))
+        assertFalse(saved.toString().contains("synthetic-credential"))
+        val restored = GroqCredentialPool(restored = saved, clock = { now })
+        assertEquals(120_000L, restored.waitMillis(listOf("synthetic-credential")))
+        now += 120_000
+        assertNull(restored.waitMillis(listOf("synthetic-credential")))
+    }
     @Test fun rotatesReadyKeysAndSkipsOnlyTheLimitedCredential() {
         var now = 1_000L
         val pool = GroqCredentialPool { now }

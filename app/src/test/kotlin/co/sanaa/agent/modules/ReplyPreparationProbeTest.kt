@@ -19,6 +19,34 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35])
 class ReplyPreparationProbeTest {
+    @Test fun qualityCorpusCoversSixCategoriesAndNoSendEvaluationUsesProductionPrompt() = withProbe { engine,server,memory,drafts,chats ->
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val corpus = JSONObject(context.assets.open("evaluation/whatsapp-quality-v1.json").bufferedReader().use { it.readText() })
+        val rows = corpus.getJSONArray("cases")
+        assertEquals(60, rows.length())
+        val all = (0 until rows.length()).map(rows::getJSONObject)
+        assertEquals(60, all.map { it.getString("id") }.toSet().size)
+        val categories = all.groupBy { it.getString("category") }
+        assertEquals(6, categories.size)
+        assertTrue(categories.values.all { it.size == 10 })
+        assertTrue(all.all { it.getBoolean("synthetic") && it.getString("rubric").isNotBlank() })
+        for (category in categories.values) {
+            val fixture = category.first()
+            val response = JSONObject().put("messages",org.json.JSONArray().put("Which reference should I check?"))
+                .put("stage","DISCOVERY").put("summary","Synthetic evaluation")
+                .put("escalate",false).put("conversation_intent","UNCLEAR").put("next_step","Clarify the reference")
+            server.enqueue(MockResponse().setBody(JSONObject().put("choices",org.json.JSONArray().put(JSONObject().put("message",JSONObject().put("content",response.toString())))).toString()))
+            val output = engine.evaluateReplyQuality(fixture)
+            assertFalse(output.getBoolean("send_attempted"))
+            assertFalse(output.getBoolean("delivery_verified"))
+            assertTrue(output.isNull("human_grade"))
+            val request = server.takeRequest().body.readUtf8()
+            assertTrue(request.contains(fixture.getString("incoming").replace("\"", "\\\"")))
+            assertTrue(request.contains("Synthetic reference shop"))
+        }
+        assertTrue(memory.allSideEffectTransactions().isEmpty())
+        drafts.readableDatabase.rawQuery("SELECT count(*) FROM drafts", null).use { it.moveToFirst();assertEquals(0,it.getInt(0)) }
+    }
     private fun withProbe(block:suspend (HumanConversationEngine,MockWebServer,AmaraMemory,WhatsAppReplyStore,ChatStore)->Unit)=runBlocking {
         val context=ApplicationProvider.getApplicationContext<Context>()
         listOf("amara_memory.db","amara_chats.db","amara_reply_drafts.db").forEach(context::deleteDatabase)

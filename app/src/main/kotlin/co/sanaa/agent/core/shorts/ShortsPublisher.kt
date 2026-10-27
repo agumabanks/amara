@@ -11,6 +11,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
     suspend fun execute(item: WorkItem): WorkResult {
         val temporaryMedia=mutableSetOf<java.io.File>()
         var originalMedia:java.io.File?=null
+        var yieldedPreparation=false
         var sharedClaim:SharedPublicationClaim?=null
         try {
         val settings=ShortsSettings(context)
@@ -87,6 +88,8 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             if(ShortsQueue(context).use { it.offer(source,payload,"catalogue_variant") } == ShortsQueue.Admission.FULL) return held("Shorts preparation queue is full; no upload dispatched")
         }
         settings.status(if(original) "Preparing original catalogue video" else "Retrieving verified TikTok video and soundtrack")
+        IncomingReplyCheckpoint.yield(item, runtime.workQueue,
+            { runtime.memory.findSideEffectTransaction(it) != null })?.let { yieldedPreparation=true;return it }
         val file=try { if(originalContent!=null) actions.prepareBoundTikTokAd(originalContent.imageUrl,item.dedupeKey,originalContent.ad,mediaStore="youtube-bound-video")
             else TikTokFinishedExport(context,actions).capture(caption,source) }
             catch(e: Exception) { if(e is kotlinx.coroutines.CancellationException) throw e;return held(e.message ?: "TikTok export failed") }
@@ -95,6 +98,8 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         val normalized=try { ShortsAudioNormalizer.normalize(normalizationSource, allowSilentOriginal=original) }
             catch(e: Exception) { if(e is kotlinx.coroutines.CancellationException) throw e;return held(e.message ?: "Audio normalization failed") }
         if(original) temporaryMedia.add(normalized)
+        IncomingReplyCheckpoint.yield(item, runtime.workQueue,
+            { runtime.memory.findSideEffectTransaction(it) != null })?.let { yieldedPreparation=true;return it }
         val refreshedShop=ShopSessionRecovery(read={TerminalShopIdentity.readFresh(context)},
             reopen={TerminalSessionScreenRecovery.reopen(context,actions)},
             settle={delay(1000)}).ensure()
@@ -263,7 +268,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 kotlinx.coroutines.withTimeoutOrNull(10_000) { runCatching { sharedClaim?.abandonPreparation() } }
             }
-            originalMedia?.let { file ->
+            originalMedia?.takeUnless { yieldedPreparation }?.let { file ->
                 val runtime=AgentRuntime.get(context)
                 runCatching { BoundMediaCleanupPolicy(context.filesDir,runtime.memory,runtime.workQueue).releaseUnusedOriginal(item.dedupeKey,file) }.onSuccess { released ->
                     if(released) runtime.evaluation.record("unused_original_media_reclaimed",item.dedupeKey,org.json.JSONObject().put("dispatch_started",false).put("bytes",file.length()))

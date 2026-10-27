@@ -16,6 +16,21 @@ class WhatsAppIntakeStore(context: Context) :
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
+    /** Screen recovery already has a governed work identity. Retain its original
+     * clocks for attention monitoring without copying customer message content. */
+    @Synchronized fun retainWorkReference(item: co.sanaa.agent.core.work.WorkItem) {
+        val p = item.payload
+        require(item.kind == co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND && p.optBoolean("inbound") &&
+            (p.optBoolean("trusted_whatsapp_notification") || p.optBoolean("verified_origin_screen")))
+        val observed = p.optLong("inbound_observed_at").takeIf { it > 0 } ?: item.createdAt
+        val metadata = JSONObject().put("is_group", p.optBoolean("is_group"))
+            .put("is_missed_call", p.optBoolean("is_missed_call"))
+            .put("conversation_identity", p.optString("conversation_identity"))
+        writableDatabase.execSQL("INSERT OR IGNORE INTO intake VALUES(?,?,?,?,'RECEIVED','governed_work_reference',?,?)",
+            arrayOf<Any>(item.dedupeKey, ContentHashing.hash(item.dedupeKey), observed,
+                p.optLong("inbound_message_at"), metadata.toString(), observed))
+    }
+
     @Synchronized fun received(inbound: WhatsAppInbound, notificationKey: String, now: Long): String {
         val id = "wa-inbound:${ContentHashing.hash(inbound.signature)}"
         val payload = JSONObject().put("sender", inbound.sender).put("message", if (inbound.isGroup) "[Group content requires listening permission]" else Redactor.redactCredentialShapes(inbound.message))

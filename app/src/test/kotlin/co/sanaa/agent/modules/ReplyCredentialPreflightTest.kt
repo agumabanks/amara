@@ -39,7 +39,7 @@ class ReplyCredentialPreflightTest {
                 whatsAppAutomationEnabled=true
                 whatsAppInboundEnabled=true
             }
-            val groq=GroqClient(config,memory,allowInsecureTestEndpoint=true,sleeper={})
+            val groq=GroqClient(config,memory,allowInsecureTestEndpoint=true,sleeper={},clock={1000L})
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","120").setBody("{}"))
             try { groq.completeJson("synthetic",null,"preflight-setup",deferRateLimited=true);fail("Expected rate limit") }
             catch (expected: ModelResponseException) { assertEquals(120_000L,expected.retryAfterMs) }
