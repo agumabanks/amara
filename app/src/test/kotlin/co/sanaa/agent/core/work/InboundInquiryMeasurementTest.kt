@@ -22,11 +22,18 @@ class InboundInquiryMeasurementTest {
         context.deleteDatabase("amara_sales_pilot.db")
         context.deleteDatabase("amara_client_coverage.db")
         scope("123:456")
+        consent("123:456")
     }
 
     @After fun tearDown() {
         context.deleteDatabase("amara_sales_pilot.db")
         context.deleteDatabase("amara_client_coverage.db")
+    }
+
+    private fun consent(value: String) {
+        context.getSharedPreferences("pilot_measurement_consent", Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", true).putString("scope", value)
+            .putString("consent_revision", "synthetic-v1").putLong("expires_at", Long.MAX_VALUE).commit()
     }
 
     private fun scope(value: String) {
@@ -49,6 +56,31 @@ class InboundInquiryMeasurementTest {
         l.readableDatabase.rawQuery("SELECT eligible_at FROM opportunities", null).use {
             if (it.moveToFirst()) it.getLong(0) else -1
         }
+    }
+
+    @Test fun disabledCollectionDoesNotOpenDatabase() {
+        context.getSharedPreferences("pilot_measurement_consent", Context.MODE_PRIVATE).edit().clear().commit()
+        assertNull(InboundInquiryMeasurement.open(context, inbound(), 9000))
+        assertFalse(context.getDatabasePath("amara_sales_pilot.db").exists())
+    }
+
+    @Test fun revocationStopsDispositionButPreservesOriginalOpportunity() {
+        val opened = InboundInquiryMeasurement.open(context, inbound(), 9000)!!
+        context.getSharedPreferences("pilot_measurement_consent", Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", false).commit()
+        InboundInquiryMeasurement.disposition(context, opened, "VERIFIED", "REPLY_VERIFIED")
+        assertEquals(1, report().getInt("total"))
+        assertEquals(0, report().getInt("verified"))
+    }
+
+    @Test fun disabledMeasurementDoesNotDisableOperationalCoverage() {
+        context.getSharedPreferences("pilot_measurement_consent", Context.MODE_PRIVATE).edit().clear().commit()
+        ClientInquiryCoverage(context).use { coverage ->
+            coverage.observed("123:456:client", "123:456", "source", 1000, 1000)
+            coverage.answered("123:456:client", "Hello", 2000, "source")
+            assertEquals("WAITING_CLIENT", coverage.row("123:456:client")!!.getString("state"))
+        }
+        assertFalse(context.getDatabasePath("amara_sales_pilot.db").exists())
     }
 
     @Test fun opensAtOriginalMessageTimeNotObservationTime() {
@@ -160,6 +192,7 @@ class InboundInquiryMeasurementTest {
     @Test fun scopeSwitchKeepsBusinessesIsolated() {
         val first = InboundInquiryMeasurement.open(context, inbound(), 5_000)!!
         scope("999:111")
+        consent("999:111")
         val second = InboundInquiryMeasurement.open(context, inbound(), 5_000)!!
         assertNotEquals(first.opportunityId, second.opportunityId)
         assertEquals(1, report("123:456").getInt("total"))

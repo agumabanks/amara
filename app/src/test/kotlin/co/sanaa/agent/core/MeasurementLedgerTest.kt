@@ -13,6 +13,9 @@ class MeasurementLedgerTest {
     private fun context(): Context = ApplicationProvider.getApplicationContext<Context>().also {
         it.deleteDatabase("amara_sales_pilot.db")
         it.deleteDatabase("amara_client_coverage.db")
+        it.getSharedPreferences("pilot_measurement_consent", Context.MODE_PRIVATE).edit()
+            .clear().putBoolean("enabled", true).putString("scope", "shop:7")
+            .putString("consent_revision", "synthetic-v1").putLong("expires_at", Long.MAX_VALUE).commit()
     }
 
     private fun open(): SalesPilotLedger = SalesPilotLedger(context())

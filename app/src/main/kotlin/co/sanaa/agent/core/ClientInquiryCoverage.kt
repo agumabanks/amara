@@ -10,7 +10,7 @@ class ClientInquiryCoverage(private val context:Context):SQLiteOpenHelper(contex
  // BP-21: measurement is observational. It never grants permission or upgrades an
  // unverified delivery. Failures are contained so reply preparation still proceeds.
  private fun measure(scope:String,source:String,eligibleAt:Long,block:(SalesPilotLedger,String)->Unit) {
-  if(scope.isBlank()||source.isBlank()||eligibleAt<=0)return
+  if(scope.isBlank()||source.isBlank()||eligibleAt<=0||!PilotMeasurementPolicy.enabled(context,scope))return
   runCatching {
    SalesPilotLedger(context.applicationContext).use { ledger ->
     val opportunity=ledger.opportunity(scope,source,"WHATSAPP_INQUIRY",eligibleAt,

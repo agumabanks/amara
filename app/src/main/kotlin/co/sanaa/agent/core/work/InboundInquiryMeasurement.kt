@@ -1,6 +1,7 @@
 package co.sanaa.agent.core.work
 
 import android.content.Context
+import co.sanaa.agent.core.PilotMeasurementPolicy
 import co.sanaa.agent.core.ContentHashing
 import co.sanaa.agent.core.SalesPilotLedger
 import co.sanaa.agent.core.TerminalShopIdentity
@@ -23,7 +24,7 @@ internal object InboundInquiryMeasurement {
     const val CONTRACT_VERSION = "wa-inquiry-v1"
     const val COHORT = "whatsapp_inquiry"
 
-    data class Opened(val opportunityId: String, val workKey: String)
+    data class Opened(val opportunityId: String, val workKey: String, val scope: String)
     data class Disposition(val kind: String, val outcome: String, val reason: String = "")
 
     internal fun admission(offered: WorkQueue.OfferResult): Disposition = when (offered) {
@@ -36,7 +37,7 @@ internal object InboundInquiryMeasurement {
     fun open(context: Context, inbound: WhatsAppInbound, observedAt: Long, customerInquiry: Boolean = true): Opened? {
         if (!customerInquiry || inbound.isGroup || !isConversational(inbound)) return null
         val scope = TerminalShopIdentity.observedScopeHint(context).orEmpty()
-        if (scope.isBlank()) return null
+        if (!PilotMeasurementPolicy.enabled(context, scope)) return null
         val eligibleAt = inbound.messageTimestamp.takeIf { it > 0 } ?: observedAt
         if (eligibleAt <= 0) return null
         val workKey = "wa-inbound:${ContentHashing.hash(inbound.signature)}"
@@ -44,14 +45,14 @@ internal object InboundInquiryMeasurement {
             SalesPilotLedger(context.applicationContext).use { ledger ->
                 val id = ledger.opportunity(scope, workKey, WORKFLOW, eligibleAt,
                     cohort = COHORT, contractVersion = CONTRACT_VERSION)
-                Opened(id, workKey)
+                Opened(id, workKey, scope)
             }
         }.getOrNull()
     }
 
     fun disposition(context: Context, opened: Opened?, kind: String, outcome: String,
                     reasonCode: String = "", at: Long = System.currentTimeMillis()) {
-        if (opened == null) return
+        if (opened == null || !PilotMeasurementPolicy.enabled(context, opened.scope)) return
         runCatching {
             SalesPilotLedger(context.applicationContext).use { ledger ->
                 ledger.event(opened.opportunityId, kind, outcome, at,
