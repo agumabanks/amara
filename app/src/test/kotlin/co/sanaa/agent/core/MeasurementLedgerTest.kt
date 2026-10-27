@@ -1,0 +1,232 @@
+package co.sanaa.agent.core
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class) @Config(sdk=[28])
+class MeasurementLedgerTest {
+    private fun context(): Context = ApplicationProvider.getApplicationContext<Context>().also {
+        it.deleteDatabase("amara_sales_pilot.db")
+        it.deleteDatabase("amara_client_coverage.db")
+    }
+
+    private fun open(): SalesPilotLedger = SalesPilotLedger(context())
+
+    @Test fun retriesShareOneOpportunityAndCannotInflateSuccess() {
+        open().use { l ->
+            val o = l.opportunity("shop:7", "wa-inbound:one", "WHATSAPP_INQUIRY", 1000, cohort = "whatsapp_inquiry")
+            l.event(o, "ELIGIBLE", "INBOUND_ELIGIBLE", 1000)
+            l.event(o, "ADMITTED", "QUEUED", 1100)
+            repeat(3) { l.event(o, "ATTEMPTED", "SEND_ATTEMPT", 2000L + it, attemptId = "a$it") }
+            l.event(o, "DISPATCHED", "SEND_VERIFIED", 3000, certainty = "VERIFIED")
+            l.event(o, "VERIFIED", "REPLY_VERIFIED", 3100, certainty = "VERIFIED")
+            val r = l.report("shop:7", 0, 10_000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("total"))
+            assertEquals(1, r.getInt("eligible"))
+            assertEquals(1, r.getInt("attempted"))
+            assertEquals(1, r.getInt("dispatched"))
+            assertEquals(1, r.getInt("verified"))
+            assertEquals(0, r.getInt("pending"))
+        }
+    }
+
+    @Test fun repeatedIdenticalEventIsRetainedOnce() {
+        open().use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000)
+            assertNotNull(l.event(o, "VERIFIED", "REPLY_VERIFIED", 2000, certainty = "VERIFIED"))
+            assertNull(l.event(o, "VERIFIED", "REPLY_VERIFIED", 3000, certainty = "VERIFIED"))
+            assertEquals(1, l.opportunityEvents(o).size)
+        }
+    }
+
+    @Test fun lateCorrectionAppendsAndRestatesWithoutDeletingOriginal() {
+        open().use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000)
+            val verified = l.event(o, "VERIFIED", "REPLY_VERIFIED", 2000, certainty = "VERIFIED")!!
+            assertTrue(l.correct(o, verified, "FAILED", "SEND_FAILED", "ROOT_CAUSE", "reviewer1"))
+            val r = l.report("shop", 0, 10_000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("failed"))
+            assertEquals(0, r.getInt("verified"))
+            assertEquals(1, r.getInt("restatements"))
+            assertEquals(1, l.opportunityEvents(o).size)
+            assertEquals("VERIFIED", l.opportunityEvents(o).single().getString("kind"))
+            assertFalse(l.correct(o, "missing-event", "FAILED", "SEND_FAILED", "ROOT_CAUSE", "reviewer1"))
+        }
+    }
+
+    @Test fun documentedExclusionsRemainVisibleAndUndocumentedOnesAreRejected() {
+        open().use { l ->
+            val o = l.opportunity("shop", "spam-work", "WHATSAPP_INQUIRY", 1000)
+            l.event(o, "ELIGIBLE", "INBOUND_ELIGIBLE", 1000)
+            assertTrue(l.exclude(o, "SPAM"))
+            val r = l.report("shop", 0, 10_000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("total"))
+            assertEquals(1, r.getInt("excluded"))
+            assertEquals(0, r.getInt("eligible"))
+            try {
+                l.exclude(o, "CUSTOMER_SAID_IT_WAS_SPAM")
+                fail("free-form exclusion reason must be rejected")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
+
+    @Test fun missingObservationIsVisibleAndNeverBecomesSuccess() {
+        open().use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000, deadlineAt = 2000)
+            l.event(o, "ELIGIBLE", "INBOUND_ELIGIBLE", 1000)
+            val r = l.report("shop", 0, 5000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("matured"))
+            assertEquals(1, r.getInt("pending"))
+            assertEquals(1, r.getInt("missing_observation"))
+            assertEquals(0, r.getInt("verified"))
+        }
+    }
+
+    @Test fun immatureCohortIsReportedSeparately() {
+        open().use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000, deadlineAt = 50_000)
+            l.event(o, "ELIGIBLE", "INBOUND_ELIGIBLE", 1000)
+            val r = l.report("shop", 0, 10_000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("total"))
+            assertEquals(1, r.getInt("immature"))
+            assertEquals(0, r.getInt("matured"))
+            assertEquals(0, r.getInt("verified"))
+        }
+    }
+
+    @Test fun syntheticFixturesNeverEnterDefaultPilotAggregates() {
+        open().use { l ->
+            l.opportunity("shop", "real", "WHATSAPP_INQUIRY", 1000)
+            l.opportunity("shop", "fixture", "WHATSAPP_INQUIRY", 1000, synthetic = true)
+            assertEquals(1, l.report("shop", 0, 10_000, maturityWindowMs = 1000).getInt("total"))
+            val all = l.report("shop", 0, 10_000, includeSynthetic = true, maturityWindowMs = 1000)
+            assertEquals(2, all.getInt("total"))
+            assertEquals(1, all.getInt("synthetic_records"))
+        }
+    }
+
+    @Test fun qualityReviewsUseWilsonIntervalAndCriticalDefectsAlwaysFail() {
+        open().use { l ->
+            repeat(10) { i ->
+                val o = l.opportunity("shop", "work-$i", "WHATSAPP_INQUIRY", 1000)
+                l.event(o, "VERIFIED", "REPLY_VERIFIED", 2000, certainty = "VERIFIED")
+                if (i == 9) l.review(o, "rubric-v1", "reviewer$i", true, true, true, false, criticalDefect = "WRONG_PRICE")
+                else l.review(o, "rubric-v1", "reviewer$i", true, true, true, true)
+            }
+            val q = l.report("shop", 0, 10_000, maturityWindowMs = 1000).getJSONObject("quality")
+            assertEquals(10, q.getInt("reviews"))
+            assertEquals(9, q.getInt("correct"))
+            assertEquals(1, q.getInt("critical_defects"))
+            val low = q.getJSONObject("interval").getDouble("low")
+            val high = q.getJSONObject("interval").getDouble("high")
+            assertTrue("expected $low < 0.9", low < 0.9)
+            assertTrue("expected $high < 1.0", high < 1.0)
+            assertTrue(low < 0.9 && high > 0.9)
+        }
+    }
+
+    @Test fun latencyUsesNearestRankP50AndP95() {
+        open().use { l ->
+            listOf(1000L, 2000L, 3000L).forEachIndexed { i, duration ->
+                val o = l.opportunity("shop", "work-$i", "WHATSAPP_INQUIRY", 1000)
+                l.event(o, "VERIFIED", "REPLY_VERIFIED", 1000 + duration, certainty = "VERIFIED")
+            }
+            val latency = l.report("shop", 0, 10_000, maturityWindowMs = 1000).getJSONObject("latency")
+            assertEquals(3, latency.getInt("n"))
+            assertEquals(2000L, latency.getLong("p50_ms"))
+            assertEquals(3000L, latency.getLong("p95_ms"))
+        }
+    }
+
+    @Test fun sameWorkKeyInTwoBusinessesStaysIsolated() {
+        open().use { l ->
+            l.opportunity("shop:a", "same-work", "WHATSAPP_INQUIRY", 1000)
+            l.opportunity("shop:b", "same-work", "WHATSAPP_INQUIRY", 1000)
+            assertEquals(1, l.report("shop:a", 0, 10_000, maturityWindowMs = 1000).getInt("total"))
+            assertEquals(1, l.report("shop:b", 0, 10_000, maturityWindowMs = 1000).getInt("total"))
+            assertEquals(0, l.report("shop:c", 0, 10_000, maturityWindowMs = 1000).getInt("total"))
+        }
+    }
+
+    @Test fun versionOneDatabaseMigratesWithoutLosingEvents() {
+        val c = context()
+        c.openOrCreateDatabase("amara_sales_pilot.db", Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("CREATE TABLE events (id TEXT PRIMARY KEY, at INTEGER NOT NULL, scope TEXT NOT NULL, work TEXT NOT NULL, event TEXT NOT NULL, outcome TEXT NOT NULL, fields TEXT NOT NULL)")
+            db.execSQL("INSERT INTO events VALUES('old',1000,'scope','work','reply','reply_sent','{\"outcome\":\"reply_sent\",\"attempt\":0,\"kind\":\"\",\"reason_code\":\"\"}')")
+            db.version = 1
+        }
+        SalesPilotLedger(c).use { l ->
+            val o = l.opportunity("shop", "new-work", "WHATSAPP_INQUIRY", 2000)
+            assertNotNull(l.event(o, "VERIFIED", "REPLY_VERIFIED", 3000, certainty = "VERIFIED"))
+            l.readableDatabase.rawQuery("SELECT COUNT(*) FROM events", null).use {
+                it.moveToFirst()
+                assertEquals(1, it.getInt(0))
+            }
+        }
+    }
+
+    @Test fun freeFormTextCannotBecomeMeasurementCode() {
+        open().use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000)
+            try {
+                l.event(o, "VERIFIED", "Customer said the price was wrong")
+                fail("free-form outcome must be rejected")
+            } catch (_: IllegalArgumentException) {
+            }
+            try {
+                l.review(o, "rubric-v1", "reviewer", true, true, true, true, notesCode = "customer said secret")
+                fail("free-form notes must be rejected")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
+
+    @Test fun coverageLifecycleOpensOneOpportunityAtOriginalInboundTime() {
+        val c = context()
+        val key = "shop:7:client"
+        ClientInquiryCoverage(c).use { it.observed(key, "shop:7", "inbound-1", 1000, 1000) }
+        SalesPilotLedger(c).use { l ->
+            val r = l.report("shop:7", 0, 10_000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("total"))
+            assertEquals(1, r.getInt("missing_observation"))
+            assertEquals(0, r.getInt("verified"))
+        }
+        ClientInquiryCoverage(c).use { it.answered(key, "Hello", 2000, source = "inbound-1") }
+        SalesPilotLedger(c).use { l ->
+            val r = l.report("shop:7", 0, 10_000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("verified"))
+            assertEquals(0, r.getInt("missing_observation"))
+            assertEquals(1000L, r.getJSONObject("latency").getLong("p50_ms"))
+        }
+        ClientInquiryCoverage(c).use { it.awaitOwner(key, "Hello", "inbound-1", 3000) }
+        ClientInquiryCoverage(c).use { it.stop(key, "OWNER_HANDLED", 4000) }
+        ClientInquiryCoverage(c).use { it.hold(key, 5000) }
+        SalesPilotLedger(c).use { l ->
+            val r = l.report("shop:7", 0, 10_000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("handoff_pending"))
+            assertEquals(1, r.getInt("owner_handled"))
+            assertEquals(1, r.getInt("blocked"))
+            assertEquals(1, r.getInt("verified"))
+            assertEquals(1, r.getInt("total"))
+        }
+    }
+
+    @Test fun restartKeepsTheSameOpportunityAndReport() {
+        val c = context()
+        SalesPilotLedger(c).use { l ->
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000)
+            l.event(o, "VERIFIED", "REPLY_VERIFIED", 2000, certainty = "VERIFIED")
+        }
+        SalesPilotLedger(c).use { l ->
+            assertEquals(1, l.report("shop", 0, 10_000, maturityWindowMs = 1000).getInt("verified"))
+            val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 9999)
+            assertEquals("eligible time must not be overwritten", 1000, l.opportunityById(o)!!.getLong("eligible_at"))
+        }
+    }
+}
