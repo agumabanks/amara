@@ -10,6 +10,7 @@ class BusinessSetupScreen extends StatefulWidget {
 
 class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
   late Future<List<Map<String, dynamic>>> _profiles;
+  late Future<List<Map<String, dynamic>>> _apps;
   @override
   void initState() {
     super.initState();
@@ -17,6 +18,10 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
   }
 
   void _reload() {
+    _apps = AgentChannel.businessChannelInventory().timeout(
+      const Duration(seconds: 10),
+    );
+    _apps.ignore(); // The app inventory may finish before the profile list builds.
     _profiles = AgentChannel.businessProfiles().timeout(
       const Duration(seconds: 10),
     );
@@ -76,6 +81,43 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
             const SizedBox(height: 20),
             if (profiles.isEmpty)
               const Text('No business saved yet. Tap Add business to begin.'),
+            FutureBuilder<List<Map<String, dynamic>>>(
+              future: _apps,
+              builder: (context, apps) {
+                if (apps.hasError)
+                  return const ListTile(
+                    title: Text('Apps could not be checked'),
+                    subtitle: Text(
+                      'Account readiness is unknown. Try again to refresh.',
+                    ),
+                  );
+                if (!apps.hasData)
+                  return const ListTile(
+                    title: Text('Checking known channel apps…'),
+                  );
+                return ExpansionTile(
+                  title: const Text('Channel apps on this phone'),
+                  subtitle: Text(
+                    apps.data!.isEmpty ? 'No inventory returned. Account readiness is unknown.' : 'An installed app still needs account verification. Paid ads are unavailable.',
+                  ),
+                  children: [
+                    if (apps.data!.isNotEmpty && apps.data!.first['observedAt'] is num)
+                      ListTile(title: const Text('Last checked on this phone'), subtitle: Text(
+                        DateTime.fromMillisecondsSinceEpoch((apps.data!.first['observedAt'] as num).toInt()).toLocal().toString())),
+                    for (final app in apps.data!)
+                      ListTile(
+                        title: Text(app['channel'].toString()),
+                        subtitle: Text(switch (app['presence']) {
+                          'INSTALLED' => 'App found · account not checked',
+                          'DISABLED' => 'App is disabled',
+                          'NOT_AVAILABLE' => 'App not available',
+                          _ => 'Could not check this app',
+                        }),
+                      ),
+                  ],
+                );
+              },
+            ),
             for (final profile in profiles)
               Card(
                 child: ListTile(

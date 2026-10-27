@@ -67,6 +67,12 @@ class CommitmentSummary {
 }
 
 class AgentChannel {
+  static Future<List<Map<String, dynamic>>> businessChannelInventory() async {
+    final rows = await _channel.invokeMethod<List<dynamic>>('businessChannelInventory');
+    if (rows == null) throw StateError('Channel inventory unavailable');
+    return rows.map((row) => Map<String, dynamic>.from(row as Map)).toList();
+  }
+
   static Future<List<Map<String, dynamic>>> businessProfiles() async {
     final raw = await _channel.invokeMethod<String>('businessProfiles');
     return (jsonDecode(raw ?? '[]') as List)

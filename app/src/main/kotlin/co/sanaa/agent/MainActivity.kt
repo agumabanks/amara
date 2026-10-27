@@ -117,6 +117,10 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "businessChannelInventory" -> CoroutineScope(Dispatchers.IO).launch {
+                    val payload = co.sanaa.agent.core.business.KnownChannelInventory(applicationContext).snapshot()
+                    withContext(Dispatchers.Main) { result.success(payload) }
+                }
                 "businessProfiles", "saveBusinessProfile" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val store = co.sanaa.agent.core.business.BusinessProfileStore(applicationContext)

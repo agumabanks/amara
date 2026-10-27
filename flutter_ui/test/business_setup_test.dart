@@ -19,7 +19,8 @@ void main() {
       var fail = true;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-            if (fail) throw PlatformException(code: 'PROFILE_UNAVAILABLE');
+                if (call.method == 'businessChannelInventory') return <Map<String, dynamic>>[];
+      if (fail) throw PlatformException(code: 'PROFILE_UNAVAILABLE');
             return '[]';
           });
       await tester.pumpWidget(const MaterialApp(home: BusinessSetupScreen()));
@@ -33,6 +34,24 @@ void main() {
       expect(find.textContaining('No business saved yet'), findsOneWidget);
     },
   );
+
+  testWidgets('installed channel is shown without account or ads authority', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'businessChannelInventory') return [
+        {'channel': 'LinkedIn', 'presence': 'INSTALLED', 'observedAt': 1000},
+        {'channel': 'X', 'presence': 'UNKNOWN', 'observedAt': 1000},
+      ];
+      return '[]';
+    });
+    await tester.pumpWidget(const MaterialApp(home: BusinessSetupScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Channel apps on this phone'));
+    await tester.pumpAndSettle();
+    expect(find.text('LinkedIn'), findsOneWidget);
+    expect(find.text('App found · account not checked'), findsOneWidget);
+    expect(find.text('Could not check this app'), findsOneWidget);
+    expect(find.textContaining('Paid ads are unavailable'), findsOneWidget);
+  });
 
   testWidgets('failed save keeps entries and stable identity for safe retry', (
     tester,
