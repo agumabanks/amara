@@ -80,7 +80,7 @@ data class ScreenshotEvidence(
 
 class AccessibilityActions(private val context: Context, private val memory: AmaraMemory? = null) :
     WorkflowDeviceSurface {
-    fun isAvailable() = AccessibilityAgentService.isBound()
+    fun isAvailable() = AccessibilityAgentService.isBound() && !co.sanaa.agent.core.owner.OwnerActionChallenge.authenticationPending()
 
     fun isScreenshotSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
         AccessibilityAgentService.instance?.serviceInfo?.capabilities?.and(
@@ -88,20 +88,27 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         ) != 0
 
     suspend fun captureScreenshot(label: String): ScreenshotEvidence {
+        val observationStarted=android.os.SystemClock.elapsedRealtime()
+        if(ownerCredentialSurface()) return ScreenshotEvidence(false,failure="OWNER_AUTHENTICATION_PROTECTED")
         val service = AccessibilityAgentService.instance
             ?: return ScreenshotEvidence(false, failure = "Accessibility is not connected.")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return ScreenshotEvidence(false, failure = "Android ${Build.VERSION.RELEASE} does not expose Accessibility screenshot capture; owner-assisted MediaProjection is required.")
         }
         if (!isScreenshotSupported()) return ScreenshotEvidence(false, failure = "The connected Accessibility service does not have screenshot capability.")
-        return captureScreenshotR(service, label)
+        return captureScreenshotR(service, label, observationStarted)
     }
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
-    private suspend fun captureScreenshotR(service: AccessibilityService, label: String): ScreenshotEvidence =
+    private suspend fun captureScreenshotR(service: AccessibilityService, label: String, observationStarted:Long): ScreenshotEvidence =
         suspendCancellableCoroutine { continuation ->
             service.takeScreenshot(Display.DEFAULT_DISPLAY, context.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    if(ownerCredentialSurface() || co.sanaa.agent.core.owner.OwnerActionChallenge.observationCrossedAuthentication(observationStarted)) {
+                        result.hardwareBuffer.close()
+                        if(continuation.isActive)continuation.resume(ScreenshotEvidence(false,failure="OWNER_AUTHENTICATION_PROTECTED"))
+                        return
+                    }
                     val bitmap = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
                         ?.copy(Bitmap.Config.ARGB_8888, false)
                     result.hardwareBuffer.close()
@@ -232,6 +239,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     internal fun foregroundRoot():AccessibilityNodeInfo? {
+        if(co.sanaa.agent.core.owner.OwnerActionChallenge.authenticationPending())return null
         val service=AccessibilityAgentService.instance ?: return null
         val active=service.rootInActiveWindow
         val windows=service.windows
@@ -250,9 +258,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     override fun isExactWhatsAppTarget(target: String): Boolean = isExactWhatsAppConversation(target)
 
     override fun snapshot(): WhatsAppScreenSnapshot {
+        val observationStarted=android.os.SystemClock.elapsedRealtime()
+        if(ownerCredentialSurface())return WhatsAppScreenSnapshot("",listOf("Owner authentication is protected"),"owner-authentication-protected")
         val root=foregroundRoot()
         val lines=if(root==null)emptyList() else collectVisibleLabels(root).distinct()
         val packageName=root?.packageName?.toString().orEmpty()
+        if(co.sanaa.agent.core.owner.OwnerActionChallenge.observationCrossedAuthentication(observationStarted))
+            return WhatsAppScreenSnapshot("",listOf("Owner authentication is protected"),"owner-authentication-protected")
         return WhatsAppScreenSnapshot(packageName,lines,"$packageName|${lines.joinToString("|")}".take(8_000))
     }
 
@@ -2650,6 +2662,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             Intent.FLAG_GRANT_READ_URI_PERMISSION,
         )
         val intent = TikTokShareIntent.create(uri, mimeType, caption)
+        if(!isAvailable())return tikTokPreparationFailed("owner_authentication_pending")
         val launchFromPackage = snapshot().packageName
         if (runCatching { context.startActivity(intent); true }.getOrDefault(false).not()) return tikTokPreparationFailed("prepare_step_36")
         if (!TikTokImportWait.await(
@@ -2900,7 +2913,26 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     /** Never interact with a YouTube notice or unidentified positional control. */
+    private fun ownerCredentialSurface():Boolean {
+        if(co.sanaa.agent.core.owner.OwnerActionChallenge.authenticationPending())return true
+        val root=AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val pkg=root.packageName?.toString().orEmpty()
+        val knownCredentialPackages=context.getSharedPreferences("owner_authorization_codes",Context.MODE_PRIVATE)
+            .getStringSet("credential_packages",emptySet()).orEmpty()
+        if(pkg !in setOf("com.android.settings","com.android.systemui",context.packageName) && pkg !in knownCredentialPackages)return false
+        if(pkg=="com.android.systemui" && (context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager)?.isDeviceLocked==true)return true
+        val labels=mutableListOf<String>()
+        walkNodes(root) { node ->
+            if(node.isVisibleToUser && !node.isPassword && !node.isEditable) {
+                node.text?.toString()?.let(labels::add)
+                node.contentDescription?.toString()?.let(labels::add)
+            }
+        }
+        return co.sanaa.agent.core.owner.OwnerActionChallenge.protectedLabels(if(pkg in knownCredentialPackages) "com.android.settings" else pkg,labels)
+    }
+
     private fun youtubeMutationAllowed(label: String = "", positional: Boolean = false): Boolean {
+        if(ownerCredentialSurface())return false
         val currentPackage=foregroundRoot()?.packageName?.toString().orEmpty()
         if(currentPackage !in co.sanaa.agent.core.shorts.YouTubePolicyGuard.PACKAGES) return true
         val screen = snapshot()
@@ -3034,6 +3066,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private fun launchPackage(packageName: String): Boolean = runCatching {
+        if(ownerCredentialSurface())return false
+        if(packageName in co.sanaa.agent.core.shorts.YouTubePolicyGuard.PACKAGES &&
+            co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state()!=co.sanaa.agent.core.shorts.YouTubePolicyStore.State.OWNER_REVIEWED)return false
         groupChatProof = null
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
@@ -3179,6 +3214,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     @RequiresTransaction(reason = "foregrounds a target app (externally visible launch)")
     fun launchTargetPackage(packageName: String): Boolean {
+        if(ownerCredentialSurface())return false
         if(packageName in co.sanaa.agent.core.shorts.YouTubePolicyGuard.PACKAGES &&
             co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state() != co.sanaa.agent.core.shorts.YouTubePolicyStore.State.OWNER_REVIEWED) return false
         val intent = context.packageManager.getLaunchIntentForPackage(packageName)

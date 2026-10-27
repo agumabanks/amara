@@ -21,6 +21,7 @@ class BusinessProfileStore(context: Context, private val codec: SecretCodec = An
 
     fun read(id: String): JSONObject? = synchronized(lock) {
         requireId(id)
+        if(id in deletedIds())return null
         val encoded = prefs.getString(id, null)
         if (encoded == null) {
             check(id !in ids()) { "PROFILE_RECORD_MISSING" }
@@ -40,6 +41,7 @@ class BusinessProfileStore(context: Context, private val codec: SecretCodec = An
         val requested = input.optString("business_id")
         val id = requested.ifBlank { UUID.randomUUID().toString() }
         requireId(id)
+        check(id !in deletedIds()) { "PROFILE_DELETED" }
         val previous = read(id)
         check((previous?.getInt("revision") ?: 0) == expectedRevision) { "PROFILE_CHANGED_RELOAD" }
         check(previous != null || expectedRevision == 0) { "PROFILE_MISSING" }
@@ -89,6 +91,19 @@ class BusinessProfileStore(context: Context, private val codec: SecretCodec = An
             .putStringSet("ids", all + id).commit()) { "PROFILE_SAVE_FAILED" }
         return JSONObject(draft.toString())
     }
+
+    /** Only the native authenticated owner callback calls this for a bound revision. */
+    internal fun delete(id:String,expectedRevision:Int):Boolean=synchronized(lock) {
+        val existing=read(id) ?: error("PROFILE_MISSING")
+        check(existing.getInt("revision")==expectedRevision) { "PROFILE_CHANGED_RELOAD" }
+        val tombstones=deletedIds()
+        check(tombstones.size<10000) { "PROFILE_TOMBSTONE_LIMIT" }
+        check(prefs.edit().remove(id).putStringSet("ids",ids()-id)
+            .putStringSet("deleted_ids",tombstones+id).commit()) { "PROFILE_DELETE_FAILED" }
+        // Logical removal and key cleanup are distinct outcomes, never a claim of remote erasure.
+        runCatching { codec.deleteAlias(alias(id));true }.getOrDefault(false)
+    }
+    private fun deletedIds():Set<String> = prefs.getStringSet("deleted_ids",emptySet()).orEmpty().toSet()
 
     private fun ids(): Set<String> = prefs.getStringSet("ids", emptySet()).orEmpty().toSet()
     private fun requireId(id: String) { require(runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) { "PROFILE_ID_INVALID" } }

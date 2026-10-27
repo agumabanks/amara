@@ -67,6 +67,13 @@ class CommitmentSummary {
 }
 
 class AgentChannel {
+  static Future<Map<String, dynamic>> deleteBusinessProfile(String businessId, int revision) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('deleteBusinessProfile',
+      {'businessId': businessId, 'revision': revision});
+    if(result == null) throw StateError('Deletion was not acknowledged');
+    return Map<String, dynamic>.from(result);
+  }
+
   static Future<Map<String, dynamic>> importTerminalBusinessProfile() async {
     final raw = await _channel.invokeMethod<String>('importTerminalBusinessProfile');
     return Map<String, dynamic>.from(jsonDecode(raw!) as Map);

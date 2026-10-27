@@ -106,6 +106,29 @@ void main() {
     expect(saved[0]['business_id'], saved[1]['business_id']);
   });
 
+  testWidgets('owner deletion uses exact profile revision and reports cleanup uncertainty', (tester) async {
+    Map<dynamic, dynamic>? requested;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'deleteBusinessProfile');
+      requested = call.arguments as Map;
+      return {'deleted': true, 'keyCleanupConfirmed': false};
+    });
+    await tester.pumpWidget(MaterialApp(home: Builder(builder:(context)=>Scaffold(body:TextButton(
+      child:const Text('Open saved'),onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const BusinessProfileEditor(profile:{
+        'business_id':'00000000-0000-4000-8000-000000000001','revision':7,'public_name':'Shop','category':'Retail',
+      }))),
+    )))));
+    await tester.tap(find.text('Open saved'));await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Delete saved draft'),500,scrollable:find.byType(Scrollable).first);
+    await tester.tap(find.text('Delete saved draft'));await tester.pumpAndSettle();
+    expect(requested,isNull);
+    await tester.tap(find.text('Delete draft'));await tester.pumpAndSettle();
+    expect(requested!['businessId'],'00000000-0000-4000-8000-000000000001');
+    expect(requested!['revision'],7);
+    expect(find.text('Open saved'),findsOneWidget);
+    expect(find.textContaining('cleanup could not be confirmed'),findsOneWidget);
+  });
+
   testWidgets('only acknowledged saves close the editor', (tester) async {
     final done = Completer<String>();
     var calls = 0;

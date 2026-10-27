@@ -61,6 +61,32 @@ class BusinessProfileStoreTest {
         assertThrows(IllegalStateException::class.java) { missing.importTerminalBusiness() }
         assertEquals(1,store().list().size)
     }
+    @Test fun deletionIsRevisionBoundIsolatedAndTombstoned() {
+        val first=store().save(profile("Business A"),0)
+        val second=store().save(profile("Business B"),0)
+        val id=first.getString("business_id")
+        assertThrows(IllegalStateException::class.java) { store().delete(id,99) }
+        assertEquals(2,store().list().size)
+        assertTrue(store().delete(id,1))
+        assertNull(store().read(id))
+        assertEquals(second.getString("business_id"),store().list().single().getString("business_id"))
+        assertThrows(IllegalStateException::class.java) { store().save(first,0) }
+    }
+    @Test fun failedKeyCleanupDoesNotPretendCompleteErasure() {
+        val saved=store().save(profile(),0);codec.failDelete=true
+        assertFalse(store().delete(saved.getString("business_id"),1))
+        assertTrue(store().list().isEmpty())
+        assertThrows(IllegalStateException::class.java) { store().save(saved,0) }
+    }
+    @Test fun staleCiphertextCannotResurrectATombstonedDraftAfterUncertainKeyCleanup() {
+        val saved=store().save(profile(),0);val id=saved.getString("business_id")
+        val prefs=context.getSharedPreferences("business_profile_drafts",0)
+        val ciphertext=prefs.getString(id,null)!!
+        codec.failDelete=true;assertFalse(store().delete(id,1))
+        prefs.edit().putString(id,ciphertext).putStringSet("ids",setOf(id)).commit()
+        assertNull(store().read(id))
+        assertThrows(IllegalStateException::class.java) { store().list() }
+    }
     @Test fun encryptedDraftSurvivesReopenWithoutGrantingAuthority() {
         val saved = store().save(profile().put("state", "ACTIVE").put("enabled", true), 0)
         val id = saved.getString("business_id")
@@ -134,6 +160,7 @@ class BusinessProfileStoreTest {
         private val keys = mutableMapOf<String, javax.crypto.SecretKey>()
         var failEncrypt = false
         var failDecrypt = false
+        var failDelete = false
         override fun encrypt(alias: String, plaintext: CharArray): Pair<String, String> {
             check(!failEncrypt)
             val key = keys.getOrPut(alias) { KeyGenerator.getInstance("AES").apply { init(128) }.generateKey() }
@@ -148,6 +175,6 @@ class BusinessProfileStoreTest {
             }
             return String(cipher.doFinal(Base64.getDecoder().decode(blob))).toCharArray()
         }
-        override fun deleteAlias(alias: String) { keys.remove(alias) }
+        override fun deleteAlias(alias: String) { check(!failDelete);keys.remove(alias) }
     }
 }

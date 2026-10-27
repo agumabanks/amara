@@ -56,6 +56,7 @@ class MainActivity : FlutterActivity() {
     private var pendingAttachmentResult: MethodChannel.Result? = null
     private var pendingFolderResult: MethodChannel.Result? = null
     private var pendingContactResult: MethodChannel.Result? = null
+    private var ownerAuthorization: co.sanaa.agent.core.owner.OwnerAuthorizationFlow? = null
     private var accessibilityPromptShown = false
     private var accessibilityPrompt: android.app.AlertDialog? = null
     private val accessibilityPromptHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -120,6 +121,26 @@ class MainActivity : FlutterActivity() {
                 "businessChannelInventory" -> CoroutineScope(Dispatchers.IO).launch {
                     val payload = co.sanaa.agent.core.business.KnownChannelInventory(applicationContext).snapshot()
                     withContext(Dispatchers.Main) { result.success(payload) }
+                }
+                "deleteBusinessProfile" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val id=call.argument<String>("businessId").orEmpty()
+                        val revision=call.argument<Int>("revision") ?: 0
+                        val store=co.sanaa.agent.core.business.BusinessProfileStore(applicationContext)
+                        val profile=store.read(id) ?: error("PROFILE_MISSING")
+                        check(profile.getInt("revision")==revision)
+                        val request=co.sanaa.agent.core.owner.OwnerActionChallenge.Request(
+                            co.sanaa.agent.core.owner.OwnerActionChallenge.Purpose.DELETE_BUSINESS_DRAFT,id,revision,
+                            ContentHashing.hash("DELETE_BUSINESS_DRAFT:$id:$revision"))
+                        withContext(Dispatchers.Main) {
+                            val flow=ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization=it }
+                            flow.request(request,"Delete only the saved business draft: ${profile.getString("public_name")}. Other business records and activity receipts are kept.",result) {
+                                mapOf("deleted" to true,"keyCleanupConfirmed" to store.delete(id,revision))
+                            }
+                        }
+                    } catch (_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("PROFILE_UNAVAILABLE","Reload the business before deleting it. Nothing was authorized.",null) }
+                    }
                 }
                 "importTerminalBusinessProfile" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
@@ -1816,8 +1837,14 @@ class MainActivity : FlutterActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        ownerAuthorization?.close()
+        super.onDestroy()
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if(ownerAuthorization?.onActivityResult(requestCode,resultCode)==true)return
         if (requestCode == 8104) {
             val pending = pendingFolderResult ?: return
             pendingFolderResult = null

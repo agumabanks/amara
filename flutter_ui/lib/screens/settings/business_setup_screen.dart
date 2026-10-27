@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../bridge/agent_channel.dart';
 
 class BusinessSetupScreen extends StatefulWidget {
@@ -207,6 +208,30 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
     super.dispose();
   }
 
+  Future<void> _delete() async {
+    if(_saving)return;
+    final confirm=await showDialog<bool>(context:context,builder:(dialogContext)=>AlertDialog(
+      title:const Text('Delete saved business draft?'),
+      content:const Text('Remove this draft from this phone? Other business records and activity receipts are kept. Android will ask you to confirm with your screen lock.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('Cancel')),
+        TextButton(onPressed:()=>Navigator.pop(dialogContext,true),child:const Text('Delete draft'))],
+    ));
+    if(confirm!=true || !mounted)return;
+    setState(() { _saving=true;_error=null; });
+    try {
+      final response=await AgentChannel.deleteBusinessProfile(_businessId,(widget.profile['revision'] as num).toInt());
+      if(response['deleted']!=true)throw StateError('Deletion was not confirmed');
+      if(mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(response['keyCleanupConfirmed']==true
+          ? 'Saved business draft deleted' : 'Draft removed. Encryption key cleanup could not be confirmed.')));
+        Navigator.of(context).pop();
+      }
+    } catch(error) {
+      if(mounted)setState(() { _error=error is PlatformException ? error.message ?? 'Deletion was not confirmed. Reopen the business list before trying again.'
+        : 'Deletion was not confirmed. Reopen the business list before trying again.'; });
+    } finally { if(mounted)setState(() { _saving=false; }); }
+  }
+
   Future<void> _save() async {
     if (_saving || !_form.currentState!.validate()) return;
     setState(() {
@@ -302,6 +327,9 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
             onPressed: _saving ? null : _save,
             child: Text(_saving ? 'Saving…' : 'Save business draft'),
           ),
+          if(widget.profile['business_id'] != null && (widget.profile['revision'] as num? ?? 0)>0)
+            TextButton(onPressed:_saving ? null : _delete,child:const Text('Delete saved draft')),
+
         ],
       ),
     ),

@@ -480,6 +480,10 @@ class AmaraWorkLoop(
                     org.json.JSONObject().put("kind",item.kind.name).put("work_retained",true))
                 continue
             }
+            if(co.sanaa.agent.core.owner.OwnerActionChallenge.authenticationPending()) {
+                waitingReasons.add("Owner authentication is in progress; queued work is retained")
+                break
+            }
             if (shouldStopForDeviceHealth(liveSnapshot, item, batteryHold.observe(liveSnapshot.batteryPercent))) {
                 blockers.deferred(item, budgeter.denialReason(liveSnapshot, item))
                 break
