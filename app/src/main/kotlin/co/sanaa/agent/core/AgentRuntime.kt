@@ -752,6 +752,14 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 if(!result.item.payload.optBoolean("manager_report"))
                     enqueueManagerReport("recovery:${result.item.kind}:${System.currentTimeMillis()/(6*3_600_000L)}",alert)
             }
+            runCatching {
+                val intake = co.sanaa.agent.core.knowledge.ScopedLearningIntake(context, learningDb).record(
+                    result.item.payload.optString("shop_scope"), result.item.dedupeKey, result.item.kind.name,
+                ) { memory.findSideEffectTransaction(result.item.dedupeKey) }
+                if (intake in setOf(co.sanaa.agent.core.knowledge.ScopedLearningIntake.Result.INVALID,
+                        co.sanaa.agent.core.knowledge.ScopedLearningIntake.Result.CAPACITY_BLOCKED))
+                    evaluation.record("learning_intake_${intake.name.lowercase()}", result.item.dedupeKey)
+            }.onFailure { evaluation.record("learning_intake_unavailable", result.item.dedupeKey) }
             learningLoop.decisionOutcome(result.item.dedupeKey,result.status.name)
             if(result.item.kind==co.sanaa.agent.core.work.WorkKind.WA_BROADCAST && result.item.payload.optString("group_target").isNotBlank()) {
                 contacts.byId(result.item.payload.optString("group_id"))
