@@ -1089,9 +1089,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     _buildSliderRow(
                       'Daily Shorts cap',
-                      (_settings['youtubeDailyCap'] ?? 3).toDouble(),
+                      (_settings['youtubeDailyCap'] as num? ?? 2).toDouble().clamp(1, 2),
                       1,
-                      144,
+                      2,
                       (v) => _updateSetting('youtubeDailyCap', v.toInt()),
                     ),
                     ListTile(

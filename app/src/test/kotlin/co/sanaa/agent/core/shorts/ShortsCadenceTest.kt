@@ -22,7 +22,7 @@ class ShortsCadenceTest {
         val receipts = listOf(receipt(at - 60_000, SideEffectState.FAILED),
             receipt(at, SideEffectState.UNCERTAIN).copy(updatedAt = at + 120_000),
             receipt(at + 30_000, SideEffectState.VERIFIED, "@other"))
-        assertEquals(at + 120_000 + 240 * 60_000L, ShortsCadence.nextAt(receipts, "@shop", 240, 0))
+        assertEquals(at + 120_000 + (240 + ShortsCadence.timingVarianceMinutes("youtube:source:$at")) * 60_000L, ShortsCadence.nextAt(receipts, "@shop", 240, 0))
         assertEquals(at + 300 * 60_000L, ShortsCadence.nextAt(receipts, "@shop", 240, at + 300 * 60_000L))
         assertEquals(0L, ShortsCadence.nextAt(listOf(receipt(at, SideEffectState.FAILED)), "@shop", 240, 0))
     }
@@ -50,4 +50,27 @@ class ShortsCadenceTest {
         assertTrue(ShortsCadence.consumes(SideEffectOutcome.Uncertain("upload tap accepted")))
         assertTrue(ShortsCadence.consumes(SideEffectOutcome.DuplicateBlocked(SideEffectState.ACTING)))
     }
+    @Test fun finalRateGuardExcludesItsOwnActingReceiptButCountsOtherPossibleUploads() {
+        val now=1_800_000_000_000L;val zone=ZoneId.of("UTC")
+        val current=receipt(now,SideEffectState.ACTING)
+        val prior=receipt(now-60_000,SideEffectState.UNCERTAIN)
+        assertFalse(ShortsCadence.rateCapReached(listOf(prior,current),"@shop",current.idempotencyKey,now,zone,2))
+        val second=receipt(now-120_000,SideEffectState.VERIFIED)
+        assertTrue(ShortsCadence.rateCapReached(listOf(prior,second,current),"@shop",current.idempotencyKey,now,zone,2))
+        assertTrue(ShortsCadence.rateCapReached(listOf(prior,current),"@shop",current.idempotencyKey,now,zone,1))
+        assertFalse(ShortsCadence.rateCapReached(listOf(prior,second),"@different","fresh",now,zone,2))
+    }
+
+    @Test fun youtubeDailyPlanStartsConservativelyWithoutChangingOtherPlatforms() {
+        val youtube=co.sanaa.agent.core.work.DailyPostingConfig.defaults("youtube")
+        assertEquals(1,youtube.dailyMin);assertEquals(2,youtube.dailyMax);assertEquals(2,youtube.dailyCeiling)
+        assertEquals(co.sanaa.agent.core.work.DailyPostingConfig(),co.sanaa.agent.core.work.DailyPostingConfig.defaults("tiktok"))
+    }
+
+    @Test fun intervalVarianceIsBoundedVariedAndStableAcrossReevaluation() {
+        val values=(0..100).map { ShortsCadence.timingVarianceMinutes("source-$it") }
+        assertTrue(values.all { it in 5..35 });assertTrue(values.distinct().size>10)
+        assertEquals(values,(0..100).map { ShortsCadence.timingVarianceMinutes("source-$it") })
+    }
+
 }

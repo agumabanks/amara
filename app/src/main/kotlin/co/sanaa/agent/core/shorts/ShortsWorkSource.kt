@@ -39,7 +39,13 @@ class ShortsWorkSource(private val context: Context) : WorkSource {
             return emptyList()
         }
         val attempts = ShortsCadence.dailyDispatches(receipts, settings.channel, now, settings.zone)
-        if (!daily && attempts >= settings.dailyCap) { settings.status("Daily Shorts cap reached; waiting for tomorrow"); return emptyList() }
+        if (attempts >= settings.dailyCap) {
+            settings.status("RATE_CAP: Daily Shorts cap reached; waiting for tomorrow")
+            WorkBlockers(context).flag("youtube-rate-cap", "YouTube daily cap", "RATE_CAP: Local account daily cap reached",
+                action="Wait for the next eligible day. This does not release policy holds or retry uncertain content.",failureClass="POLICY_BLOCKED")
+            return emptyList()
+        }
+        WorkBlockers(context).clear("youtube-rate-cap","Local YouTube receipt count is below the current daily cap")
         // Keep proposals local even when Terminal is refreshing its signed lease.
         // ShortsPublisher rechecks the exact fresh shop before preparation and upload.
         val proposalAccount=if(daily) runtime.dailyPosting.boundProposalAccount("youtube",settings.channel) else null

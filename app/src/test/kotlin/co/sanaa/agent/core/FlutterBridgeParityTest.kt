@@ -20,8 +20,9 @@ class FlutterBridgeParityTest {
         // to the call parenthesis rather than stopping at the first `>`.
         val invoked = Regex("""invokeMethod(?:<[^\n(]+>)?\s*\(\s*['\"]([^'\"]+)['\"]""")
             .findAll(dart).map { it.groupValues[1] }.toSortedSet()
-        val handled = Regex("""\"([A-Za-z][A-Za-z0-9]+)\"\s*->""")
-            .findAll(native).map { it.groupValues[1] }.toSet()
+        val handled = Regex("""((?:"[A-Za-z][A-Za-z0-9]+"\s*,\s*)*"[A-Za-z][A-Za-z0-9]+")\s*->""")
+            .findAll(native).flatMap { group -> Regex(""""([A-Za-z][A-Za-z0-9]+)"""")
+                .findAll(group.groupValues[1]).map { it.groupValues[1] } }.toSet()
         val missing = invoked - handled
         assertTrue("Flutter methods without native production handlers: $missing", missing.isEmpty())
         assertTrue("bridge inventory unexpectedly small: ${invoked.size}", invoked.size >= 40)

@@ -28,10 +28,19 @@ internal object ShortsCadence {
     fun nextAt(receipts: List<SideEffectTransaction>, channel: String, intervalMinutes: Int, legacyNextAt: Long): Long {
         // updatedAt is at or after the attempted external trigger; createdAt can
         // precede media preparation by minutes and would shorten the interval.
-        val latest = dispatched(receipts, channel).maxOfOrNull { it.updatedAt } ?: 0L
-        val fromReceipt = if (latest > 0) latest + intervalMinutes.coerceIn(10, 1440) * 60_000L else 0L
+        val latest = dispatched(receipts, channel).maxByOrNull { it.updatedAt }
+        val fromReceipt = latest?.let { it.updatedAt +
+            (intervalMinutes.coerceIn(10, 1440) + timingVarianceMinutes(it.idempotencyKey)) * 60_000L } ?: 0L
         return maxOf(legacyNextAt, fromReceipt)
     }
+
+    /** Stable across restarts; always adds delay, never shortens the configured interval. */
+    fun timingVarianceMinutes(workKey:String):Int=5+Math.floorMod(workKey.hashCode(),31)
+
+    /** Current ACTING receipt is already present at the last UI guard, not a prior post. */
+    fun rateCapReached(receipts: List<SideEffectTransaction>,channel:String,currentKey:String,now:Long,
+                       zone:ZoneId,cap:Int):Boolean = dailyDispatches(
+        receipts.filterNot { it.idempotencyKey==currentKey },channel,now,zone)>=cap.coerceIn(1,2)
 
     fun dailyDispatches(receipts: List<SideEffectTransaction>, channel: String, now: Long,
                         zone: ZoneId = ZoneId.systemDefault()): Int {

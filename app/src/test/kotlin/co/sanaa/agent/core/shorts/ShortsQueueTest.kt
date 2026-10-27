@@ -179,7 +179,7 @@ class ShortsQueueTest {
         s.set("youtubeDailyCap",999);s.set("youtubeIntervalMinutes",0)
         val restored=ShortsSettings(context)
         assertEquals("Private",restored.visibility);assertTrue(restored.madeForKids)
-        assertEquals("@sanaa",restored.channel);assertEquals(144,restored.dailyCap);assertEquals(10,restored.intervalMinutes)
+        assertEquals("@sanaa",restored.channel);assertEquals(2,restored.dailyCap);assertEquals(10,restored.intervalMinutes)
         assertEquals("Africa/Kampala", restored.zone.id)
     }
     @Test fun retiredExportsCannotStarveCurrentArtworkOrReopenDispatchHolds() {
@@ -212,6 +212,17 @@ class ShortsQueueTest {
                 assertEquals("1 held · 3 pending · 1 uncertain · 2 verified", q.summary())
             }
         } finally { context.deleteDatabase("shorts_queue.db") }
+    }
+
+    @Test fun conservativeCapAppliesToFreshAndLegacyHighSettings() {
+        val context=androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs=context.getSharedPreferences("youtube_shorts",0)
+        prefs.edit().clear().commit()
+        assertEquals(2,ShortsSettings(context).dailyCap)
+        prefs.edit().putInt("cap",144).commit()
+        assertEquals(2,ShortsSettings(context).dailyCap)
+        ShortsSettings(context).set("youtubeDailyCap",1)
+        assertEquals(1,ShortsSettings(context).dailyCap)
     }
 
 }

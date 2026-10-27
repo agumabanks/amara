@@ -56,8 +56,20 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         val original=item.payload.optBoolean("catalogue_cycle") && runtime.activityCycle.enabled && item.dedupeKey.startsWith("youtube-original:")
         if(!original && runtime.memory.findSideEffectTransaction(source)?.let { it.capability==CapabilityIds.POST_TIKTOK && it.state==SideEffectState.VERIFIED } != true)
             return held("Source TikTok publication is not verified")
-        if(!prepareOnly && item.payload.optString("daily_plan").isBlank() && ShortsCadence.dailyDispatches(transactions, channel, System.currentTimeMillis(), settings.zone)>=settings.dailyCap)
-            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"YouTube daily cap reached",true))
+        fun rateCapReached():Boolean {
+            val blocked=ShortsCadence.rateCapReached(runtime.memory.allSideEffectTransactions(),channel,
+                item.dedupeKey,System.currentTimeMillis(),settings.zone,settings.dailyCap)
+            if(blocked) {
+                settings.status("RATE_CAP: YouTube daily cap reached; no upload dispatched")
+                WorkBlockers(context).flag("youtube-rate-cap", "YouTube daily cap", "RATE_CAP: Local account daily cap reached",
+                    action="Wait for the next eligible day. Policy holds and uncertain uploads remain protected.",failureClass="POLICY_BLOCKED")
+                runtime.evaluation.record("youtube_blocked",item.dedupeKey,org.json.JSONObject()
+                    .put("reason_code","RATE_CAP").put("channel",channel).put("cap",settings.dailyCap)
+                    .put("dispatch_started",false).put("scope","local_device_receipts"))
+            }
+            return blocked
+        }
+        if(!prepareOnly && rateCapReached()) return held("RATE_CAP: YouTube daily cap reached")
         val scope=item.payload.optString("shop_scope")
         val shop=ShopSessionRecovery(read={TerminalShopIdentity.readFresh(context)},
             reopen={TerminalSessionScreenRecovery.reopen(context,actions)},
@@ -212,15 +224,31 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             if(scope != item.payload.optString("posting_shop") || channel != item.payload.optString("posting_account")) return held("YouTube account or shop changed from daily plan")
             runtime.dailyPosting.permit(item)?.let { return held(it) }
         }
+        fun contentReserved():Boolean {
+            val accepted=YouTubeContentHistory(context).reserve(channel,item.dedupeKey,title,caption)
+            if(!accepted) {
+                settings.status("DUPLICATE_CONTENT: title or description is too similar; no upload dispatched")
+                WorkBlockers(context).flag("youtube-duplicate-content","YouTube content uniqueness",
+                    "DUPLICATE_CONTENT: Near-duplicate title or description blocked",ownerAction=true,
+                    action="Prepare distinct content. Never rewrite or repost removed content.",failureClass="POLICY_BLOCKED")
+                runtime.evaluation.record("youtube_blocked",item.dedupeKey,org.json.JSONObject()
+                    .put("reason_code","DUPLICATE_CONTENT").put("dispatch_started",false))
+            }
+            return accepted
+        }
+        if(!contentReserved()) {
+            surface.discardPreparation()
+            return held("DUPLICATE_CONTENT: Near-duplicate title or description")
+        }
         val outcome=effects.execute(capabilityId=CapabilityIds.POST_YOUTUBE_SHORT,
             inputs=mapOf("shop_scope" to scope,"target" to channel,"message" to "$title\n$caption\n$digest"),
             workKey=item.dedupeKey,idempotencyKey=item.dedupeKey,target=channel,content="$title\n$caption\n$digest",initiator=Initiator.RECURRING_SCHEDULE,
-            preflight={ if(!settings.enabled || settings.channel!=channel || !settings.audioCleared ||
+            preflight={ if(!contentReserved()) "DUPLICATE_CONTENT" else if(rateCapReached()) "RATE_CAP: YouTube daily cap reached" else if(!settings.enabled || settings.channel!=channel || !settings.audioCleared ||
                 settings.visibility!=visibility || settings.madeForKids!=madeForKids) "YouTube settings changed" else null },
             act={
                 // The server fences both devices before the single local trigger.
                 if(sharedClaim?.arm()!=true) false else actions.transacted {
-                    publishScheduledYouTubeShort(channel,title,caption) { AgentRuntime.get(context).dailyPosting.permit(item,dispatch=true)==null }
+                    publishScheduledYouTubeShort(channel,title,caption) { !rateCapReached() && AgentRuntime.get(context).dailyPosting.permit(item,dispatch=true)==null }
                 }
             },verify={
                 val native=surface.verify(title,channel)
