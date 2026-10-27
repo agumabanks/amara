@@ -127,4 +127,27 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
+  testWidgets('policy evidence requests native confirmation without releasing settings', (tester) async {
+    const channel=MethodChannel('com.sanaa.agent/core');
+    final calls=<String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,(call) async {
+      if(call.method=='amaraSettings')return {'youtubeEnabled':false,'youtubePolicyState':'DETECTED'};
+      if(call.method=='viewYouTubePolicyEvidence') {
+        calls.add(call.method);throw PlatformException(code:'OWNER_AUTH_NOT_GRANTED');
+      }
+      if(call.method=='setAmaraSetting')calls.add(call.method);
+      return true;
+    });
+    await tester.pumpWidget(const MaterialApp(home:SettingsScreen()));await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('YouTube Shorts'),250);
+    await tester.tap(find.text('YouTube Shorts'));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Review captured YouTube policy evidence'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review captured YouTube policy evidence'));await tester.pumpAndSettle();
+    expect(calls,['viewYouTubePolicyEvidence']);
+    expect(find.text('Evidence was not opened. YouTube remains held.'),findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,null);
+  });
+
 }

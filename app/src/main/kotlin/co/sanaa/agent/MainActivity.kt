@@ -122,6 +122,26 @@ class MainActivity : FlutterActivity() {
                     val payload = co.sanaa.agent.core.business.KnownChannelInventory(applicationContext).snapshot()
                     withContext(Dispatchers.Main) { result.success(payload) }
                 }
+                "viewYouTubePolicyEvidence" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val evidence=co.sanaa.agent.core.shorts.YouTubePolicyStore(applicationContext).evidence()
+                        val request=co.sanaa.agent.core.owner.OwnerActionChallenge.Request(
+                            co.sanaa.agent.core.owner.OwnerActionChallenge.Purpose.READ_YOUTUBE_POLICY_EVIDENCE,
+                            "youtube-policy-device",1,evidence.fingerprint)
+                        withContext(Dispatchers.Main) {
+                            val flow=ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization=it }
+                            flow.request(request,"View the locally captured YouTube notice and screenshot. This does not release the policy hold or interact with the notice.",result) {
+                                val ticket=co.sanaa.agent.core.owner.OwnerEvidenceAccess.issue(evidence.fingerprint)
+                                withContext(Dispatchers.Main) {
+                                    startActivity(Intent(this@MainActivity,co.sanaa.agent.core.owner.PolicyEvidenceActivity::class.java).putExtra("ticket",ticket))
+                                }
+                                mapOf("viewerRequested" to true,"policyReleased" to false)
+                            }
+                        }
+                    } catch(_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("POLICY_EVIDENCE_UNAVAILABLE","Policy evidence could not be opened. YouTube remains held.",null) }
+                    }
+                }
                 "businessDraftKnowledge" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val knowledge=co.sanaa.agent.core.business.BusinessProfileStore(applicationContext).draftKnowledge(

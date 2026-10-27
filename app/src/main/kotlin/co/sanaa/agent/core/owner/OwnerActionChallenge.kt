@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** In-memory, one-use binding. Only a native system-credential callback may finish it. */
 internal class OwnerActionChallenge(private val clock: () -> Long = { SystemClock.elapsedRealtime() },
     private val presence: Presence = globalPresence) {
-    enum class Purpose { DELETE_BUSINESS_DRAFT, REVIEW_BUSINESS_FACTS, RELEASE_YOUTUBE_POLICY }
+    enum class Purpose { DELETE_BUSINESS_DRAFT, REVIEW_BUSINESS_FACTS, RELEASE_YOUTUBE_POLICY, READ_YOUTUBE_POLICY_EVIDENCE }
     data class Request(val purpose: Purpose, val businessId: String, val revision: Int, val payloadHash: String)
     data class Pending(val code: Int, val request: Request, val startedAt: Long, val expiresAt: Long)
     sealed class Outcome {
@@ -47,11 +47,11 @@ internal class OwnerActionChallenge(private val clock: () -> Long = { SystemCloc
     }
     companion object {
         private val globalPresence=Presence()
-        fun authenticationPending():Boolean=globalPresence.active(SystemClock.elapsedRealtime())
-        fun observationCrossedAuthentication(startedAt:Long):Boolean=authenticationPending() || globalPresence.startedAtOrAfter(startedAt)
+        fun authenticationPending():Boolean=globalPresence.active(SystemClock.elapsedRealtime()) || OwnerEvidenceAccess.showing()
+        fun observationCrossedAuthentication(startedAt:Long):Boolean=authenticationPending() || globalPresence.startedAtOrAfter(startedAt) || OwnerEvidenceAccess.crossed(startedAt)
         fun protectedLabels(packageName:String,labels:Collection<String>):Boolean {
             val text=labels.joinToString(" ")
-            if(text.contains("Amara owner authorization",true))return true
+            if(text.contains("Amara owner authorization",true) || text.contains("Amara policy evidence — owner only",true))return true
             if(packageName !in setOf("com.android.settings","com.android.systemui","co.sanaa.agent"))return false
             return Regex("""(?i)(confirm|enter|verify|use|choose|create|set|change).{0,35}\b(pin|password|pattern|screen lock)\b|device credential""").containsMatchIn(text)
         }

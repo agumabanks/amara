@@ -67,6 +67,13 @@ class CommitmentSummary {
 }
 
 class AgentChannel {
+  static Future<void> viewYouTubePolicyEvidence() async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('viewYouTubePolicyEvidence');
+    if (result?['viewerRequested'] != true || result?['policyReleased'] != false) {
+      throw StateError('Policy evidence viewer was not requested');
+    }
+  }
+
   static Future<Map<String, dynamic>> reviewBusinessFacts(
     String businessId,
     int revision,

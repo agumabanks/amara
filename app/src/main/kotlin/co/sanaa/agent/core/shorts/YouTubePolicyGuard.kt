@@ -10,7 +10,7 @@ import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Device-wide conservative hold when the observed account is not independently known. */
-internal class YouTubePolicyStore(context: Context, private val codec: SecretCodec = AndroidKeystoreCodec(),
+internal class YouTubePolicyStore(private val context: Context, private val codec: SecretCodec = AndroidKeystoreCodec(),
     private val emergencyHold: AtomicBoolean = volatileHold) {
     private val prefs = context.getSharedPreferences("youtube_policy_v1", Context.MODE_PRIVATE)
     enum class State { UNKNOWN, DETECTED, OWNER_REVIEWED }
@@ -41,6 +41,27 @@ internal class YouTubePolicyStore(context: Context, private val codec: SecretCod
         prefs.edit().putString("screenshot", path).putString("screenshot_failure", failure).commit()
     }
     fun needsScreenshot(): Boolean = !prefs.contains("screenshot") && !prefs.contains("screenshot_failure")
+    class Evidence(val text:String?,val detectedAt:Long,val screenshot:String?,val screenshotFailure:String?,val evidenceUnavailable:Boolean,val screenshotHash:String?) {
+        val fingerprint:String get()=co.sanaa.agent.core.ContentHashing.hash(JSONObject()
+            .put("text",text ?: JSONObject.NULL).put("at",detectedAt).put("screenshot",screenshot ?: JSONObject.NULL)
+            .put("screenshot_hash",screenshotHash ?: JSONObject.NULL).put("failure",screenshotFailure ?: JSONObject.NULL).put("unavailable",evidenceUnavailable).toString())
+    }
+    fun evidence():Evidence=synchronized(lock) {
+        var unavailable=prefs.getBoolean("evidence_unavailable",false)
+        val text=if(!prefs.contains("notice"))null else try {
+            val chars=codec.decrypt("amara_youtube_policy_notice",prefs.getString("notice",null)!!,prefs.getString("notice_iv",null)!!)
+            try { String(chars) } finally { chars.fill('\u0000') }
+        } catch(_:Exception) { unavailable=true;null }
+        val path=prefs.getString("screenshot",null)
+        val hash=runCatching {
+            co.sanaa.agent.core.owner.PolicyEvidenceActivity.safeScreenshot(context.filesDir,path)?.let { file ->
+                val digest=java.security.MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input -> val buffer=ByteArray(8192);while(true) { val n=input.read(buffer);if(n<0)break;digest.update(buffer,0,n) } }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }
+        }.getOrNull()
+        Evidence(text,prefs.getLong("detected_at",0),path,prefs.getString("screenshot_failure",null),unavailable,hash)
+    }
     companion object {
         private val lock = Any()
         private val volatileHold = AtomicBoolean(false)

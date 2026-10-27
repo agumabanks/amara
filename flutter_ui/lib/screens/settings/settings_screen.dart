@@ -1087,6 +1087,19 @@ class _SettingsScreenState extends State<SettingsScreen>
                       trailing: const Icon(Icons.schedule_outlined),
                       onTap: _setYouTubeTimezone,
                     ),
+                    ListTile(
+                      title: const Text('Review captured YouTube policy evidence'),
+                      subtitle: const Text('Owner screen lock required. Viewing does not release the hold.'),
+                      trailing: const Icon(Icons.lock_outline),
+                      onTap: () async {
+                        try { await AgentChannel.viewYouTubePolicyEvidence(); }
+                        catch (_) {
+                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                            content: Text('Evidence was not opened. YouTube remains held.'),
+                          ));
+                        }
+                      },
+                    ),
                     _buildSliderRow(
                       'Daily Shorts cap',
                       (_settings['youtubeDailyCap'] as num? ?? 2).toDouble().clamp(1, 2),
