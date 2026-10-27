@@ -899,7 +899,12 @@ class WorkExecutor(
                     "Customer inquiry needs review: ${inbound.sender.take(80)}. ${summary.take(500)}. Open the original WhatsApp chat to resolve it.")
             }
             runtime.evaluation.record("inbound_reply_result", item.dedupeKey,
-                org.json.JSONObject().put("result_type", resultType).put("reply_parts", when (result) {
+                org.json.JSONObject().put("result_type", resultType)
+                    .put("observed_to_result_ms", item.payload.optLong("inbound_observed_at")
+                        .takeIf { it > 0 }?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) } ?: -1L)
+                    .put("dispatch_verified", (result is co.sanaa.agent.modules.ReplyResult.SendBurst && result.messages.isNotEmpty()) ||
+                        result is co.sanaa.agent.modules.ReplyResult.HandedOff)
+                    .put("reply_parts", when (result) {
                     is co.sanaa.agent.modules.ReplyResult.SendBurst -> result.messages.size
                     is co.sanaa.agent.modules.ReplyResult.HandedOff -> result.messages.size
                     else -> 0

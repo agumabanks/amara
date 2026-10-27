@@ -417,13 +417,12 @@ class ModelGatewayBehaviorTest {
 
     @Test
     fun rateLimitedRetryAfterIsCappedAtSixtySeconds() = runBlocking {
-        repeat(2) {
-            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "999999").setBody("{}"))
-        }
-        enqueueAll(groqContent("{\"send\":true,\"message\":\"on its way\"}"))
-        val result = client().completeJson("follow up?", ModelSchemas.FOLLOW_UP_DECISION)
-        assertEquals(true, result.optBoolean("send"))
-        assertEquals(3, server.requestCount)
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "999999").setBody("{}"))
+        val error = expectFailure { client().completeJson("follow up?", ModelSchemas.FOLLOW_UP_DECISION) }
+        assertEquals(ModelFailureKind.RATE_LIMITED, error.kind)
+        // The gateway's bounded retry sleeps never turn into repeated requests
+        // to a credential known to be cooling down.
+        assertEquals(1, server.requestCount)
         assertEquals(listOf(60_000L, 60_000L), sleeps)
         assertTrue(sleeps.all { it <= 60_000L })
     }
@@ -439,6 +438,69 @@ class ModelGatewayBehaviorTest {
         assertEquals(2, server.requestCount)
         assertEquals("Bearer primary-key", server.takeRequest().getHeader("Authorization"))
         assertEquals("Bearer fallback-key", server.takeRequest().getHeader("Authorization"))
+        assertTrue(sleeps.isEmpty())
+    }
+
+    @Test fun nextCallStartsWithReadyKeyInsteadOfRepeatingThrottledPrimary() = runBlocking {
+        config.groqApiKey = "primary-key"
+        config.groqApiKey2 = "fallback-key"
+        val groq = client()
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120").setBody("{}"))
+        enqueueAll(groqContent("first answer"), groqContent("second answer"))
+
+        assertEquals("first answer", groq.complete("first"))
+        assertEquals("second answer", groq.complete("second"))
+        assertEquals(3, server.requestCount)
+        assertEquals("Bearer primary-key", server.takeRequest().getHeader("Authorization"))
+        assertEquals("Bearer fallback-key", server.takeRequest().getHeader("Authorization"))
+        assertEquals("Bearer fallback-key", server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test fun allThrottledCredentialsDeferWithoutReopeningProviderConnection() = runBlocking {
+        config.groqApiKey = "primary-key"
+        config.groqApiKey2 = "fallback-key"
+        val groq = client()
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120").setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "300").setBody("{}"))
+        repeat(2) {
+            val error = expectFailure {
+                groq.completeJson("synthetic request", null, "reply-$it",
+                    includePrivateDeviceContext=false, deferRateLimited=true)
+            }
+            assertEquals(ModelFailureKind.RATE_LIMITED, error.kind)
+            assertEquals(120_000L, error.retryAfterMs)
+        }
+        assertEquals(2, server.requestCount)
+        assertEquals(120_000L, groq.replyCredentialWaitMs())
+        assertTrue(sleeps.isEmpty())
+    }
+
+    @Test fun marketingBreakerCannotBlockAHealthyCustomerReply() = runBlocking {
+        val groq = client()
+        repeat(ModelGateway.DEFAULT_BREAKER_THRESHOLD) {
+            groq.gateway.breaker.onRetryableTerminalFailure(false)
+        }
+        assertEquals(BreakerState.OPEN, groq.gateway.breaker.admission())
+        enqueueAll(groqContent("{\"answer\":\"ready\"}"))
+        val reply = groq.completeJson("synthetic buyer question",
+            ModelSchema("sales_reply", requiredFields=mapOf("answer" to FieldType.STRING)),
+            "synthetic-reply", includePrivateDeviceContext=false, deferRateLimited=true)
+        assertEquals("ready", reply.getString("answer"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun customerReplyUsesSecondCredentialImmediatelyAfterFirstIsLimited() = runBlocking {
+        config.groqApiKey = "first"
+        config.groqApiKey2 = "second"
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120").setBody("{}"))
+        enqueueAll(groqContent("{\"answer\":\"ready\"}"))
+        val answer = client().completeJson("synthetic buyer question",
+            ModelSchema("sales_reply", requiredFields=mapOf("answer" to FieldType.STRING)),
+            "synthetic-reply", includePrivateDeviceContext=false, deferRateLimited=true)
+        assertEquals("ready", answer.getString("answer"))
+        assertEquals(2, server.requestCount)
+        assertEquals("Bearer first", server.takeRequest().getHeader("Authorization"))
+        assertEquals("Bearer second", server.takeRequest().getHeader("Authorization"))
         assertTrue(sleeps.isEmpty())
     }
 

@@ -61,6 +61,15 @@ class GroqClient(
         .build()
 
     internal val gateway = ModelGateway(memory = memory, sleeper = sleeper, clock = clock)
+    private val replyGateway = ModelGateway(memory = memory, sleeper = sleeper, clock = clock)
+    private val credentials = GroqCredentialPool(clock)
+
+    /** A local reply preflight; no app navigation or provider request. */
+    fun replyCredentialWaitMs(): Long? = credentials.waitMillis(configuredKeys())
+    fun replyCredentialsRejected(): Boolean = credentials.allRejected(configuredKeys())
+
+    /** Diagnostic count only; credential material is never exported. */
+    fun configuredKeyCount(): Int = configuredKeys().size
 
     /** Legacy entry point: strict JSON, no schema. Rejects empty/no JSON with MALFORMED_ASSISTANT_JSON. */
     suspend fun completeJson(prompt: String): JSONObject = completeJson(prompt, null)
@@ -76,19 +85,20 @@ class GroqClient(
      */
     suspend fun completeJson(prompt: String, schema: ModelSchema?, correlationId: String,
         includePrivateDeviceContext: Boolean = true, deferRateLimited: Boolean = false): JSONObject {
-        val key = configuredKeys().firstOrNull() ?: throw IllegalStateException("Groq API key is not configured")
+        if (configuredKeys().isEmpty()) throw IllegalStateException("Groq API key is not configured")
         val stage = schema?.name ?: STAGE_CHAT_JSON
+        val stageGateway = if (stage == SALES_REPLY_STAGE) replyGateway else gateway
         // Defense in depth: no credential material can reach the provider request body
         // even if an upstream caller forgot to redact.
         val safePrompt = co.sanaa.agent.core.Redactor.redact(prompt)
         return withContext(Dispatchers.IO) {
-            gateway.execute(stage, config.groqModel, allowRepair = true, correlationId = correlationId, deferRateLimited = deferRateLimited) { ctx ->
+            stageGateway.execute(stage, config.groqModel, allowRepair = true, correlationId = correlationId, deferRateLimited = deferRateLimited) { ctx ->
                 val messages = JSONArray()
                     .put(JSONObject().put("role", "system").put("content", systemPrompt(jsonMode = true, includePrivateDeviceContext = includePrivateDeviceContext)))
                     .put(JSONObject().put("role", "user").put("content", safePrompt))
                 ctx.repairDirective?.let { repair ->
                     messages.put(
-                        JSONObject().put("role", "user").put("content", gateway.buildRepairMessage(repair, schema?.name)),
+                        JSONObject().put("role", "user").put("content", stageGateway.buildRepairMessage(repair, schema?.name)),
                     )
                 }
                 val body = JSONObject()
@@ -98,7 +108,7 @@ class GroqClient(
                     .put("response_format", JSONObject().put("type", "json_object"))
                     .put("messages", messages)
                 if (config.groqModel.startsWith("openai/gpt-oss-")) body.put("reasoning_effort", "low")
-                when (val wire = wireCallWithFallback(key, body, stage)) {
+                when (val wire = wireCallWithFallback(body, stage)) {
                     is WireOutcome.Failed -> ModelGateway.AttemptResult.Failure(wire.error, wire.retryAfterMs)
                     is WireOutcome.Reply -> jsonOutcome(wire, schema, stage)
                 }
@@ -113,7 +123,7 @@ class GroqClient(
      */
     suspend fun complete(prompt: String, jsonOnly: Boolean = false, correlationId: String = ""): String = withContext(Dispatchers.IO) {
         if (jsonOnly) return@withContext completeJson(prompt, null, correlationId).toString()
-        val key = configuredKeys().firstOrNull() ?: throw IllegalStateException("Groq API key is not configured")
+        if (configuredKeys().isEmpty()) throw IllegalStateException("Groq API key is not configured")
         gateway.execute(STAGE_CHAT_TEXT, config.groqModel, allowRepair = false, correlationId = correlationId) { _ ->
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", systemPrompt(jsonMode = false)))
@@ -123,7 +133,7 @@ class GroqClient(
                 .put("temperature", 0.2)
                 .put("max_completion_tokens", 400)
                 .put("messages", messages)
-            when (val wire = wireCallWithFallback(key, body, STAGE_CHAT_TEXT)) {
+            when (val wire = wireCallWithFallback(body, STAGE_CHAT_TEXT)) {
                 is WireOutcome.Failed -> ModelGateway.AttemptResult.Failure(wire.error, wire.retryAfterMs)
                 is WireOutcome.Reply -> ModelGateway.AttemptResult.Success(wire.content.trim())
             }
@@ -152,7 +162,7 @@ class GroqClient(
     suspend fun completeVisionJson(prompt: String, imageFile: File, schema: ModelSchema?, correlationId: String): JSONObject {
         return withContext(Dispatchers.IO) {
             require(config.visionConsent) { "The owner has not consented to sending screenshots to the vision model." }
-            val key = configuredKeys().firstOrNull() ?: throw IllegalStateException("Groq API key is not configured")
+            if (configuredKeys().isEmpty()) throw IllegalStateException("Groq API key is not configured")
             val model = config.groqVisionModel.ifBlank { throw IllegalStateException("A Groq vision model is not configured") }
             require(imageFile.isFile && imageFile.length() in 1..MAX_IMAGE_BYTES) {
                 "Visual evidence must be a private image under ${MAX_IMAGE_BYTES / 1_000_000} MB"
@@ -179,7 +189,7 @@ class GroqClient(
                     .put("response_format", JSONObject().put("type", "json_object"))
                     .put("messages", messages)
                 if (model in setOf("qwen/qwen3.6-27b", "qwen/qwen3.8-27b")) body.put("reasoning_effort", "none")
-                when (val wire = wireCallWithFallback(key, body, stage)) {
+                when (val wire = wireCallWithFallback(body, stage)) {
                     is WireOutcome.Failed -> ModelGateway.AttemptResult.Failure(wire.error, wire.retryAfterMs)
                     is WireOutcome.Reply -> jsonOutcome(wire, schema, stage)
                 }
@@ -297,23 +307,45 @@ class GroqClient(
         return outcome
     }
 
-    /**
-     * Fail over through the owner's configured credential pool only for exhausted
-     * or rejected credentials. A malformed request is never replayed under another
-     * key, and key material is never logged.
-     */
-    private suspend fun wireCallWithFallback(primaryKey: String, body: JSONObject, stage: String): WireOutcome {
-        var outcome = wireCall(primaryKey, body, stage)
-        for (fallbackKey in configuredKeys().filter { it != primaryKey }) {
-            val retryableCredential = outcome is WireOutcome.Failed &&
-                (outcome.error.kind == ModelFailureKind.RATE_LIMITED ||
-                    (outcome.error.kind == ModelFailureKind.PERMANENT_CLIENT &&
-                        "HTTP_401" in outcome.error.validationErrors))
-            if (!retryableCredential) break
-            Log.i(TAG, "Configured model credential unavailable; trying next configured credential")
-            outcome = wireCall(fallbackKey, body, stage)
+    /** Rotate ready credentials and remember 429/401 per key across requests. */
+    private suspend fun wireCallWithFallback(body: JSONObject, stage: String): WireOutcome {
+        val keys = configuredKeys()
+        val ready = credentials.ordered(keys)
+        if (ready.isEmpty()) {
+            val wait = credentials.waitMillis(keys)
+            val kind = if (wait != null) ModelFailureKind.RATE_LIMITED else ModelFailureKind.PERMANENT_CLIENT
+            return WireOutcome.Failed(ModelResponseException(
+                if (wait != null) "Configured model credentials are cooling down" else "No accepted model credential is available",
+                kind, stage), wait)
         }
-        return outcome
+        var outcome: WireOutcome? = null
+        for (key in ready) {
+            // Another call may have cooled this key since the ready snapshot.
+            if (credentials.waitMillis(listOf(key)) != null) continue
+            val result = wireCall(key, body, stage)
+            outcome = result
+            when (result) {
+                is WireOutcome.Reply -> {
+                    credentials.succeeded(key)
+                    return result
+                }
+                is WireOutcome.Failed -> when {
+                    result.error.kind == ModelFailureKind.RATE_LIMITED -> credentials.rateLimited(key, result.retryAfterMs)
+                    result.error.kind == ModelFailureKind.PERMANENT_CLIENT &&
+                        "HTTP_401" in result.error.validationErrors -> credentials.unauthorized(key)
+                    else -> return result
+                }
+            }
+            Log.i(TAG, "Configured model credential unavailable; trying next ready credential")
+        }
+        val wait = credentials.waitMillis(keys)
+        val failed = outcome as? WireOutcome.Failed
+        return if (wait != null && failed != null && failed.error.kind == ModelFailureKind.RATE_LIMITED)
+            WireOutcome.Failed(failed.error, wait)
+        else if (wait != null) WireOutcome.Failed(ModelResponseException(
+            "Configured model credentials are cooling down", ModelFailureKind.RATE_LIMITED, stage), wait)
+        else failed ?: WireOutcome.Failed(ModelResponseException(
+            "No accepted model credential is available", ModelFailureKind.PERMANENT_CLIENT, stage))
     }
 
     /** De-duplicate and bound a remote-configured pool without ever revealing it. */
@@ -420,6 +452,7 @@ class GroqClient(
         const val DEFAULT_READ_TIMEOUT_MS = 45_000L
         /** Bound failover work even if a malformed remote config contains many keys. */
         const val MAX_CONFIGURED_KEYS = 16
+        private const val SALES_REPLY_STAGE = "sales_reply"
         const val MAX_IMAGE_BYTES = 8_000_000
         const val STAGE_CHAT_JSON = "chat_json"
         const val STAGE_CHAT_TEXT = "chat_text"

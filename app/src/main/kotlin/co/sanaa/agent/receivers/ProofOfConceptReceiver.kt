@@ -173,6 +173,10 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                     runtime.evaluation.record("module_readiness", fields = org.json.JSONObject()
                         .put("settings", org.json.JSONObject(settings))
                         .put("health", org.json.JSONObject(runtime.health.snapshot()))
+                        .put("model_credentials", org.json.JSONObject()
+                            .put("configured_count", runtime.groq.configuredKeyCount())
+                            .put("all_rejected", runtime.groq.replyCredentialsRejected())
+                            .put("reply_wait_ms", runtime.groq.replyCredentialWaitMs() ?: 0L))
                         .put("verified_by_capability", verifiedCounts).put("uncertain_by_capability", uncertainCounts)
                         .put("community", runtime.tikTokSocialStore.summary()))
                     co.sanaa.agent.core.shorts.ShortsQueue(context).use { queue ->

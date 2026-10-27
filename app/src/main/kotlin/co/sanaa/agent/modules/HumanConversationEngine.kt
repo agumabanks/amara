@@ -158,6 +158,19 @@ class HumanConversationEngine(
             val incomingAt=incomingMemoryAt(originalMessageAt,inboundObservedAt,System.currentTimeMillis())
             val draftKey = "${shop.scope}:$inboundWorkKey"
             val routed=conversationIdentity.isNotBlank() && (trustedWhatsAppNotification || originRouteFromScreen)
+            // A known provider cooldown must not open (and potentially mark read)
+            // a customer chat when no configured credential can prepare a reply.
+            // A retained unsent draft can still be checked and delivered without
+            // a new model call; never block that existing recovery path.
+            if (replyDrafts?.get(draftKey)?.let(WhatsAppReplyDraftPolicy::usable) != true) {
+                if (!groq.hasConfiguredKey() || groq.replyCredentialsRejected())
+                    return ReplyResult.Failed("No accepted reply model credential is available; no chat opened or send attempted",
+                        recoverable=false, modelFailure=true)
+                groq.replyCredentialWaitMs()?.let { wait ->
+                    return ReplyResult.Failed("Reply model credentials are cooling down; no chat opened or send attempted",
+                        recoverable=true, modelFailure=true, retryAfterMs=wait)
+                }
+            }
             if(routed && !originSurface.open(conversationIdentity,chatKey,message)) {
                 val bound = ContactDirectoryProvider.instance?.byId(conversationIdentity)
                 val recovered = !isGroup && bound != null && bound.canMonitor && bound.canReply &&
