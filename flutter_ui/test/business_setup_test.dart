@@ -1,0 +1,108 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sanaa_agent_ui/screens/settings/business_setup_screen.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('com.sanaa.agent/core');
+  tearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null),
+  );
+
+  testWidgets(
+    'business screen appears while storage is loading and retries read errors',
+    (tester) async {
+      var fail = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (fail) throw PlatformException(code: 'PROFILE_UNAVAILABLE');
+            return '[]';
+          });
+      await tester.pumpWidget(const MaterialApp(home: BusinessSetupScreen()));
+      expect(find.text('Your businesses'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('Try again'), findsOneWidget);
+      fail = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('does not connect accounts'), findsOneWidget);
+      expect(find.textContaining('No business saved yet'), findsOneWidget);
+    },
+  );
+
+  testWidgets('failed save keeps entries and stable identity for safe retry', (
+    tester,
+  ) async {
+    final saved = <Map<String, dynamic>>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          final args = Map<String, dynamic>.from(call.arguments as Map);
+          saved.add(
+            Map<String, dynamic>.from(
+              jsonDecode(args['profile'] as String) as Map,
+            ),
+          );
+          throw PlatformException(code: 'PROFILE_UNAVAILABLE');
+        });
+    await tester.pumpWidget(
+      const MaterialApp(home: BusinessProfileEditor(profile: {})),
+    );
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Village Repairs');
+    await tester.enterText(fields.at(1), 'Bicycle workshop');
+    await tester.scrollUntilVisible(find.text('Save business draft'), 500, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Save business draft'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Your entries are still here'), findsOneWidget);
+    expect(saved.single['public_name'], 'Village Repairs');
+    await tester.scrollUntilVisible(find.text('Save business draft'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Save business draft'));
+    await tester.pumpAndSettle();
+    expect(saved.length, 2);
+    expect(saved[0]['business_id'], saved[1]['business_id']);
+  });
+
+  testWidgets('only acknowledged saves close the editor', (tester) async {
+    final done = Completer<String>();
+    var calls = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls++;
+          return done.future;
+        });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              child: const Text('Open'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const BusinessProfileEditor(
+                    profile: {'public_name': 'Shop', 'category': 'Retail'},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Save business draft'), 500, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Save business draft'));
+    await tester.pump();
+    expect(find.text('Saving…'), findsOneWidget);
+    expect(calls, 1);
+    done.complete('{}');
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsOneWidget);
+    expect(find.text('Business draft saved'), findsOneWidget);
+  });
+}

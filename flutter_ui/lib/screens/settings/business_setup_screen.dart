@@ -1,0 +1,251 @@
+import 'dart:math';
+import 'package:flutter/material.dart';
+import '../../bridge/agent_channel.dart';
+
+class BusinessSetupScreen extends StatefulWidget {
+  const BusinessSetupScreen({super.key});
+  @override
+  State<BusinessSetupScreen> createState() => _BusinessSetupScreenState();
+}
+
+class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
+  late Future<List<Map<String, dynamic>>> _profiles;
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  void _reload() {
+    _profiles = AgentChannel.businessProfiles().timeout(
+      const Duration(seconds: 10),
+    );
+  }
+
+  Future<void> _edit(Map<String, dynamic> profile) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BusinessProfileEditor(profile: profile),
+      ),
+    );
+    if (mounted) setState(_reload);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Your businesses')),
+    floatingActionButton: FloatingActionButton.extended(
+      onPressed: () => _edit(const {}),
+      icon: const Icon(Icons.add),
+      label: const Text('Add business'),
+    ),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _profiles,
+      builder: (context, snapshot) {
+        if (snapshot.hasError)
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'We could not open your saved business information. Existing records have been kept.',
+                  ),
+                  TextButton(
+                    onPressed: () => setState(_reload),
+                    child: const Text('Try again'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        if (!snapshot.hasData)
+          return const Center(child: CircularProgressIndicator());
+        final profiles = snapshot.data!;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+          children: [
+            const Text(
+              'Save the basics so you do not need to enter them again.',
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Drafts only. Saving does not connect accounts or turn on posting or customer replies.',
+            ),
+            const SizedBox(height: 20),
+            if (profiles.isEmpty)
+              const Text('No business saved yet. Tap Add business to begin.'),
+            for (final profile in profiles)
+              Card(
+                child: ListTile(
+                  title: Text(profile['public_name'] as String),
+                  subtitle: Text('${profile['category']} · Saved draft'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _edit(profile),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class BusinessProfileEditor extends StatefulWidget {
+  const BusinessProfileEditor({super.key, required this.profile});
+  final Map<String, dynamic> profile;
+  @override
+  State<BusinessProfileEditor> createState() => _BusinessProfileEditorState();
+}
+
+class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
+  final _form = GlobalKey<FormState>();
+  late final String _businessId;
+  String _newBusinessId() {
+    final random = Random.secure();
+    final bytes = List.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  final _fields = <String, TextEditingController>{};
+  bool _saving = false;
+  String? _error;
+  static const _labels = {
+    'public_name': 'Business name',
+    'category': 'Type of business (your own words)',
+    'description': 'What does your business do?',
+    'timezone': 'Time zone, for example Africa/Kampala',
+    'currency': 'Currency, for example UGX or USD',
+    'offerings': 'Products or services and public prices',
+    'faq': 'Common questions and approved answers',
+    'human_only_topics': 'Topics Amara must pass to a person',
+  };
+  @override
+  void initState() {
+    super.initState();
+    _businessId = widget.profile['business_id']?.toString() ?? _newBusinessId();
+    for (final key in _labels.keys) {
+      _fields[key] = TextEditingController(
+        text:
+            widget.profile[key]?.toString() ??
+            (key == 'timezone'
+                ? 'Africa/Kampala'
+                : key == 'currency'
+                ? 'UGX'
+                : ''),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final field in _fields.values) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_form.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await AgentChannel.saveBusinessProfile({
+        ...widget.profile,
+        'business_id': _businessId,
+        for (final field in _fields.entries) field.key: field.value.text.trim(),
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Business draft saved')));
+        Navigator.of(context).pop();
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _error =
+              'Could not save. Your entries are still here. Check the time zone and currency. If another edit was saved, reopen the business before trying again.';
+        });
+    } finally {
+      if (mounted)
+        setState(() {
+          _saving = false;
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Business information')),
+    body: Form(
+      key: _form,
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Text(
+            'Enter public business information only. Do not add passwords, private customer files or banking information.',
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'This is a saved draft. It does not give Amara permission to post or send messages.',
+          ),
+          for (final field in _fields.entries)
+            Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: TextFormField(
+                controller: field.value,
+                enabled: !_saving,
+                decoration: InputDecoration(
+                  labelText: _labels[field.key],
+                  border: const OutlineInputBorder(),
+                ),
+                minLines: 1,
+                maxLines:
+                    [
+                      'description',
+                      'offerings',
+                      'faq',
+                      'human_only_topics',
+                    ].contains(field.key)
+                    ? 5
+                    : 1,
+                maxLength: ['public_name', 'category'].contains(field.key)
+                    ? 160
+                    : 6000,
+                validator: (value) =>
+                    [
+                          'public_name',
+                          'category',
+                          'timezone',
+                          'currency',
+                        ].contains(field.key) &&
+                        (value?.trim().isEmpty ?? true)
+                    ? 'Please fill this in'
+                    : null,
+              ),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          const SizedBox(height: 20),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Saving…' : 'Save business draft'),
+          ),
+        ],
+      ),
+    ),
+  );
+}

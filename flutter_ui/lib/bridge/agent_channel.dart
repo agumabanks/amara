@@ -67,6 +67,24 @@ class CommitmentSummary {
 }
 
 class AgentChannel {
+  static Future<List<Map<String, dynamic>>> businessProfiles() async {
+    final raw = await _channel.invokeMethod<String>('businessProfiles');
+    return (jsonDecode(raw ?? '[]') as List)
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+  }
+
+  static Future<Map<String, dynamic>> saveBusinessProfile(
+    Map<String, dynamic> profile,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('saveBusinessProfile', {
+      'profile': jsonEncode(profile),
+      'expectedRevision': profile['revision'] ?? 0,
+    });
+    return Map<String, dynamic>.from(jsonDecode(raw!) as Map);
+  }
+
+
   static Future<bool> chooseSokoSharedFolder() async =>
       await _channel.invokeMethod<bool>('chooseSokoSharedFolder') ?? false;
   static Future<int> exportSokoSharedMedia() async =>

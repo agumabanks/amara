@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'whatsapp_groups_screen.dart';
 import 'daily_posting_screen.dart';
+import 'business_setup_screen.dart';
 import 'publication_evidence_card.dart';
 
 import 'package:flutter/material.dart';
@@ -544,6 +545,13 @@ class _SettingsScreenState extends State<SettingsScreen>
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Your business information',
+            icon: const Icon(Icons.storefront_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => const BusinessSetupScreen(),
+            )),
+          ),
           IconButton(
             onPressed: _loadSettings,
             tooltip: 'Refresh settings',

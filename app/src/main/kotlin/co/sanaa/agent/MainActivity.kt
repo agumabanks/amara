@@ -117,6 +117,19 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "businessProfiles", "saveBusinessProfile" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val store = co.sanaa.agent.core.business.BusinessProfileStore(applicationContext)
+                        val payload: String = if (call.method == "businessProfiles")
+                            org.json.JSONArray(store.list()).toString()
+                        else store.save(org.json.JSONObject(call.argument<String>("profile") ?: "{}"),
+                            call.argument<Int>("expectedRevision") ?: 0).toString()
+                        withContext(Dispatchers.Main) { result.success(payload) }
+                    } catch (_: Exception) {
+                        withContext(Dispatchers.Main) { result.error("PROFILE_UNAVAILABLE",
+                            "Business information could not be loaded or saved. Reload before trying again; your existing records are retained.", null) }
+                    }
+                }
                 "permissionStatus" -> result.success(permissions.statusMap())
                 "capabilityHealth" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
