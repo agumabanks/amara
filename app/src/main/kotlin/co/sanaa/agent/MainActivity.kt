@@ -122,6 +122,45 @@ class MainActivity : FlutterActivity() {
                     val payload = co.sanaa.agent.core.business.KnownChannelInventory(applicationContext).snapshot()
                     withContext(Dispatchers.Main) { result.success(payload) }
                 }
+                "businessMarketingStatus", "businessMarketingDraftHistory", "revokeBusinessMarketingDrafts", "generateBusinessMarketingDraft" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val id=call.argument<String>("businessId").orEmpty()
+                        val revision=call.argument<Int>("revision") ?: 0
+                        val service=co.sanaa.agent.core.business.BusinessMarketingService(applicationContext)
+                        val payload=when(call.method) {
+                            "businessMarketingDraftHistory" -> service.recent(id,revision)
+                            "revokeBusinessMarketingDrafts" -> { service.revoke(id); org.json.JSONObject().put("revoked",true) }
+                            "generateBusinessMarketingDraft" -> service.generate(co.sanaa.agent.core.business.BusinessMarketingContract.Request(id,revision,
+                                co.sanaa.agent.core.business.BusinessMarketingContract.Channel.valueOf(call.argument<String>("channel").orEmpty()),
+                                co.sanaa.agent.core.business.BusinessMarketingContract.Language.valueOf(call.argument<String>("language").orEmpty())))
+                            else -> service.status(id,revision)
+                        }
+                        withContext(Dispatchers.Main) { result.success(payload.toString()) }
+                    } catch(_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("BUSINESS_DRAFT_UNAVAILABLE",
+                            "Drafting could not complete. Check current fact review, public-data consent, owner power and model configuration. Nothing was posted or sent to a customer.",null) }
+                    }
+                }
+                "allowBusinessMarketingDrafts" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val id=call.argument<String>("businessId").orEmpty();val revision=call.argument<Int>("revision") ?: 0
+                        val days=call.argument<Int>("validDays") ?: 0;require(days in 1..30)
+                        val service=co.sanaa.agent.core.business.BusinessMarketingService(applicationContext)
+                        val prepared=service.prepare(id,revision)
+                        val request=co.sanaa.agent.core.owner.OwnerActionChallenge.Request(
+                            co.sanaa.agent.core.owner.OwnerActionChallenge.Purpose.ALLOW_PUBLIC_BUSINESS_MODEL_DRAFTS,id,revision,
+                            ContentHashing.hash("${prepared.scope}:${prepared.generation}:$days"))
+                        withContext(Dispatchers.Main) {
+                            val flow=ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization=it }
+                            flow.request(request,"Allow this business's reviewed PUBLIC facts to be sent to api.groq.com, model ${prepared.scope.model}, for marketing drafts for $days days. No private chats/screenshots. No posting, customer messages or paid ads. Revocation stops future requests; already sent data cannot be recalled.",result) {
+                                service.grant(prepared,days).toString()
+                            }
+                        }
+                    } catch(_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("BUSINESS_DRAFT_CONSENT_UNAVAILABLE",
+                            "Review the current public business facts and configured model before granting draft-processing consent.",null) }
+                    }
+                }
                 "viewYouTubePolicyEvidence" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val evidence=co.sanaa.agent.core.shorts.YouTubePolicyStore(applicationContext).evidence()

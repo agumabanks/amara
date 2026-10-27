@@ -67,6 +67,29 @@ class CommitmentSummary {
 }
 
 class AgentChannel {
+  static Future<List<Map<String,dynamic>>> businessMarketingDraftHistory(String id,int revision) async {
+    final raw=await _channel.invokeMethod<String>('businessMarketingDraftHistory',{'businessId':id,'revision':revision});
+    final rows=(jsonDecode(raw!) as Map)['drafts'] as List;
+    return rows.map((row)=>Map<String,dynamic>.from(row as Map)).toList();
+  }
+  static Future<Map<String, dynamic>> businessMarketingStatus(String id, int revision) async {
+    final raw=await _channel.invokeMethod<String>('businessMarketingStatus', {'businessId':id,'revision':revision});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+  static Future<Map<String, dynamic>> allowBusinessMarketingDrafts(String id, int revision, int days) async {
+    final raw=await _channel.invokeMethod<String>('allowBusinessMarketingDrafts', {'businessId':id,'revision':revision,'validDays':days});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+  static Future<void> revokeBusinessMarketingDrafts(String id) async {
+    final raw=await _channel.invokeMethod<String>('revokeBusinessMarketingDrafts', {'businessId':id});
+    if((jsonDecode(raw!) as Map)['revoked']!=true)throw StateError('Consent revocation was not acknowledged');
+  }
+  static Future<Map<String,dynamic>> generateBusinessMarketingDraft(String id,int revision,String channel,String language) async {
+    final raw=await _channel.invokeMethod<String>('generateBusinessMarketingDraft',
+      {'businessId':id,'revision':revision,'channel':channel,'language':language});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+
   static Future<void> viewYouTubePolicyEvidence() async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('viewYouTubePolicyEvidence');
     if (result?['viewerRequested'] != true || result?['policyReleased'] != false) {

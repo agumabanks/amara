@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../bridge/agent_channel.dart';
+import 'business_marketing_screen.dart';
 
 class BusinessSetupScreen extends StatefulWidget {
   const BusinessSetupScreen({super.key});
@@ -170,12 +171,18 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
             ),
             for (final profile in profiles)
               Card(
-                child: ListTile(
-                  title: Text(profile['public_name'] as String),
-                  subtitle: Text('${profile['category']} · Saved draft'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _edit(profile),
-                ),
+                child: Column(children: [
+                  ListTile(
+                    title: Text(profile['public_name'] as String),
+                    subtitle: Text('${profile['category']} · Saved draft'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _edit(profile),
+                  ),
+                  TextButton.icon(icon: const Icon(Icons.edit_note),label:const Text('Create a marketing draft'),
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BusinessMarketingScreen(
+                      businessId:profile['business_id'].toString(),revision:(profile['revision'] as num).toInt(),
+                      businessName:profile['public_name'].toString())))),
+                ]),
               ),
           ],
         );
