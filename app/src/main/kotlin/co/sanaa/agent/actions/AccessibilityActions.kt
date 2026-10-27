@@ -1015,18 +1015,21 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return false
     }
 
-    private fun captionInMediaRow(node: AccessibilityNodeInfo): Boolean {
-        if (node.viewIdResourceName != "com.whatsapp:id/caption") return false
+    private fun mediaCaptionRow(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.viewIdResourceName != "com.whatsapp:id/caption") return null
         var parent = node.parent
-        val ancestorIds = mutableListOf<String?>()
-        while (parent != null && ancestorIds.size < 5) {
+        val ancestors = mutableListOf<AccessibilityNodeInfo>()
+        while (parent != null && ancestors.size < 5) {
             val ancestor = parent ?: break
-            ancestorIds.add(ancestor.viewIdResourceName)
+            ancestors.add(ancestor)
             if (ancestor.viewIdResourceName == "android:id/list") break
             parent = ancestor.parent
         }
-        return WhatsAppOriginRows.captionAllowed(ancestorIds)
+        if (!WhatsAppOriginRows.captionAllowed(ancestors.map { it.viewIdResourceName })) return null
+        return ancestors.firstOrNull { it.viewIdResourceName.orEmpty() in WhatsAppOriginRows.mediaRows }
     }
+
+    private fun captionInMediaRow(node: AccessibilityNodeInfo): Boolean = mediaCaptionRow(node) != null
 
     private fun originBody(node: AccessibilityNodeInfo): String = WhatsAppOriginRows.body(
         node.viewIdResourceName, node.text?.toString(), node.contentDescription?.toString(),
@@ -1415,14 +1418,22 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 observed == wanted || (wanted.length >= 16 && observed.contains(wanted))
             }
         }
-        if (incomingIndex < 0) return false
-        val incomingBounds=Rect().also(rows[incomingIndex]::getBoundsInScreen)
+        val textBottom=rows.getOrNull(incomingIndex)?.let { Rect().also(it::getBoundsInScreen).bottom }
+        // OPPO image and album captions live outside conversation_text_row. A
+        // prior owner reply after that exact media row must also suppress Amara.
+        val mediaBottom=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption")
+            .filter { it.isVisibleToUser &&
+                WhatsAppOriginText.matchesMediaCaption(originBody(it), incoming, captionInMediaRow(it)) }
+            .mapNotNull(::mediaCaptionRow)
+            .map { Rect().also(it::getBoundsInScreen).bottom }
+            .maxOrNull()
+        val incomingBottom=listOfNotNull(textBottom,mediaBottom).maxOrNull() ?: return false
         // Owner replies can be photos/voice notes, not only conversation_text_row.
         // A later WhatsApp delivery marker in the message list suppresses our send.
         return root.findAccessibilityNodeInfosByViewId("android:id/list").singleOrNull {it.isVisibleToUser}
             ?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status").orEmpty().any {status ->
                 val bounds=Rect().also(status::getBoundsInScreen)
-                status.isVisibleToUser && bounds.top>=incomingBounds.bottom &&
+                status.isVisibleToUser && bounds.top>=incomingBottom &&
                     deliveryState(collectVisibleLabels(status)) in setOf("sent","delivered","read")
             }
     }

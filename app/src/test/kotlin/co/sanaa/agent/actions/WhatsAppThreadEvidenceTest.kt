@@ -35,6 +35,19 @@ class WhatsAppThreadEvidenceTest {
         assertNotEquals(evidence(incoming), evidence(incoming,
             WhatsAppThreadEvidence.Node("com.whatsapp:id/conversation_row", "This message was deleted", "")))
     }
+    @Test fun aMediaOnlyChatKeepsExactCaptionEvidenceButQuotedCaptionsDoNotQualify() {
+        fun image(caption: String) = WhatsAppThreadEvidence.Node("com.whatsapp:id/conversation_row_image", "", "",
+            listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/main_layout", "", "",
+                listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/text_and_date", "", "",
+                    listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/caption", caption, "")))))))
+        val original = evidence(image("Updated reference details"))
+        assertTrue(original.isNotBlank())
+        assertNotEquals(original, evidence(image("Corrected reference details")))
+        val quote = WhatsAppThreadEvidence.Node("com.whatsapp:id/conversation_row_image", "", "",
+            listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/quoted_text", "", "",
+                listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/caption", "Old reference", "")))))
+        assertEquals("", evidence(quote))
+    }
     @Test fun missingListOrTextEvidenceFailsClosed() {
         assertEquals("", WhatsAppThreadEvidence.encode(WhatsAppThreadEvidence.Node("toolbar", "Question", "")))
         assertEquals("", evidence())
