@@ -53,6 +53,27 @@ void main() {
     expect(find.textContaining('Paid ads are unavailable'), findsOneWidget);
   });
 
+  testWidgets('owner import shows the signed-in business as an incomplete draft', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'businessChannelInventory') return <Map<String, dynamic>>[];
+      if (call.method == 'importTerminalBusinessProfile') return jsonEncode({
+        'business_id': '00000000-0000-4000-8000-000000000001', 'revision': 1,
+        'public_name': 'Signed Shop', 'category': '', 'timezone': '', 'currency': '', 'state': 'DRAFT',
+      });
+      return '[]';
+    });
+    await tester.pumpWidget(const MaterialApp(home: BusinessSetupScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use business signed into Soko Terminal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Signed Shop'), findsOneWidget);
+    expect(find.textContaining('does not give Amara permission'), findsOneWidget);
+    final fields = tester.widgetList<TextFormField>(find.byType(TextFormField)).toList();
+    expect(fields[1].controller!.text, isEmpty);
+    expect(fields[3].controller!.text, isEmpty);
+    expect(fields[4].controller!.text, isEmpty);
+  });
+
   testWidgets('failed save keeps entries and stable identity for safe retry', (
     tester,
   ) async {

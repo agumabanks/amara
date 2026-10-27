@@ -3,13 +3,16 @@ package co.sanaa.agent.core.business
 import android.content.Context
 import co.sanaa.agent.core.AndroidKeystoreCodec
 import co.sanaa.agent.core.SecretCodec
+import co.sanaa.agent.core.TerminalShopIdentity
+import co.sanaa.agent.core.ContentHashing
 import org.json.JSONObject
 import java.time.ZoneId
 import java.util.Currency
 import java.util.UUID
 
 /** Owner-entered drafts only. These records never replace Terminal identity or grant action authority. */
-class BusinessProfileStore(context: Context, private val codec: SecretCodec = AndroidKeystoreCodec()) {
+class BusinessProfileStore(context: Context, private val codec: SecretCodec = AndroidKeystoreCodec(),
+    private val terminalIdentity: () -> TerminalShopIdentity = { TerminalShopIdentity.read(context) }) {
     private val prefs = context.getSharedPreferences("business_profile_drafts", Context.MODE_PRIVATE)
 
     fun list(): List<JSONObject> = synchronized(lock) {
@@ -54,13 +57,37 @@ class BusinessProfileStore(context: Context, private val codec: SecretCodec = An
         require(draft.getString("category").length in 1..160) { "BUSINESS_CATEGORY_REQUIRED" }
         ZoneId.of(draft.getString("timezone"))
         Currency.getInstance(draft.getString("currency"))
+        previous?.optJSONObject("source_binding")?.let { draft.put("source_binding", JSONObject(it.toString())) }
+        persist(draft,id,all)
+    }
+
+    /** Read-only signed identity observation. No scope acknowledgement or operational switch. */
+    fun importTerminalBusiness(): JSONObject = synchronized(lock) {
+        val identity = terminalIdentity()
+        val now = System.currentTimeMillis()
+        check(identity.expiresAt > now / 1000 && identity.sellerId > 0 && identity.shopId > 0 &&
+            identity.name.length in 1..160 && identity.assertion.isNotBlank()) { "TERMINAL_IDENTITY_UNAVAILABLE" }
+        list().firstOrNull { it.optJSONObject("source_binding")?.optString("scope") == identity.scope }?.let { return it }
+        val all = ids()
+        check(all.size < 10) { "PROFILE_LIMIT" }
+        val id = UUID.randomUUID().toString()
+        val draft = JSONObject().put("schema_version",1).put("business_id",id).put("revision",1)
+            .put("state","DRAFT").put("updated_at",now).put("public_name",identity.name)
+        for(field in listOf("category","description","timezone","currency","offerings","faq","human_only_topics")) draft.put(field,"")
+        draft.put("source_binding",JSONObject().put("source","SIGNED_TERMINAL_OBSERVATION")
+            .put("scope",identity.scope).put("observed_public_name",identity.name).put("observed_at",now)
+            .put("source_expires_at",identity.expiresAt).put("assertion_hash",ContentHashing.hash(identity.assertion)))
+        persist(draft,id,all)
+    }
+
+    private fun persist(draft: JSONObject, id: String, all: Set<String>): JSONObject {
         val serialized = draft.toString()
         require(serialized.toByteArray(Charsets.UTF_8).size <= 32_000) { "PROFILE_TOO_LARGE" }
         val chars = serialized.toCharArray()
         val encrypted = try { codec.encrypt(alias(id), chars) } finally { chars.fill('\u0000') }
         check(prefs.edit().putString(id, JSONObject().put("cipher", encrypted.first).put("iv", encrypted.second).toString())
             .putStringSet("ids", all + id).commit()) { "PROFILE_SAVE_FAILED" }
-        JSONObject(draft.toString())
+        return JSONObject(draft.toString())
     }
 
     private fun ids(): Set<String> = prefs.getStringSet("ids", emptySet()).orEmpty().toSet()

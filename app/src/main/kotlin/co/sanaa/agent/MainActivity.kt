@@ -121,6 +121,15 @@ class MainActivity : FlutterActivity() {
                     val payload = co.sanaa.agent.core.business.KnownChannelInventory(applicationContext).snapshot()
                     withContext(Dispatchers.Main) { result.success(payload) }
                 }
+                "importTerminalBusinessProfile" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val profile = co.sanaa.agent.core.business.BusinessProfileStore(applicationContext).importTerminalBusiness()
+                        withContext(Dispatchers.Main) { result.success(profile.toString()) }
+                    } catch (_: Exception) {
+                        withContext(Dispatchers.Main) { result.error("TERMINAL_IDENTITY_UNAVAILABLE",
+                            "Open Soko Terminal and verify its signed-in business, then try again. Existing drafts are kept.",null) }
+                    }
+                }
                 "businessProfiles", "saveBusinessProfile" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val store = co.sanaa.agent.core.business.BusinessProfileStore(applicationContext)

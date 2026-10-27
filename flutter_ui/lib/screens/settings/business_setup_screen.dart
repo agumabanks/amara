@@ -11,6 +11,18 @@ class BusinessSetupScreen extends StatefulWidget {
 class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
   late Future<List<Map<String, dynamic>>> _profiles;
   late Future<List<Map<String, dynamic>>> _apps;
+  bool _importing = false;
+  String? _importError;
+  Future<void> _importTerminal() async {
+    if(_importing) return;
+    setState(() { _importing=true;_importError=null; });
+    try {
+      final profile=await AgentChannel.importTerminalBusinessProfile();
+      if(mounted) await _edit(profile);
+    } catch (_) {
+      if(mounted) setState(() { _importError='Could not verify the signed-in Soko business. Open Soko Terminal, check its business, then try again. Existing drafts are kept.'; });
+    } finally { if(mounted) setState(() { _importing=false; }); }
+  }
   @override
   void initState() {
     super.initState();
@@ -78,6 +90,10 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
             const Text(
               'Drafts only. Saving does not connect accounts or turn on posting or customer replies.',
             ),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: _importing ? null : _importTerminal,
+              child: Text(_importing ? 'Checking Soko business…' : 'Use business signed into Soko Terminal')),
+            if(_importError!=null) Text(_importError!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
             const SizedBox(height: 20),
             if (profiles.isEmpty)
               const Text('No business saved yet. Tap Add business to begin.'),

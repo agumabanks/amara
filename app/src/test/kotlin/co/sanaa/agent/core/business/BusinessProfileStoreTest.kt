@@ -3,6 +3,7 @@ package co.sanaa.agent.core.business
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import co.sanaa.agent.core.SecretCodec
+import co.sanaa.agent.core.TerminalShopIdentity
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Before
@@ -27,6 +28,39 @@ class BusinessProfileStoreTest {
     private fun profile(name: String = "Village Repairs") = JSONObject().put("public_name", name)
         .put("category", "Repair workshop").put("timezone", "Africa/Kampala").put("currency", "UGX")
         .put("offerings", "Bicycle repair — quote required")
+    @Test fun terminalImportIsIdempotentAndManualEditsKeepOriginalSourceObservation() {
+        val identity=TerminalShopIdentity(22,7,"Signed Shop",System.currentTimeMillis()/1000+120,"synthetic-proof")
+        val importer=BusinessProfileStore(context,codec) { identity }
+        val imported=importer.importTerminalBusiness()
+        assertEquals("Signed Shop",imported.getString("public_name"))
+        assertEquals("",imported.getString("timezone"))
+        assertEquals("DRAFT",imported.getString("state"))
+        val edited=JSONObject(imported.toString()).put("public_name","Owner display name")
+            .put("category","Retail").put("timezone","Africa/Kampala").put("currency","UGX")
+            .put("source_binding",JSONObject().put("scope","forged-scope"))
+        importer.save(edited,1)
+        val existing=importer.importTerminalBusiness()
+        assertEquals(imported.getString("business_id"),existing.getString("business_id"))
+        assertEquals("Owner display name",existing.getString("public_name"))
+        assertEquals("22:7",existing.getJSONObject("source_binding").getString("scope"))
+        assertEquals("Signed Shop",existing.getJSONObject("source_binding").getString("observed_public_name"))
+        assertFalse(existing.toString().contains("synthetic-proof"))
+        assertEquals(1,importer.list().size)
+    }
+    @Test fun manualProfileCannotCreateSignedBusinessBinding() {
+        val saved=store().save(profile().put("source_binding",JSONObject().put("scope","22:7")),0)
+        assertFalse(saved.has("source_binding"))
+    }
+    @Test fun failedOrExpiredTerminalProofPreservesExistingDrafts() {
+        store().save(profile(),0)
+        val expired=BusinessProfileStore(context,codec) {
+            TerminalShopIdentity(22,7,"Expired Shop",System.currentTimeMillis()/1000-1,"synthetic-proof")
+        }
+        assertThrows(IllegalStateException::class.java) { expired.importTerminalBusiness() }
+        val missing=BusinessProfileStore(context,codec) { error("signature unavailable") }
+        assertThrows(IllegalStateException::class.java) { missing.importTerminalBusiness() }
+        assertEquals(1,store().list().size)
+    }
     @Test fun encryptedDraftSurvivesReopenWithoutGrantingAuthority() {
         val saved = store().save(profile().put("state", "ACTIVE").put("enabled", true), 0)
         val id = saved.getString("business_id")
