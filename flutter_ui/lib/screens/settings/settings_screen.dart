@@ -406,21 +406,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  Future<void> _memoryAction(bool restore) async {
-    final response = restore
-        ? await AgentChannel.restoreMemoryNow()
-        : await AgentChannel.backupMemoryNow();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          response['message']?.toString() ?? 'Memory operation finished',
-        ),
-      ),
-    );
-    _loadSettings();
-  }
-
   Future<void> _setVisionModel() async {
     final controller = TextEditingController(
       text: _settings['groqVisionModel']?.toString() ?? '',
@@ -1476,44 +1461,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const Text(
                       'Sends shop-scoped job status, attempt IDs and error categories after reconnect. No customer messages, raw prompts, phone numbers or product content are included.',
                     ),
-                    _buildToggleRow(
-                      'Back up relationship memory',
-                      _settings['memoryBackupEnabled'] == true,
-                      (v) => _updateSetting('memoryBackupEnabled', v),
+                    const ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Cloud memory transfer is paused'),
+                      subtitle: Text('Business-scoped backup and safe restore are not ready in this build. Existing local memory and cloud copies are kept.'),
                     ),
-                    _buildToggleRow(
-                      'Merge memory after reinstall',
-                      _settings['memoryAutoRestoreEnabled'] == true,
-                      (v) => _updateSetting('memoryAutoRestoreEnabled', v),
-                    ),
-                    const Text(
-                      'Only compact customer summaries, catalogue knowledge and learning evidence are stored on cards.sanaa.ug. Raw WhatsApp transcripts and API secrets stay on the phone.',
-                      style: TextStyle(
-                        color: Colors.white60,
-                        fontSize: 11,
-                        height: 1.4,
+                    if (_settings['memoryBackupEnabled'] == true)
+                      OutlinedButton(
+                        onPressed: () => _updateSetting('memoryBackupEnabled', false),
+                        child: const Text('Turn off previous cloud-memory consent'),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: _settings['memoryBackupEnabled'] == true
-                              ? () => _memoryAction(false)
-                              : null,
-                          icon: const Icon(Icons.cloud_upload_outlined),
-                          label: const Text('Back up now'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _settings['memoryBackupEnabled'] == true
-                              ? () => _memoryAction(true)
-                              : null,
-                          icon: const Icon(Icons.cloud_download_outlined),
-                          label: const Text('Restore'),
-                        ),
-                      ],
-                    ),
                     const SizedBox(height: 24),
                   ],
                 ),
