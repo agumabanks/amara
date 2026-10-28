@@ -19,8 +19,8 @@ import org.robolectric.annotation.Config
 
 /**
  * The status path must never recompute certification metrics on the main
- * thread. The snapshot caches the level after the background refresher
- * samples it; the Flutter poll only reads the cached value.
+ * thread. Production snapshots remain explicitly uncertified until scoped
+ * independent evidence exists; polling cannot infer authority from activity.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -47,8 +47,9 @@ class CertificationSnapshotCacheTest {
         val refresher = RuntimeStatusRefresher(context.applicationContext)
         val snap = withTimeout(5_000) { refresher.refreshOnce() }
         assertTrue("snapshot must be ready after background refresh", snap.isReady)
-        assertTrue("cached certificationLevel must be within 0..4; was ${snap.certificationLevel}",
-            snap.certificationLevel in 0..4)
+        assertEquals(0,snap.certificationLevel)
+        assertEquals("NOT_CERTIFIED",snap.toMap()["certificationStatus"])
+        assertEquals("UNMEASURED",snap.toMap()["productionReliability"])
         RuntimeStatusRegistry.replace(snap)
         assertEquals(snap.certificationLevel, RuntimeStatusRegistry.snapshot().certificationLevel)
     }
@@ -63,6 +64,9 @@ class CertificationSnapshotCacheTest {
     @Test
     fun snapshotMapExposesCertificationKey() {
         val map = RuntimeStatusSnapshot(certificationLevel = 2, isReady = true).toMap()
-        assertEquals(2, map["certificationLevel"])
+        assertEquals(0, map["certificationLevel"])
+        assertEquals("NOT_CERTIFIED",map["certificationStatus"])
+        assertEquals("SCOPED_INDEPENDENT_EVIDENCE_REQUIRED",map["certificationReason"])
+        assertEquals("UNMEASURED",map["productionReliability"])
     }
 }
