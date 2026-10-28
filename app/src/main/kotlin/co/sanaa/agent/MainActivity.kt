@@ -611,24 +611,39 @@ class MainActivity : FlutterActivity() {
                     withContext(Dispatchers.Main) { result.success(receipt) }
                 }
                 "actionReceipts" -> CoroutineScope(Dispatchers.IO).launch {
-                    // Owner-visible receipt reads. Receipts carry redacted detail only;
-                    // customer conversation content is never included here.
-                    val receipts = co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { store ->
-                        store.receipts(
-                            module = call.argument<String>("module"),
-                            outcome = call.argument<String>("outcome"),
-                            query = call.argument<String>("query"),
-                            limit = call.argument<Int>("limit") ?: 50,
-                            offset = call.argument<Int>("offset") ?: 0,
-                        )
+                    // A failed read is unavailable evidence, never an empty action history.
+                    try {
+                        val receipts = co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { store ->
+                            store.receipts(
+                                module = call.argument<String>("module"),
+                                outcome = call.argument<String>("outcome"),
+                                query = call.argument<String>("query"),
+                                limit = call.argument<Int>("limit") ?: 50,
+                                offset = call.argument<Int>("offset") ?: 0,
+                            )
+                        }
+                        withContext(Dispatchers.Main) { result.success(receipts) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        withContext(Dispatchers.Main) {
+                            result.error("RECEIPTS_READ_UNAVAILABLE", "Saved records could not be checked. Existing records are kept.", null)
+                        }
                     }
-                    withContext(Dispatchers.Main) { result.success(receipts) }
                 }
                 "receiptHistory" -> CoroutineScope(Dispatchers.IO).launch {
-                    val history = co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { store ->
-                        store.receiptHistory(call.argument<String>("key").orEmpty())
+                    try {
+                        val history = co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { store ->
+                            store.receiptHistory(call.argument<String>("key").orEmpty())
+                        }
+                        withContext(Dispatchers.Main) { result.success(history) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        withContext(Dispatchers.Main) {
+                            result.error("RECEIPT_HISTORY_UNAVAILABLE", "Saved history could not be checked. Existing records are kept.", null)
+                        }
                     }
-                    withContext(Dispatchers.Main) { result.success(history) }
                 }
                 "meetingCommitments" -> CoroutineScope(Dispatchers.IO).launch {
                     val items = co.sanaa.agent.core.CommitmentStore(applicationContext).use { store ->
