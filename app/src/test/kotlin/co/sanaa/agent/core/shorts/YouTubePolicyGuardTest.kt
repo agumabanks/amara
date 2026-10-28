@@ -50,6 +50,31 @@ class YouTubePolicyGuardTest {
         assertTrue(YouTubePolicyGuard.canMutate("com.google.android.youtube",YouTubePolicyStore.State.OWNER_REVIEWED,"Next"))
         assertTrue(YouTubePolicyGuard.canMutate("com.whatsapp",YouTubePolicyStore.State.DETECTED,"Next"))
     }
+    @Test fun reviewedStateStillCannotAcknowledgeOrCloseNoticesInEitherYouTubeApp() {
+        val labels = listOf("OK", "Okay", "Got it", "Close", "Not now", "Understood", "Skip",
+            "I understand", "Acknowledge", " D’accord ", "Compris", "J’ai compris", "Fermer",
+            "Pas maintenant", "Plus tard", "Passer", "Faire appel", "Commencer la formation",
+            "Ignorer", "Effacer l’avis", "  GOT   IT!  ", "ＯＫ", "Close, button", "Fermer, bouton",
+            "D’ÁCCORD", "Start policy training, button", "Take action")
+        for (pkg in YouTubePolicyGuard.PACKAGES) for (label in labels) {
+            assertFalse("$pkg: $label", YouTubePolicyGuard.canMutate(pkg,
+                YouTubePolicyStore.State.OWNER_REVIEWED, label))
+        }
+    }
+    @Test fun acknowledgementRestrictionDoesNotGrantOtherStatesOrChangeOtherApps() {
+        for (pkg in YouTubePolicyGuard.PACKAGES) {
+            for (state in listOf(YouTubePolicyStore.State.UNKNOWN, YouTubePolicyStore.State.DETECTED))
+                for (label in listOf("Next", "Publish", "Close", "OK"))
+                    assertFalse("$pkg $state $label", YouTubePolicyGuard.canMutate(pkg, state, label))
+            for (label in listOf("Next", "Upload Short", "Choose music", "Marketing tips", "Closed captions"))
+                assertTrue(label, YouTubePolicyGuard.canMutate(pkg, YouTubePolicyStore.State.OWNER_REVIEWED, label))
+            assertFalse(YouTubePolicyGuard.canMutate(pkg, YouTubePolicyStore.State.OWNER_REVIEWED, "Next", true))
+        }
+        for (pkg in listOf("com.whatsapp", "com.zhiliaoapp.musically", "com.twitter.android"))
+            for (state in YouTubePolicyStore.State.values())
+                for (label in listOf("Close", "OK", "Appeal"))
+                    assertTrue("$pkg $state $label", YouTubePolicyGuard.canMutate(pkg, state, label))
+    }
     private fun item(key:String,kind:WorkKind,domain:Domain)=WorkItem(key,domain,kind,
         JSONObject().put("caption","Aprons").put("shop_scope","1:2"),100.0,
         urgencyHalfLifeHours=1.0,estimatedScreenSeconds=10)

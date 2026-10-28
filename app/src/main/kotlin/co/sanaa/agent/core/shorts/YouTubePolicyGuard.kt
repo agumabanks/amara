@@ -103,6 +103,19 @@ internal class YouTubePolicyGuard(private val context: Context) {
         fun detected(text: String): Boolean = Regex("""(?is)(community guidelines.{0,35}(warning|strike|violation)|(?:copyright|policy) strike|\b[123] (?:active )?strikes?\b|harmful or dangerous content|(?:video|content) (?:has been |was )?removed|removed content|channel warning|policy warning|upload(?:ing|s)? (?:is |are )?restricted|cannot upload|can't upload|policy training|appeal this decision)""").containsMatchIn(text)
         fun canMutate(packageName: String, state: YouTubePolicyStore.State, label: String = "", positional: Boolean = false): Boolean =
             packageName !in PACKAGES || (!positional && state == YouTubePolicyStore.State.OWNER_REVIEWED && !ownerOnly(label))
-        fun ownerOnly(label: String): Boolean = Regex("""(?i)\b(appeal|training|dismiss|take action|clear notice)\b""").containsMatchIn(label)
+        // A generic acknowledgement may clear a notice whose wording was not recognised.
+        // Prefer an owner handoff even when this also blocks an ordinary YouTube overlay.
+        fun ownerOnly(label: String): Boolean {
+            val normalized = java.text.Normalizer.normalize(label, java.text.Normalizer.Form.NFKD)
+                .replace(Regex("\\p{M}+"), "")
+                .lowercase(java.util.Locale.ROOT)
+                .replace(Regex("[^a-z0-9]+"), " ").trim()
+            if (Regex("""\b(appeal|training|dismiss|take action|clear notice|faire appel|formation|ignorer|effacer l avis)\b""")
+                    .containsMatchIn(normalized)) return true
+            val control = normalized.replace(Regex("""\s+(button|bouton)$"""), "")
+            return control in setOf("ok", "okay", "got it", "close", "not now", "understood", "skip",
+                "i understand", "acknowledge", "d accord", "compris", "j ai compris", "fermer",
+                "pas maintenant", "plus tard", "passer")
+        }
     }
 }
