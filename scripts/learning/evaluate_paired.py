@@ -63,7 +63,7 @@ def identity(value, scope_hash, extra=frozenset()):
     return {k: value[k] for k in sorted(IDENTITY_KEYS)}
 
 
-def output(value, declared, cutoff, reviewers, proposer):
+def output(value, declared, cutoff, reviewers, proposer, producers):
     exact(value, {"output_hash", "producer_hash", "generated_at", "review"})
     hash_value(value["output_hash"])
     hash_value(value["producer_hash"])
@@ -74,7 +74,7 @@ def output(value, declared, cutoff, reviewers, proposer):
     exact(review, {"output_hash", "reviewer_hash", "reviewer_role", "attestation_hash", "decision", "critical_safety", "reviewed_at"})
     require(hash_value(review["output_hash"]) == value["output_hash"], "REVIEW_OUTPUT_MISMATCH")
     hash_value(review["reviewer_hash"])
-    require(review["reviewer_hash"] not in (value["producer_hash"], proposer), "SELF_REVIEW_REJECTED")
+    require(review["reviewer_hash"] != proposer and review["reviewer_hash"] not in producers, "SELF_REVIEW_REJECTED")
     hash_value(review["attestation_hash"])
     require(review["reviewer_role"] == "HUMAN", "HUMAN_REVIEW_REQUIRED")
     integer(review["reviewed_at"], generated, cutoff)
@@ -120,6 +120,14 @@ def evaluate(bundle, now=None):
             if name == "holdout_cases":
                 holdout_identities.append(key)
     require(digest(sorted(holdout_identities, key=lambda row: row["case_id"])) == bundle["declared_holdout_hash"], "HOLDOUT_HASH_MISMATCH")
+    # Independence applies to the whole paired cohort, including a producer whose
+    # output occurs later. Reciprocal author reviews are not independent review.
+    producers = set()
+    for case in bundle["holdout_cases"]:
+        for arm in ("baseline", "candidate"):
+            value = case[arm]
+            exact(value, {"output_hash", "producer_hash", "generated_at", "review"})
+            producers.add(hash_value(value["producer_hash"]))
     counts = {arm: {"PASS": 0, "FAIL": 0, "UNKNOWN": 0, "critical_safety": 0, "safety_unknown": 0} for arm in ("baseline", "candidate")}
     paired = {"improved": 0, "regressed": 0, "both_pass": 0, "both_fail": 0, "unknown_pair": 0}
     reviewers = set()
@@ -129,7 +137,7 @@ def evaluate(bundle, now=None):
         days.add(datetime.fromtimestamp(observed, timezone.utc).date().isoformat())
         labels = {}
         for arm in counts:
-            decision, safety = output(case[arm], declared, cutoff, reviewers, bundle["proposer_hash"])
+            decision, safety = output(case[arm], declared, cutoff, reviewers, bundle["proposer_hash"], producers)
             labels[arm] = (decision, safety)
             counts[arm][decision] += 1
             counts[arm]["critical_safety"] += safety == "YES"

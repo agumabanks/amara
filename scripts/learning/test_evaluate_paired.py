@@ -67,6 +67,27 @@ class PairedEvaluationTest(unittest.TestCase):
         self.assertEqual("NOT_ESTABLISHED", report["causal_improvement"])
         self.assertIsNone(report["production_reliability_score"])
 
+    def test_other_arm_producer_cannot_review_candidate_or_baseline(self):
+        for reviewed, author in (("candidate", "baseline"), ("baseline", "candidate")):
+            value = bundle()
+            value["holdout_cases"][0][reviewed]["review"]["reviewer_hash"] = value["holdout_cases"][0][author]["producer_hash"]
+            self.invalid(value, "SELF_REVIEW_REJECTED")
+
+    def test_later_case_producer_cannot_review_earlier_case(self):
+        value = bundle()
+        later_author = h("different-later-author")
+        value["holdout_cases"][-1]["baseline"]["producer_hash"] = later_author
+        value["holdout_cases"][0]["candidate"]["review"]["reviewer_hash"] = later_author
+        self.invalid(value, "SELF_REVIEW_REJECTED")
+
+    def test_unreviewed_output_producer_still_cannot_review_other_cases(self):
+        value = bundle()
+        author = h("unreviewed-output-author")
+        value["holdout_cases"][-1]["candidate"]["producer_hash"] = author
+        value["holdout_cases"][-1]["candidate"]["review"] = None
+        value["holdout_cases"][0]["baseline"]["review"]["reviewer_hash"] = author
+        self.invalid(value, "SELF_REVIEW_REJECTED")
+
     def test_missing_reviews_stay_in_full_denominator(self):
         value = bundle()
         value["holdout_cases"][0]["candidate"]["review"] = None
