@@ -712,11 +712,22 @@ class WorkExecutor(
         if (!actions.openWhatsAppOrigin(item.payload.optString("conversation_identity"),label,message) ||
             !actions.verifyWhatsAppPhone(manager) || !actions.isVerifiedWhatsAppOrigin(manager,message))
             return blocked("Manager command sender phone and original message could not be verified; no command executed")
+        co.sanaa.agent.core.ManagerHandoffEvidence.acknowledgementReference(message)?.let { ref ->
+            val shop=recoverTerminalShop()
+            val handoff=runtime.managerConsultations.get(ref)?.optJSONObject("handoff")
+                ?: return blocked("No verified handoff binding for this reference; no customer reply sent")
+            val receipt=runtime.memory.findSideEffectTransaction(handoff.optString("work_key"))
+            val acknowledged=runCatching { runtime.managerConsultations.acknowledgeHandoff(ref,shop.scope,manager,item.dedupeKey,message,
+                item.payload.optLong("inbound_message_at"),System.currentTimeMillis(),receipt) }.getOrDefault(false)
+            return if(acknowledged)WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Configured manager explicitly acknowledged the bound handoff; no customer answer sent"))
+                else blocked("Handoff acknowledgement could not be verified; original evidence retained, no customer reply sent")
+        }
         runtime.managerConsultations.reference(message)?.let { ref ->
             val row = runtime.managerConsultations.get(ref)
                 ?: return blocked("Unknown consultation reference; no customer reply sent")
             val answer = message.trim().takeIf { it.startsWith(ref, ignoreCase = true) }
                 ?.substring(ref.length)?.trimStart(' ', ':', '-', '\n').orEmpty()
+            if(co.sanaa.agent.core.ManagerHandoffEvidence.isAcknowledgementAnswer(answer))return blocked("To acknowledge a summary, use ACK followed by its ASK reference. No customer reply sent.")
             if (answer.isBlank()) return blocked("Put the consultation reference first, followed by the customer-facing answer")
             val shop = recoverTerminalShop()
             if (shop.scope != row.optString("scope")) return blocked("Consultation belongs to another shop; no reply sent")
@@ -951,6 +962,12 @@ class WorkExecutor(
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Manager WhatsApp reports are paused",false))
         if(managerReport && target != runtime.config.managerWhatsApp)
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Manager destination changed",false))
+        val handoffRef=if(managerReport)item.payload.optString("consultation_ref") else ""
+        fun originalHandoffBound():Boolean = handoffRef.isBlank() || runCatching {
+            item.payload.get("handoff_version")==1 && runtime.managerConsultations.handoffCanUseOriginal(handoffRef,reportScope,target,item.dedupeKey,message,
+                runtime.memory.findSideEffectTransaction(item.dedupeKey),System.currentTimeMillis())
+        }.getOrDefault(false)
+        if(!originalHandoffBound())return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Handoff binding changed or its prior delivery evidence is unavailable; no replay",false))
         if(!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled)
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"WhatsApp replies are disabled",false))
         if(!actions.openWhatsAppTarget(target))
@@ -970,6 +987,7 @@ class WorkExecutor(
                 else if(managerReport && runtime.config.managerReportCadence=="off") "Manager WhatsApp reports are paused"
                 else if(managerReport && target != runtime.config.managerWhatsApp) "Manager destination changed"
                 else if(managerReport && co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope!=reportScope) "Manager report shop changed before dispatch"
+                else if(!originalHandoffBound()) "Handoff binding changed before dispatch"
                 else if(!actions.isExactWhatsAppConversation(target)) "Queued reply conversation changed before dispatch"
                 else null
             },
@@ -978,6 +996,12 @@ class WorkExecutor(
         )
 
         if(managerReport) co.sanaa.agent.core.ManagerDigest(context).observeDelivery(item.payload,outcome)
+        if(handoffRef.isNotBlank())runCatching {
+            runtime.managerConsultations.observeHandoff(handoffRef,reportScope,target,item.dedupeKey,message,
+                runtime.memory.findSideEffectTransaction(item.dedupeKey),System.currentTimeMillis())
+        }.onFailure {
+            runtime.reporter.report("Manager handoff needs review","The original delivery receipt is retained, but the consultation handoff record could not be confirmed. No automatic replay.",co.sanaa.agent.notifications.NotificationReporter.Priority.ACTION_NEEDED)
+        }
         return when (outcome) {
             is SideEffectOutcome.Verified -> WorkResult(item, WorkStatus.DONE, screenSecondsUsed = 45)
             is SideEffectOutcome.DuplicateBlocked -> duplicateWhatsAppResult(item, outcome)

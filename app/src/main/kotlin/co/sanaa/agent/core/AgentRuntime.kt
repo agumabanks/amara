@@ -374,6 +374,13 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         if (scope.isNotBlank()) item.payload.put("shop_scope", scope)
         if(digestKey.isNotBlank()) item.payload.put("digest_key",digestKey).put("digest_rows",org.json.JSONArray(digestRows))
         if(scope.isBlank())return false
+        if(immediate && source.startsWith("consultation:")) {
+            // Only the native consultation source can bind a case. A reference in model/customer text cannot.
+            val handoffRef=managerConsultations.boundHandoffReference(source,scope,consultationRef) ?: return false
+            val bound=runCatching { managerConsultations.bindHandoff(handoffRef,scope,config.managerWhatsApp,item.dedupeKey,item.payload.getString("message")) }.getOrDefault(false)
+            if(!bound)return false
+            item.payload.put("consultation_ref",handoffRef).put("handoff_version",1)
+        }
         workBlockers.clear("manager:configuration", "A manager destination is configured")
         val admitted=managerOutbox.enqueue(item,workQueue::offer)
         if(!admitted) workBlockers.flag("manager:outbox","Manager updates","Manager updates are saved and waiting for queue space.",
