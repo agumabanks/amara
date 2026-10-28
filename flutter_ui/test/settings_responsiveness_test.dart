@@ -151,4 +151,46 @@ void main() {
     expect(details, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets(
+    'stalled history times out and late result cannot replace retry',
+    (tester) async {
+      final stalled = Completer<Map<String, dynamic>>();
+      var details = 0;
+      messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'amaraSettings') {
+          if ((call.arguments as Map)['detailsOnly'] == true) {
+            details++;
+            if (details == 1) return stalled.future;
+            return {'moduleStats': <String, dynamic>{}};
+          }
+          return {'amaraOn': false};
+        }
+        return <String, dynamic>{};
+      });
+      await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('Refreshing activity…'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(find.text('Activity details unavailable'), findsOneWidget);
+      expect(find.text('Amara is off'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.refresh_rounded));
+      await tester.pumpAndSettle();
+      expect(details, 2);
+      expect(find.text('Activity details unavailable'), findsNothing);
+      expect(find.text('Refreshing activity…'), findsNothing);
+      stalled.complete({
+        'amaraOn': true,
+        'moduleStats': {'poisoned_late_value': true},
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Amara is off'), findsOneWidget);
+      expect(find.text('Activity details unavailable'), findsNothing);
+      expect(details, 2);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

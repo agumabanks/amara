@@ -115,7 +115,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       _detailsFailed = false;
     });
     try {
-      final details = await AgentChannel.amaraSettings(detailsOnly: true);
+      final details = await AgentChannel.amaraSettings(
+        detailsOnly: true,
+      ).timeout(const Duration(seconds: 10));
       if (!mounted) return;
       // A delayed read must never overwrite newer owner switches or controls.
       const detailKeys = {
