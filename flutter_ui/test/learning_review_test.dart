@@ -57,4 +57,16 @@ void main() {
     await tester.ensureVisible(find.text('Stop all receipt observations'));await tester.pumpAndSettle();await tester.tap(find.text('Stop all receipt observations'));await tester.pumpAndSettle();
     expect(find.textContaining('Do not assume recording is off'),findsOneWidget);expect(find.textContaining('recording stopped'),findsNothing);
   });
+  testWidgets('policy category is a reported observation, never a verified cause', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel,(call) async => jsonEncode({
+      ...status(enabled:true),'report':{'recorded_work':1,'by_kind':[{'kind':'YOUTUBE_SHORT_PUBLISH','verified':0,'failed':0,'uncertain':0,'blocked':1,'unknown':0,
+        'reported_failure_codes':{'POLICY_BLOCKED':1}}]}
+    }));
+    await tester.pumpWidget(const MaterialApp(home:LearningReviewScreen()));await tester.pumpAndSettle();
+    await tester.ensureVisible(find.textContaining('Policy hold reported'));await tester.pumpAndSettle();
+    expect(find.textContaining('Policy hold reported: 1'),findsOneWidget);
+    expect(find.textContaining('not a verified cause'),findsOneWidget);
+    expect(find.textContaining('YouTube Shorts'),findsOneWidget);
+  });
+
 }

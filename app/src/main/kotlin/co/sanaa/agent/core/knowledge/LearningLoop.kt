@@ -9,7 +9,7 @@ import org.json.JSONObject
 /** Historical reported outcomes and patterns plus additive scoped receipt observations.
  * Historical observations are not verified training labels or approved executable rules.
  */
-class LearningDatabase(context: Context) : SQLiteOpenHelper(context, "amara_learning.db", null, 3), java.io.Closeable {
+class LearningDatabase(context: Context) : SQLiteOpenHelper(context, "amara_learning.db", null, 4), java.io.Closeable {
 
     override fun onCreate(db: SQLiteDatabase) {
         createDecisions(db)
@@ -99,11 +99,22 @@ class LearningDatabase(context: Context) : SQLiteOpenHelper(context, "amara_lear
         db.execSQL("""CREATE TABLE IF NOT EXISTS scoped_learning_observations(
             id TEXT PRIMARY KEY, scope_id TEXT NOT NULL, work_id TEXT NOT NULL,
             kind TEXT NOT NULL, outcome TEXT NOT NULL, source TEXT NOT NULL,
-            receipt_id TEXT NOT NULL, proof_hash TEXT NOT NULL, at INTEGER NOT NULL, build INTEGER NOT NULL)""")
+            receipt_id TEXT NOT NULL, proof_hash TEXT NOT NULL, at INTEGER NOT NULL, build INTEGER NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}')""")
         db.execSQL("CREATE INDEX IF NOT EXISTS learning_scope_work ON scoped_learning_observations(scope_id,work_id,at)")
     }
     private fun createDecisions(db: SQLiteDatabase) { db.execSQL("CREATE TABLE IF NOT EXISTS adaptation_decisions(work_key TEXT PRIMARY KEY,action_type TEXT,hour INTEGER,factor REAL,evidence_count INTEGER,applied_at INTEGER,outcome TEXT,outcome_at INTEGER)") }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { if(oldVersion<2) createDecisions(db); if(oldVersion<3) createObservations(db) }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if(oldVersion<2) createDecisions(db)
+        if(oldVersion<3) createObservations(db)
+        if(oldVersion<4) {
+            val present=db.rawQuery("PRAGMA table_info(scoped_learning_observations)",null).use { c ->
+                val name=c.getColumnIndexOrThrow("name");var found=false
+                while(c.moveToNext())if(c.getString(name)=="metadata_json")found=true
+                found
+            }
+            if(!present)db.execSQL("ALTER TABLE scoped_learning_observations ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'")
+        }
+    }
 }
 
 /**

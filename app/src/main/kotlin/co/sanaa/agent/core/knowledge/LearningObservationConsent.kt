@@ -30,7 +30,7 @@ internal class LearningObservationConsent(context:Context) {
     fun globallyEnabled():Boolean=prefs.getBoolean("enabled",false)
     companion object {
         internal val lock=Any()
-        const val REVISION="receipt_observation_v2"
+        const val REVISION="receipt_observation_v3"
         const val PURPOSE="LOCAL_CANONICAL_RECEIPT_OBSERVATIONS"
     }
 }

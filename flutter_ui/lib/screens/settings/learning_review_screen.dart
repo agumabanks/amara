@@ -10,6 +10,8 @@ class _LearningReviewScreenState extends State<LearningReviewScreen> {
     'WA_BROADCAST':'WhatsApp group posts','YOUTUBE_SHORT_PUBLISH':'YouTube Shorts',
     'TIKTOK_POST_PUBLISH':'TikTok posts','TIKTOK_STORY_PUBLISH':'TikTok stories','TIKTOK_COMMENT_REPLY':'TikTok comments',
     'INSTAGRAM_PUBLISH':'Instagram posts','INTERNAL_HEALTH_CHECK':'Phone health checks'};
+  static const _failureNames={'TRANSIENT_NETWORK':'Network issue reported','UI_MISMATCH':'Screen controls did not match',
+    'APP_STATE':'App state issue reported','PRECONDITION_GONE':'A required condition was missing','POLICY_BLOCKED':'Policy hold reported','UNKNOWN':'Unclassified issue reported'};
   late Future<Map<String,dynamic>> _status;
   bool _confirmed=false,_busy=false,_stopping=false;
   int _epoch=0;
@@ -59,13 +61,16 @@ class _LearningReviewScreenState extends State<LearningReviewScreen> {
           if(status['reviewUnavailable']==true)const Text('The review is unavailable; counts are unknown.'),
           if(report!=null) ...[
             Text('Last 7 days: ${report['recorded_work']} recorded work items. Observation coverage is UNKNOWN.'),
-            for(final row in (report['by_kind'] as List? ?? []).cast<Map>())Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(
-              '${_kindNames[row['kind']] ?? 'Other recorded work'}: ${row['verified']} verified receipts · ${row['failed']} failed · ${row['uncertain']} uncertain · ${row['blocked']} blocked · ${row['unknown']} unknown')),
+            for(final row in (report['by_kind'] as List? ?? []).cast<Map>())Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('${_kindNames[row['kind']] ?? 'Other recorded work'}: ${row['verified']} verified receipts · ${row['failed']} failed · ${row['uncertain']} uncertain · ${row['blocked']} blocked · ${row['unknown']} unknown'),
+              if(row['reported_failure_codes'] is Map)for(final code in (row['reported_failure_codes'] as Map).entries)
+                Text('${_failureNames[code.key] ?? 'Unclassified issue reported'}: ${code.value}. This is a report, not a verified cause.'),
+            ])),
             const Text('These are recorded outcomes, not all eligible opportunities. No independent answer-quality reviews or proven causes are available.'),
           ],
           if(status['enabled']!=true) ...[
             CheckboxListTile(contentPadding:EdgeInsets.zero,value:_confirmed,onChanged:_busy || _stopping ? null : (v)=>setState(()=>_confirmed=v==true),
-              title:const Text('Record local coded receipt outcomes for this signed-in business for 7 days. No chat text, prompts, names or media. Stopping collection keeps history.')),
+              title:const Text('Record local coded receipt outcomes, reported failure categories and retry attempts for this signed-in business for 7 days. No chat text, prompts, names or media. Stopping collection keeps history.')),
             FilledButton(onPressed:_busy || _stopping || !_confirmed ? null : _allow,child:const Text('Confirm recording with screen lock')),
           ],
         ]);

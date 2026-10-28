@@ -121,7 +121,7 @@ class ScopedLearningIntakeTest {
             db.version=2
         }
         LearningDatabase(context).use { db ->
-            assertEquals(3,db.readableDatabase.version)
+            assertEquals(4,db.readableDatabase.version)
             db.readableDatabase.rawQuery("SELECT details FROM action_log",null).use { c ->
                 assertTrue(c.moveToFirst());assertEquals("old retained observation",c.getString(0))
             }

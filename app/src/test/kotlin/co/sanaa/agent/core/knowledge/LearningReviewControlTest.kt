@@ -67,7 +67,7 @@ class LearningReviewControlTest {
             val intake=ScopedLearningIntake(context,db)
             intake.record("22:7","work","WA_REPLY_INBOUND",now) { receipt(state=SideEffectState.UNCERTAIN) }
             now++;intake.record("22:7","work","WA_REPLY_INBOUND",now) { receipt().copy(updatedAt=201) }
-            db.writableDatabase.execSQL("INSERT INTO scoped_learning_observations SELECT 'legacy-fixture',scope_id,work_id,kind,'UNKNOWN','CANONICAL_RECEIPT',receipt_id,proof_hash,at,build FROM scoped_learning_observations LIMIT 1")
+            db.writableDatabase.execSQL("INSERT INTO scoped_learning_observations(id,scope_id,work_id,kind,outcome,source,receipt_id,proof_hash,at,build) SELECT 'legacy-fixture',scope_id,work_id,kind,'UNKNOWN','CANONICAL_RECEIPT',receipt_id,proof_hash,at,build FROM scoped_learning_observations LIMIT 1")
         }
         val report=LearningOutcomeReview(context).read("22:7",now)
         assertEquals(1,report.getInt("recorded_work"));assertEquals(1,report.getJSONArray("by_kind").getJSONObject(0).getInt("verified"))

@@ -755,6 +755,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             runCatching {
                 val intake = co.sanaa.agent.core.knowledge.ScopedLearningIntake(context, learningDb).record(
                     result.item.payload.optString("shop_scope"), result.item.dedupeKey, result.item.kind.name,
+                    diagnostic=co.sanaa.agent.core.knowledge.LearningDiagnosticMetadata.Input(result.status,result.failure?.klass,result.item.attempt),
                 ) { memory.findSideEffectTransaction(result.item.dedupeKey) }
                 if (intake in setOf(co.sanaa.agent.core.knowledge.ScopedLearningIntake.Result.INVALID,
                         co.sanaa.agent.core.knowledge.ScopedLearningIntake.Result.CAPACITY_BLOCKED))

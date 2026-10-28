@@ -133,10 +133,10 @@ class MainActivity : FlutterActivity() {
                         val prepared=service.prepare()
                         val request=co.sanaa.agent.core.owner.OwnerActionChallenge.Request(
                             co.sanaa.agent.core.owner.OwnerActionChallenge.Purpose.RECORD_CANONICAL_RECEIPT_OBSERVATIONS,
-                            prepared.scope,2,ContentHashing.hash("receipt-observation-v2:${prepared.scope}:${prepared.generation}:7"))
+                            prepared.scope,3,ContentHashing.hash("receipt-observation-v3:${prepared.scope}:${prepared.generation}:7"))
                         withContext(Dispatchers.Main) {
                             val flow=ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization=it }
-                            flow.request(request,"Record local coded receipt outcomes for ${prepared.name} for 7 days. No chat text, prompts, names, media or external model processing in these observations. Stopping collection retains history. Receipts do not prove correct answers or improvement; no rules change automatically.",result) {
+                            flow.request(request,"Record local coded receipt outcomes, executor-reported failure categories and retry attempts for ${prepared.name} for 7 days. No chat text, prompts, names, media or external model processing in these observations. Stopping collection retains history. Receipts do not prove correct answers or improvement; no rules change automatically.",result) {
                                 service.allow(prepared).toString()
                             }
                         }

@@ -15,12 +15,16 @@ internal class ScopedLearningIntake(private val context: Context, private val db
     private val elapsed:()->Long=android.os.SystemClock::elapsedRealtime) {
     enum class Result { DISABLED, INVALID, RECORDED, DUPLICATE, CAPACITY_BLOCKED }
     fun record(scope: String, workKey: String, kind: String, now: Long = System.currentTimeMillis(),
-               receipt: () -> SideEffectTransaction?): Result = synchronized(LearningObservationConsent.lock) {
-        val consent=LearningObservationConsent(context)
-        val accepted=consent.snapshot(scope,now) ?: return Result.DISABLED
+               diagnostic:LearningDiagnosticMetadata.Input?=null, receipt: () -> SideEffectTransaction?): Result {
         val started=elapsed()
+        return synchronized(storageLock) {
+        val consent=LearningObservationConsent(context)
+        val waited=elapsed()-started
+        if(waited<0)return Result.DISABLED
+        val accepted=consent.snapshot(scope,Math.addExact(now,waited)) ?: return Result.DISABLED
         if (workKey.isBlank() || workKey.length > 4096 || scope.length > 160 ||
             runCatching { WorkKind.valueOf(kind) }.isFailure || now <= 0) return Result.INVALID
+        val metadata=try { LearningDiagnosticMetadata.encode(diagnostic) } catch(_:Exception) { return Result.INVALID }
         val original = receipt()
         val expected = capabilities[WorkKind.valueOf(kind)]
         val source = when {
@@ -48,7 +52,7 @@ internal class ScopedLearningIntake(private val context: Context, private val db
             check(identity.edit().putString("salt", it).commit())
         }
         fun hash(value: String) = ContentHashing.hash("$salt:$value")
-        val id = hash("receipt-label-v2:$scope:$workKey:$kind:$source:$outcome:${matching?.updatedAt ?: 0}")
+        val id = hash("receipt-observation-v3:$scope:$workKey:$kind:$source:$outcome:${matching?.updatedAt ?: 0}:${ContentHashing.hash(metadata.toString())}")
         if (database.rawQuery("SELECT 1 FROM scoped_learning_observations WHERE id=?", arrayOf(id)).use { it.moveToFirst() })
             return Result.DUPLICATE
         val count = database.rawQuery("SELECT COUNT(*) FROM scoped_learning_observations", null).use { it.moveToFirst(); it.getInt(0) }
@@ -59,14 +63,19 @@ internal class ScopedLearningIntake(private val context: Context, private val db
             put("source", source)
             put("receipt_id", matching?.let { hash(it.idempotencyKey) }.orEmpty())
             put("proof_hash", matching?.evidence?.takeIf { it.isNotBlank() }?.let(::hash).orEmpty())
-            put("at", now); put("build", BuildConfig.VERSION_CODE)
+            put("at", now); put("build", BuildConfig.VERSION_CODE);put("metadata_json",metadata.toString())
         }
-        val duration=elapsed()-started
-        if(duration<0 || consent.snapshot(scope,Math.addExact(now,duration))!=accepted)return Result.DISABLED
-        check(database.insertOrThrow("scoped_learning_observations", null, values) != -1L)
+        synchronized(LearningObservationConsent.lock) {
+            val duration=elapsed()-started
+            if(duration<0 || consent.snapshot(scope,Math.addExact(now,duration))!=accepted)return Result.DISABLED
+            check(database.insertOrThrow("scoped_learning_observations", null, values) != -1L)
+        }
         Result.RECORDED
+        }
     }
     companion object {
+        // Serialize observation storage without making consent revocation wait for receipt reads.
+        internal val storageLock=Any()
         internal val V2_SOURCES=setOf("NO_MATCHING_RECEIPT_V2","UNSUPPORTED_RECEIPT_KIND_V2","RECEIPT_CAPABILITY_MISMATCH_V2","INVALID_RECEIPT_BINDING_V2","CAPABILITY_MATCHED_RECEIPT_V2")
         private val capabilities = mapOf(
             WorkKind.WA_REPLY_INBOUND to CapabilityIds.REPLY_WHATSAPP,
