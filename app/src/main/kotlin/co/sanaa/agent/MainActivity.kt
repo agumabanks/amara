@@ -118,6 +118,32 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "learningReviewStatus", "stopReceiptLearning" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val service=co.sanaa.agent.core.knowledge.LearningReviewService(applicationContext)
+                        val payload=if(call.method=="stopReceiptLearning")service.stop() else service.status()
+                        withContext(Dispatchers.Main) { result.success(payload.toString()) }
+                    } catch(_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("LEARNING_REVIEW_UNAVAILABLE","Recording or review could not be verified. Existing history is retained.",null) }
+                    }
+                }
+                "allowReceiptLearning" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val service=co.sanaa.agent.core.knowledge.LearningReviewService(applicationContext)
+                        val prepared=service.prepare()
+                        val request=co.sanaa.agent.core.owner.OwnerActionChallenge.Request(
+                            co.sanaa.agent.core.owner.OwnerActionChallenge.Purpose.RECORD_CANONICAL_RECEIPT_OBSERVATIONS,
+                            prepared.scope,2,ContentHashing.hash("receipt-observation-v2:${prepared.scope}:${prepared.generation}:7"))
+                        withContext(Dispatchers.Main) {
+                            val flow=ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization=it }
+                            flow.request(request,"Record local coded receipt outcomes for ${prepared.name} for 7 days. No chat text, prompts, names, media or external model processing in these observations. Stopping collection retains history. Receipts do not prove correct answers or improvement; no rules change automatically.",result) {
+                                service.allow(prepared).toString()
+                            }
+                        }
+                    } catch(_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("LEARNING_CONSENT_UNAVAILABLE","Current business or recording consent changed. Open Soko Terminal to verify the business, then try again.",null) }
+                    }
+                }
                 "businessChannelInventory" -> CoroutineScope(Dispatchers.IO).launch {
                     val payload = co.sanaa.agent.core.business.KnownChannelInventory(applicationContext).snapshot()
                     withContext(Dispatchers.Main) { result.success(payload) }

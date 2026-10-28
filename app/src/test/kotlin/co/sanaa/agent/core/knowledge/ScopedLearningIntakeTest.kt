@@ -21,7 +21,9 @@ class ScopedLearningIntakeTest {
     }
     private fun consent(scope: String = "shop1", expires: Long = 10000) {
         context.getSharedPreferences("learning_observation_consent",0).edit().putBoolean("enabled",true)
-            .putString("scope",scope).putString("revision","synthetic-v1").putLong("expires_at",expires).commit()
+            .putString("scope",scope).putString("revision",LearningObservationConsent.REVISION)
+            .putString("purpose",LearningObservationConsent.PURPOSE).putInt("generation",1).putLong("approved_at",1)
+            .putLong("expires_at",expires).commit()
     }
     private fun receipt(state: SideEffectState = SideEffectState.VERIFIED, key: String = "work1", proof: String = "private proof") =
         SideEffectTransaction(key,co.sanaa.agent.core.CapabilityIds.REPLY_WHATSAPP,"private recipient","c".repeat(64),null,state,100,200,proof)
@@ -86,6 +88,7 @@ class ScopedLearningIntakeTest {
     }
     @Test fun fullStorageRefusesNewObservationWithoutDeletingHistory() {
         consent()
+        context.getSharedPreferences("learning_observation_identity",0).edit().putString("salt",java.util.UUID.randomUUID().toString()).commit()
         LearningDatabase(context).use { db ->
             db.writableDatabase.execSQL("""WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<50000)
                 INSERT INTO scoped_learning_observations(id,scope_id,work_id,kind,outcome,source,receipt_id,proof_hash,at,build)

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../bridge/agent_channel.dart';
 import 'business_marketing_screen.dart';
 import 'business_intake_preview.dart';
+import 'learning_review_screen.dart';
 
 class BusinessSetupScreen extends StatefulWidget {
   const BusinessSetupScreen({super.key});
@@ -121,6 +122,9 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
                 _importError!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
+            ListTile(contentPadding:EdgeInsets.zero,title:const Text('Review recent work'),
+              subtitle:const Text('Signed-in Soko business only. No automatic changes.'),
+              trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const LearningReviewScreen()))),
             const SizedBox(height: 20),
             if (profiles.isEmpty)
               const Text('No business saved yet. Tap Add business to begin.'),

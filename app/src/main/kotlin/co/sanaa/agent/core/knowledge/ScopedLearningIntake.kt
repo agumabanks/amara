@@ -11,14 +11,14 @@ import co.sanaa.agent.core.work.WorkKind
 import java.util.UUID
 
 /** Optional observational intake. No customer/model text is a verification label or permission. */
-internal class ScopedLearningIntake(private val context: Context, private val db: LearningDatabase) {
+internal class ScopedLearningIntake(private val context: Context, private val db: LearningDatabase,
+    private val elapsed:()->Long=android.os.SystemClock::elapsedRealtime) {
     enum class Result { DISABLED, INVALID, RECORDED, DUPLICATE, CAPACITY_BLOCKED }
     fun record(scope: String, workKey: String, kind: String, now: Long = System.currentTimeMillis(),
-               receipt: () -> SideEffectTransaction?): Result = synchronized(lock) {
-        val consent = context.getSharedPreferences("learning_observation_consent", Context.MODE_PRIVATE)
-        if (!consent.getBoolean("enabled", false) || scope.isBlank() ||
-            consent.getString("scope", null) != scope || consent.getString("revision", null).isNullOrBlank() ||
-            consent.getLong("expires_at", 0) <= now) return Result.DISABLED
+               receipt: () -> SideEffectTransaction?): Result = synchronized(LearningObservationConsent.lock) {
+        val consent=LearningObservationConsent(context)
+        val accepted=consent.snapshot(scope,now) ?: return Result.DISABLED
+        val started=elapsed()
         if (workKey.isBlank() || workKey.length > 4096 || scope.length > 160 ||
             runCatching { WorkKind.valueOf(kind) }.isFailure || now <= 0) return Result.INVALID
         val original = receipt()
@@ -40,13 +40,15 @@ internal class ScopedLearningIntake(private val context: Context, private val db
             matching.state == SideEffectState.UNCERTAIN || matching.state.noAutoRetry -> "UNCERTAIN"
             else -> "BLOCKED"
         }
+        val database = db.writableDatabase
         val identity = context.getSharedPreferences("learning_observation_identity", Context.MODE_PRIVATE)
-        val salt = identity.getString("salt", null) ?: UUID.randomUUID().toString().also {
+        val existingSalt=identity.getString("salt", null)
+        if(existingSalt.isNullOrBlank())check(!database.rawQuery("SELECT 1 FROM scoped_learning_observations LIMIT 1",null).use { it.moveToFirst() }) { "LEARNING_IDENTITY_UNAVAILABLE" }
+        val salt = existingSalt?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().also {
             check(identity.edit().putString("salt", it).commit())
         }
         fun hash(value: String) = ContentHashing.hash("$salt:$value")
         val id = hash("receipt-label-v2:$scope:$workKey:$kind:$source:$outcome:${matching?.updatedAt ?: 0}")
-        val database = db.writableDatabase
         if (database.rawQuery("SELECT 1 FROM scoped_learning_observations WHERE id=?", arrayOf(id)).use { it.moveToFirst() })
             return Result.DUPLICATE
         val count = database.rawQuery("SELECT COUNT(*) FROM scoped_learning_observations", null).use { it.moveToFirst(); it.getInt(0) }
@@ -59,11 +61,13 @@ internal class ScopedLearningIntake(private val context: Context, private val db
             put("proof_hash", matching?.evidence?.takeIf { it.isNotBlank() }?.let(::hash).orEmpty())
             put("at", now); put("build", BuildConfig.VERSION_CODE)
         }
+        val duration=elapsed()-started
+        if(duration<0 || consent.snapshot(scope,Math.addExact(now,duration))!=accepted)return Result.DISABLED
         check(database.insertOrThrow("scoped_learning_observations", null, values) != -1L)
         Result.RECORDED
     }
     companion object {
-        private val lock = Any()
+        internal val V2_SOURCES=setOf("NO_MATCHING_RECEIPT_V2","UNSUPPORTED_RECEIPT_KIND_V2","RECEIPT_CAPABILITY_MISMATCH_V2","INVALID_RECEIPT_BINDING_V2","CAPABILITY_MATCHED_RECEIPT_V2")
         private val capabilities = mapOf(
             WorkKind.WA_REPLY_INBOUND to CapabilityIds.REPLY_WHATSAPP,
             WorkKind.WA_FOLLOWUP to CapabilityIds.FOLLOW_UP_WHATSAPP,

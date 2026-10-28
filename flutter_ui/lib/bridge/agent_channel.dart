@@ -160,6 +160,10 @@ class AgentChannel {
     return rows.map((row) => Map<String, dynamic>.from(row as Map)).toList();
   }
 
+  static Future<Map<String,dynamic>> learningReviewStatus() async => Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('learningReviewStatus'))!) as Map);
+  static Future<Map<String,dynamic>> allowReceiptLearning() async => Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('allowReceiptLearning'))!) as Map);
+  static Future<Map<String,dynamic>> stopReceiptLearning() async => Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('stopReceiptLearning'))!) as Map);
+
   static Future<Map<String, dynamic>> businessIntakePreview(String businessId, int revision) async {
     final raw = await _channel.invokeMethod<String>('businessIntakePreview', {'businessId': businessId, 'revision': revision});
     return Map<String, dynamic>.from(jsonDecode(raw!) as Map);
