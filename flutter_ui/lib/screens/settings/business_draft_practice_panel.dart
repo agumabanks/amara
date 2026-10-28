@@ -58,6 +58,7 @@ class _BusinessDraftPracticePanelState extends State<BusinessDraftPracticePanel>
             Text('${report['model_attempted']} model attempts · ${report['draft_stored']} unreviewed drafts stored · ${report['pending']} pending'),
             if(report['blocker_reasons'] is Map)for(final reason in (report['blocker_reasons'] as Map).entries)Text('${reason.key}: ${reason.value}'),
             const Text('Stages can overlap. Saved copy is not verified delivery or correctness. No production reliability score or independent quality review is available.'),
+            const Text('Counts can change if records arrive late.'),
           ],
         ]);
       }),

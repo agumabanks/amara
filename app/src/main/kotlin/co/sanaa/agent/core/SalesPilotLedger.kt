@@ -191,14 +191,14 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
     }
     fun draftPracticeSummary(scope:String,since:Long,until:Long):JSONObject=synchronized(lock) {
         require(until>since)
-        val args=arrayOf(id(scope),since.toString(),until.toString())
+        val args=arrayOf(until.toString(),id(scope),since.toString(),until.toString())
         val where="o.scope=? AND o.eligible_at>=? AND o.eligible_at<? AND o.synthetic=1 AND o.cohort='public_draft_practice_v1'"
         fun count(condition:String):Int=readableDatabase.rawQuery(
-            "SELECT COUNT(DISTINCT o.opportunity_id) FROM opportunities o LEFT JOIN opportunity_events e ON o.opportunity_id=e.opportunity_id WHERE $where AND ($condition)",args).use { it.moveToFirst();it.getInt(0) }
+            "SELECT COUNT(DISTINCT o.opportunity_id) FROM opportunities o LEFT JOIN opportunity_events e ON o.opportunity_id=e.opportunity_id AND e.at<=? WHERE $where AND ($condition)",args).use { it.moveToFirst();it.getInt(0) }
         val total=count("1=1")
         val terminal=count("e.kind IN ('BLOCKED','FAILED','UNCERTAIN') OR e.outcome='UNREVIEWED_DRAFT_READY'")
         val reasons=JSONObject()
-        readableDatabase.rawQuery("SELECT e.reason_code,COUNT(DISTINCT o.opportunity_id) FROM opportunities o JOIN opportunity_events e ON o.opportunity_id=e.opportunity_id WHERE $where AND e.reason_code<>'' GROUP BY e.reason_code",args).use {
+        readableDatabase.rawQuery("SELECT e.reason_code,COUNT(DISTINCT o.opportunity_id) FROM opportunities o JOIN opportunity_events e ON o.opportunity_id=e.opportunity_id AND e.at<=? WHERE $where AND e.reason_code<>'' GROUP BY e.reason_code",args).use {
             while(it.moveToNext())reasons.put(it.getString(0),it.getInt(1))
         }
         JSONObject().put("blocker_reasons",reasons).put("mode","PRACTICE_ONLY").put("since",since).put("until",until)
@@ -338,7 +338,7 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
         .put("device_class", c.getString(c.getColumnIndexOrThrow("device_class")))
 
     /**
-     * Reproducible matured-cohort report. Counts opportunities, never events, so a
+     * Matured-cohort report. Counts opportunities, never events, so a
      * retry cannot create another success. Corrections are applied without mutating
      * the original event rows.
      */

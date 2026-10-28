@@ -39,6 +39,7 @@ void main() {
     await tester.ensureVisible(button);await tester.pumpAndSettle();await tester.tap(button);await tester.pumpAndSettle();
     expect(calls.last.method,'allowBusinessDraftPractice');expect(calls.last.arguments,{'businessId':id,'revision':2});
     expect(find.textContaining('No production reliability score'),findsOneWidget);
+    expect(find.text('Counts can change if records arrive late.'),findsOneWidget);
     expect(calls.any((c)=>c.method=='generateBusinessMarketingDraft'),isFalse);
   });
   testWidgets('stop is available while approval response is pending and stale approval is ignored',(tester) async {

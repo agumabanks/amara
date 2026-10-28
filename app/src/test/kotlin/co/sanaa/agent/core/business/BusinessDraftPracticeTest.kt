@@ -69,6 +69,24 @@ class BusinessDraftPracticeTest {
             assertFalse(data.contains("PRIVATE CUSTOMER"));assertFalse(data.contains("Jane"));assertFalse(data.contains(id))
         }
     }
+    @Test fun summaryIncludesOnlyEventsAtOrBeforeCutoffAndKeepsPendingRequests() {
+        SalesPilotLedger(context).use { ledger ->
+            val one=ledger.draftPracticeOpportunity("shop:a","one",1000)
+            val two=ledger.draftPracticeOpportunity("shop:a","two",1000)
+            val other=ledger.draftPracticeOpportunity("shop:b","other",1000)
+            ledger.event(one,"BLOCKED","DRAFT_NOT_RETURNED",5000,reasonCode="AT_CUTOFF")
+            ledger.event(two,"BLOCKED","DRAFT_NOT_RETURNED",5001,reasonCode="AFTER_CUTOFF")
+            ledger.event(other,"BLOCKED","DRAFT_NOT_RETURNED",4000,reasonCode="OTHER_SHOP")
+            val early=ledger.draftPracticeSummary("shop:a",0,5000)
+            assertEquals(2,early.getInt("requests"));assertEquals(1,early.getInt("blocked"))
+            assertEquals(1,early.getInt("pending"))
+            assertEquals(1,early.getJSONObject("blocker_reasons").getInt("AT_CUTOFF"))
+            assertFalse(early.getJSONObject("blocker_reasons").has("AFTER_CUTOFF"))
+            assertFalse(early.getJSONObject("blocker_reasons").has("OTHER_SHOP"))
+            val later=ledger.draftPracticeSummary("shop:a",0,5002)
+            assertEquals(2,later.getInt("blocked"));assertEquals(0,later.getInt("pending"))
+        }
+    }
     @Test fun revokeAndProfileEditStopCollectionWithoutRemovingHistory() {
         val p=practice();p.grant(id,2,0,7);val opened=p.begin(id,2,UUID.randomUUID().toString())!!
         p.revoke(id);p.event(opened,"ADMITTED","DRAFT_STORED",artifact=12)
