@@ -1,3 +1,4 @@
+import 'manager_updates_tile.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'whatsapp_groups_screen.dart';
@@ -1384,35 +1385,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                           },
                         ),
                       ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Saved manager updates'),
-                      subtitle: Text(
-                        '${(_settings['managerPendingUpdates'] as List?)?.length ?? 0} recent updates',
-                      ),
-                      onTap: () => showDialog<void>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('Manager updates'),
-                          content: SingleChildScrollView(
-                            child: Text(
-                              ((_settings['managerPendingUpdates'] as List?) ??
-                                          [])
-                                      .join('\n\n')
-                                      .isEmpty
-                                  ? 'No saved updates.'
-                                  : (_settings['managerPendingUpdates'] as List)
-                                        .join('\n\n'),
-                            ),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              child: const Text('Close'),
-                            ),
-                          ],
-                        ),
-                      ),
+                    ManagerUpdatesTile(
+                      updates: (_settings['managerPendingUpdates'] as List?)?.map((value) => value.toString()).toList(),
+                      unavailable: _detailsFailed,
+                      loading: _detailsRefreshing,
                     ),
                     _buildToggleRow(
                       '24/7 inbound cover',

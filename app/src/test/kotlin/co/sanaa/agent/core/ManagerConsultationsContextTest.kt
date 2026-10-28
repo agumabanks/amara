@@ -10,7 +10,7 @@ import org.robolectric.annotation.Config
 class ManagerConsultationsContextTest {
     @Test fun aRepeatedQuestionKeepsOneCaseAndOriginalContext() {
         val c=ApplicationProvider.getApplicationContext<Context>();c.getSharedPreferences("manager_consultations",0).edit().clear().commit()
-        val store=ManagerConsultations(c)
+        val store=ManagerConsultations(c,co.sanaa.agent.core.TestConsultationCodec)
         val ref=store.open("inbound1","shop","contact","target","Can you correct the date?")
         store.bindContext(ref,"original thread")
         assertEquals(ref,store.open("inbound2","shop","contact","target","Can you correct the date?"))
