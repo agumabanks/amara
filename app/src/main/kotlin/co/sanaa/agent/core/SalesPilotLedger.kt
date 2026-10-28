@@ -361,6 +361,7 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
         require(until > since) { "Report window is invalid" }
         require(maturityWindowMs > 0) { "Maturity window must be positive" }
         require(knowledgeUntil == null || knowledgeUntil > 0) { "Knowledge cutoff must be positive" }
+        require(knowledgeUntil == null || knowledgeUntil <= System.currentTimeMillis()) { "Knowledge cutoff cannot be in the future" }
         val rows = mutableListOf<Opp>()
         val where = StringBuilder("scope=? AND eligible_at>=? AND eligible_at<?")
         val args = mutableListOf(id(scope), since.toString(), until.toString())

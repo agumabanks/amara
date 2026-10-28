@@ -58,12 +58,20 @@ class MeasurementLedgerTest {
             for (table in listOf("opportunities","opportunity_events","opportunity_corrections","quality_reviews")) {
                 db.execSQL("UPDATE $table SET ingested_at=NULL")
                 val error=assertThrows(IllegalStateException::class.java) {
-                    l.report("shop:a",0,10000,maturityWindowMs=1000,knowledgeUntil=Long.MAX_VALUE)
+                    l.report("shop:a",0,10000,maturityWindowMs=1000,knowledgeUntil=System.currentTimeMillis())
                 }
                 assertEquals("INGESTION_PROVENANCE_UNKNOWN",error.message)
                 db.execSQL("UPDATE $table SET ingested_at=5000")
             }
             assertEquals(1,l.report("shop:a",0,10000,maturityWindowMs=1000,knowledgeUntil=5000).getInt("total"))
+        }
+    }
+
+    @Test fun localKnowledgeViewRejectsFutureCutoffs() {
+        open().use { l ->
+            assertThrows(IllegalArgumentException::class.java) {
+                l.report("shop",0,10000,maturityWindowMs=1000,knowledgeUntil=Long.MAX_VALUE)
+            }
         }
     }
 
