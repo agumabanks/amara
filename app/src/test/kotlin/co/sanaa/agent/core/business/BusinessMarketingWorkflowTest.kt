@@ -20,6 +20,22 @@ class BusinessMarketingWorkflowTest {
     }
     private fun result()=JSONObject().put("title","Bicycle repair enquiries").put("body","Ask Village Repairs about bicycle repairs and request a quote.")
         .put("source_fields",JSONArray(listOf("public_name","offerings"))).put("uncertainties",JSONArray(listOf("Availability needs human confirmation")))
+    @Test fun publicVoiceIsScopedReviewedSourceNotPublishingOrSpendingAuthority() {
+        val original=context();val knowledge=JSONObject(original.knowledge.toString())
+        knowledge.getJSONObject("facts").put("brand_voice",JSONObject().put("value","Warm and professional")
+            .put("source_ref","business-fact-review:$id:9").put("profile_revision",2).put("valid_until",Long.MAX_VALUE))
+        val c=original.copy(knowledge=knowledge,consent=original.consent.copy(factsHash=ContentHashing.hash(knowledge.toString())))
+        val prompt=BusinessMarketingContract.prompt(c)
+        assertTrue(prompt.contains("Warm and professional"));assertTrue(prompt.contains("only for tone and wording"))
+        assertTrue(prompt.contains("No paid campaign, targeting or spend"))
+        val generated=result().put("source_fields",JSONArray(listOf("public_name","offerings","brand_voice")))
+        val draft=BusinessMarketingContract.validateResult(c,generated)
+        assertTrue(draft.getJSONObject("source_evidence").has("brand_voice"));assertFalse(draft.getBoolean("external_actions_authorized"))
+        assertThrows(Exception::class.java) { BusinessMarketingContract.validateResult(c,result().put("source_fields",JSONArray(listOf("brand_voice","brand_voice")))) }
+        assertThrows(Exception::class.java) { BusinessMarketingContract.validate(c.copy(consent=original.consent)) }
+        val changed=JSONObject(knowledge.toString());changed.getJSONObject("facts").getJSONObject("brand_voice").put("value","Other style")
+        assertThrows(Exception::class.java) { BusinessMarketingContract.validate(c.copy(knowledge=changed)) }
+    }
     @Test fun noConsentMakesZeroModelCallsAndStoresNothing()=runBlocking {
         var calls=0;var saves=0
         val c=context()

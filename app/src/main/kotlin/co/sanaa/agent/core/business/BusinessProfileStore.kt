@@ -48,13 +48,15 @@ class BusinessProfileStore(private val context: Context, private val codec: Secr
         check(previous != null || expectedRevision == 0) { "PROFILE_MISSING" }
         val all = ids()
         check(id in all || all.size < 10) { "PROFILE_LIMIT" }
-        val fields = listOf("public_name", "category", "description", "timezone", "currency", "offerings", "faq", "human_only_topics")
+        val fields = listOf("public_name", "category", "description", "timezone", "currency", "offerings", "faq", "human_only_topics", "brand_voice")
         val draft = JSONObject().put("schema_version", 1).put("business_id", id)
             .put("revision", expectedRevision + 1).put("state", "DRAFT")
             .put("updated_at", System.currentTimeMillis())
         for (key in fields) {
             require(!input.has(key) || input.get(key) is String) { "PROFILE_FIELD_INVALID" }
-            draft.put(key, input.optString(key).trim())
+            val value=if(key=="brand_voice" && !input.has(key))previous?.optString(key).orEmpty() else input.optString(key)
+            if(key=="brand_voice")require(value.length<=6000) { "BRAND_VOICE_TOO_LARGE" }
+            draft.put(key, value.trim())
         }
         require(draft.getString("public_name").length in 1..160) { "BUSINESS_NAME_REQUIRED" }
         require(draft.getString("category").length in 1..160) { "BUSINESS_CATEGORY_REQUIRED" }
@@ -84,7 +86,7 @@ class BusinessProfileStore(private val context: Context, private val codec: Secr
         val id = UUID.randomUUID().toString()
         val draft = JSONObject().put("schema_version",1).put("business_id",id).put("revision",1)
             .put("state","DRAFT").put("updated_at",now).put("public_name",identity.name)
-        for(field in listOf("category","description","timezone","currency","offerings","faq","human_only_topics")) draft.put(field,"")
+        for(field in listOf("category","description","timezone","currency","offerings","faq","human_only_topics","brand_voice")) draft.put(field,"")
         draft.put("source_binding",JSONObject().put("source","SIGNED_TERMINAL_OBSERVATION")
             .put("scope",identity.scope).put("observed_public_name",identity.name).put("observed_at",now)
             .put("source_expires_at",identity.expiresAt).put("assertion_hash",ContentHashing.hash(identity.assertion)))
@@ -179,6 +181,6 @@ class BusinessProfileStore(private val context: Context, private val codec: Secr
     private fun alias(id: String) = BusinessFactArchive.profileKeyAlias(id)
     companion object {
         private val lock = Any()
-        private val publicFactFields=listOf("public_name","category","description","timezone","currency","offerings","faq")
+        private val publicFactFields=listOf("public_name","category","description","timezone","currency","offerings","faq","brand_voice")
     }
 }

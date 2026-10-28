@@ -233,6 +233,7 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
     'offerings': 'Products or services and public prices',
     'faq': 'Common questions and approved answers',
     'human_only_topics': 'Topics Amara must pass to a person',
+    'brand_voice': 'How should your public posts sound?',
   };
   @override
   void initState() {
@@ -410,6 +411,8 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
                 enabled: !_saving,
                 decoration: InputDecoration(
                   labelText: _labels[field.key],
+                  helperText: field.key=='brand_voice' ? 'For example: warm, simple English, no slang. Public style only; no customer details or private examples.' : null,
+                  helperMaxLines: 4,
                   border: const OutlineInputBorder(),
                 ),
                 minLines: 1,
@@ -419,6 +422,7 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
                       'offerings',
                       'faq',
                       'human_only_topics',
+                      'brand_voice',
                     ].contains(field.key)
                     ? 5
                     : 1,

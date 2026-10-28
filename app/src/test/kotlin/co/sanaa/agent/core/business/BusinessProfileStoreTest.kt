@@ -29,6 +29,30 @@ class BusinessProfileStoreTest {
     private fun profile(name: String = "Village Repairs") = JSONObject().put("public_name", name)
         .put("category", "Repair workshop").put("timezone", "Africa/Kampala").put("currency", "UGX")
         .put("offerings", "Bicycle repair — quote required")
+    @Test fun optionalPublicVoiceSurvivesLegacySaveAndExplicitBlankClearsIt() {
+        val first=store().save(profile().put("brand_voice","Warm, simple words; no slang"),0);val id=first.getString("business_id")
+        assertEquals("Warm, simple words; no slang",store().read(id)!!.getString("brand_voice"))
+        val legacy=profile().put("business_id",id)
+        val preserved=store().save(legacy,1);assertEquals(first.getString("brand_voice"),preserved.getString("brand_voice"))
+        val cleared=store().save(JSONObject(preserved.toString()).put("brand_voice",""),2);assertEquals("",cleared.getString("brand_voice"))
+        val other=store().save(profile("Other business"),0);assertEquals("",other.getString("brand_voice"))
+        for(value in listOf(JSONObject.NULL,42,"x".repeat(6001)))assertThrows(Exception::class.java) {
+            store().save(JSONObject(cleared.toString()).put("brand_voice",value),3)
+        }
+        assertEquals(3,store().read(id)!!.getInt("revision"))
+    }
+    @Test fun voiceNeedsOwnerReviewAndEditInvalidatesReviewedSnapshot() {
+        val saved=store().save(profile().put("brand_voice","Professional and welcoming"),0);val id=saved.getString("business_id");val now=1_800_000_000_000L
+        assertEquals("UNKNOWN",store().draftKnowledge(id,1,now).getString("status"))
+        val reviewed=store().reviewFacts(id,1,30,now)
+        val revision=reviewed.getInt("revision")
+        val facts=store().draftKnowledge(id,revision,now+1).getJSONObject("facts")
+        assertEquals("Professional and welcoming",facts.getJSONObject("brand_voice").getString("value"))
+        assertEquals(revision,facts.getJSONObject("brand_voice").getInt("profile_revision"))
+        val edited=store().save(JSONObject(reviewed.toString()).put("brand_voice","Plain and friendly"),revision)
+        assertEquals("UNKNOWN",store().draftKnowledge(id,edited.getInt("revision"),now+2).getString("status"))
+        assertEquals("Plain and friendly",store().read(id)!!.getString("brand_voice"))
+    }
     @Test fun intakeConfigurationSurvivesReopenAndCannotCrossBusinessOrStaleRevision() {
         val configured=profile().put("intake",JSONObject().put("version",1).put("fields",org.json.JSONArray().put("service").put("dates")))
         val saved=store().save(configured,0);val id=saved.getString("business_id")
