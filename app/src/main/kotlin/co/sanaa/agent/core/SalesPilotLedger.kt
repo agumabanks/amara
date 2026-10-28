@@ -22,15 +22,24 @@ import kotlin.math.sqrt
  * This is distinct from commerce funnel opportunities in AmaraMemory: this ledger
  * measures reliability eligibility and verified outcomes, not sales stages.
  */
-class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context, "amara_sales_pilot.db", null, 2), java.io.Closeable {
+class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context, "amara_sales_pilot.db", null, 3), java.io.Closeable {
     override fun onCreate(db: SQLiteDatabase) {
         createEventTable(db)
         createMeasurementTables(db)
+        addIngestionColumns(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Additive only. Existing events, receipts and pilot history are preserved.
         if (oldVersion < 2) createMeasurementTables(db)
+        if (oldVersion < 3) addIngestionColumns(db)
+    }
+
+    private fun addIngestionColumns(db: SQLiteDatabase) {
+        for (table in listOf("opportunities", "opportunity_events", "opportunity_corrections", "quality_reviews")) {
+            // Legacy rows remain NULL: asserted event times are not ingestion evidence.
+            db.execSQL("ALTER TABLE $table ADD COLUMN ingested_at INTEGER")
+        }
     }
 
     private fun createEventTable(db: SQLiteDatabase) {
@@ -172,9 +181,9 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
         val opportunityId = id("opportunity:$scope:$workKey")
         synchronized(lock) {
             writableDatabase.execSQL(
-                "INSERT OR IGNORE INTO opportunities(opportunity_id,scope,work,workflow,eligible_at,deadline_at,cohort,contract_version,synthetic,created_at,build_code,device_class) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR IGNORE INTO opportunities(opportunity_id,scope,work,workflow,eligible_at,deadline_at,cohort,contract_version,synthetic,created_at,build_code,device_class,ingested_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 arrayOf<Any>(opportunityId, scopeId, workId, workflow, eligibleAt, deadlineAt.coerceAtLeast(0), cohort,
-                    contractVersion, if (synthetic) 1 else 0, System.currentTimeMillis(), buildCode, deviceClass))
+                    contractVersion, if (synthetic) 1 else 0, System.currentTimeMillis(), buildCode, deviceClass, System.currentTimeMillis()))
         }
         return opportunityId
     }
@@ -230,6 +239,7 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
                 put("event_id", eventId); put("opportunity_id", opportunityId); put("at", at); put("kind", kind)
                 put("outcome", outcome); put("attempt_id", attemptId); put("transaction_id", transactionId)
                 put("certainty", certainty); put("reason_code", reasonCode); put("evidence_ref", evidenceRef)
+                put("ingested_at", System.currentTimeMillis())
             }
             return if (writableDatabase.insertWithOnConflict("opportunity_events", null, values, SQLiteDatabase.CONFLICT_IGNORE) == -1L)
                 null else eventId
@@ -258,6 +268,7 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
                 put("correction_id", UUID.randomUUID().toString()); put("opportunity_id", opportunityId)
                 put("supersedes_event_id", supersedesEventId); put("at", at); put("corrected_kind", kind)
                 put("corrected_outcome", outcome); put("reason_code", reasonCode); put("reviewer", reviewer)
+                put("ingested_at", System.currentTimeMillis())
             }
             return writableDatabase.insertWithOnConflict("opportunity_corrections", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
         }
@@ -280,6 +291,7 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
                 put("factual_correct", if (factualCorrect) 1 else 0); put("relevant", if (relevant) 1 else 0)
                 put("language_tone", if (languageTone) 1 else 0); put("routing_correct", if (routingCorrect) 1 else 0)
                 put("critical_defect", criticalDefect); put("notes_code", notesCode)
+                put("ingested_at", System.currentTimeMillis())
             }
             return writableDatabase.insertWithOnConflict("quality_reviews", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
         }

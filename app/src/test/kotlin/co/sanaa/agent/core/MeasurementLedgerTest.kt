@@ -20,6 +20,45 @@ class MeasurementLedgerTest {
 
     private fun open(): SalesPilotLedger = SalesPilotLedger(context())
 
+    @Test fun ingestionTimeMigrationPreservesUnknownLegacyRowsAndRecordsNewWrites() {
+        val c = context()
+        c.openOrCreateDatabase("amara_sales_pilot.db", Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("CREATE TABLE events (id TEXT PRIMARY KEY, at INTEGER NOT NULL, scope TEXT NOT NULL, work TEXT NOT NULL, event TEXT NOT NULL, outcome TEXT NOT NULL, fields TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE opportunities (opportunity_id TEXT PRIMARY KEY, scope TEXT NOT NULL, work TEXT NOT NULL, workflow TEXT NOT NULL, eligible_at INTEGER NOT NULL, deadline_at INTEGER NOT NULL DEFAULT 0, cohort TEXT NOT NULL DEFAULT '', contract_version TEXT NOT NULL DEFAULT '', synthetic INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, build_code INTEGER NOT NULL DEFAULT 0, device_class TEXT NOT NULL DEFAULT '', UNIQUE(scope,work))")
+            db.execSQL("CREATE TABLE opportunity_events (event_id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, outcome TEXT NOT NULL, attempt_id TEXT NOT NULL DEFAULT '', transaction_id TEXT NOT NULL DEFAULT '', certainty TEXT NOT NULL DEFAULT 'UNKNOWN', reason_code TEXT NOT NULL DEFAULT '', evidence_ref TEXT NOT NULL DEFAULT '')")
+            db.execSQL("CREATE TABLE opportunity_corrections (correction_id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, supersedes_event_id TEXT NOT NULL, at INTEGER NOT NULL, corrected_kind TEXT NOT NULL, corrected_outcome TEXT NOT NULL, reason_code TEXT NOT NULL, reviewer TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE quality_reviews (review_id TEXT PRIMARY KEY, opportunity_id TEXT NOT NULL, at INTEGER NOT NULL, rubric_version TEXT NOT NULL, reviewer TEXT NOT NULL, factual_correct INTEGER NOT NULL, relevant INTEGER NOT NULL, language_tone INTEGER NOT NULL, routing_correct INTEGER NOT NULL, critical_defect TEXT NOT NULL DEFAULT '', notes_code TEXT NOT NULL DEFAULT '')")
+            db.execSQL("INSERT INTO opportunities(opportunity_id,scope,work,workflow,eligible_at,created_at) VALUES('old','scope','work','WHATSAPP_INQUIRY',100,200)")
+            db.execSQL("INSERT INTO opportunity_events(event_id,opportunity_id,at,kind,outcome) VALUES('event','old',300,'UNCERTAIN','UNKNOWN')")
+            db.execSQL("INSERT INTO opportunity_corrections VALUES('correction','old','event',400,'FAILED','FAIL','REVIEW','reviewer')")
+            db.execSQL("INSERT INTO quality_reviews VALUES('review','old',500,'v1','reviewer',1,1,1,1,'','')")
+            db.version = 2
+        }
+        val before=System.currentTimeMillis()
+        SalesPilotLedger(c).use { ledger ->
+            for (table in listOf("opportunities", "opportunity_events", "opportunity_corrections", "quality_reviews")) {
+                ledger.readableDatabase.rawQuery("SELECT ingested_at FROM $table", null).use { row ->
+                    assertTrue(row.moveToFirst()); assertTrue(row.isNull(0))
+                }
+            }
+            val o=ledger.opportunity("shop", "new", "WHATSAPP_INQUIRY", 1000)
+            val e=ledger.event(o, "UNCERTAIN", "UNKNOWN", 2000)!!
+            assertTrue(ledger.correct(o,e,"FAILED","FAIL","REVIEW","reviewer",3000))
+            assertTrue(ledger.review(o,"v1","reviewer",true,true,true,true,at=4000))
+            val after=System.currentTimeMillis()
+            for (table in listOf("opportunities", "opportunity_events", "opportunity_corrections", "quality_reviews")) {
+                ledger.readableDatabase.rawQuery("SELECT ingested_at FROM $table WHERE ingested_at IS NOT NULL", null).use { row ->
+                    assertTrue(row.moveToFirst()); assertTrue(row.getLong(0) in before..after); assertFalse(row.moveToNext())
+                }
+            }
+        }
+        SalesPilotLedger(c).use { ledger ->
+            ledger.readableDatabase.rawQuery("SELECT ingested_at FROM opportunities WHERE opportunity_id='old'", null).use { row ->
+                assertTrue(row.moveToFirst()); assertTrue(row.isNull(0))
+            }
+        }
+    }
+
     @Test fun reportsAlwaysDiscloseUnverifiedHistoricalProvenance() {
         open().use { l ->
             val empty = l.report("shop", 0, 5000, maturityWindowMs = 1000)
