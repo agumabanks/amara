@@ -478,7 +478,12 @@ class HumanConversationEngine(
                 }
                 return ReplyResult.Escalate(reason)
             }
-            if (!isGroup) knowledge?.learn(scopedKey, message, response.optJSONArray("customer_facts"))
+            if(!isGroup)knowledge?.learn(scopedKey,message,response.optJSONArray("customer_facts"),
+                if(inboundWorkKey.isNotBlank() && originalMessageAt>0)ConversationKnowledge.Source(inboundWorkKey,originalMessageAt) else null)?.let {
+                trace(inboundWorkKey,"customer_fact_memory",JSONObject().put("recorded",it.recorded).put("duplicate",it.duplicate)
+                    .put("stale_ignored",it.stale).put("invalid",it.invalid).put("source_unavailable",it.sourceUnavailable)
+                    .put("qualification_verified",false).put("business_facts_authorized",false))
+            }
 
             // 6. Determine new stage
             val proposedStage = response.optString("stage").takeIf { it.isNotBlank() }?.let {

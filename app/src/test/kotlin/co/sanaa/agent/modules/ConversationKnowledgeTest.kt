@@ -17,15 +17,16 @@ class ConversationKnowledgeTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("amara_conversation_knowledge.db")
         val codec=TestCustomerFactCodec()
+        val origin=System.currentTimeMillis()-3000
         fun fact(text: String) = JSONArray().put(JSONObject().put("kind", "delivery_area").put("evidence", text))
         ConversationKnowledge(context,codec).use {
-            it.learn("customer-a", "Deliver to Naalya", fact("Naalya"))
+            it.learn("customer-a", "Deliver to Naalya", fact("Naalya"),ConversationKnowledge.Source("one",origin+0))
             assertTrue(it.recall("customer-a").contains("Naalya"))
             assertEquals("", it.recall("customer-b"))
-            it.learn("customer-a", "Deliver to Ntinda instead", fact("Ntinda"))
+            it.learn("customer-a", "Deliver to Ntinda instead", fact("Ntinda"),ConversationKnowledge.Source("two",origin+1000))
             assertTrue(it.recall("customer-a").contains("Ntinda"))
             assertFalse(it.recall("customer-a").contains("Naalya"))
-            it.learn("customer-a", "Hello", fact("Kampala"))
+            it.learn("customer-a", "Hello", fact("Kampala"),ConversationKnowledge.Source("three",origin+2000))
             assertTrue(it.recall("customer-a").contains("Ntinda"))
         }
         ConversationKnowledge(context,codec).use { assertTrue(it.recall("customer-a").contains("Ntinda")) }

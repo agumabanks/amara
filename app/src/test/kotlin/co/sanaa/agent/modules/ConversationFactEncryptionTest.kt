@@ -19,7 +19,7 @@ class ConversationFactEncryptionTest {
     @Before fun reset() { context=ApplicationProvider.getApplicationContext();context.deleteDatabase("amara_conversation_knowledge.db");codec=TestCustomerFactCodec();now=10000 }
     private fun memory()=ConversationKnowledge(context,codec) { now }
     private fun facts(kind:String="delivery_area",quote:String="Synthetic area")=JSONArray().put(JSONObject().put("kind",kind).put("evidence",quote))
-    private fun learn() { memory().use { it.learn("12:34:customer", "Deliver to Synthetic area",facts()) } }
+    private fun learn() { memory().use { it.learn("12:34:customer", "Deliver to Synthetic area",facts(),ConversationKnowledge.Source("seed",now)) } }
     private fun raw():String=memory().use { it.readableDatabase.rawQuery("SELECT evidence FROM facts WHERE chat_key=? AND kind=?",arrayOf("12:34:customer","delivery_area")).use { c -> assertTrue(c.moveToFirst());c.getString(0) } }
     @Test fun quoteIsEncryptedOnDiskAndReopenIsScopedUntrustedRecall() {
         learn();val raw=raw();assertFalse(raw.contains("Synthetic area"));assertTrue(raw.contains("customer_fact_envelope"))
@@ -42,9 +42,9 @@ class ConversationFactEncryptionTest {
         learn();val original=raw();codec.loseKeys()
         memory().use { db ->
             assertThrows(IllegalStateException::class.java) { db.recall("12:34:customer") }
-            for(kind in listOf("delivery_area","budget"))assertThrows(IllegalStateException::class.java) { db.learn("12:34:customer","New quote",facts(kind,"New quote")) }
+            for(kind in listOf("delivery_area","budget"))assertThrows(IllegalStateException::class.java) { db.learn("12:34:customer","New quote",facts(kind,"New quote"),ConversationKnowledge.Source("new-$kind",now)) }
             now=10000+91L*86400000
-            assertThrows(IllegalStateException::class.java) { db.learn("12:34:customer","New quote",facts("language","New quote")) }
+            assertThrows(IllegalStateException::class.java) { db.learn("12:34:customer","New quote",facts("language","New quote"),ConversationKnowledge.Source("new-language",now)) }
         }
         assertEquals(original,raw())
     }
@@ -96,7 +96,7 @@ class ConversationFactEncryptionTest {
         memory().use { db ->
             db.writableDatabase.execSQL("CREATE TRIGGER refuse_fact_insert BEFORE INSERT ON facts BEGIN SELECT RAISE(ABORT,'synthetic insert refused'); END")
             now=20000
-            assertThrows(IllegalStateException::class.java) { db.learn("12:34:customer","New quote",facts(quote="New quote")) }
+            assertThrows(IllegalStateException::class.java) { db.learn("12:34:customer","New quote",facts(quote="New quote"),ConversationKnowledge.Source("new-quote",now)) }
             assertEquals(original,raw());assertTrue(db.recall("12:34:customer").contains("Synthetic area"))
         }
     }
@@ -113,9 +113,9 @@ class ConversationFactEncryptionTest {
         legacy();val pool=java.util.concurrent.Executors.newFixedThreadPool(2);val start=java.util.concurrent.CountDownLatch(1)
         try {
             val reads=pool.submit<String> {start.await();memory().use {it.recall("12:34:customer")} }
-            val writes=pool.submit { start.await();memory().use {it.learn("12:34:customer","New customer quote",facts(quote="New customer quote"))} }
+            val writes=pool.submit { start.await();memory().use {it.learn("12:34:customer","Synthetic legacy quote",facts(quote="Synthetic legacy quote"),ConversationKnowledge.Source("reaffirm",now))} }
             start.countDown();reads.get(10,java.util.concurrent.TimeUnit.SECONDS);writes.get(10,java.util.concurrent.TimeUnit.SECONDS)
-            val result=memory().use {it.recall("12:34:customer")};assertTrue(result.contains("New customer quote"));assertFalse(result.contains("Synthetic legacy quote"))
+            val result=memory().use {it.recall("12:34:customer")};assertTrue(result.contains("Synthetic legacy quote"));assertFalse(result.contains("original provenance unverified"))
         } finally {pool.shutdownNow()}
     }
 }

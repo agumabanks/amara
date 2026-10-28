@@ -48,7 +48,7 @@ class ProtectedReplyContextTest {
                 }
                 if(source=="summary")chats.updateSummary(scoped,secret,"DISCOVERY")
                 if(source=="memory_unavailable") {
-                    customerMemory.learn(scoped,"Synthetic stored preference",org.json.JSONArray().put(org.json.JSONObject().put("kind","delivery_area").put("evidence","Synthetic stored preference")))
+                    customerMemory.learn(scoped,"Synthetic stored preference",org.json.JSONArray().put(org.json.JSONObject().put("kind","delivery_area").put("evidence","Synthetic stored preference")),ConversationKnowledge.Source("seed",System.currentTimeMillis()))
                     factCodec.loseKeys()
                 }
                 var commerceCalls=0;var forwards=0;var ownerReads=0

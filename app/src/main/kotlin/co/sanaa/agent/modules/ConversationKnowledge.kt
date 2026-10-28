@@ -18,28 +18,46 @@ class ConversationKnowledge(context: Context,private val codec:SecretCodec=Andro
     }
     class Unavailable internal constructor():IllegalStateException("CUSTOMER_FACT_MEMORY_UNAVAILABLE")
     private data class Row(val kind:String,val raw:String,val at:Long,val encoding:Int)
-    fun learn(chatKey:String,message:String,facts:JSONArray?)=synchronized(lock) {
+    data class Source(val inboundKey:String,val messageAt:Long)
+    data class IntakeResult(val recorded:Int=0,val duplicate:Int=0,val stale:Int=0,val invalid:Int=0,val sourceUnavailable:Boolean=false)
+    fun learn(chatKey:String,message:String,facts:JSONArray?,source:Source?=null):IntakeResult=synchronized(lock) {
         require(chatKey.isNotBlank() && chatKey.length<=500)
-        if(facts==null)return@synchronized
+        if(facts==null || facts.length()==0)return@synchronized IntakeResult()
         val now=clock();check(now>0)
+        if(source==null || source.inboundKey.isBlank() || source.inboundKey.length>500 || source.messageAt !in 1..now ||
+            now-source.messageAt>90L*86400000)return@synchronized IntakeResult(sourceUnavailable=true)
         val db=writableDatabase;db.beginTransaction()
         try {
+            var recorded=0;var duplicate=0;var stale=0;var invalid=0
             checkedRows(chatKey,db,now) // never recreate a lost conversation key to conceal another kind's history
             for(i in 0 until minOf(facts.length(),6)) {
-                val fact=facts.optJSONObject(i) ?: continue
+                val fact=facts.optJSONObject(i)
+                if(fact==null) { invalid++;continue }
                 val kind=fact.optString("kind");val quote=fact.optString("evidence").trim()
-                if(!validEvidence(kind,quote,message))continue
-                db.rawQuery("SELECT evidence,updated_at,encoding FROM facts WHERE chat_key=? AND kind=?",arrayOf(chatKey,kind)).use { cursor ->
-                    if(cursor.moveToFirst()) {
-                        val row=Row(kind,cursor.getString(0),cursor.getLong(1),cursor.getInt(2));check(row.at<=now) { "CUSTOMER_FACT_CLOCK_UNCERTAIN" }
-                        decode(chatKey,row) // a new statement must never conceal corrupt or missing-key history
-                    }
+                if(!validEvidence(kind,quote,message)) { invalid++;continue }
+                val prior=db.rawQuery("SELECT evidence,updated_at,encoding FROM facts WHERE chat_key=? AND kind=?",arrayOf(chatKey,kind)).use { cursor ->
+                    if(cursor.moveToFirst())Row(kind,cursor.getString(0),cursor.getLong(1),cursor.getInt(2)) else null
                 }
-                val raw=encrypt(chatKey,kind,quote,now,"EXACT_CURRENT_MESSAGE_QUOTE")
-                val values=ContentValues().apply { put("chat_key",chatKey);put("kind",kind);put("evidence",raw);put("updated_at",now);put("encoding",1) }
+                if(prior!=null) {
+                    val old=decode(chatKey,prior)
+                    if(prior.encoding==2) {
+                        if(old.getString("source_work_hash")==digest(source.inboundKey)) {
+                            check(old.getLong("source_at")==source.messageAt && old.getString("source_message_hash")==digest(message) && old.getString("evidence")==quote)
+                            duplicate++;continue
+                        }
+                        if(source.messageAt<old.getLong("source_at")) { stale++;continue }
+                        if(source.messageAt==old.getLong("source_at")) {
+                            check(old.getString("evidence")==quote)
+                            duplicate++;continue
+                        }
+                    } else check(old.getString("evidence")==quote) // legacy event order is unverified
+                }
+                val raw=encrypt(chatKey,kind,quote,now,"SOURCE_BOUND_CUSTOMER_QUOTE",source,message)
+                val values=ContentValues().apply { put("chat_key",chatKey);put("kind",kind);put("evidence",raw);put("updated_at",now);put("encoding",2) }
                 check(db.insertWithOnConflict("facts",null,values,SQLiteDatabase.CONFLICT_REPLACE)>0) { "CUSTOMER_FACT_SAVE_UNCONFIRMED" }
+                recorded++
             }
-            db.setTransactionSuccessful()
+            db.setTransactionSuccessful();IntakeResult(recorded,duplicate,stale,invalid)
         } catch(_:Exception) { throw Unavailable() }
         finally { db.endTransaction() }
     }
@@ -49,7 +67,7 @@ class ConversationKnowledge(context: Context,private val codec:SecretCodec=Andro
         val db=writableDatabase;db.beginTransaction()
         try {
             val rows=checkedRows(chatKey,db,now).filter { it.at>=now-90L*86400000 }.take(6)
-            val rendered=rows.map { row ->
+            val rendered=rows.mapNotNull { row ->
                 check(row.at in 1..now) { "CUSTOMER_FACT_CLOCK_UNCERTAIN" }
                 val payload=decode(chatKey,row)
                 if(row.encoding==0) {
@@ -58,8 +76,13 @@ class ConversationKnowledge(context: Context,private val codec:SecretCodec=Andro
                     check(db.update("facts",values,"chat_key=? AND kind=? AND evidence=? AND updated_at=? AND encoding=0",
                         arrayOf(chatKey,row.kind,row.raw,row.at.toString()))==1) { "CUSTOMER_FACT_MIGRATION_CHANGED" }
                 }
-                val legacy=payload.getString("source")=="LEGACY_UNAUTHENTICATED_QUOTE"
-                "${row.kind}${if(legacy) " (legacy quote; original provenance unverified)" else ""}: ${payload.getString("evidence") }"
+                if(row.encoding==2 && payload.getLong("source_at")<now-90L*86400000)return@mapNotNull null
+                val status=when {
+                    payload.getString("source")=="LEGACY_UNAUTHENTICATED_QUOTE" -> "legacy quote; original provenance unverified"
+                    row.encoding!=2 -> "original message time unverified"
+                    else -> "customer-reported; not an approved business fact"
+                }
+                "${row.kind} ($status): ${payload.getString("evidence")}"
             }.joinToString("\n")
             db.setTransactionSuccessful();rendered
         } catch(_:Exception) { throw Unavailable() }
@@ -79,7 +102,7 @@ class ConversationKnowledge(context: Context,private val codec:SecretCodec=Andro
         return obj.has("customer_fact_envelope") || obj.has("cipher") || obj.has("iv")
     }
     private fun decode(chatKey:String,row:Row):JSONObject {
-        check(row.raw.length<=4096 && row.kind in kinds && row.at>0 && row.encoding in 0..1)
+        check(row.raw.length<=4096 && row.kind in kinds && row.at>0 && row.encoding in 0..2)
         if(row.encoding==0) {
             check(!isEnvelope(row.raw))
             check(validEvidence(row.kind,row.raw,row.raw))
@@ -91,22 +114,30 @@ class ConversationKnowledge(context: Context,private val codec:SecretCodec=Andro
         try {
             check(chars.size<=2048)
             val value=JSONObject(String(chars))
-            check(value.keys().asSequence().toSet()==setOf("scope_hash","kind","evidence","updated_at","source"))
+            val expected=setOf("scope_hash","kind","evidence","updated_at","source") +
+                if(row.encoding==2)setOf("source_at","source_work_hash","source_message_hash") else emptySet()
+            check(value.keys().asSequence().toSet()==expected)
             check(value.getString("scope_hash")==digest(chatKey) && value.getString("kind")==row.kind &&
                 (value.get("updated_at") is Long || value.get("updated_at") is Int) && value.getLong("updated_at")==row.at)
-            check(value.getString("source") in setOf("EXACT_CURRENT_MESSAGE_QUOTE","LEGACY_UNAUTHENTICATED_QUOTE"))
+            if(row.encoding==2) {
+                check(value.getString("source")=="SOURCE_BOUND_CUSTOMER_QUOTE" &&
+                    (value.get("source_at") is Long || value.get("source_at") is Int) && value.getLong("source_at") in 1..row.at && row.at-value.getLong("source_at")<=90L*86400000)
+                for(field in listOf("source_work_hash","source_message_hash"))check(value.getString(field).matches(Regex("[a-f0-9]{64}")))
+            } else check(value.getString("source") in setOf("EXACT_CURRENT_MESSAGE_QUOTE","LEGACY_UNAUTHENTICATED_QUOTE"))
             check(validEvidence(row.kind,value.getString("evidence"),value.getString("evidence")))
             return value
         } finally { chars.fill('\u0000') }
     }
-    private fun payload(chatKey:String,kind:String,quote:String,at:Long,source:String)=JSONObject().put("scope_hash",digest(chatKey))
-        .put("kind",kind).put("evidence",quote).put("updated_at",at).put("source",source)
-    private fun encrypt(chatKey:String,kind:String,quote:String,at:Long,source:String):String {
-        val plain=payload(chatKey,kind,quote,at,source).toString();val chars=plain.toCharArray()
+    private fun payload(chatKey:String,kind:String,quote:String,at:Long,source:String,stamp:Source?=null,message:String?=null)=JSONObject().put("scope_hash",digest(chatKey))
+        .put("kind",kind).put("evidence",quote).put("updated_at",at).put("source",source).also {
+            if(stamp!=null) { check(message!=null);it.put("source_at",stamp.messageAt).put("source_work_hash",digest(stamp.inboundKey)).put("source_message_hash",digest(message)) }
+        }
+    private fun encrypt(chatKey:String,kind:String,quote:String,at:Long,source:String,stamp:Source?=null,message:String?=null):String {
+        val plain=payload(chatKey,kind,quote,at,source,stamp,message).toString();val chars=plain.toCharArray()
         val encrypted=try { codec.encrypt(alias(chatKey),chars) } finally { chars.fill('\u0000') }
         val envelope=JSONObject().put("customer_fact_envelope",1).put("cipher",encrypted.first).put("iv",encrypted.second).toString()
         check(envelope.length<=4096)
-        check(decode(chatKey,Row(kind,envelope,at,1)).toString()==JSONObject(plain).toString()) { "CUSTOMER_FACT_ENCRYPTION_UNCONFIRMED" }
+        check(decode(chatKey,Row(kind,envelope,at,if(stamp==null)1 else 2)).toString()==JSONObject(plain).toString()) { "CUSTOMER_FACT_ENCRYPTION_UNCONFIRMED" }
         return envelope
     }
     private fun alias(chatKey:String)="amara_customer_facts_"+digest(chatKey)
