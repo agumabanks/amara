@@ -27,7 +27,8 @@ class SharedPublicationClaimTest {
         // Keep the recorded request available for the dispatch-safety assertions.
         val body=JSONObject(request.body.clone().readUtf8())
         return MockResponse().setHeader("Content-Type","application/json").setBody(JSONObject()
-            .put("allowed",allowed).put("claim_id",body.getString("claim_id")).toString())
+            .put("allowed",allowed).put("claim_id",body.getString("claim_id"))
+            .put("youtube_quota_version",1).put("youtube_24h_cap",2).toString())
     }
     @Test fun durablePrivateClaimPrecedesArmingAndCannotArmTwice()=runBlocking {
         val server=MockWebServer();server.dispatcher=object:Dispatcher(){override fun dispatch(r:RecordedRequest)=respond(r)};server.start()

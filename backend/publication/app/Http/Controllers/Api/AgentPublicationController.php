@@ -29,7 +29,7 @@ class AgentPublicationController extends Controller {
    }
    $version=(int)($p['isolation_version']??1);
    if($claim)abort_unless((int)$claim->isolation_version===$version && ($version===1 || $claim->content_identity===$p['content_identity']),409);
-   $reply=fn($allowed,$state)=>response()->json(['allowed'=>$allowed,'state'=>$state,'claim_id'=>$p['claim_id'],'isolation_version'=>$version]);
+   $reply=fn($allowed,$state)=>response()->json(['allowed'=>$allowed,'state'=>$state,'claim_id'=>$p['claim_id'],'isolation_version'=>$version,'youtube_quota_version'=>1,'youtube_24h_cap'=>2]);
    if($p['operation']==='acquire') {
     if($claim)return $reply($claim->state==='PREPARING' && $channel->busy_claim_id===$claim->id && $claim->expires_at>now()->toDateTimeString(),$claim->state);
     // V1 clients retain the original channel-wide uncertainty protection. V2
@@ -66,6 +66,12 @@ class AgentPublicationController extends Controller {
    abort_unless($claim,409);
    if($p['operation']==='arm') {
     if($claim->state!=='PREPARING' || $channel->busy_claim_id!==$claim->id || $claim->expires_at<=now()->toDateTimeString())return $reply(false,$claim->state);
+    // Existing channel lock serializes this reservation across all granted phones.
+    // Late verification conservatively extends the window; no possible dispatch expires
+    // into a fresh allowance merely because preparation began on an earlier day.
+    $consumed=DB::table('amara_publication_claims')->where('channel_id',$channel->id)
+     ->whereIn('state',['ACTING','UNCERTAIN','VERIFIED'])->where('updated_at','>=',now()->subHours(24))->count();
+    if($consumed>=2)return $reply(false,'RATE_CAP');
     DB::table('amara_publication_claims')->where('id',$claim->id)->update(['state'=>'ACTING','expires_at'=>null,'updated_at'=>now()]);
     return $reply(true,'ACTING');
    }

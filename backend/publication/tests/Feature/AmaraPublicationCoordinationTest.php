@@ -164,4 +164,50 @@ class AmaraPublicationCoordinationTest extends TestCase {
   $recovery->reconcile($e,true,hash('sha256',$p['claim_id']));
   $this->assertSame($b['claim_id'],DB::table('amara_publication_channels')->value('busy_claim_id'));
  }
+
+ private function quotaDispatch($device,$media,$content,$outcome='verified'):array {
+  $p=$this->v2($device,$media,$content);$this->callApi($p)->assertOk()->assertJsonPath('allowed',true)->assertJsonPath('youtube_quota_version',1)->assertJsonPath('youtube_24h_cap',2);
+  $p['operation']='arm';$this->callApi($p)->assertOk()->assertJsonPath('allowed',true);
+  $p['operation']='finish';$p['outcome']=$outcome;
+  if($outcome==='verified')$p['evidence_hash']=str_repeat('f',64);
+  if($outcome==='not_dispatched')$p['external_trigger_dispatched']=false;
+  $this->callApi($p)->assertOk()->assertJsonPath('allowed',true);return $p;
+ }
+ public function test_shared_quota_counts_two_devices_and_does_not_reset_at_midnight():void {
+  $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-28 23:55:00'));
+  $this->quotaDispatch('a','a','c');$this->quotaDispatch('b','b','d','uncertain');$this->travel(10)->minutes();
+  $p=$this->v2('a','e','f');$this->callApi($p)->assertOk()->assertJsonPath('allowed',true);
+  $p['operation']='arm';$this->callApi($p)->assertOk()->assertJsonPath('allowed',false)->assertJsonPath('state','RATE_CAP');
+  $this->assertSame('PREPARING',DB::table('amara_publication_claims')->where('id',$p['claim_id'])->value('state'));
+  $this->callApi($p)->assertOk()->assertJsonPath('state','RATE_CAP');
+ }
+ public function test_quota_window_expires_only_after_24_hours_and_preparation_is_not_consumed():void {
+  $this->quotaDispatch('a','a','c');$this->quotaDispatch('b','b','d');
+  $p=$this->v2('a','e','f');$this->callApi($p)->assertOk();$p['operation']='arm';$this->callApi($p)->assertJsonPath('state','RATE_CAP');
+  $this->travel(24)->hours();$fresh=$this->v2('b','8','9');$this->callApi($fresh)->assertJsonPath('allowed',true);
+  $fresh['operation']='arm';$this->callApi($fresh)->assertJsonPath('state','RATE_CAP');
+  $this->travel(1)->seconds();$this->callApi($fresh)->assertJsonPath('allowed',true)->assertJsonPath('state','ACTING');
+ }
+ public function test_proven_not_dispatched_does_not_spend_shared_quota():void {
+  $this->quotaDispatch('a','a','c','not_dispatched');$this->quotaDispatch('b','b','d','not_dispatched');
+  $this->quotaDispatch('a','e','f');$this->quotaDispatch('b','8','9');
+  $p=$this->payload('a','7');$p['work_hash']=str_repeat('6',64);$this->callApi($p)->assertJsonPath('allowed',true);
+  $p['operation']='arm';$this->callApi($p)->assertJsonPath('state','RATE_CAP'); // legacy client also bounded
+ }
+ public function test_late_verification_conservatively_extends_the_shared_reservation():void {
+  $a=$this->quotaDispatch('a','a','c','uncertain');$this->quotaDispatch('b','b','d');$this->travel(2)->days();
+  $a['operation']='finish';$a['outcome']='verified';$a['evidence_hash']=str_repeat('f',64);$this->callApi($a)->assertJsonPath('state','VERIFIED');
+  $this->quotaDispatch('a','e','f');$p=$this->v2('b','8','9');$this->callApi($p)->assertJsonPath('allowed',true);
+  $p['operation']='arm';$this->callApi($p)->assertJsonPath('state','RATE_CAP');
+ }
+ public function test_future_timestamps_still_reserve_capacity_and_other_channels_are_independent():void {
+  $a=$this->quotaDispatch('a','a','c');$this->travel(2)->days();
+  DB::table('amara_publication_claims')->where('id',$a['claim_id'])->update(['updated_at'=>now()->addDays(2)]);
+  $this->quotaDispatch('b','b','d');$p=$this->v2('a','e','f');$this->callApi($p)->assertJsonPath('allowed',true);
+  $p['operation']='arm';$this->callApi($p)->assertJsonPath('state','RATE_CAP');
+  $channel=DB::table('amara_publication_channels')->insertGetId(['handle'=>'@other']);
+  DB::table('amara_publication_grants')->insert(['channel_id'=>$channel,'agent_device_id'=>AgentDevice::where('device_id','a')->value('id'),'shop_scope'=>'a:1']);
+  $other=$this->v2('a','a','c');$other['channel']='@other';$this->callApi($other)->assertJsonPath('allowed',true);
+  $other['operation']='arm';$this->callApi($other)->assertJsonPath('allowed',true);
+ }
 }

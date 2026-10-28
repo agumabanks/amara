@@ -152,7 +152,8 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
                 if(e is kotlinx.coroutines.CancellationException)throw e
                 false
             }
-            if(!acquired)return held("Shared YouTube destination is busy, unresolved or unavailable; no upload dispatched")
+            if(!acquired)return held(if(claim.denialReason=="RATE_CAP") "RATE_CAP: shared YouTube destination allowance reached; no upload dispatched"
+                else "Shared YouTube destination quota, ownership or uncertainty is unverified; no upload dispatched")
         }
         val publicBefore=if(!prepareOnly && visibility=="Public")try {
             PublicYouTubeReader().inventory(channel)
