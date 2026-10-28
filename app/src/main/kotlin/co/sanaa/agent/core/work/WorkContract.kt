@@ -45,9 +45,31 @@ data class WorkContract(
         require(deadlineMs == null || deadlineMs >= createdAtMs) { "Deadline cannot precede creation" }
     }
 
-    fun fingerprint(): String = ContentHashing.hash(
-        listOf(objective, deliverables.joinToString("|"), allowedSystems.sorted().joinToString(",")).joinToString("§"),
-    )
+    /** All assignment terms, with unambiguous typed framing. Old partial hashes require review. */
+    fun fingerprint(): String {
+        val encoded=buildString {
+            fun text(value:String?) {
+                if(value==null)append("N;")
+                else append("S").append(value.toByteArray(Charsets.UTF_8).size).append(':').append(value).append(';')
+            }
+            fun number(value:Long?) { if(value==null)append("N;") else append("I").append(value).append(';') }
+            fun strings(values:List<String>) { append("L").append(values.size).append(':');values.forEach(::text);append(';') }
+            text("amara-work-contract-v2")
+            text(id);text(objective);text(owner);strings(deliverables);strings(successCriteria)
+            number(deadlineMs);strings(dependencies);strings(allowedSystems.sorted());text(dataClassification.name)
+            number(budgetUgx);text(approvalPolicy.standingPolicyId);strings(approvalPolicy.requireFreshApprovalFor.sorted())
+            strings(verificationRules);strings(escalationConditions)
+            append("L").append(followUpObligations.size).append(':')
+            followUpObligations.forEach { text(it.description);number(it.dueAtMs) };append(';')
+            number(createdAtMs);number(freshnessWindowMs)
+        }
+        // Contract identity is byte-exact; content normalization must not merge owners/rules.
+        val digest=java.security.MessageDigest.getInstance("SHA-256").digest(encoded.toByteArray(Charsets.UTF_8))
+        val digits="0123456789abcdef"
+        return buildString(digest.size*2) { digest.forEach { byte ->
+            val value=byte.toInt() and 255;append(digits[value ushr 4]);append(digits[value and 15])
+        } }
+    }
 
     companion object {
         const val MIN_FRESHNESS_MS = 60_000L
@@ -196,15 +218,18 @@ class DurableWorkflowCoordinator(
 
 /** Production [WorkflowStore] backed by AmaraMemory's durable SQLite tables. */
 class SqliteWorkflowStore(private val memory: co.sanaa.agent.core.AmaraMemory) : WorkflowStore {
-    override fun ensureRun(runId: String, contractFingerprint: String, totalSteps: Int, nowMs: Long): Boolean {
-        if (memory.findWorkflowRun(runId) != null) return true
-        return memory.upsertWorkflowRun(
-            co.sanaa.agent.core.AmaraMemory.WorkflowRunRow(
-                id = runId, contractFingerprint = contractFingerprint, stepIndex = 0,
-                phase = RunPhase.PENDING, leaseOwner = null, leaseExpiresAtMs = 0,
-                decisionQuestion = "", checkpointJson = "{}", updatedAtMs = nowMs,
-            ),
-        )
+    override fun ensureRun(runId: String, contractFingerprint: String, totalSteps: Int, nowMs: Long): Boolean = synchronized(memory) {
+        val db=memory.writableDatabase
+        db.beginTransaction()
+        try {
+            val existing=memory.findWorkflowRun(runId)
+            val accepted=if(existing!=null)existing.contractFingerprint==contractFingerprint else memory.upsertWorkflowRun(
+                co.sanaa.agent.core.AmaraMemory.WorkflowRunRow(
+                    id=runId,contractFingerprint=contractFingerprint,stepIndex=0,phase=RunPhase.PENDING,
+                    leaseOwner=null,leaseExpiresAtMs=0,decisionQuestion="",checkpointJson="{}",updatedAtMs=nowMs))
+            db.setTransactionSuccessful()
+            accepted
+        } finally { db.endTransaction() }
     }
 
     override fun completeRun(runId: String, resultJson: String, nowMs: Long): Boolean =

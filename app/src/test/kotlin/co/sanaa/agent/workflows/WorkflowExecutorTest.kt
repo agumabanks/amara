@@ -112,6 +112,18 @@ class WorkflowExecutorTest {
         )
     }
 
+    @Test fun changedAssignmentRefusesBeforeLeaseOrAnyEffectAndRetainsOriginalCheckpoint()=runBlocking {
+        val workflow=workflowWithSend();val c=contract(workflow,System.currentTimeMillis())
+        val store=SqliteWorkflowStore(memory);assertTrue(store.ensureRun(c.id,c.fingerprint(),workflow.executionGraph.size,System.currentTimeMillis()))
+        val original=memory.findWorkflowRun(c.id)
+        val effects=RecordingEffects()
+        val result=executor(effects).run(workflow,c.copy(owner="different-owner"),mapOf("target" to "synthetic-target"))
+        assertTrue(result is DepartmentWorkflowExecutor.Outcome.RefusedByEnforcement)
+        assertTrue((result as DepartmentWorkflowExecutor.Outcome.RefusedByEnforcement).reason.contains("CONTRACT_CHANGED_OR_LEGACY_BINDING"))
+        assertEquals(original,memory.findWorkflowRun(c.id));assertTrue(effects.executed.isEmpty())
+        assertTrue(memory.allSideEffectTransactions().isEmpty())
+    }
+
     @Test fun approvedThenVerifiedEffectCompletesAndConsumesApprovalExactlyOnce() {
         val workflow = workflowWithSend()
         val now = System.currentTimeMillis()

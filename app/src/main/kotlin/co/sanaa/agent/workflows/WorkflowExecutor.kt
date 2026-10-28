@@ -79,8 +79,10 @@ class DepartmentWorkflowExecutor(
         require(topologyFailures.isEmpty()) { "Workflow ${workflow.id} has invalid topology: ${topologyFailures.joinToString("; ")}" }
 
         var now = nowMs()
-        if (!store.ensureRun(contract.id, contract.fingerprint(), workflow.executionGraph.size, now)) {
-            return Outcome.RefusedByEnforcement(contract.id, "Durable run row could not be created")
+        val contractFingerprint=contract.fingerprint()
+        if (!store.ensureRun(contract.id, contractFingerprint, workflow.executionGraph.size, now) ||
+            store.run(contract.id)?.contractFingerprint!=contractFingerprint) {
+            return Outcome.RefusedByEnforcement(contract.id, "CONTRACT_CHANGED_OR_LEGACY_BINDING_REQUIRES_REVIEW: original run retained; no action or replay")
         }
         if (!store.tryAcquireLease(contract.id, workerId, now + LEASE_MS, now)) {
             return Outcome.RefusedByEnforcement(contract.id, "Another worker holds a live lease for this run")
