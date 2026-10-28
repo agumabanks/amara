@@ -24,6 +24,20 @@ class ManagerConsultationsEncryptionTest {
     @Before fun setup() { context=ApplicationProvider.getApplicationContext();prefs().edit().clear().commit();TestConsultationCodec.clear() }
     private fun store()=ManagerConsultations(context,TestConsultationCodec)
     private fun raw(ref:String)=prefs().getString(ref,null)!!
+    @Test fun blankScopeCannotDecryptOrMigratePrivateRecords() {
+        val original=row().toString();prefs().edit().putString(ref,original).commit()
+        var calls=0
+        val denied=object:SecretCodec {
+            override fun encrypt(alias:String,plaintext:CharArray):Pair<String,String> { calls++;error("must not read") }
+            override fun decrypt(alias:String,blob:String,iv:String):CharArray { calls++;error("must not read") }
+            override fun deleteAlias(alias:String) { calls++;error("must not delete") }
+        }
+        val s=ManagerConsultations(context,denied)
+        for(scope in listOf(""," ","\n")) { assertTrue(s.waitingReferences(scope).isEmpty());assertTrue(s.pending(scope).isEmpty()) }
+        assertEquals(0,calls);assertEquals(original,raw(ref))
+        assertThrows(IllegalStateException::class.java) { s.waitingReferences("private-shop") }
+        assertEquals(1,calls);assertEquals(original,raw(ref))
+    }
     @Test fun newAndUpdatedRecordsContainNoRawCustomerDataAndReopen() {
         val s=store();val key=s.open("source","private-shop","private-customer","Private Target","Private delivery question")
         s.bindContext(key,"Private thread snapshot");s.claim(key,"private-work","Private answer")

@@ -69,6 +69,7 @@ class ManagerConsultations(context: Context, private val codec: SecretCodec = An
         } catch(_:Exception) { throw IllegalStateException("CONSULTATION_RECORD_UNAVAILABLE") }
     }
     fun waitingReferences(scope:String):List<String> = synchronized(lock) {
+        if(scope.isBlank()) return@synchronized emptyList()
         prefs.all.entries.mapNotNull { (ref,_) ->
             val row=get(ref)
             ref.takeIf { scope.isNotBlank() && row?.optString("state")=="WAITING" && row.optString("scope")==scope }
