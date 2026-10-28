@@ -73,13 +73,15 @@ class DepartmentWorkflowExecutor(
         workflow: DepartmentWorkflow,
         contract: WorkContract,
         inputs: Map<String, String> = emptyMap(),
-    ): Outcome {
+    ): Outcome = runSnapshot(WorkflowExecutionBinding.workflowSnapshot(workflow),WorkflowExecutionBinding.contractSnapshot(contract),inputs.toMap())
+
+    private suspend fun runSnapshot(workflow:DepartmentWorkflow,contract:WorkContract,inputs:Map<String,String>):Outcome {
         // Fail loudly on graph drift before any enforcement or external surface is touched.
         val topologyFailures = WorkflowSimulator.validateTopology(workflow)
         require(topologyFailures.isEmpty()) { "Workflow ${workflow.id} has invalid topology: ${topologyFailures.joinToString("; ")}" }
 
         var now = nowMs()
-        val contractFingerprint=contract.fingerprint()
+        val contractFingerprint=WorkflowExecutionBinding.fingerprint(workflow,contract,inputs)
         if (!store.ensureRun(contract.id, contractFingerprint, workflow.executionGraph.size, now) ||
             store.run(contract.id)?.contractFingerprint!=contractFingerprint) {
             return Outcome.RefusedByEnforcement(contract.id, "CONTRACT_CHANGED_OR_LEGACY_BINDING_REQUIRES_REVIEW: original run retained; no action or replay")
@@ -155,7 +157,7 @@ class DepartmentWorkflowExecutor(
             val step = workflow.executionGraph[stepIndex]
             val capabilityKey = step.capability ?: "internal:${workflow.id}:${step.id}"
             val dispatch = coordinator.dispatchNext(
-                contract.id, workerId, nowMs(), workflow.executionGraph.size, capabilityKey, contract.fingerprint(),
+                contract.id, workerId, nowMs(), workflow.executionGraph.size, capabilityKey, contractFingerprint,
             )
             when (dispatch) {
                 is StepDispatch.UncertainCrashWindow ->
