@@ -259,50 +259,12 @@ class LearningLoop(
         ))
     } }
 
-    /**
-     * Suggests recurring read-only work only after verified successes occurred on
-     * at least three distinct days in the same three-hour window. Suggestions are
-     * owner-visible evidence, never executable authority and never auto-enabled.
+    /** Historical action_log has no tenant, receipt verification or independent quality review.
+     * Repetition cannot turn its reported success flags into a certified routine proposal.
+     * Preserve the API/history while scoped evaluation and owner authority are unfinished.
      */
-    fun routineSuggestions(days: Int = 30): List<RoutineSuggestion> {
-        val allowed = setOf(
-            "SOKO_AUDIT", "SOKO_INVENTORY_CHECK", "TIKTOK_ANALYTICS_CHECK",
-            "JIJI_SCRAPE", "JUMIA_CAPTURE", "MARKET_ANALYSIS",
-            "INTERNAL_BRIEFING_PREP", "INTERNAL_COMMERCIAL_CYCLE",
-        )
-        val cutoff = System.currentTimeMillis() - days.coerceIn(7, 90) * 86_400_000L
-        data class Sample(val action: String, val at: Long, val seconds: Int)
-        val samples = mutableListOf<Sample>()
-        db.readableDatabase.rawQuery(
-            "SELECT action_type,started_at,screen_seconds_used FROM action_log WHERE success=1 AND started_at>=? ORDER BY started_at",
-            arrayOf(cutoff.toString()),
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                val action = cursor.getString(0)
-                if (action in allowed) samples += Sample(action, cursor.getLong(1), cursor.getInt(2))
-            }
-        }
-        val zone = java.time.ZoneId.systemDefault()
-        return samples.groupBy { sample ->
-            val hour = java.time.Instant.ofEpochMilli(sample.at).atZone(zone).hour
-            sample.action to (hour / 3) * 3
-        }.mapNotNull { (key, grouped) ->
-            val distinctDays = grouped.map {
-                java.time.Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate()
-            }.distinct()
-            if (distinctDays.size < 3) return@mapNotNull null
-            val (action, bucketHour) = key
-            RoutineSuggestion(
-                id = "learned:${action.lowercase()}:$bucketHour",
-                actionType = action,
-                label = action.lowercase().split('_').joinToString(" ") { it.replaceFirstChar(Char::uppercase) },
-                rule = "Observed on ${distinctDays.size} days around ${"%02d:00".format(bucketHour)}–${"%02d:00".format((bucketHour + 3).coerceAtMost(24))}",
-                evidenceCount = grouped.size,
-                confidence = (0.55 + distinctDays.size * 0.08).coerceAtMost(0.95),
-                averageScreenSeconds = grouped.map { it.seconds }.average(),
-            )
-        }.sortedWith(compareByDescending<RoutineSuggestion> { it.confidence }.thenByDescending { it.evidenceCount })
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun routineSuggestions(days: Int = 30): List<RoutineSuggestion> = emptyList()
 
     /**
      * Record an action Amara took.
@@ -523,15 +485,16 @@ class LearningLoop(
      */
     fun generateSummary(): String {
         val sb = StringBuilder()
-        sb.appendLine("📊 Amara's Learning Summary")
+        sb.appendLine("📊 Amara's Historical Observation Summary")
+        sb.appendLine("Reported outcomes are not verified delivery or evaluated learning. No production improvement score is available.")
         sb.appendLine()
 
         // Top patterns
         val patterns = getTopPatterns(5)
         if (patterns.isNotEmpty()) {
-            sb.appendLine("## Top Learned Patterns")
+            sb.appendLine("## Unreviewed historical hypotheses")
             for (p in patterns) {
-                sb.appendLine("- ${p.key}: ${p.value} (${(p.confidence * 100).toInt()}% confidence)")
+                sb.appendLine("- ${p.key}: ${p.value} (${p.evidenceCount} reported observations; historical confidence is uncalibrated)")
             }
             sb.appendLine()
         }
@@ -539,10 +502,10 @@ class LearningLoop(
         // Skills needing improvement
         val weakSkills = getSkillsNeedingImprovement()
         if (weakSkills.isNotEmpty()) {
-            sb.appendLine("## Skills Needing Improvement")
+            sb.appendLine("## Reported skill failures — independent quality not reviewed")
             for (s in weakSkills) {
                 val failRate = (s.failures.toDouble() / s.totalAttempts * 100).toInt()
-                sb.appendLine("- ${s.name}: ${failRate}% failure rate (${s.totalAttempts} attempts)")
+                sb.appendLine("- ${s.name}: ${failRate}% reported failure rate (${s.totalAttempts} attempts)")
             }
             sb.appendLine()
         }
@@ -551,7 +514,7 @@ class LearningLoop(
         val cursor = db.readableDatabase.rawQuery(
             "SELECT component, change_type, reason FROM improvement_log ORDER BY improved_at DESC LIMIT 5", null
         )
-        sb.appendLine("## Recent Self-Improvements")
+        sb.appendLine("## Historical change records — benefit not evaluated")
         while (cursor.moveToNext()) {
             sb.appendLine("- ${cursor.getString(0)}: ${cursor.getString(1)} — ${cursor.getString(2)}")
         }

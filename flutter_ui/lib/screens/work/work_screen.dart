@@ -373,7 +373,7 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
                   ),
                   if (learnedSuggestions.isEmpty)
                     _empty(
-                      'Suggestions appear after the same safe work succeeds on at least 3 different days.',
+                      'Learning suggestions are unavailable until business-scoped evidence and evaluation are verified. Historical success reports alone are insufficient.',
                     )
                   else
                     ...learnedSuggestions.map(_learnedSuggestionCard),

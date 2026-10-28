@@ -877,8 +877,9 @@ class AutonomousWorkIntegrationTest {
         assertEquals("selector drift", (terminal as RecoveryDecision.Escalate).reason)
     }
 
-    @Test fun routineSuggestionsRequireThreeDistinctDaysAndRemainReadOnly() {
+    @Test fun unscopedReportedSuccessesCannotCreateLearningAuthority() {
         val learning = LearningLoop(context, LearningDatabase(context))
+        assertTrue(learning.generateSummary().contains("No production improvement score is available"))
         val base = java.time.ZonedDateTime.now().withHour(10).withMinute(0).withSecond(0).withNano(0)
         repeat(3) { day ->
             learning.recordAction(
@@ -897,10 +898,18 @@ class AutonomousWorkIntegrationTest {
         }
 
         val suggestions = learning.routineSuggestions()
-        assertEquals(1, suggestions.size)
-        assertEquals("JIJI_SCRAPE", suggestions.single().actionType)
-        assertEquals(3, suggestions.single().evidenceCount)
-        assertTrue(suggestions.none { it.actionType == "TIKTOK_POST_PUBLISH" })
+        assertTrue(suggestions.isEmpty())
+        assertEquals(3, learning.getActionStats("JIJI_SCRAPE").total)
+        assertEquals(3, learning.getActionStats("TIKTOK_POST_PUBLISH").total)
+        learning.logImprovement("SYSTEM", "INIT", null, "Startup", "App startup", "system")
+        learning.recordPattern("TIMING_V2", "unscoped", "reported timing", 0.99)
+        val summary = learning.generateSummary()
+        assertTrue(summary.contains("Historical Observation Summary"))
+        assertTrue(summary.contains("not verified delivery"))
+        assertTrue(summary.contains("confidence is uncalibrated"))
+        assertTrue(summary.contains("benefit not evaluated"))
+        assertFalse(summary.contains("99% confidence"))
+        assertFalse(summary.contains("Recent Self-Improvements"))
     }
 
     @Test fun expiredLeaseCanBeRecoveredAndStaleWorkIsActuallyDeleted() {
