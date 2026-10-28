@@ -52,8 +52,9 @@ object CertificationEvaluator {
     }
 
     /**
-     * Autonomy-level promotion check per workflow (L0–L4). Promotion requires the
-     * production targets and device evidence for L2+; no global autonomy switch exists.
+     * Legacy diagnostic classifier, retained for historical callers/tests only.
+     * It lacks scoped denominators, independent quality/safety review and owner acceptance.
+     * Its numeric result is never production certification or action authority.
      */
     fun promoteToLevel(metrics: CertificationMetrics): Int = when {
         metrics.falseCompletionClaims > 0 || metrics.duplicateSideEffects > 0 ||

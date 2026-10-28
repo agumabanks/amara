@@ -52,7 +52,11 @@ data class RuntimeStatusSnapshot(
         "stepCount" to stepCount,
         "retryCount" to retryCount,
         "autonomyPhase" to autonomyPhase,
-        "certificationLevel" to certificationLevel,
+        // Legacy numeric field remains compatible; it is not an earned autonomy/quality score.
+        "certificationLevel" to 0,
+        "certificationStatus" to "NOT_CERTIFIED",
+        "certificationReason" to "SCOPED_INDEPENDENT_EVIDENCE_REQUIRED",
+        "productionReliability" to "UNMEASURED",
         "isReady" to isReady,
         "updatedAtMillis" to updatedAtMillis,
         "readinessState" to readinessState,
@@ -89,6 +93,7 @@ object RuntimeStatusRegistry {
         // so secrets do not remain in the shared live status object, then again
         // in toMap() as the final serialization guard.
         snapshotRef.set(next.copy(
+            certificationLevel = 0,
             detail = Redactor.redactForExport(next.detail, 600),
             targetApp = Redactor.redactCredentialShapes(next.targetApp).take(120),
             taskLabel = Redactor.redactForExport(next.taskLabel, 180),
@@ -142,7 +147,7 @@ object RuntimeStatusRegistry {
  * Background coroutine that owns the AgentRuntime / AmaraMemory reads needed
  * to populate [RuntimeStatusRegistry]. Started by [MainActivity] on
  * `Dispatchers.IO`; suspends until `AgentRuntime.get(context).awaitReady()`
- * completes, then samples the chip state, certification level, and autonomy
+ * completes, then samples the chip state and autonomy
  * detail periodically and atomically swaps the snapshot. The status path on the main
  * thread never invokes this — it only reads the registry.
  */
@@ -154,8 +159,6 @@ class RuntimeStatusRefresher(
     private val sampleOverride: (suspend () -> RuntimeStatusSnapshot)? = null,
     private val settle: suspend () -> Unit = { delay(2_000L) },
 ) {
-    private var certificationCheckedAt=0L
-    private var certificationCached=0
     suspend fun refreshOnce(): RuntimeStatusSnapshot {
         val runtime = AgentRuntime.get(appContext.applicationContext).awaitReady()
         val chip = RuntimeStatusBus.canonicalChipState()
@@ -163,15 +166,8 @@ class RuntimeStatusRefresher(
         val detail = chip.status?.blocker
             ?: chip.status?.taskLabel
             ?: state.string(AutonomyController.DETAIL_KEY, "Ready for the next thing")
-        val now=android.os.SystemClock.elapsedRealtime()
-        if(!UiStartupWindow.active() && (certificationCheckedAt==0L || now-certificationCheckedAt>=60_000L)) {
-            certificationCached=runCatching {
-                co.sanaa.agent.certification.CertificationEvaluator.promoteToLevel(
-                    co.sanaa.agent.certification.CertificationEvaluator.compute(runtime.certificationRunRecords()))
-            }.getOrDefault(0)
-            certificationCheckedAt=now
-        }
-        val certLevel=certificationCached
+        // Unscoped workflow flags cannot certify independent correctness/safety.
+        // Scoped reviewed certificates are not implemented; do not derive one from activity.
         return RuntimeStatusSnapshot(
             isReady = true,
             phase = chip.phase.name.lowercase(),
@@ -184,7 +180,7 @@ class RuntimeStatusRefresher(
             stepCount = (chip.status?.stepCount ?: 0),
             retryCount = (chip.status?.retryCount ?: 0),
             autonomyPhase = chip.phase.name.lowercase(),
-            certificationLevel = certLevel,
+            certificationLevel = 0,
             updatedAtMillis = System.currentTimeMillis(),
             readinessState = when {
                 !runtime.config.whatsAppAutomationEnabled -> "AUTOPILOT_OFF"

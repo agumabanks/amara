@@ -257,11 +257,9 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         )
     }
 
-    /**
-     * Earned-autonomy evidence: maps DURABLE workflow-run rows into certification run
-     * records. The mapping is deliberately conservative — fields the ledger cannot prove
-     * (device evidence, false-completion claims) stay false/zero so the computed level
-     * can never overclaim. Local builds therefore cap at L1 until device soak exists.
+    /** Legacy unscoped workflow diagnostics only, never a production certificate.
+     * Unknown safety fields below are historical placeholders, not verified absence.
+     * Independent quality, opportunity coverage and business/account/window scope are missing.
      */
     fun certificationRunRecords(): List<co.sanaa.agent.certification.RunRecord> =
         memory.allWorkflowRuns().map { row ->

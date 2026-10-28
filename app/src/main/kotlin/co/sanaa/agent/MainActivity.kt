@@ -43,7 +43,6 @@ class MainActivity : FlutterActivity() {
     private lateinit var permissions: PermissionManager
     private lateinit var config: SecureConfig
     private lateinit var lightweightState: ModuleStateStore
-    @Volatile private var certificationLevel: Int = 0
     private val runtime: AgentRuntime by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AgentRuntime.get(applicationContext)
     }
@@ -101,11 +100,6 @@ class MainActivity : FlutterActivity() {
         // production ledger otherwise leaves Flutter on a blank launch frame.
         CoroutineScope(Dispatchers.IO).launch {
             val initialized = runtime
-            certificationLevel = runCatching {
-                co.sanaa.agent.certification.CertificationEvaluator.promoteToLevel(
-                    co.sanaa.agent.certification.CertificationEvaluator.compute(initialized.certificationRunRecords()),
-                )
-            }.getOrDefault(0)
             statusRefresher.start()
             withContext(Dispatchers.Main) {
                 ensureAgentRunning()
@@ -708,7 +702,6 @@ class MainActivity : FlutterActivity() {
                     }
                     merged["active"] = (snap.active || liveChip.working || liveChip.acting)
                     merged["blocked"] = (snap.blocked || liveChip.blocked)
-                    if (!snap.isReady) merged["certificationLevel"] = certificationLevel
                     result.success(merged)
                 }
                 "autonomyStatus" -> {
@@ -733,9 +726,12 @@ class MainActivity : FlutterActivity() {
                             "stepIndex" to (liveStatus?.stepIndex ?: snap.stepIndex),
                             "stepCount" to (liveStatus?.stepCount ?: snap.stepCount),
                             "retryCount" to (liveStatus?.retryCount ?: snap.retryCount),
-                            // Cached after background runtime initialization so
-                            // status polling can never wait on migrations/Keystore.
-                            "certificationLevel" to (if (snap.isReady) snap.certificationLevel else certificationLevel),
+                            // No scoped independent certificate exists. Status reads
+                            // remain bounded and never infer authority from activity.
+                            "certificationLevel" to 0,
+                            "certificationStatus" to "NOT_CERTIFIED",
+                            "certificationReason" to "SCOPED_INDEPENDENT_EVIDENCE_REQUIRED",
+                            "productionReliability" to "UNMEASURED",
                             "isReady" to snap.isReady,
                         ),
                     )
