@@ -20,6 +20,76 @@ class MeasurementLedgerTest {
 
     private fun open(): SalesPilotLedger = SalesPilotLedger(context())
 
+    @Test fun localKnowledgeCutoffSeparatesLateRecordsAndIncludesBoundary() {
+        open().use { l ->
+            val a=l.opportunity("shop:a","one","WHATSAPP_INQUIRY",1000)
+            val late=l.opportunity("shop:a","late","WHATSAPP_INQUIRY",1000)
+            val other=l.opportunity("shop:b","other","WHATSAPP_INQUIRY",1000)
+            val initial=l.event(a,"UNCERTAIN","UNKNOWN",2000)!!
+            l.event(a,"VERIFIED","REPLY_VERIFIED",3000,certainty="VERIFIED")
+            l.correct(a,initial,"FAILED","FAIL","REVIEW","reviewer",2500)
+            l.review(a,"v1","reviewer",true,true,true,true,at=3000)
+            val db=l.writableDatabase
+            db.execSQL("UPDATE opportunities SET ingested_at=5000 WHERE opportunity_id=?",arrayOf(a))
+            db.execSQL("UPDATE opportunities SET ingested_at=5001 WHERE opportunity_id=?",arrayOf(late))
+            db.execSQL("UPDATE opportunities SET ingested_at=NULL WHERE opportunity_id=?",arrayOf(other))
+            db.execSQL("UPDATE opportunity_events SET ingested_at=5000 WHERE event_id=?",arrayOf(initial))
+            db.execSQL("UPDATE opportunity_events SET ingested_at=5001 WHERE opportunity_id=? AND event_id<>?",arrayOf(a,initial))
+            db.execSQL("UPDATE opportunity_corrections SET ingested_at=5001 WHERE opportunity_id=?",arrayOf(a))
+            db.execSQL("UPDATE quality_reviews SET ingested_at=5001 WHERE opportunity_id=?",arrayOf(a))
+            val early=l.report("shop:a",0,10000,maturityWindowMs=1000,knowledgeUntil=5000)
+            assertEquals(1,early.getInt("total"));assertEquals(1,early.getInt("uncertain"))
+            assertEquals(0,early.getInt("verified"));assertEquals(0,early.getInt("restatements"))
+            assertEquals(0,early.getJSONObject("quality").getInt("reviews"))
+            assertFalse(early.getJSONObject("provenance").getBoolean("historical_reconstruction_verified"))
+            val later=l.report("shop:a",0,10000,maturityWindowMs=1000,knowledgeUntil=5001)
+            assertEquals(2,later.getInt("total"));assertEquals(1,later.getInt("verified"))
+            assertEquals(1,later.getInt("restatements"));assertEquals(1,later.getJSONObject("quality").getInt("reviews"))
+        }
+    }
+
+    @Test fun localKnowledgeViewFailsClosedForUnknownRelevantLegacyTimes() {
+        open().use { l ->
+            val o=l.opportunity("shop:a","one","WHATSAPP_INQUIRY",1000)
+            val e=l.event(o,"UNCERTAIN","UNKNOWN",2000)!!
+            l.correct(o,e,"FAILED","FAIL","REVIEW","reviewer",2500)
+            l.review(o,"v1","reviewer",true,true,true,true,at=3000)
+            val db=l.writableDatabase
+            for (table in listOf("opportunities","opportunity_events","opportunity_corrections","quality_reviews")) {
+                db.execSQL("UPDATE $table SET ingested_at=NULL")
+                val error=assertThrows(IllegalStateException::class.java) {
+                    l.report("shop:a",0,10000,maturityWindowMs=1000,knowledgeUntil=Long.MAX_VALUE)
+                }
+                assertEquals("INGESTION_PROVENANCE_UNKNOWN",error.message)
+                db.execSQL("UPDATE $table SET ingested_at=5000")
+            }
+            assertEquals(1,l.report("shop:a",0,10000,maturityWindowMs=1000,knowledgeUntil=5000).getInt("total"))
+        }
+    }
+
+    @Test fun localKnowledgeViewScopesUnknownRowsAndDoesNotApplyCorrectionToUnseenEvent() {
+        open().use { l ->
+            val chosen=l.opportunity("shop:a","selected","WHATSAPP_INQUIRY",1000,cohort="selected")
+            val wrongCohort=l.opportunity("shop:a","other-cohort","WHATSAPP_INQUIRY",1000,cohort="other")
+            val synthetic=l.opportunity("shop:a","synthetic","WHATSAPP_INQUIRY",1000,cohort="selected",synthetic=true)
+            val lateEvent=l.event(chosen,"UNCERTAIN","UNKNOWN",2000)!!
+            l.correct(chosen,lateEvent,"VERIFIED","REPLY_VERIFIED","REVIEW","reviewer",3000)
+            val db=l.writableDatabase
+            db.execSQL("UPDATE opportunities SET ingested_at=4000 WHERE opportunity_id=?",arrayOf(chosen))
+            db.execSQL("UPDATE opportunities SET ingested_at=NULL WHERE opportunity_id IN (?,?)",arrayOf(wrongCohort,synthetic))
+            db.execSQL("UPDATE opportunity_events SET ingested_at=6000 WHERE event_id=?",arrayOf(lateEvent))
+            db.execSQL("UPDATE opportunity_corrections SET ingested_at=4000 WHERE opportunity_id=?",arrayOf(chosen))
+            val r=l.report("shop:a",0,10000,cohort="selected",maturityWindowMs=1000,knowledgeUntil=5000)
+            assertEquals(1,r.getInt("total"));assertEquals(1,r.getInt("pending"));assertEquals(0,r.getInt("verified"));assertEquals(0,r.getInt("restatements"))
+            assertThrows(IllegalStateException::class.java) {
+                l.report("shop:a",0,10000,cohort="selected",includeSynthetic=true,maturityWindowMs=1000,knowledgeUntil=5000)
+            }
+            assertThrows(IllegalStateException::class.java) {
+                l.report("shop:a",0,10000,maturityWindowMs=1000,knowledgeUntil=5000)
+            }
+        }
+    }
+
     @Test fun retryDoesNotOverwriteOriginalOpportunityIngestionTime() {
         open().use { ledger ->
             val first=ledger.opportunity("shop", "retry", "WHATSAPP_INQUIRY", 1000)

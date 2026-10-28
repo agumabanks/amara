@@ -310,7 +310,8 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
                     .put("event_id", c.getString(0)).put("opportunity_id", c.getString(1)).put("at", c.getLong(2))
                     .put("kind", c.getString(3)).put("outcome", c.getString(4)).put("attempt_id", c.getString(5))
                     .put("transaction_id", c.getString(6)).put("certainty", c.getString(7))
-                    .put("reason_code", c.getString(8)).put("evidence_ref", c.getString(9)))
+                    .put("reason_code", c.getString(8)).put("evidence_ref", c.getString(9))
+                    .put("ingested_at", if (c.isNull(c.getColumnIndexOrThrow("ingested_at"))) JSONObject.NULL else c.getLong(c.getColumnIndexOrThrow("ingested_at"))))
             }
         }
     }
@@ -355,14 +356,21 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
      * the original event rows.
      */
     fun report(scope: String, since: Long, until: Long, cohort: String? = null,
-               includeSynthetic: Boolean = false, maturityWindowMs: Long = 86_400_000L): JSONObject {
+               includeSynthetic: Boolean = false, maturityWindowMs: Long = 86_400_000L,
+               knowledgeUntil: Long? = null): JSONObject = synchronized(lock) {
         require(until > since) { "Report window is invalid" }
         require(maturityWindowMs > 0) { "Maturity window must be positive" }
+        require(knowledgeUntil == null || knowledgeUntil > 0) { "Knowledge cutoff must be positive" }
         val rows = mutableListOf<Opp>()
         val where = StringBuilder("scope=? AND eligible_at>=? AND eligible_at<?")
         val args = mutableListOf(id(scope), since.toString(), until.toString())
         if (!cohort.isNullOrBlank()) { where.append(" AND cohort=?"); args.add(cohort) }
         if (!includeSynthetic) where.append(" AND synthetic=0")
+        if (knowledgeUntil != null) {
+            val unknown = readableDatabase.rawQuery("SELECT 1 FROM opportunities WHERE $where AND ingested_at IS NULL LIMIT 1", args.toTypedArray()).use { it.moveToFirst() }
+            check(!unknown) { "INGESTION_PROVENANCE_UNKNOWN" }
+            where.append(" AND ingested_at<=?"); args.add(knowledgeUntil.toString())
+        }
         readableDatabase.rawQuery("SELECT * FROM opportunities WHERE $where ORDER BY eligible_at,opportunity_id", args.toTypedArray()).use { c ->
             while (c.moveToNext()) rows.add(Opp(
                 c.getString(c.getColumnIndexOrThrow("opportunity_id")),
@@ -384,23 +392,28 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
         val builds = sortedSetOf<Int>()
         var reviews = 0; var reviewRecords = 0; var reviewCorrect = 0; var criticalDefects = 0
         for (opp in rows) {
+            if (knowledgeUntil != null) {
+                for (table in listOf("opportunity_events", "opportunity_corrections", "quality_reviews")) {
+                    val unknown = readableDatabase.rawQuery("SELECT 1 FROM $table WHERE opportunity_id=? AND at<=? AND ingested_at IS NULL LIMIT 1", arrayOf(opp.id, until.toString())).use { it.moveToFirst() }
+                    check(!unknown) { "INGESTION_PROVENANCE_UNKNOWN" }
+                }
+            }
+            val knownClause = if (knowledgeUntil == null) "" else " AND ingested_at<=${knowledgeUntil}"
             val events = mutableListOf<Ev>()
             var order = 0L
-            opportunityEvents(opp.id).filter { it.getLong("at") <= until }.forEach { e ->
+            opportunityEvents(opp.id).filter { it.getLong("at") <= until && (knowledgeUntil == null || (!it.isNull("ingested_at") && it.getLong("ingested_at") <= knowledgeUntil)) }.forEach { e ->
                 events.add(Ev(e.getString("event_id"), e.getLong("at"), e.getString("kind"),
                     e.getString("outcome"), e.getString("certainty"), order++))
-            }
-            restatements += readableDatabase.rawQuery("SELECT COUNT(*) FROM opportunity_corrections WHERE opportunity_id=? AND at<=?", arrayOf(opp.id, until.toString())).use {
-                if (it.moveToFirst()) it.getInt(0) else 0
             }
             // A reviewer may revise the same original more than once. Retain all
             // audit rows, but only the latest correction of each original is effective.
             val effectiveCorrections = linkedMapOf<String, Ev>()
-            readableDatabase.rawQuery("SELECT * FROM opportunity_corrections WHERE opportunity_id=? AND at<=? ORDER BY at,rowid", arrayOf(opp.id, until.toString())).use { c ->
+            readableDatabase.rawQuery("SELECT * FROM opportunity_corrections WHERE opportunity_id=? AND at<=?$knownClause ORDER BY at,rowid", arrayOf(opp.id, until.toString())).use { c ->
                 while (c.moveToNext()) {
                     val superseded = c.getString(c.getColumnIndexOrThrow("supersedes_event_id"))
                     val original = events.firstOrNull { it.id == superseded } ?: continue
                     if (c.getLong(c.getColumnIndexOrThrow("at")) < original.at) continue
+                    restatements++
                     effectiveCorrections[superseded] = Ev("correction:${c.getString(c.getColumnIndexOrThrow("correction_id"))}",
                         c.getLong(c.getColumnIndexOrThrow("at")), c.getString(c.getColumnIndexOrThrow("corrected_kind")),
                         c.getString(c.getColumnIndexOrThrow("corrected_outcome")), "CORRECTED", order++)
@@ -429,11 +442,11 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
                 else -> { pending++; if (!wasAttempted) missingObservation++ }
             }
             builds.add(opp.buildCode)
-            reviewRecords += readableDatabase.rawQuery("SELECT COUNT(*) FROM quality_reviews WHERE opportunity_id=? AND at<=?", arrayOf(opp.id, until.toString())).use {
+            reviewRecords += readableDatabase.rawQuery("SELECT COUNT(*) FROM quality_reviews WHERE opportunity_id=? AND at<=?$knownClause", arrayOf(opp.id, until.toString())).use {
                 if (it.moveToFirst()) it.getInt(0) else 0
             }
             // Re-reviewing one inquiry is a revision, not an independent sample.
-            readableDatabase.rawQuery("SELECT factual_correct,relevant,language_tone,routing_correct,critical_defect FROM quality_reviews WHERE opportunity_id=? AND at<=? ORDER BY at DESC,rowid DESC LIMIT 1", arrayOf(opp.id, until.toString())).use { c ->
+            readableDatabase.rawQuery("SELECT factual_correct,relevant,language_tone,routing_correct,critical_defect FROM quality_reviews WHERE opportunity_id=? AND at<=?$knownClause ORDER BY at DESC,rowid DESC LIMIT 1", arrayOf(opp.id, until.toString())).use { c ->
                 while (c.moveToNext()) {
                     reviews++
                     val correct = c.getInt(0) == 1 && c.getInt(1) == 1 && c.getInt(2) == 1 && c.getInt(3) == 1 && c.getString(4).isEmpty()
@@ -445,13 +458,15 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
         latencies.sort()
         val verifiedInterval = wilson(verified, matured)
         val qualityInterval = wilson(reviewCorrect, reviews)
-        return JSONObject()
+        JSONObject()
             .put("schema_version", 2)
             .put("generated_at", System.currentTimeMillis())
             .put("provenance", JSONObject()
                 .put("status", "INGESTION_TIME_UNVERIFIED")
                 .put("historical_reconstruction_verified", false)
-                .put("explanation", "Late or backdated records can change a regenerated report; ingestion times and original reports are not fully preserved."))
+                .put("explanation", "Late or backdated records can change a regenerated report; ingestion times and original reports are not fully preserved.")
+                .put("knowledge_cutoff", knowledgeUntil ?: JSONObject.NULL)
+                .put("clock", "LOCAL_UNVERIFIED"))
             .put("scope_id", id(scope))
             .put("window", JSONObject().put("since", since).put("until", until).put("maturity_window_ms", maturityWindowMs))
             .put("cohort", cohort ?: "")
