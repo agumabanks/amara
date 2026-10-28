@@ -26,7 +26,7 @@ class ProtectedReplyContextTest {
     }
     private fun check(source:String)=runBlocking {
         val context=ApplicationProvider.getApplicationContext<Context>()
-        for(name in listOf(AmaraMemory.DATABASE_NAME,"amara_chats.db","amara_reply_drafts.db",ContactDirectoryStore.DATABASE_NAME))context.deleteDatabase(name)
+        for(name in listOf(AmaraMemory.DATABASE_NAME,"amara_chats.db","amara_reply_drafts.db","amara_conversation_knowledge.db",ContactDirectoryStore.DATABASE_NAME))context.deleteDatabase(name)
         context.getSharedPreferences("sanaa_agent_secrets_test",0).edit().clear().commit()
         OwnerPower(context).setOn(true)
         val config=SecureConfig(context,useEncryptedPrefs=false).apply { whatsAppAutomationEnabled=true;whatsAppInboundEnabled=true }
@@ -35,6 +35,8 @@ class ProtectedReplyContextTest {
             Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,ContactDirectoryStore.operationsForLevel(ContactPermission.REPLY),null,null))
         ContactDirectoryProvider.instance=directory
         val secret="PRIVATE_OLD_CONTENT private banking"
+        val factCodec=TestCustomerFactCodec()
+        val customerMemory=ConversationKnowledge(context,factCodec)
         try { MockWebServer().use { server ->
             server.start();config.groqEndpoint=server.url("/chat").toString();config.groqApiKey="synthetic-key"
             AmaraMemory(context).use { memory -> ChatStore(context).use { chats -> WhatsAppReplyStore(context).use { drafts ->
@@ -45,6 +47,10 @@ class ProtectedReplyContextTest {
                     repeat(20) { chats.storeMessage(scoped,"Other sender","received","Business cards discussion $it",originalAt=1100+it.toLong()) }
                 }
                 if(source=="summary")chats.updateSummary(scoped,secret,"DISCOVERY")
+                if(source=="memory_unavailable") {
+                    customerMemory.learn(scoped,"Synthetic stored preference",org.json.JSONArray().put(org.json.JSONObject().put("kind","delivery_area").put("evidence","Synthetic stored preference")))
+                    factCodec.loseKeys()
+                }
                 var commerceCalls=0;var forwards=0;var ownerReads=0
                 val surface=object:WhatsAppReplyOriginSurface {
                     override suspend fun open(identity:String,target:String,incoming:String)=true
@@ -54,7 +60,7 @@ class ProtectedReplyContextTest {
                         latestMessageText=incoming,latestMessageOutgoing=false,latestMessageComplete=true)
                 }
                 val engine=HumanConversationEngine(config,GroqClient(config,memory,allowInsecureTestEndpoint=true,sleeper={}),memory,chats,
-                    AccessibilityActions(context),SideEffectRunner(SideEffectLedger.from(memory)),NotificationReporter(context),drafts,
+                    AccessibilityActions(context),SideEffectRunner(SideEffectLedger.from(memory)),NotificationReporter(context),drafts,knowledge=customerMemory,
                     shopIdentity={TerminalShopIdentity(12,34,"Synthetic shop",Long.MAX_VALUE,"")},
                     catalogue={if(source=="catalogue")listOf(secret) else listOf("Business cards; price unknown")},
                     ownerContext={ownerReads++;if(source=="owner")secret else ""},
@@ -62,7 +68,7 @@ class ProtectedReplyContextTest {
                 val result=engine.processMessage(entry.displayName,"Synthetic buyer",incoming,originRouteFromScreen=true,
                     conversationIdentity=entry.id,inboundWorkKey="synthetic-work",expectedShopScope="12:34",originalMessageAt=2000)
                 assertTrue("$source: $result",result is ReplyResult.Escalate)
-                assertEquals("PROTECTED_PRIVATE_FINANCE",(result as ReplyResult.Escalate).reason)
+                assertEquals(if(source=="memory_unavailable")"INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW" else "PROTECTED_PRIVATE_FINANCE",(result as ReplyResult.Escalate).reason)
                 assertEquals(0,server.requestCount);assertEquals(0,commerceCalls);assertEquals(0,forwards);assertTrue(memory.allSideEffectTransactions().isEmpty())
                 drafts.readableDatabase.rawQuery("SELECT COUNT(*) FROM drafts",null).use {assertTrue(it.moveToFirst());assertEquals(0,it.getInt(0))}
                 if(source=="recent")assertTrue(chats.getRecentTurns(scoped).any {it.text==secret})
@@ -76,8 +82,9 @@ class ProtectedReplyContextTest {
                 if(source=="visible")assertTrue(chats.getRecentTurns(scoped).isEmpty())
                 if(source=="owner")assertEquals(1,ownerReads)
             } } }
-        } } finally { ContactDirectoryProvider.instance=null;store.close() }
+        } } finally { ContactDirectoryProvider.instance=null;store.close();customerMemory.close() }
     }
+    @Test fun missingCustomerFactKeyStopsForOwnerReviewInsteadOfRetryableFailure()=check("memory_unavailable")
     @Test fun protectedVisibleThreadStopsBeforeNewChatStorage()=check("visible")
     @Test fun protectedHistoricalSummaryIsRetainedButNeverSentToModel()=check("summary")
     @Test fun protectedRecentTurnIsRetainedButNeverSentToModel()=check("recent")

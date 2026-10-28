@@ -16,8 +16,9 @@ class ConversationKnowledgeTest {
     @Test fun preferencesAreEvidenceBoundChatScopedAndUpdatedByCorrections() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("amara_conversation_knowledge.db")
+        val codec=TestCustomerFactCodec()
         fun fact(text: String) = JSONArray().put(JSONObject().put("kind", "delivery_area").put("evidence", text))
-        ConversationKnowledge(context).use {
+        ConversationKnowledge(context,codec).use {
             it.learn("customer-a", "Deliver to Naalya", fact("Naalya"))
             assertTrue(it.recall("customer-a").contains("Naalya"))
             assertEquals("", it.recall("customer-b"))
@@ -27,7 +28,7 @@ class ConversationKnowledgeTest {
             it.learn("customer-a", "Hello", fact("Kampala"))
             assertTrue(it.recall("customer-a").contains("Ntinda"))
         }
-        ConversationKnowledge(context).use { assertTrue(it.recall("customer-a").contains("Ntinda")) }
+        ConversationKnowledge(context,codec).use { assertTrue(it.recall("customer-a").contains("Ntinda")) }
     }
     @Test fun credentialsAndUnquotedInferencesNeverBecomeCustomerPreferences() {
         assertFalse(ConversationKnowledge.validEvidence("budget", "my PIN is secret", "my PIN is secret"))

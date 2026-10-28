@@ -600,6 +600,8 @@ class HumanConversationEngine(
             return ReplyResult.SendBurst(listOf(completeReply))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (_:ConversationKnowledge.Unavailable) {
+            return holdProtectedInquiry("INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to process message", e)
             return ReplyResult.Failed(e.message ?: "Unknown error")
