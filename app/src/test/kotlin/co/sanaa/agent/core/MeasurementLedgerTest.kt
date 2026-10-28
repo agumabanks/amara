@@ -20,6 +20,23 @@ class MeasurementLedgerTest {
 
     private fun open(): SalesPilotLedger = SalesPilotLedger(context())
 
+    @Test fun reportsAlwaysDiscloseUnverifiedHistoricalProvenance() {
+        open().use { l ->
+            val empty = l.report("shop", 0, 5000, maturityWindowMs = 1000)
+            val opportunity = l.opportunity("shop", "provenance", "WHATSAPP_INQUIRY", 1000)
+            l.event(opportunity, "VERIFIED", "REPLY_VERIFIED", 2000, certainty = "VERIFIED")
+            val populated = l.report("shop", 0, 5000, maturityWindowMs = 1000)
+            for (report in listOf(empty, populated)) {
+                val provenance = report.getJSONObject("provenance")
+                assertEquals("INGESTION_TIME_UNVERIFIED", provenance.getString("status"))
+                assertFalse(provenance.getBoolean("historical_reconstruction_verified"))
+                assertTrue(provenance.getString("explanation").contains("backdated"))
+            }
+            assertEquals(0, empty.getInt("total"))
+            assertEquals(1, populated.getInt("verified"))
+        }
+    }
+
     @Test fun reportsDoNotIncludeOutcomesCorrectionsOrReviewsAfterCutoff() {
         open().use { l ->
             val o = l.opportunity("shop", "cutoff-case", "WHATSAPP_INQUIRY", 1000)
