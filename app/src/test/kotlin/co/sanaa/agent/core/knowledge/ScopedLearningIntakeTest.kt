@@ -24,7 +24,7 @@ class ScopedLearningIntakeTest {
             .putString("scope",scope).putString("revision","synthetic-v1").putLong("expires_at",expires).commit()
     }
     private fun receipt(state: SideEffectState = SideEffectState.VERIFIED, key: String = "work1", proof: String = "private proof") =
-        SideEffectTransaction(key,"test","private recipient","hash",null,state,100,200,proof)
+        SideEffectTransaction(key,co.sanaa.agent.core.CapabilityIds.REPLY_WHATSAPP,"private recipient","c".repeat(64),null,state,100,200,proof)
     private fun outcomes(db: LearningDatabase): List<String> = db.readableDatabase.rawQuery(
         "SELECT outcome FROM scoped_learning_observations ORDER BY rowid",null).use { c -> buildList { while(c.moveToNext())add(c.getString(0)) } }
 
@@ -125,4 +125,60 @@ class ScopedLearningIntakeTest {
             assertTrue(outcomes(db).isEmpty())
         }
     }
+    @Test fun sameKeyWrongCapabilityOrOwnerNotificationCannotVerifyAReply() {
+        consent()
+        LearningDatabase(context).use { db ->
+            val intake=ScopedLearningIntake(context,db)
+            intake.record("shop1","work1","WA_REPLY_INBOUND",1000) { receipt().copy(capability=co.sanaa.agent.core.CapabilityIds.POST_YOUTUBE_SHORT) }
+            intake.record("shop1","work2","WA_REPLY_INBOUND",1000) { receipt(key="work2").copy(capability=co.sanaa.agent.core.CapabilityIds.NOTIFY_OWNER_WHATSAPP) }
+            assertEquals(listOf("UNKNOWN","UNKNOWN"),outcomes(db))
+            db.readableDatabase.rawQuery("SELECT source,receipt_id,proof_hash FROM scoped_learning_observations",null).use { c ->
+                while(c.moveToNext()) { assertEquals("RECEIPT_CAPABILITY_MISMATCH_V2",c.getString(0));assertEquals("",c.getString(1));assertEquals("",c.getString(2)) }
+            }
+        }
+    }
+    @Test fun malformedOrFutureReceiptBindingsRemainUnknownAndProofIsNotRetained() {
+        consent()
+        LearningDatabase(context).use { db ->
+            val invalid=listOf(receipt().copy(target=""),receipt().copy(contentHash="hash"),receipt().copy(createdAt=0),
+                receipt().copy(updatedAt=99),receipt().copy(updatedAt=1001))
+            invalid.forEachIndexed { i,r -> ScopedLearningIntake(context,db).record("shop1","bad-$i","WA_REPLY_INBOUND",1000) { r.copy(idempotencyKey="bad-$i") } }
+            assertTrue(outcomes(db).all { it=="UNKNOWN" })
+            db.readableDatabase.rawQuery("SELECT source,proof_hash FROM scoped_learning_observations",null).use { c ->
+                while(c.moveToNext()) { assertEquals("INVALID_RECEIPT_BINDING_V2",c.getString(0));assertEquals("",c.getString(1)) }
+            }
+        }
+    }
+    @Test fun supportedPublicationIsCapabilityMatchedAndUnsupportedKindsCannotBorrowSuccess() {
+        consent()
+        LearningDatabase(context).use { db ->
+            val intake=ScopedLearningIntake(context,db)
+            intake.record("shop1","work1","YOUTUBE_SHORT_PUBLISH",1000) { receipt().copy(capability=co.sanaa.agent.core.CapabilityIds.POST_YOUTUBE_SHORT) }
+            intake.record("shop1","work2","INTERNAL_HEALTH_CHECK",1000) { receipt(key="work2") }
+            assertEquals(listOf("VERIFIED","UNKNOWN"),outcomes(db))
+            db.readableDatabase.rawQuery("SELECT source FROM scoped_learning_observations ORDER BY rowid",null).use { c ->
+                assertTrue(c.moveToFirst());assertEquals("CAPABILITY_MATCHED_RECEIPT_V2",c.getString(0))
+                assertTrue(c.moveToNext());assertEquals("UNSUPPORTED_RECEIPT_KIND_V2",c.getString(0))
+            }
+        }
+    }
+    @Test fun oldLabelsStayUnchangedAndNewLabelVersionDedupesAcrossReopen() {
+        consent()
+        LearningDatabase(context).use { db ->
+            val intake=ScopedLearningIntake(context,db)
+            intake.record("shop1","work1","WA_REPLY_INBOUND",1000) { receipt() }
+            db.writableDatabase.execSQL("UPDATE scoped_learning_observations SET id='legacy-fixture',source='CANONICAL_RECEIPT'")
+        }
+        LearningDatabase(context).use { db ->
+            val intake=ScopedLearningIntake(context,db)
+            assertEquals(ScopedLearningIntake.Result.RECORDED,intake.record("shop1","work1","WA_REPLY_INBOUND",1000) { receipt() })
+            assertEquals(ScopedLearningIntake.Result.DUPLICATE,intake.record("shop1","work1","WA_REPLY_INBOUND",2000) { receipt() })
+            db.readableDatabase.rawQuery("SELECT source FROM scoped_learning_observations ORDER BY rowid",null).use { c ->
+                assertEquals(2,c.count);assertTrue(c.moveToFirst());assertEquals("CANONICAL_RECEIPT",c.getString(0))
+                assertTrue(c.moveToNext());assertEquals("CAPABILITY_MATCHED_RECEIPT_V2",c.getString(0))
+            }
+            db.readableDatabase.rawQuery("SELECT COUNT(DISTINCT work_id) FROM scoped_learning_observations",null).use { c -> assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0)) }
+        }
+    }
+
 }
