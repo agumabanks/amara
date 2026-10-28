@@ -86,7 +86,11 @@ void main() {
         find.text('Module activity and statistics'),
         300,
       );
+      await tester.ensureVisible(find.text('Module activity and statistics'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Module activity and statistics'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Activity unavailable. Refresh to try again.').first, 150);
       await tester.pumpAndSettle();
       expect(
         find.text('Activity unavailable. Refresh to try again.'),
@@ -193,4 +197,34 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+  for (final fail in [false, true]) {
+    testWidgets('activity completion preserves panel position: failure=$fail', (tester) async {
+      final details = Completer<Map<String, dynamic>>();
+      var writes = 0;
+      messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'amaraSettings') {
+          if ((call.arguments as Map)['detailsOnly'] == true) return details.future;
+          return {'amaraOn': false};
+        }
+        if (call.method == 'setAmaraSetting') writes++;
+        return <String, dynamic>{};
+      });
+      await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Soko Access'), 250);
+      await tester.pumpAndSettle();
+      final before = tester.getTopLeft(find.text('Soko Access')).dy;
+      if (fail) {
+        details.completeError(PlatformException(code: 'SETTINGS_READ'));
+      } else {
+        details.complete(<String, dynamic>{});
+      }
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Soko Access')).dy, before);
+      expect(writes, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
 }

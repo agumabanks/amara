@@ -81,6 +81,8 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('YouTube Shorts'), 250);
+    await tester.ensureVisible(find.text('YouTube Shorts'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('YouTube Shorts'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Enable YouTube Shorts'));
@@ -140,6 +142,8 @@ void main() {
     });
     await tester.pumpWidget(const MaterialApp(home:SettingsScreen()));await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('YouTube Shorts'),250);
+    await tester.ensureVisible(find.text('YouTube Shorts'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('YouTube Shorts'));await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Review captured YouTube policy evidence'));
     await tester.pumpAndSettle();

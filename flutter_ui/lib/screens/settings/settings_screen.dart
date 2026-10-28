@@ -565,15 +565,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           : ListView(
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
               children: [
-                if (_detailsRefreshing)
-                  const ListTile(title: Text('Refreshing activity…')),
-                if (_detailsFailed)
-                  const ListTile(
-                    title: Text('Activity details unavailable'),
-                    subtitle: Text(
-                      'Settings remain available. Tap refresh to try again.',
-                    ),
-                  ),
+                // Background activity reads must not move the controls under a tap.
+                SizedBox(
+                  height: 112 * MediaQuery.textScalerOf(context).scale(1),
+                  child: _detailsRefreshing
+                      ? const ListTile(title: Text('Refreshing activity…'))
+                      : _detailsFailed
+                      ? const ListTile(
+                          title: Text('Activity details unavailable'),
+                          subtitle: Text('Settings remain available. Tap refresh to try again.'),
+                        )
+                      : const ListTile(title: Text('Activity refresh finished')),
+                ),
                 _buildSectionHeader('Posting plan'),
                 Card(
                   child: Column(
