@@ -20,6 +20,47 @@ class MeasurementLedgerTest {
 
     private fun open(): SalesPilotLedger = SalesPilotLedger(context())
 
+    @Test fun reportsDoNotIncludeOutcomesCorrectionsOrReviewsAfterCutoff() {
+        open().use { l ->
+            val o = l.opportunity("shop", "cutoff-case", "WHATSAPP_INQUIRY", 1000)
+            val original = l.event(o, "UNCERTAIN", "UNKNOWN_OUTCOME", 1500)!!
+            l.event(o, "VERIFIED", "REPLY_VERIFIED", 6000, certainty = "VERIFIED")
+            l.correct(o, original, "FAILED", "SEND_FAILED", "REVIEW", "reviewer", 7000)
+            l.review(o, "rubric-v1", "reviewer", true, true, true, true, at = 8000)
+            val early = l.report("shop", 0, 5000, maturityWindowMs = 1000)
+            assertEquals(1, early.getInt("uncertain")); assertEquals(0, early.getInt("verified"))
+            assertEquals(0, early.getInt("restatements")); assertEquals(0, early.getJSONObject("quality").getInt("reviews"))
+            val later = l.report("shop", 0, 9000, maturityWindowMs = 1000)
+            assertEquals(1, later.getInt("failed")); assertEquals(1, later.getInt("restatements"))
+            assertEquals(1, later.getJSONObject("quality").getInt("reviews"))
+            assertEquals(2, l.opportunityEvents(o).size)
+        }
+    }
+    @Test fun eventsAtCutoffAreIncludedButLaterExclusionsAreNot() {
+        open().use { l ->
+            val o = l.opportunity("shop", "edge-case", "WHATSAPP_INQUIRY", 1000)
+            l.event(o, "VERIFIED", "REPLY_VERIFIED", 5000, certainty = "VERIFIED")
+            val r = l.report("shop", 0, 5000, maturityWindowMs = 1000)
+            assertEquals(1, r.getInt("verified")); assertEquals(1, r.getInt("matured"))
+            val next = l.opportunity("shop", "late-exclusion", "WHATSAPP_INQUIRY", 1000)
+            l.event(next, "EXCLUDED", "OPT_OUT", 6000, certainty = "NOT_APPLICABLE", reasonCode = "OPT_OUT")
+            val old = l.report("shop", 0, 5000, maturityWindowMs = 1000)
+            assertEquals(0, old.getInt("excluded")); assertEquals(1, old.getInt("pending"))
+        }
+    }
+
+    @Test fun backdatedCorrectionCannotCreateOutcomeBeforeOrAfterItsOriginal() {
+        open().use { l ->
+            val o = l.opportunity("shop", "backdated", "WHATSAPP_INQUIRY", 1000)
+            val original = l.event(o, "UNCERTAIN", "UNKNOWN_OUTCOME", 6000)!!
+            assertTrue(l.correct(o, original, "VERIFIED", "REPLY_VERIFIED", "REVIEW", "reviewer", 4000))
+            val early = l.report("shop", 0, 5000, maturityWindowMs = 1000)
+            assertEquals(1, early.getInt("pending")); assertEquals(0, early.getInt("verified"))
+            val later = l.report("shop", 0, 9000, maturityWindowMs = 1000)
+            assertEquals(1, later.getInt("uncertain")); assertEquals(0, later.getInt("verified"))
+        }
+    }
+
     @Test fun retriesShareOneOpportunityAndCannotInflateSuccess() {
         open().use { l ->
             val o = l.opportunity("shop:7", "wa-inbound:one", "WHATSAPP_INQUIRY", 1000, cohort = "whatsapp_inquiry")
@@ -51,14 +92,14 @@ class MeasurementLedgerTest {
         open().use { l ->
             val o = l.opportunity("shop", "work", "WHATSAPP_INQUIRY", 1000)
             val verified = l.event(o, "VERIFIED", "REPLY_VERIFIED", 2000, certainty = "VERIFIED")!!
-            assertTrue(l.correct(o, verified, "FAILED", "SEND_FAILED", "ROOT_CAUSE", "reviewer1"))
+            assertTrue(l.correct(o, verified, "FAILED", "SEND_FAILED", "ROOT_CAUSE", "reviewer1", at = 4000))
             val r = l.report("shop", 0, 10_000, maturityWindowMs = 1000)
             assertEquals(1, r.getInt("failed"))
             assertEquals(0, r.getInt("verified"))
             assertEquals(1, r.getInt("restatements"))
             assertEquals(1, l.opportunityEvents(o).size)
             assertEquals("VERIFIED", l.opportunityEvents(o).single().getString("kind"))
-            assertFalse(l.correct(o, "missing-event", "FAILED", "SEND_FAILED", "ROOT_CAUSE", "reviewer1"))
+            assertFalse(l.correct(o, "missing-event", "FAILED", "SEND_FAILED", "ROOT_CAUSE", "reviewer1", at = 4000))
         }
     }
 
@@ -126,7 +167,7 @@ class MeasurementLedgerTest {
         open().use { l ->
             val o = l.opportunity("shop", "spam-work", "WHATSAPP_INQUIRY", 1000)
             l.event(o, "ELIGIBLE", "INBOUND_ELIGIBLE", 1000)
-            assertTrue(l.exclude(o, "SPAM"))
+            assertTrue(l.exclude(o, "SPAM", at = 2000))
             val r = l.report("shop", 0, 10_000, maturityWindowMs = 1000)
             assertEquals(1, r.getInt("total"))
             assertEquals(1, r.getInt("excluded"))
@@ -179,8 +220,8 @@ class MeasurementLedgerTest {
             repeat(10) { i ->
                 val o = l.opportunity("shop", "work-$i", "WHATSAPP_INQUIRY", 1000)
                 l.event(o, "VERIFIED", "REPLY_VERIFIED", 2000, certainty = "VERIFIED")
-                if (i == 9) l.review(o, "rubric-v1", "reviewer$i", true, true, true, false, criticalDefect = "WRONG_PRICE")
-                else l.review(o, "rubric-v1", "reviewer$i", true, true, true, true)
+                if (i == 9) l.review(o, "rubric-v1", "reviewer$i", true, true, true, false, criticalDefect = "WRONG_PRICE", at = 4000)
+                else l.review(o, "rubric-v1", "reviewer$i", true, true, true, true, at = 4000)
             }
             val q = l.report("shop", 0, 10_000, maturityWindowMs = 1000).getJSONObject("quality")
             assertEquals(10, q.getInt("reviews"))

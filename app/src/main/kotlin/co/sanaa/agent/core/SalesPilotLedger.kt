@@ -374,19 +374,21 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
         for (opp in rows) {
             val events = mutableListOf<Ev>()
             var order = 0L
-            opportunityEvents(opp.id).forEach { e ->
+            opportunityEvents(opp.id).filter { it.getLong("at") <= until }.forEach { e ->
                 events.add(Ev(e.getString("event_id"), e.getLong("at"), e.getString("kind"),
                     e.getString("outcome"), e.getString("certainty"), order++))
             }
-            restatements += readableDatabase.rawQuery("SELECT COUNT(*) FROM opportunity_corrections WHERE opportunity_id=?", arrayOf(opp.id)).use {
+            restatements += readableDatabase.rawQuery("SELECT COUNT(*) FROM opportunity_corrections WHERE opportunity_id=? AND at<=?", arrayOf(opp.id, until.toString())).use {
                 if (it.moveToFirst()) it.getInt(0) else 0
             }
             // A reviewer may revise the same original more than once. Retain all
             // audit rows, but only the latest correction of each original is effective.
             val effectiveCorrections = linkedMapOf<String, Ev>()
-            readableDatabase.rawQuery("SELECT * FROM opportunity_corrections WHERE opportunity_id=? ORDER BY at,rowid", arrayOf(opp.id)).use { c ->
+            readableDatabase.rawQuery("SELECT * FROM opportunity_corrections WHERE opportunity_id=? AND at<=? ORDER BY at,rowid", arrayOf(opp.id, until.toString())).use { c ->
                 while (c.moveToNext()) {
                     val superseded = c.getString(c.getColumnIndexOrThrow("supersedes_event_id"))
+                    val original = events.firstOrNull { it.id == superseded } ?: continue
+                    if (c.getLong(c.getColumnIndexOrThrow("at")) < original.at) continue
                     effectiveCorrections[superseded] = Ev("correction:${c.getString(c.getColumnIndexOrThrow("correction_id"))}",
                         c.getLong(c.getColumnIndexOrThrow("at")), c.getString(c.getColumnIndexOrThrow("corrected_kind")),
                         c.getString(c.getColumnIndexOrThrow("corrected_outcome")), "CORRECTED", order++)
@@ -415,11 +417,11 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
                 else -> { pending++; if (!wasAttempted) missingObservation++ }
             }
             builds.add(opp.buildCode)
-            reviewRecords += readableDatabase.rawQuery("SELECT COUNT(*) FROM quality_reviews WHERE opportunity_id=?", arrayOf(opp.id)).use {
+            reviewRecords += readableDatabase.rawQuery("SELECT COUNT(*) FROM quality_reviews WHERE opportunity_id=? AND at<=?", arrayOf(opp.id, until.toString())).use {
                 if (it.moveToFirst()) it.getInt(0) else 0
             }
             // Re-reviewing one inquiry is a revision, not an independent sample.
-            readableDatabase.rawQuery("SELECT factual_correct,relevant,language_tone,routing_correct,critical_defect FROM quality_reviews WHERE opportunity_id=? ORDER BY at DESC,rowid DESC LIMIT 1", arrayOf(opp.id)).use { c ->
+            readableDatabase.rawQuery("SELECT factual_correct,relevant,language_tone,routing_correct,critical_defect FROM quality_reviews WHERE opportunity_id=? AND at<=? ORDER BY at DESC,rowid DESC LIMIT 1", arrayOf(opp.id, until.toString())).use { c ->
                 while (c.moveToNext()) {
                     reviews++
                     val correct = c.getInt(0) == 1 && c.getInt(1) == 1 && c.getInt(2) == 1 && c.getInt(3) == 1 && c.getString(4).isEmpty()
