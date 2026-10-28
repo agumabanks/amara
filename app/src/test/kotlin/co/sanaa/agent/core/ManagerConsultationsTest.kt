@@ -22,7 +22,7 @@ class ManagerConsultationsTest {
         assertEquals("customer-a",restarted.get(ref)!!.getString("contactId"))
         assertNotNull(restarted.claim(ref,"manager-answer-1","Delivery on Monday"))
         assertNull(ManagerConsultations(context).claim(ref,"manager-answer-2","Send again"))
-        restarted.finish(ref,"NEEDS_REVIEW")
+        assertTrue(restarted.finish(ref,"manager-answer-1",SideEffectOutcome.Uncertain("delivery unknown")))
         assertNull(restarted.claim(ref,"manager-answer-3","Retry"))
         assertEquals(ref,restarted.reference("$ref Delivery on Monday"))
         assertNull(restarted.reference("Please promote the printer"))

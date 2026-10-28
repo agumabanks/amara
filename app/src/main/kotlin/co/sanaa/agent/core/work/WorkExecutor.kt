@@ -740,9 +740,9 @@ class WorkExecutor(
             val outcome = runtime.humanConversation.sendMessage(contact.normalizedPhone!!, answer,
                 eventKey = "consultation:$ref", originIdentity = contact.id, shopScope = shop.scope, workKey = item.dedupeKey,
                 expectedThread = currentCustomer.beforeSendEvidence())
-            val verified = outcome is SideEffectOutcome.Verified ||
-                (outcome is SideEffectOutcome.DuplicateBlocked && outcome.existingState == co.sanaa.agent.core.SideEffectState.VERIFIED)
-            runtime.managerConsultations.finish(ref, if (verified) "ANSWERED" else "NEEDS_REVIEW")
+            val verified = co.sanaa.agent.core.ManagerConsultations.answerVerified(outcome)
+            if (!runtime.managerConsultations.finish(ref, item.dedupeKey, outcome))
+                return blocked("Customer answer outcome is in its receipt; consultation state needs review. No automatic replay")
             runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use {
                 it.record(item.dedupeKey,shop.scope,"manager",if(verified) "CUSTOMER_ANSWER_VERIFIED" else "CUSTOMER_ANSWER_HELD") } }
             if (verified) runtime.chatStore.storeMessage("${shop.scope}:${contact.id}", "Amara", "sent", answer)
