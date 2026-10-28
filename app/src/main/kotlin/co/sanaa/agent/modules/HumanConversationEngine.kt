@@ -153,6 +153,14 @@ class HumanConversationEngine(
             val shop = shopIdentity()
             if(expectedShopScope.isNotBlank() && expectedShopScope!=shop.scope)
                 return ReplyResult.Escalate("Reply belongs to a different shop; current customer context needs review")
+            ProtectedInquiryPolicy.reason(message)?.let { reason ->
+                // Withholding an action needs no inferred customer identity or contact authority.
+                // Do not open/store this conversation, call a model or forward its contents.
+                reporter.report("Inquiry needs owner review",
+                    "$reason. Review the original conversation yourself. Amara has not answered or forwarded its contents.",
+                    NotificationReporter.Priority.ACTION_NEEDED)
+                return ReplyResult.Escalate(reason)
+            }
             val intent=SalesConversationPolicy.intent(message)
             val scopedKey = "${shop.scope}:" + conversationIdentity.ifBlank { chatKey }
             val incomingAt=incomingMemoryAt(originalMessageAt,inboundObservedAt,System.currentTimeMillis())

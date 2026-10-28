@@ -876,6 +876,8 @@ class WorkExecutor(
                 is co.sanaa.agent.modules.ReplyResult.Escalate -> "Escalated WhatsApp conversation: ${result.reason}"
                 is co.sanaa.agent.modules.ReplyResult.Failed -> result.error
             }
+            val protectedInquiry=result is co.sanaa.agent.modules.ReplyResult.Escalate &&
+                co.sanaa.agent.modules.ProtectedInquiryPolicy.isReason(result.reason)
             // Work DONE can mean a reply, a duplicate/no-op, or a manager
             // handoff. Keep the classification next to the work key so fleet
             // reporting never treats a completed task as a delivered reply.
@@ -905,7 +907,7 @@ class WorkExecutor(
                         is co.sanaa.agent.modules.ReplyResult.HandedOff -> "MANAGER_HANDOFF"
                         is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered -> "ALREADY_ANSWERED"
                         is co.sanaa.agent.modules.ReplyResult.NoReplyNeeded -> "NO_REPLY_NEEDED"
-                        is co.sanaa.agent.modules.ReplyResult.Escalate -> "OWNER_REVIEW_REQUIRED"
+                        is co.sanaa.agent.modules.ReplyResult.Escalate -> if(protectedInquiry)result.reason else "OWNER_REVIEW_REQUIRED"
                         is co.sanaa.agent.modules.ReplyResult.Failed -> if (result.recoverable) "RETRYABLE_REPLY_FAILURE" else "REPLY_REQUIRES_REVIEW"
                     })
             } }
@@ -913,7 +915,10 @@ class WorkExecutor(
             if (ownerResponsePending) runtime.workBlockers.flag("reply-owner-response:"+co.sanaa.agent.core.ContentHashing.hash(item.dedupeKey),
                 "WhatsApp owner response", "An outgoing acknowledgement was verified; the customer's request still needs the owner's answer.",
                 ownerAction=true,action="Review the original inquiry in Work and WhatsApp. Do not resend the verified acknowledgement.")
-            if(!success || ownerResponsePending) {
+            if(protectedInquiry)runtime.workBlockers.flag("protected-inquiry:"+co.sanaa.agent.core.ContentHashing.hash(item.dedupeKey),
+                "Protected inquiry",(result as co.sanaa.agent.modules.ReplyResult.Escalate).reason,
+                ownerAction=true,action="Review the original conversation yourself. No automatic answer or manager summary is authorized.")
+            if((!success || ownerResponsePending) && !protectedInquiry) {
                 co.sanaa.agent.core.ManagerDigest(context).retain("inbound-review:${item.dedupeKey}",replyScope,
                     runtime.config.managerWhatsApp,
                     "Customer inquiry needs review: ${inbound.sender.take(80)}. ${summary.take(500)}. Open the original WhatsApp chat to resolve it.")
