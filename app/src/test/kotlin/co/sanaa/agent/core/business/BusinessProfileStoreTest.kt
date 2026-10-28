@@ -29,6 +29,18 @@ class BusinessProfileStoreTest {
     private fun profile(name: String = "Village Repairs") = JSONObject().put("public_name", name)
         .put("category", "Repair workshop").put("timezone", "Africa/Kampala").put("currency", "UGX")
         .put("offerings", "Bicycle repair — quote required")
+    @Test fun intakeConfigurationSurvivesReopenAndCannotCrossBusinessOrStaleRevision() {
+        val configured=profile().put("intake",JSONObject().put("version",1).put("fields",org.json.JSONArray().put("service").put("dates")))
+        val saved=store().save(configured,0);val id=saved.getString("business_id")
+        assertEquals("service",store().intakePreview(id,1).getJSONArray("questions").getJSONObject(0).getString("field"))
+        val other=store().save(profile("Other business"),0)
+        assertEquals("NOT_CONFIGURED",store().intakePreview(other.getString("business_id"),1).getString("state"))
+        assertThrows(IllegalStateException::class.java) { store().intakePreview(id,2) }
+        val updated=store().save(profile().put("business_id",id),1)
+        assertEquals(2,updated.getInt("revision"));assertEquals(2,updated.getJSONObject("intake").getJSONArray("fields").length())
+        assertThrows(Exception::class.java) { store().save(JSONObject(updated.toString()).put("intake",JSONObject.NULL),2) }
+        assertEquals(2,store().read(id)!!.getInt("revision"))
+    }
     @Test fun terminalImportIsIdempotentAndManualEditsKeepOriginalSourceObservation() {
         val identity=TerminalShopIdentity(22,7,"Signed Shop",System.currentTimeMillis()/1000+120,"synthetic-proof")
         val importer=BusinessProfileStore(context,codec) { identity }

@@ -272,6 +272,15 @@ class MainActivity : FlutterActivity() {
                             "Open Soko Terminal and verify its signed-in business, then try again. Existing drafts are kept.",null) }
                     }
                 }
+                "businessIntakePreview" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val payload = co.sanaa.agent.core.business.BusinessProfileStore(applicationContext).intakePreview(
+                            call.argument<String>("businessId").orEmpty(), call.argument<Int>("revision") ?: 0)
+                        withContext(Dispatchers.Main) { result.success(payload.toString()) }
+                    } catch (_: Exception) {
+                        withContext(Dispatchers.Main) { result.error("INTAKE_PREVIEW_UNAVAILABLE", "Reopen the saved business to preview intake questions. No message was sent.", null) }
+                    }
+                }
                 "businessProfiles", "saveBusinessProfile" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val store = co.sanaa.agent.core.business.BusinessProfileStore(applicationContext)

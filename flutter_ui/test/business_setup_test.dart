@@ -289,7 +289,7 @@ void main() {
             .onPressed,
         isNull,
       );
-      await tester.tap(find.byType(CheckboxListTile));
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'I checked these public business details and they are correct.'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save and approve for drafting'));
       await tester.pumpAndSettle();

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../bridge/agent_channel.dart';
 import 'business_marketing_screen.dart';
+import 'business_intake_preview.dart';
 
 class BusinessSetupScreen extends StatefulWidget {
   const BusinessSetupScreen({super.key});
@@ -178,6 +179,7 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _edit(profile),
                   ),
+                  BusinessIntakePreview(businessId: profile['business_id'].toString(), revision: (profile['revision'] as num).toInt()),
                   TextButton.icon(icon: const Icon(Icons.edit_note),label:const Text('Create a marketing draft'),
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BusinessMarketingScreen(
                       businessId:profile['business_id'].toString(),revision:(profile['revision'] as num).toInt(),
@@ -212,6 +214,8 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
 
   final _fields = <String, TextEditingController>{};
   bool _saving = false;
+  final _intakeFields = <String>{};
+  static const _intakeLabels = {'service': 'Product or service', 'dates': 'Dates', 'group_size': 'Number of people', 'budget': 'Budget (optional to answer)', 'location': 'Service area', 'contact_preference': 'Preferred contact method'};
   late int _revision;
   int _validDays = 30;
   bool _publicFactsConfirmed = false;
@@ -231,6 +235,8 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
     super.initState();
     _businessId = widget.profile['business_id']?.toString() ?? _newBusinessId();
     _revision = (widget.profile['revision'] as num? ?? 0).toInt();
+    final intake = widget.profile['intake'];
+    if (intake is Map && intake['fields'] is List) _intakeFields.addAll((intake['fields'] as List).whereType<String>());
     for (final key in _labels.keys) {
       _fields[key] = TextEditingController(
         text:
@@ -328,6 +334,7 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
         ...widget.profile,
         'business_id': _businessId,
         'revision': _revision,
+        'intake': {'version': 1, 'fields': _intakeLabels.keys.where(_intakeFields.contains).toList()},
         for (final field in _fields.entries) field.key: field.value.text.trim(),
       });
       if (saved['business_id'] != _businessId ||
@@ -426,6 +433,13 @@ class _BusinessProfileEditorState extends State<BusinessProfileEditor> {
                     : null,
               ),
             ),
+          const SizedBox(height: 20),
+          const Text('Details your team needs from an inquiry', style: TextStyle(fontWeight: FontWeight.bold)),
+          const Text('Choose only relevant details. This saves a draft setup; Amara will not ask customers or qualify leads yet. Refused answers need human review.'),
+          for (final field in _intakeLabels.entries) CheckboxListTile(contentPadding: EdgeInsets.zero,
+            title: Text(field.value), value: _intakeFields.contains(field.key), onChanged: _saving ? null : (v) => setState(() {
+              if (v == true) _intakeFields.add(field.key); else _intakeFields.remove(field.key);
+            })),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),

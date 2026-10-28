@@ -60,8 +60,16 @@ class BusinessProfileStore(private val context: Context, private val codec: Secr
         require(draft.getString("category").length in 1..160) { "BUSINESS_CATEGORY_REQUIRED" }
         ZoneId.of(draft.getString("timezone"))
         Currency.getInstance(draft.getString("currency"))
+        draft.put("intake", BusinessIntakePlan.configuration(if (input.has("intake")) input.get("intake") else if (previous?.has("intake") == true) previous.get("intake") else null))
         previous?.optJSONObject("source_binding")?.let { draft.put("source_binding", JSONObject(it.toString())) }
         persist(draft,id,all)
+    }
+
+    fun intakePreview(id: String, expectedRevision: Int): JSONObject = synchronized(lock) {
+        val profile = read(id) ?: error("PROFILE_MISSING")
+        check(profile.getInt("revision") == expectedRevision) { "PROFILE_CHANGED_RELOAD" }
+        val scope = BusinessIntakePlan.Context(id, expectedRevision)
+        BusinessIntakePlan.preview(BusinessIntakePlan.configuration(if (profile.has("intake")) profile.get("intake") else null), scope, scope)
     }
 
     /** Read-only signed identity observation. No scope acknowledgement or operational switch. */

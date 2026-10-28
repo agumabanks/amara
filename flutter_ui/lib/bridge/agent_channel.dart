@@ -160,6 +160,11 @@ class AgentChannel {
     return rows.map((row) => Map<String, dynamic>.from(row as Map)).toList();
   }
 
+  static Future<Map<String, dynamic>> businessIntakePreview(String businessId, int revision) async {
+    final raw = await _channel.invokeMethod<String>('businessIntakePreview', {'businessId': businessId, 'revision': revision});
+    return Map<String, dynamic>.from(jsonDecode(raw!) as Map);
+  }
+
   static Future<List<Map<String, dynamic>>> businessProfiles() async {
     final raw = await _channel.invokeMethod<String>('businessProfiles');
     return (jsonDecode(raw ?? '[]') as List)
