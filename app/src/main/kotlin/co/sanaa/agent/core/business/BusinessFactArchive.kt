@@ -8,7 +8,7 @@ import org.json.JSONObject
 
 /** Encrypted snapshots in the existing artifact revision ledger, not a second fact database. */
 internal class BusinessFactArchive(private val context:Context,private val codec:SecretCodec,private val kind:String="business-fact-review") {
-    init { require(kind in setOf("business-fact-review","business-marketing-draft")) }
+    init { require(kind in setOf("business-fact-review","business-marketing-draft","learning-investigation")) }
     data class Reference(val id:Long,val hash:String)
     fun append(profileId:String,snapshot:JSONObject,parent:Long?,now:Long):Reference {
         val plain=snapshot.toString()

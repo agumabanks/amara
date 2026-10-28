@@ -13,7 +13,7 @@ internal class LearningOutcomeReview(private val context:Context,
         var work=0;var diagnostics=0
         val outcomes=linkedMapOf<String,Int>();val codes=linkedMapOf<String,Int>()
     }
-    fun read(scope:String,now:Long,includeEvidence:Boolean=false,evidenceLimit:Int=10):JSONObject {
+    fun read(scope:String,now:Long,includeEvidence:Boolean=false,evidenceLimit:Int=10,reviewCasesOnly:Boolean=false):JSONObject {
         require(scope.isNotBlank() && now>0 && evidenceLimit in 1..20)
         val started=elapsed();val consent=LearningObservationConsent(context)
         val accepted=consent.snapshot(scope,now) ?: error("LEARNING_CONSENT_REQUIRED")
@@ -49,7 +49,8 @@ internal class LearningOutcomeReview(private val context:Context,
                             }
                         }
                         // Allocate full evidence objects only for the explicitly requested bounded sample.
-                        if(includeEvidence && evidence.length()<evidenceLimit)evidence.put(JSONObject()
+                        if(includeEvidence && evidence.length()<evidenceLimit && (!reviewCasesOnly || outcome!="VERIFIED" ||
+                            (diagnostic.optBoolean("recorded") && !diagnostic.isNull("reported_failure_class"))))evidence.put(JSONObject()
                             .put("evidence_id",id).put("work_id",work).put("kind",kind).put("outcome",outcome)
                             .put("receipt_ref",if(receipt.isEmpty())JSONObject.NULL else receipt)
                             .put("proof_hash",if(proof.isEmpty())JSONObject.NULL else proof)
@@ -68,7 +69,7 @@ internal class LearningOutcomeReview(private val context:Context,
                     .put("recorded_work",seen.size).put("by_kind",perKind).put("coverage","UNKNOWN")
                     .put("production_score",JSONObject.NULL).put("independent_quality_reviews",JSONObject.NULL)
                     .put("quality_review_status","NOT_CONNECTED").put("causes_verified",false).put("automatic_changes",false)
-                    .also { if(includeEvidence)it.put("evidence",evidence).put("snapshot_hash",ContentHashing.hash(evidence.toString())).put("sample_limit",evidenceLimit) }
+                    .also { if(includeEvidence)it.put("evidence",evidence).put("snapshot_hash",ContentHashing.hash(evidence.toString())).put("sample_limit",evidenceLimit).put("evidence_selection",if(reviewCasesOnly)"REVIEW_CASES_ONLY" else "LATEST_WORK") }
             }
         }
         val duration=elapsed()-started

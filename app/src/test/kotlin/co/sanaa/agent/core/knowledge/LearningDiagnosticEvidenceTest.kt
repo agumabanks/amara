@@ -52,6 +52,21 @@ class LearningDiagnosticEvidenceTest {
         assertEquals(a.getString("snapshot_hash"),b.getString("snapshot_hash"))
         assertThrows(IllegalArgumentException::class.java) { LearningOutcomeReview(context).read("22:7",1004,true,21) }
     }
+    @Test fun recentSuccessesDoNotHideReviewableCasesFromInvestigation() {
+        enable();LearningDatabase(context).use { db ->
+            val intake=ScopedLearningIntake(context,db)
+            intake.record("22:7","incident","WA_REPLY_INBOUND",1000,input()) { receipt("incident") }
+            for(i in 1..12)intake.record("22:7","success-$i","WA_REPLY_INBOUND",1001+i.toLong(),
+                LearningDiagnosticMetadata.Input(WorkStatus.DONE,null,0)) {
+                receipt("success-$i").copy(state=SideEffectState.VERIFIED)
+            }
+        }
+        val normal=LearningOutcomeReview(context).read("22:7",1100,true)
+        val selected=LearningOutcomeReview(context).read("22:7",1100,true,10,true)
+        assertEquals(13,selected.getInt("recorded_work"));assertEquals(10,normal.getJSONArray("evidence").length())
+        assertEquals(1,selected.getJSONArray("evidence").length())
+        assertEquals("UI_MISMATCH",selected.getJSONArray("evidence").getJSONObject(0).getJSONObject("diagnostic").getString("reported_failure_class"))
+    }
     @Test fun malformedOrPromotedMetadataCannotEnterAReview() {
         val valid=LearningDiagnosticMetadata.encode(input())
         for(bad in listOf(JSONObject(valid.toString()).put("cause_verified",true),JSONObject(valid.toString()).put("model_version","guessed"),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../bridge/agent_channel.dart';
+import 'learning_investigation_screen.dart';
 
 class LearningReviewScreen extends StatefulWidget {
   const LearningReviewScreen({super.key});
@@ -76,6 +77,7 @@ class _LearningReviewScreenState extends State<LearningReviewScreen> {
         ]);
       }),
       const SizedBox(height:12),
+      TextButton(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const LearningInvestigationScreen())),child:const Text('Investigate recorded problems')),
       OutlinedButton(onPressed:_stopping ? null : _stop,child:Text(_stopping ? 'Stopping…' : 'Stop all receipt observations')),
       TextButton(onPressed:_busy || _stopping ? null : ()=>setState(_reload),child:const Text('Refresh review')),
       if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),

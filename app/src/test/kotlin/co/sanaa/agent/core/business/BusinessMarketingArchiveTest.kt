@@ -51,6 +51,21 @@ class BusinessMarketingArchiveTest {
             }
         }
     }
+    @Test fun investigationHistoryIsSeparateUnreviewedAndTenantBound() {
+        val id=co.sanaa.agent.core.ContentHashing.hash("synthetic:scope")
+        val store=BusinessFactArchive(context,codec,"learning-investigation")
+        val value=JSONObject().put("business_id",id).put("status","UNREVIEWED_INVESTIGATION").put("automatic_changes",false)
+        val ref=store.append(id,value,null,1000)
+        assertEquals("UNREVIEWED_INVESTIGATION",store.read(id,ref).getString("status"))
+        assertTrue(archive().recent(id).isEmpty());assertTrue(BusinessFactArchive(context,codec).recent(id).isEmpty())
+        assertThrows(IllegalStateException::class.java) { store.read(second,ref) }
+        AmaraMemory(context).use { memory ->
+            memory.readableDatabase.rawQuery("SELECT spec_json,author FROM artifact_revisions WHERE id=?",arrayOf(ref.id.toString())).use {
+                assertTrue(it.moveToFirst());assertFalse(it.getString(0).contains("UNREVIEWED_INVESTIGATION"))
+                assertEquals("configured-model-unreviewed",it.getString(1))
+            }
+        }
+    }
     @Test fun deletingProfileKeyCannotExposeItsDraftArchive() {
         val profiles=BusinessProfileStore(context,codec)
         val profile=profiles.save(JSONObject().put("business_id",first).put("public_name","Workshop").put("category","Repairs")

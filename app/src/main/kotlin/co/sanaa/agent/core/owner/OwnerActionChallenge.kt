@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** In-memory, one-use binding. Only a native system-credential callback may finish it. */
 internal class OwnerActionChallenge(private val clock: () -> Long = { SystemClock.elapsedRealtime() },
     private val presence: Presence = globalPresence) {
-    enum class Purpose { DELETE_BUSINESS_DRAFT, REVIEW_BUSINESS_FACTS, RELEASE_YOUTUBE_POLICY, READ_YOUTUBE_POLICY_EVIDENCE, ALLOW_PUBLIC_BUSINESS_MODEL_DRAFTS, RECORD_PUBLIC_DRAFT_PRACTICE, RECORD_CANONICAL_RECEIPT_OBSERVATIONS }
+    enum class Purpose { DELETE_BUSINESS_DRAFT, REVIEW_BUSINESS_FACTS, RELEASE_YOUTUBE_POLICY, READ_YOUTUBE_POLICY_EVIDENCE, ALLOW_PUBLIC_BUSINESS_MODEL_DRAFTS, RECORD_PUBLIC_DRAFT_PRACTICE, RECORD_CANONICAL_RECEIPT_OBSERVATIONS, PROPOSE_LEARNING_INVESTIGATION }
     data class Request(val purpose: Purpose, val businessId: String, val revision: Int, val payloadHash: String)
     data class Pending(val code: Int, val request: Request, val startedAt: Long, val expiresAt: Long)
     sealed class Outcome {

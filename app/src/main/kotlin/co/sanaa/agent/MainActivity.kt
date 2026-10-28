@@ -118,6 +118,31 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "learningInvestigationHistory" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val history=co.sanaa.agent.core.knowledge.LearningInvestigationService(applicationContext).recent()
+                        withContext(Dispatchers.Main) { result.success(history.toString()) }
+                    } catch(_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("INVESTIGATION_HISTORY_UNAVAILABLE","Saved proposals could not be verified. Existing records are kept.",null) }
+                    }
+                }
+                "proposeLearningInvestigation" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val service=co.sanaa.agent.core.knowledge.LearningInvestigationService(applicationContext)
+                        val prepared=service.prepare();val c=prepared.context
+                        val request=co.sanaa.agent.core.owner.OwnerActionChallenge.Request(
+                            co.sanaa.agent.core.owner.OwnerActionChallenge.Purpose.PROPOSE_LEARNING_INVESTIGATION,c.scope,1,
+                            ContentHashing.hash("investigation-v1:${c.scope}:${c.generation}:${c.snapshotHash}:${c.endpoint}:${c.model}"))
+                        withContext(Dispatchers.Main) {
+                            val flow=ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization=it }
+                            flow.request(request,"Send one bounded snapshot of coded work evidence for ${prepared.name} to api.groq.com using model ${c.model}. It contains pseudonymous case/receipt references, timestamps, build and reported failure codes; no chat, phone, names or media. One provider attempt only. Output is an unreviewed investigation, not a verified cause or permission to change anything. Stopping receipt observations invalidates this request; sent data cannot be recalled.",result) {
+                                service.generate(prepared).toString()
+                            }
+                        }
+                    } catch(_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("INVESTIGATION_UNAVAILABLE","A verified business, active recording consent, reviewable evidence and configured official Groq model are required. No proposal is confirmed.",null) }
+                    }
+                }
                 "learningReviewStatus", "stopReceiptLearning" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val service=co.sanaa.agent.core.knowledge.LearningReviewService(applicationContext)
