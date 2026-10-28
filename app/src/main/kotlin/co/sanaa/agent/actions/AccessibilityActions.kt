@@ -2254,7 +2254,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val fields = mutableListOf<AccessibilityNodeInfo>()
         collectEditable(root, fields)
         val target = fields.getOrNull(fieldIndex) ?: return false
-        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) })
+        return YouTubeTextEntryGuard(context).write(root.packageName?.toString().orEmpty(), value) {
+            target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) })
+        }
     }
 
     suspend fun scrollToEditField(label: String, maxScrolls: Int = 5): Boolean {
@@ -3041,15 +3043,17 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if(!youtubeMutationAllowed("set_text")) return false
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         val input = findFirst(root) { it.className == "android.widget.EditText" && it.isEditable } ?: return false
-        val value = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        return YouTubeTextEntryGuard(context).write(root.packageName?.toString().orEmpty(), text) {
+            val value = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            }
+            if (input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value) &&
+                input.text?.toString() == text) return@write true
+            input.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            input.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value)) return@write false
+            input.text?.toString() == text
         }
-        if (input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value) &&
-            input.text?.toString() == text) return true
-        input.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        input.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value)) return false
-        return input.text?.toString() == text
     }
 
     fun hasEditableField(): Boolean {
