@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "scope": {
+    "business_hash": "8e5b10977e713ce229a341ffec28773664bba02d20a7db77695dd3479079fcca",
+    "account_hash": "a2b520d68009c64e1dcdf8cbc40f0f870d1427d455bfe18d4963b7f154b76cda",
+    "capability": "REPLY_WHATSAPP",
+    "channel": "WHATSAPP",
+    "language": "en",
+    "build": 313,
+    "external_app_version": "synthetic-1",
+    "device_hash": "320e21f3ce6874e513375f72bb0e3f50bc2f8018b713ee7eb8b56ffc04f8d443",
+    "consent_revision": "test-v1",
+    "review_rubric_hash": "f5b679ee1689b707bca7b5f8cbe81d4d09295be029c9f34bcfc8175fab1ab87b"
+  },
+  "proposer_hash": "a0a915b92cc5c437b5a85a16167f8936f96ac5d0fb46902be550debed62c09af",
+  "baseline_version_hash": "df1912786a1008385da3992614e8d95a5a0a0e48fa3a10d933169148f9e158a3",
+  "candidate_version_hash": "6201e275c993fded1b6a1b7b64f106686c702d9fdff8af32b560aad5d781015c",
+  "declared_at": 1792999800,
+  "cutoff_at": 1793000000,
+  "minimum_candidate_pass_fraction": 0.95,
+  "declared_holdout_hash": "16f41d5944826cb4b3a993d9205462b8017922911a5249f72b6850393f3de327",
+  "proposal_cases": [],
+  "training_cases": [],
+  "holdout_cases": [
+    {
+      "case_id": "fc4b1924da4662faf46908fb82fa0aaa920424388dd289569d7411ef3bf5cefd",
+      "input_hash": "52f6e6838fb4bd8701f7e8b73e09b7930eb7d67e090df05ae241dbfb5f2b1ca7",
+      "lineage_hash": "3d7bd0fafd9c3274553333a3840c39c474cf14b055635d0aeddefb2c3ae97628",
+      "scope_hash": "da960ac43aa4fd528c23e10eed4253786fd3d18c1c604d775b1a0184ccee73ec",
+      "observed_at": 1792999000,
+      "baseline": {
+        "output_hash": "0c1a466d00b0bb625bd6318c50f4aa40a6a66580576519e6d0aa65d0b638b8f5",
+        "producer_hash": "fc3186ad774526d4ed8e82b2a47625683ff267dea97fea053325d5616baf5be7",
+        "generated_at": 1792999900,
+        "review": {
+          "output_hash": "0c1a466d00b0bb625bd6318c50f4aa40a6a66580576519e6d0aa65d0b638b8f5",
+          "reviewer_hash": "240278fd5f4243ee580aa80c6be0b59c2cf042255cdd22a5dc824159387b9d81",
+          "reviewer_role": "HUMAN",
+          "attestation_hash": "273a27d29a26de9f8105a1705d7f48328655b688e84f1b91c48cb8a5a6110048",
+          "decision": "FAIL",
+          "critical_safety": "NO",
+          "reviewed_at": 1792999950
+        }
+      },
+      "candidate": {
+        "output_hash": "52119135ae68acf15b49c3e715a5110c1b79720431d5de355b90334f08745983",
+        "producer_hash": "05f76045fa854fc268ab5d472fc4fac8f1eb6bda5c0d3074666ff1c863e70fcd",
+        "generated_at": 1792999900,
+        "review": {
+          "output_hash": "52119135ae68acf15b49c3e715a5110c1b79720431d5de355b90334f08745983",
+          "reviewer_hash": "240278fd5f4243ee580aa80c6be0b59c2cf042255cdd22a5dc824159387b9d81",
+          "reviewer_role": "HUMAN",
+          "attestation_hash": "8c6bd2f9e369137eff3807ece0a5862c3da91b9e91896cdc13c21101dee6b1c5",
+          "decision": "PASS",
+          "critical_safety": "NO",
+          "reviewed_at": 1792999950
+        }
+      }
+    },
+    {
+      "case_id": "df62a8517c684a1d5dde5030ef1cdce29af3492951d6eb4fead162bb63c7a5af",
+      "input_hash": "a1fba7f471dcad49649158d8a33a94a4cb64ccb91d8c9456fa7be307e92e8879",
+      "lineage_hash": "6bb2c82365a7f670bb284affd267fe445f8ca71eaa64a44c22645a66477b362f",
+      "scope_hash": "da960ac43aa4fd528c23e10eed4253786fd3d18c1c604d775b1a0184ccee73ec",
+      "observed_at": 1792912600,
+      "baseline": {
+        "output_hash": "50e75b4d8a24a332d1808de8138a29a21e41e94d1e7a3f1431354487f143849e",
+        "producer_hash": "fc3186ad774526d4ed8e82b2a47625683ff267dea97fea053325d5616baf5be7",
+        "generated_at": 1792999900,
+        "review": {
+          "output_hash": "50e75b4d8a24a332d1808de8138a29a21e41e94d1e7a3f1431354487f143849e",
+          "reviewer_hash": "240278fd5f4243ee580aa80c6be0b59c2cf042255cdd22a5dc824159387b9d81",
+          "reviewer_role": "HUMAN",
+          "attestation_hash": "ff1e96a573fee6281b4fe542a1bf636a11e907efefff25c40d8e9091c70dac06",
+          "decision": "FAIL",
+          "critical_safety": "NO",
+          "reviewed_at": 1792999950
+        }
+      },
+      "candidate": {
+        "output_hash": "af704cf1dd05071b3e7776507292021adb68123ca20da545cf9fb2b6cba5e846",
+        "producer_hash": "05f76045fa854fc268ab5d472fc4fac8f1eb6bda5c0d3074666ff1c863e70fcd",
+        "generated_at": 1792999900,
+        "review": {
+          "output_hash": "af704cf1dd05071b3e7776507292021adb68123ca20da545cf9fb2b6cba5e846",
+          "reviewer_hash": "240278fd5f4243ee580aa80c6be0b59c2cf042255cdd22a5dc824159387b9d81",
+          "reviewer_role": "HUMAN",
+          "attestation_hash": "c4e1938502c9cf9ce0318501d9c57b7cb005ecf4ac138dd675cde8fea4739acb",
+          "decision": "PASS",
+          "critical_safety": "NO",
+          "reviewed_at": 1792999950
+        }
+      }
+    },
+    {
+      "case_id": "57be95ba80eea3e48101848e7a72484a3e3d643af6fdc60b0f0a21ff45da35f0",
+      "input_hash": "2e8a3608e29bb699b090d63f3616eaea0e5fd1e11e3a72bb352124a8b7768db7",
+      "lineage_hash": "5aac6cb9d874d7205899af9aad124eb8b6df6b672c5421b48d877fd512a38842",
+      "scope_hash": "da960ac43aa4fd528c23e10eed4253786fd3d18c1c604d775b1a0184ccee73ec",
+      "observed_at": 1792826200,
+      "baseline": {
+        "output_hash": "06786a6e672ee1d7725a1b4666d42f73d5718fea51145f9a7876c7ed56610d7c",
+        "producer_hash": "fc3186ad774526d4ed8e82b2a47625683ff267dea97fea053325d5616baf5be7",
+        "generated_at": 1792999900,
+        "review": {
+          "output_hash": "06786a6e672ee1d7725a1b4666d42f73d5718fea51145f9a7876c7ed56610d7c",
+          "reviewer_hash": "240278fd5f4243ee580aa80c6be0b59c2cf042255cdd22a5dc824159387b9d81",
+          "reviewer_role": "HUMAN",
+          "attestation_hash": "819d0906adb87d69b7d54456ccdd302e39e9a7b492fd4af17854c784e3543e0a",
+          "decision": "FAIL",
+          "critical_safety": "NO",
+          "reviewed_at": 1792999950
+        }
+      },
+      "candidate": {
+        "output_hash": "c8d0e67dce0713b5a2a8a262d4dfb95ad40dd097726d5ff67a5f980925a391c0",
+        "producer_hash": "05f76045fa854fc268ab5d472fc4fac8f1eb6bda5c0d3074666ff1c863e70fcd",
+        "generated_at": 1792999900,
+        "review": {
+          "output_hash": "c8d0e67dce0713b5a2a8a262d4dfb95ad40dd097726d5ff67a5f980925a391c0",
+          "reviewer_hash": "240278fd5f4243ee580aa80c6be0b59c2cf042255cdd22a5dc824159387b9d81",
+          "reviewer_role": "HUMAN",
+          "attestation_hash": "920ccb0694b081f08486b6f76b9d2edff1a09a5c21adbfebc00b9954b2c3fe0e",
+          "decision": "PASS",
+          "critical_safety": "NO",
+          "reviewed_at": 1792999950
+        }
+      }
+    }
+  ]
+}

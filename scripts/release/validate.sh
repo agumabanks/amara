@@ -12,6 +12,8 @@ export PATH=/opt/flutter/bin:$PATH
 printf 'Validation output: %s\n' "$TASK_OUTPUT"
 java -version > "$TASK_OUTPUT/java.txt" 2>&1
 php --version > "$TASK_OUTPUT/php.txt"
+# Pure offline learning evidence checks; no model/device/promotion authority.
+python3 -m unittest discover -s scripts/learning -p 'test_*.py' -v > "$TASK_OUTPUT/learning-offline-tests.log" 2>&1
 # Staged coordinator tests use only the tracked minimal app and in-memory DB.
 # This never deploys the controller or executes a production migration.
 /var/www/cards.sanaa.ug/vendor/bin/phpunit -c backend/publication/phpunit.xml --log-junit "$TASK_OUTPUT/backend.xml" > "$TASK_OUTPUT/backend.log" 2>&1
