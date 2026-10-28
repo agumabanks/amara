@@ -2898,6 +2898,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return false
     }
 
+    private fun clickPolicyChecked(root: AccessibilityNodeInfo, target: AccessibilityNodeInfo): Boolean =
+        YouTubeControlClickGuard.click(root.packageName?.toString().orEmpty(), root.windowId, target,
+            stillAllowed = {
+                val current = foregroundRoot()
+                current != null && current.packageName == root.packageName && current.windowId == root.windowId &&
+                    co.sanaa.agent.core.OwnerPower(context).isOn() && youtubeMutationAllowed("selected_control")
+            }, action = { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) })
+
     fun clickLabel(vararg labels: String): Boolean {
         if(labels.any { !youtubeMutationAllowed(it) }) return false
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
@@ -2906,10 +2914,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             root.findAccessibilityNodeInfosByText(label).firstOrNull()?.let { node ->
                 var clickable: AccessibilityNodeInfo? = node
                 while (clickable != null && !clickable.isClickable) clickable = clickable.parent
-                if (clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+                if (clickable?.let { clickPolicyChecked(root, it) } == true) return true
             }
             findFirst(root) { it.isClickable && it.contentDescription?.toString()?.contains(label, true) == true }
-                ?.let { if (it.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true }
+                ?.let { if (clickPolicyChecked(root, it)) return true }
         }
         return false
     }
@@ -2967,7 +2975,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             } ?: continue
             var clickable: AccessibilityNodeInfo? = node
             while (clickable != null && !clickable.isClickable) clickable = clickable.parent
-            if (clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+            if (clickable?.let { clickPolicyChecked(root, it) } == true) return true
         }
         return false
     }
@@ -3010,7 +3018,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val node = root.findAccessibilityNodeInfosByViewId(viewId).firstOrNull() ?: return false
         var clickable: AccessibilityNodeInfo? = node
         while (clickable != null && !clickable.isClickable) clickable = clickable.parent
-        return clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        return clickable?.let { clickPolicyChecked(root, it) } == true
     }
 
     @RequiresTransaction(reason = "writes into whatever field is focused on screen")
