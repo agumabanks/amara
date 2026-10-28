@@ -94,6 +94,14 @@ class ManagerHandoffEvidenceTest {
         assertTrue(store().pending(scope).single().contains("Configured manager acknowledged"))
         assertFalse(context.getSharedPreferences("manager_consultations",0).getString(case,"")!!.contains(target))
     }
+    @Test fun originalReceiptRecoversInterruptedObservationWithoutAnyResend() {
+        val s=store();val case=s.open("source",scope,"customer","customer-target","Synthetic question")
+        s.bindHandoff(case,scope,target,key,body,1000)
+        assertEquals("BOUND",store().get(case)!!.getJSONObject("handoff").getString("state"))
+        assertTrue(store().acknowledgeHandoff(case,scope,target,"ack-key","ACK $case",1150,1200,receipt()))
+        assertEquals("CONFIGURED_MANAGER_ACKNOWLEDGED",store().get(case)!!.getJSONObject("handoff").getString("state"))
+        assertEquals("WAITING",store().get(case)!!.getString("state"))
+    }
     @Test fun missingReceiptOrChangedBindingAfterRestartCannotAuthorizeResend() {
         val s=store();val case=s.open("source",scope,"customer","customer-target","Synthetic question")
         s.bindHandoff(case,scope,target,key,body,1000);s.observeHandoff(case,scope,target,key,body,receipt(),1200)

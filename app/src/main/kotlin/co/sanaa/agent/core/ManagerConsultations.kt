@@ -71,7 +71,9 @@ class ManagerConsultations(context: Context, private val codec: SecretCodec = An
         val row=get(ref) ?: return@synchronized false
         check(row.getString("scope")==scope) { "HANDOFF_SCOPE_CHANGED" }
         val handoff=row.optJSONObject("handoff") ?: return@synchronized false
-        row.put("handoff",ManagerHandoffEvidence.acknowledge(handoff,scope,manager,key,message,messageAt,now,receipt))
+        // Recover an interrupted local observation from the original receipt, never by resending.
+        val observed=ManagerHandoffEvidence.observe(handoff,receipt,now)
+        row.put("handoff",ManagerHandoffEvidence.acknowledge(observed,scope,manager,key,message,messageAt,now,receipt))
         save(ref,row);true
     }
     fun bindContext(ref:String,evidence:String) = synchronized(lock) {
