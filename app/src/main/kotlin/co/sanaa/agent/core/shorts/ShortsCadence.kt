@@ -47,6 +47,11 @@ internal object ShortsCadence {
         val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
         val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        return dispatched(receipts, channel).count { it.createdAt >= start && it.createdAt < end }
+        // The receipt has no immutable dispatch timestamp. Preparation may precede
+        // midnight and verification may follow it. Reserve every intersecting day;
+        // a late reconciliation must never reopen capacity for a possible upload.
+        return dispatched(receipts, channel).count {
+            minOf(it.createdAt, it.updatedAt) < end && maxOf(it.createdAt, it.updatedAt) >= start
+        }
     }
 }

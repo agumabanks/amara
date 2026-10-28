@@ -73,4 +73,26 @@ class ShortsCadenceTest {
         assertEquals(values,(0..100).map { ShortsCadence.timingVarianceMinutes("source-$it") })
     }
 
+    @Test fun preparationBeforeMidnightCannotEscapeTheDispatchDayCap() {
+        val zone=ZoneId.of("UTC")
+        val midnight=Instant.parse("2026-10-28T00:00:00Z").toEpochMilli()
+        val crossing=receipt(midnight-60_000,SideEffectState.UNCERTAIN).copy(updatedAt=midnight+60_000)
+        assertEquals(1,ShortsCadence.dailyDispatches(listOf(crossing),"@shop",midnight-1,zone))
+        assertEquals(1,ShortsCadence.dailyDispatches(listOf(crossing),"@shop",midnight+120_000,zone))
+        assertTrue(ShortsCadence.rateCapReached(listOf(crossing),"@shop","new-work",midnight+120_000,zone,1))
+        assertFalse(ShortsCadence.rateCapReached(listOf(crossing),"@shop",crossing.idempotencyKey,midnight+120_000,zone,1))
+    }
+
+    @Test fun lateReconciliationReservesTheUncertainSpanAndPreservesHalfOpenDayBounds() {
+        val zone=ZoneId.of("UTC")
+        val midnight=Instant.parse("2026-10-28T00:00:00Z").toEpochMilli()
+        val day=86_400_000L
+        val late=receipt(midnight-day,SideEffectState.VERIFIED).copy(updatedAt=midnight+day)
+        assertEquals(1,ShortsCadence.dailyDispatches(listOf(late),"@shop",midnight+1,zone))
+        assertEquals(1,ShortsCadence.dailyDispatches(listOf(late),"@shop",midnight+day,zone))
+        assertEquals(0,ShortsCadence.dailyDispatches(listOf(late),"@shop",midnight+2*day,zone))
+        assertEquals(0,ShortsCadence.dailyDispatches(listOf(receipt(midnight+day,SideEffectState.ACTING)),"@shop",midnight,zone))
+        assertEquals(0,ShortsCadence.dailyDispatches(listOf(late),"@other",midnight,zone))
+    }
+
 }
