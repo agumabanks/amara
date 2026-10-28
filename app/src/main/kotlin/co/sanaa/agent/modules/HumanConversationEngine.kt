@@ -127,6 +127,13 @@ class HumanConversationEngine(
             - Match the customer's energy: short replies get short replies
         """.trimIndent()
 
+    private fun holdProtectedInquiry(reason:String):ReplyResult.Escalate {
+        runCatching { reporter.report("Inquiry needs owner review",
+            "$reason. Review the original conversation yourself. Amara has not answered or forwarded its contents.",
+            NotificationReporter.Priority.ACTION_NEEDED) }
+        return ReplyResult.Escalate(reason)
+    }
+
     /**
      * Process an incoming message and generate a reply.
      * Stores the incoming message, builds a prompt with stage + summary + history,
@@ -156,10 +163,7 @@ class HumanConversationEngine(
             ProtectedInquiryPolicy.reason(message)?.let { reason ->
                 // Withholding an action needs no inferred customer identity or contact authority.
                 // Do not open/store this conversation, call a model or forward its contents.
-                reporter.report("Inquiry needs owner review",
-                    "$reason. Review the original conversation yourself. Amara has not answered or forwarded its contents.",
-                    NotificationReporter.Priority.ACTION_NEEDED)
-                return ReplyResult.Escalate(reason)
+                return holdProtectedInquiry(reason)
             }
             val intent=SalesConversationPolicy.intent(message)
             val scopedKey = "${shop.scope}:" + conversationIdentity.ifBlank { chatKey }
@@ -257,6 +261,7 @@ class HumanConversationEngine(
                 return ReplyResult.Failed("Could not open and verify the exact WhatsApp chat: ${actions.lastWhatsAppNavigationFailure}")
             }
             trace(inboundWorkKey,"context_verified",JSONObject().put("already_answered",visibleConversation.alreadyAnswered))
+            ProtectedInquiryPolicy.contextReason(listOf(visibleConversation.asPrompt()))?.let { return holdProtectedInquiry(it) }
             // The exact routed phone header can bind a stable direct identity for
             // later client checks. This grants no additional contact permission.
             if(routed && !isGroup && phone!=null && contact.normalizedPhone==null &&
@@ -323,6 +328,7 @@ class HumanConversationEngine(
             // Long-term recall: recent turns of any age plus keyword-matched older
             // evidence under a bounded budget — not just the last two days.
             val recentMessages = chatStore.getRecentTurns(scopedKey, MAX_RAW_MESSAGES)
+            ProtectedInquiryPolicy.contextReason(listOf(summary)+recentMessages.map { it.text })?.let { return holdProtectedInquiry(it) }
             if(intent == SalesConversationPolicy.Intent.WRONG_CHAT ||
                 SalesConversationPolicy.needsQuietAcknowledgement(message,recentMessages.lastOrNull { it.direction=="sent" }?.text)) {
                 co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {it.stop(scopedKey,"NO_REPLY_NEEDED")}
@@ -339,13 +345,19 @@ class HumanConversationEngine(
 
             // 3. Build prompt — with keyword-matched older evidence from long-term
             // memory so agreements, corrections and promises from weeks ago are recalled.
-            val olderEvidence = runCatching {
+            val olderEvidence = try {
                 chatStore.recallOlderEvidence(scopedKey, summary, recentMessages)
-            }.getOrDefault("")
+            } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch(_:Exception) { return holdProtectedInquiry("INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW") }
+            val rememberedFacts=knowledge?.recall(scopedKey).orEmpty()
+            val currentOwnerContext=ownerContext()
+            val currentGroupGuidance=if(isGroup)groupContext(contact.id) else ""
+            ProtectedInquiryPolicy.contextReason(listOf(summary,visibleConversation.asPrompt(),olderEvidence,rememberedFacts,currentOwnerContext,currentGroupGuidance)+
+                recentMessages.map { it.text }+products+services)?.let { return holdProtectedInquiry(it) }
             val prompt = buildPrompt(
                 customerName, message, currentStage, summary, recentMessages,
-                products, services, isGroup, visibleConversation.asPrompt(), knowledge?.recall(scopedKey).orEmpty(), shop.name, olderEvidence,
-                if (isGroup) groupContext(contact.id) else "", originalMessageAt, contact.classification.name,
+                products, services, isGroup, visibleConversation.asPrompt(), rememberedFacts, shop.name, olderEvidence,
+                currentGroupGuidance, originalMessageAt, contact.classification.name,evaluationOwnerContext=currentOwnerContext,
             )
 
             val personalRequest=!isGroup && intent==SalesConversationPolicy.Intent.PERSONAL
@@ -357,7 +369,7 @@ class HumanConversationEngine(
             val contextFingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(
                 org.json.JSONArray().put(visibleConversation.beforeSendEvidence())
                     .put(org.json.JSONArray(recentMessages.map { org.json.JSONArray().put(it.timestamp).put(it.direction).put(it.text) }))
-                    .put(org.json.JSONArray(products.sorted())).put(ownerContext()).toString().toByteArray(Charsets.UTF_8))
+                    .put(org.json.JSONArray(products.sorted())).put(currentOwnerContext).toString().toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
             val retainedDraft=if(inboundWorkKey.isNotBlank()) replyDrafts?.get(draftKey) else null
             val changedDraft=retainedDraft!=null &&

@@ -16,11 +16,23 @@ internal object ProtectedInquiryPolicy {
     private val patterns=groups.mapValues { (_,phrases) -> phrases.map { phrase ->
         Regex("(?<![\\p{L}\\p{N}_])"+Regex.escape(phrase)+"(?![\\p{L}\\p{N}_])")
     } }
-    fun isReason(reason:String):Boolean=reason in groups.keys || reason=="INQUIRY_CONTENT_REQUIRES_HUMAN_REVIEW"
+    fun isReason(reason:String):Boolean=reason in groups.keys || reason in setOf("INQUIRY_CONTENT_REQUIRES_HUMAN_REVIEW","INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW")
+    fun contextReason(parts:Iterable<String?>):String? {
+        val bounded=mutableListOf<String>();var size=0
+        for(part in parts) {
+            if(part.isNullOrBlank())continue
+            if(part.length>16000 || bounded.size>=100 || size+part.length>64000)return "INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW"
+            size+=part.length;bounded+=part
+        }
+        // Joining catches phrases split across retained lines; cap applies before normalization.
+        val normalized=normalize(bounded.joinToString(" "))
+        return patterns.entries.firstOrNull { (_,checks)->checks.any { it.containsMatchIn(normalized) } }?.key
+    }
+    private fun normalize(value:String)=Normalizer.normalize(value,Normalizer.Form.NFKD).replace(Regex("\\p{M}+"),"")
+        .lowercase(Locale.ROOT).replace(Regex("[\\s\\p{Pd}]+")," ").trim()
     fun reason(message:String):String? {
         if(message.isBlank() || message.length>8000)return "INQUIRY_CONTENT_REQUIRES_HUMAN_REVIEW"
-        val normalized=Normalizer.normalize(message,Normalizer.Form.NFKD).replace(Regex("\\p{M}+"),"")
-            .lowercase(Locale.ROOT).replace(Regex("[\\s\\p{Pd}]+")," ").trim()
+        val normalized=normalize(message)
         return patterns.entries.firstOrNull { (_,checks)->checks.any { it.containsMatchIn(normalized) } }?.key
     }
 }
