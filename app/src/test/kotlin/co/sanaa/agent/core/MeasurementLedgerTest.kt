@@ -20,6 +20,19 @@ class MeasurementLedgerTest {
 
     private fun open(): SalesPilotLedger = SalesPilotLedger(context())
 
+    @Test fun retryDoesNotOverwriteOriginalOpportunityIngestionTime() {
+        open().use { ledger ->
+            val first=ledger.opportunity("shop", "retry", "WHATSAPP_INQUIRY", 1000)
+            val db=ledger.writableDatabase
+            db.execSQL("UPDATE opportunities SET ingested_at=12345 WHERE opportunity_id=?", arrayOf(first))
+            assertEquals(first,ledger.opportunity("shop", "retry", "WHATSAPP_INQUIRY", 2000))
+            db.rawQuery("SELECT eligible_at, ingested_at FROM opportunities WHERE opportunity_id=?", arrayOf(first)).use { row ->
+                assertTrue(row.moveToFirst()); assertEquals(1000L,row.getLong(0)); assertEquals(12345L,row.getLong(1))
+                assertFalse(row.moveToNext())
+            }
+        }
+    }
+
     @Test fun ingestionTimeMigrationPreservesUnknownLegacyRowsAndRecordsNewWrites() {
         val c = context()
         c.openOrCreateDatabase("amara_sales_pilot.db", Context.MODE_PRIVATE, null).use { db ->
