@@ -4,6 +4,8 @@ import argparse
 import hashlib
 import json
 import math
+import os
+import stat
 import re
 import sys
 import time
@@ -180,6 +182,50 @@ def evaluate(bundle, now=None):
             "runtime_changes_authorized": False, "promotion_authorized": False}
 
 
+MAX_OUTPUT_BYTES = 4 * 1024 * 1024
+MAX_OUTPUT_TOTAL_BYTES = 64 * 1024 * 1024
+
+
+def verify_output_bytes(bundle, directory):
+    """Read hash-named regular files only. Byte equality does not authenticate a model."""
+    hashes = {hash_value(case[arm]["output_hash"]) for case in bundle["holdout_cases"]
+              for arm in ("baseline", "candidate")}
+    total = 0
+    try:
+        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for expected in sorted(hashes):
+                fd = os.open(expected, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+                try:
+                    before = os.fstat(fd)
+                    require(stat.S_ISREG(before.st_mode), "OUTPUT_FILE_TYPE_INVALID")
+                    require(before.st_size <= MAX_OUTPUT_BYTES, "OUTPUT_TOO_LARGE")
+                    require(total + before.st_size <= MAX_OUTPUT_TOTAL_BYTES, "OUTPUT_TOTAL_TOO_LARGE")
+                    digest_bytes = hashlib.sha256()
+                    size = 0
+                    while True:
+                        chunk = os.read(fd, 65536)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        require(size <= MAX_OUTPUT_BYTES, "OUTPUT_TOO_LARGE")
+                        require(total + size <= MAX_OUTPUT_TOTAL_BYTES, "OUTPUT_TOTAL_TOO_LARGE")
+                        digest_bytes.update(chunk)
+                    after = os.fstat(fd)
+                    require((before.st_size, before.st_mtime_ns, before.st_ctime_ns) ==
+                            (after.st_size, after.st_mtime_ns, after.st_ctime_ns) and size == before.st_size,
+                            "OUTPUT_CHANGED_DURING_READ")
+                    require(digest_bytes.hexdigest() == expected, "OUTPUT_HASH_MISMATCH")
+                    total += size
+                finally:
+                    os.close(fd)
+        finally:
+            os.close(directory_fd)
+    except OSError:
+        raise InvalidEvidence("OUTPUT_BYTES_UNAVAILABLE") from None
+    return {"unique_outputs": len(hashes), "total_bytes": total}
+
+
 def unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -198,9 +244,14 @@ def load(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", help="Private local evidence JSON; never sent to a model")
+    parser.add_argument("--output-dir", help="Private flat directory of raw outputs named by SHA-256; read-only")
     args = parser.parse_args()
     try:
-        report = evaluate(load(args.bundle))
+        bundle = load(args.bundle)
+        report = evaluate(bundle)
+        if args.output_dir is not None:
+            report["output_bytes_verification"] = verify_output_bytes(bundle, args.output_dir)
+            report["referenced_output_bytes"] = "VERIFIED_LOCAL_BYTES"
     except (InvalidEvidence, OSError, ValueError, TypeError, RecursionError, OverflowError) as error:
         code = str(error) if isinstance(error, InvalidEvidence) else "INPUT_UNAVAILABLE_OR_INVALID"
         print(json.dumps({"status": "INVALID_EVIDENCE", "reason": code, "runtime_changes_authorized": False}))

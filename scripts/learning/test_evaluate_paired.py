@@ -3,6 +3,9 @@ import copy
 import importlib.util
 import json
 import math
+import hashlib
+import os
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import sys
@@ -239,6 +242,86 @@ class PairedEvaluationTest(unittest.TestCase):
                 path.write_text(data)
                 with self.assertRaises(m.InvalidEvidence):
                     m.load(path)
+
+
+class OutputBytesTest(unittest.TestCase):
+    def fixture(self, directory, content=b"private synthetic output"):
+        value = bundle(count=1, synthetic=True)
+        digest = hashlib.sha256(content).hexdigest()
+        Path(directory, digest).write_bytes(content)
+        for arm_name in ("baseline", "candidate"):
+            value["holdout_cases"][0][arm_name]["output_hash"] = digest
+            value["holdout_cases"][0][arm_name]["review"]["output_hash"] = digest
+            value["holdout_cases"][0][arm_name]["review"]["decision"] = "PASS"
+        return value, digest
+
+    def test_matching_and_empty_outputs_are_deduplicated(self):
+        for content in (b"", b"synthetic output"):
+            with tempfile.TemporaryDirectory() as directory:
+                value, _ = self.fixture(directory, content)
+                self.assertEqual({"unique_outputs": 1, "total_bytes": len(content)}, m.verify_output_bytes(value, directory))
+
+    def test_missing_and_mismatched_outputs_reject(self):
+        with tempfile.TemporaryDirectory() as directory:
+            value, digest = self.fixture(directory)
+            Path(directory, digest).write_bytes(b"changed")
+            with self.assertRaisesRegex(m.InvalidEvidence, "OUTPUT_HASH_MISMATCH"):
+                m.verify_output_bytes(value, directory)
+            Path(directory, digest).unlink()
+            with self.assertRaisesRegex(m.InvalidEvidence, "OUTPUT_BYTES_UNAVAILABLE"):
+                m.verify_output_bytes(value, directory)
+
+    def test_symlinks_directories_and_fifo_are_not_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            value, digest = self.fixture(directory)
+            path = Path(directory, digest)
+            actual = Path(directory, "other")
+            path.rename(actual)
+            path.symlink_to(actual)
+            with self.assertRaisesRegex(m.InvalidEvidence, "OUTPUT_BYTES_UNAVAILABLE"):
+                m.verify_output_bytes(value, directory)
+            path.unlink()
+            path.mkdir()
+            with self.assertRaisesRegex(m.InvalidEvidence, "OUTPUT_FILE_TYPE_INVALID"):
+                m.verify_output_bytes(value, directory)
+            path.rmdir()
+            os.mkfifo(path)
+            with self.assertRaisesRegex(m.InvalidEvidence, "OUTPUT_FILE_TYPE_INVALID"):
+                m.verify_output_bytes(value, directory)
+            alias = Path(directory, "directory-alias")
+            alias.symlink_to(directory, target_is_directory=True)
+            with self.assertRaisesRegex(m.InvalidEvidence, "OUTPUT_BYTES_UNAVAILABLE"):
+                m.verify_output_bytes(value, alias)
+
+    def test_file_and_aggregate_capacity_are_enforced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            value, _ = self.fixture(directory, b"12345")
+            with patch.object(m, "MAX_OUTPUT_BYTES", 4):
+                with self.assertRaisesRegex(m.InvalidEvidence, "OUTPUT_TOO_LARGE"):
+                    m.verify_output_bytes(value, directory)
+            with patch.object(m, "MAX_OUTPUT_TOTAL_BYTES", 4):
+                with self.assertRaisesRegex(m.InvalidEvidence, "OUTPUT_TOTAL_TOO_LARGE"):
+                    m.verify_output_bytes(value, directory)
+
+    def test_cli_checks_bytes_without_claiming_truth_or_disclosing_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            value, digest = self.fixture(directory, b"PRIVATE_SYNTHETIC_OUTPUT")
+            path = Path(directory, "bundle.json")
+            path.write_text(json.dumps(value))
+            cmd = [sys.executable, m.__file__, str(path), "--output-dir", directory]
+            run = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(0, run.returncode, run.stderr)
+            report = json.loads(run.stdout)
+            self.assertEqual("VERIFIED_LOCAL_BYTES", report["referenced_output_bytes"])
+            self.assertEqual("UNVERIFIED_BY_TOOL", report["model_execution_authenticity"])
+            self.assertFalse(report["promotion_authorized"])
+            self.assertIn("SYNTHETIC_ONLY", report["blockers"])
+            Path(directory, digest).unlink()
+            run = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(2, run.returncode)
+            self.assertEqual("OUTPUT_BYTES_UNAVAILABLE", json.loads(run.stdout)["reason"])
+            self.assertNotIn("PRIVATE", run.stdout + run.stderr)
+            self.assertNotIn(directory, run.stdout + run.stderr)
 
 
 if __name__ == "__main__":
