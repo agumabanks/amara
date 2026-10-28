@@ -67,6 +67,18 @@ class CommitmentSummary {
 }
 
 class AgentChannel {
+  static Future<Map<String,dynamic>> businessDraftPracticeStatus(String id,int revision) async {
+    final raw=await _channel.invokeMethod<String>('businessDraftPracticeStatus',{'businessId':id,'revision':revision});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+  static Future<Map<String,dynamic>> allowBusinessDraftPractice(String id,int revision) async {
+    final raw=await _channel.invokeMethod<String>('allowBusinessDraftPractice',{'businessId':id,'revision':revision});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+  static Future<void> revokeBusinessDraftPractice(String id) async {
+    final raw=await _channel.invokeMethod<String>('revokeBusinessDraftPractice',{'businessId':id});
+    if((jsonDecode(raw!) as Map)['revoked']!=true)throw StateError('Practice recording stop was not confirmed');
+  }
   static Future<List<Map<String,dynamic>>> businessMarketingDraftHistory(String id,int revision) async {
     final raw=await _channel.invokeMethod<String>('businessMarketingDraftHistory',{'businessId':id,'revision':revision});
     final rows=(jsonDecode(raw!) as Map)['drafts'] as List;

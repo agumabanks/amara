@@ -179,6 +179,38 @@ class SalesPilotLedger(private val context: Context) : SQLiteOpenHelper(context,
         return opportunityId
     }
 
+    /** Explicit practice cohort: never contributes to default real-pilot reports. */
+    fun draftPracticeOpportunity(scope:String,requestKey:String,at:Long):String=synchronized(lock) {
+        val existing=readableDatabase.rawQuery("SELECT opportunity_id FROM opportunities WHERE scope=? AND work=?",
+            arrayOf(id(scope),id("$scope:$requestKey"))).use { if(it.moveToFirst())it.getString(0) else null }
+        if(existing!=null)return existing
+        val count=readableDatabase.rawQuery("SELECT COUNT(*) FROM opportunities WHERE scope=?",arrayOf(id(scope))).use { it.moveToFirst();it.getInt(0) }
+        check(count<10000) { "PRACTICE_DIAGNOSTICS_FULL" }
+        opportunity(scope,requestKey,"PUBLIC_MARKETING_DRAFT_PRACTICE",at,
+            cohort="public_draft_practice_v1",contractVersion="public-marketing-draft-v1",synthetic=true)
+    }
+    fun draftPracticeSummary(scope:String,since:Long,until:Long):JSONObject=synchronized(lock) {
+        require(until>since)
+        val args=arrayOf(id(scope),since.toString(),until.toString())
+        val where="o.scope=? AND o.eligible_at>=? AND o.eligible_at<? AND o.synthetic=1 AND o.cohort='public_draft_practice_v1'"
+        fun count(condition:String):Int=readableDatabase.rawQuery(
+            "SELECT COUNT(DISTINCT o.opportunity_id) FROM opportunities o LEFT JOIN opportunity_events e ON o.opportunity_id=e.opportunity_id WHERE $where AND ($condition)",args).use { it.moveToFirst();it.getInt(0) }
+        val total=count("1=1")
+        val terminal=count("e.kind IN ('BLOCKED','FAILED','UNCERTAIN') OR e.outcome='UNREVIEWED_DRAFT_READY'")
+        val reasons=JSONObject()
+        readableDatabase.rawQuery("SELECT e.reason_code,COUNT(DISTINCT o.opportunity_id) FROM opportunities o JOIN opportunity_events e ON o.opportunity_id=e.opportunity_id WHERE $where AND e.reason_code<>'' GROUP BY e.reason_code",args).use {
+            while(it.moveToNext())reasons.put(it.getString(0),it.getInt(1))
+        }
+        JSONObject().put("blocker_reasons",reasons).put("mode","PRACTICE_ONLY").put("since",since).put("until",until)
+            .put("requests",total).put("blocked",count("e.kind='BLOCKED'"))
+            .put("failed",count("e.kind IN ('FAILED','UNCERTAIN')"))
+            .put("model_attempted",count("e.kind='ATTEMPTED'"))
+            .put("draft_stored",count("e.kind='ADMITTED' AND e.outcome='DRAFT_STORED'"))
+            .put("draft_ready",count("e.kind='ADMITTED' AND e.outcome='UNREVIEWED_DRAFT_READY'"))
+            .put("pending",total-terminal).put("production_score",JSONObject.NULL)
+            .put("verified_delivery",0).put("independent_quality_reviews",0)
+    }
+
     /** Append one measurement event. Returns null when the opportunity is unknown or the exact event is already retained. */
     fun event(opportunityId: String, kind: String, outcome: String, at: Long = System.currentTimeMillis(),
               attemptId: String = "", transactionId: String = "", certainty: String = "UNKNOWN",

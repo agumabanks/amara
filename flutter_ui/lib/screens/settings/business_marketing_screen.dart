@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../bridge/agent_channel.dart';
+import 'business_draft_practice_panel.dart';
 
 class BusinessMarketingScreen extends StatefulWidget {
   const BusinessMarketingScreen({super.key,required this.businessId,required this.revision,required this.businessName});
@@ -97,6 +98,7 @@ class _BusinessMarketingScreenState extends State<BusinessMarketingScreen> {
       FilledButton(onPressed:_busy || _revoking || _status?['consentEnabled']!=true ? null : _generate,
         child:Text(_busy ? 'Working…' : 'Generate draft with Groq')),
       if(_error!=null)Text(_error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
+      BusinessDraftPracticePanel(businessId:widget.businessId,revision:widget.revision),
       const SizedBox(height:20),
       FutureBuilder<List<Map<String,dynamic>>>(future:_history,builder:(context,snapshot) {
         if(snapshot.hasError)return const Text('Saved draft history could not be verified. Existing records are kept.');
@@ -111,6 +113,7 @@ class _BusinessMarketingScreenState extends State<BusinessMarketingScreen> {
       }),
       if(_draft!=null) ...[
         const SizedBox(height:20),
+        if(_draft!['practice_diagnostics']=='UNAVAILABLE')const Text('Practice diagnostics were not fully recorded. No reliability score is available.'),
         const Text('UNREVIEWED DRAFT · accuracy and language are not verified',style:TextStyle(fontWeight:FontWeight.bold)),
         Text(_draft!['title'].toString(),style:Theme.of(context).textTheme.titleMedium),
         Text(_draft!['body'].toString()),

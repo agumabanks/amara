@@ -46,23 +46,39 @@ internal class BusinessMarketingService(private val context:Context) {
         return JSONObject().put("drafts",org.json.JSONArray(rows))
     }
     suspend fun generate(request:BusinessMarketingContract.Request):JSONObject {
+        val requestKey=java.util.UUID.randomUUID().toString()
+        val practice=BusinessDraftPractice(context)
+        val observed=practice.begin(request.businessId,request.profileRevision,requestKey)
         fun current():BusinessMarketingContract.Context {
             val prepared=prepare(request.businessId,request.profileRevision)
             return BusinessMarketingContract.Context(request,profiles.draftKnowledge(request.businessId,request.profileRevision),prepared.scope,prepared.generation)
         }
         fun allowed(c:BusinessMarketingContract.Context,endpoint:String,model:String)=config.ownerAllowsWork() &&
             endpoint==c.consent.endpoint && model==c.consent.model && consent.permits(c.consent,c.consentGeneration)
-        return BusinessMarketingWorkflow(::current,::allowed,
+        return try { BusinessMarketingWorkflow(::current,::allowed,
             model={ prompt,schema,permit ->
+                practice.event(observed,"ATTEMPTED","MODEL_ATTEMPT")
                 AmaraMemory(context).use { memory ->
-                    GroqClient(config,memory).completeJson(prompt,schema,"business-draft:${java.util.UUID.randomUUID()}",
+                    GroqClient(config,memory).completeJson(prompt,schema,"business-draft:$requestKey",
                         includePrivateDeviceContext=false,publicBusinessDraft=true,requestPermit=permit)
                 }
             },retain={ draft ->
                 val c=current();check(allowed(c,c.consent.endpoint,c.consent.model)) { "MODEL_CONSENT_REVOKED" }
                 check(draft.getString("facts_hash")==c.factHash) { "FACTS_CHANGED" }
                 BusinessFactArchive(context,co.sanaa.agent.core.AndroidKeystoreCodec(),"business-marketing-draft")
-                    .append(request.businessId,draft,null,System.currentTimeMillis()).id
-            }).generate()
+                    .append(request.businessId,draft,null,System.currentTimeMillis()).id.also {
+                        practice.event(observed,"ADMITTED","DRAFT_STORED",artifact=it)
+                    }
+            }).generate().also {
+                practice.event(observed,"ADMITTED","UNREVIEWED_DRAFT_READY",artifact=it.getLong("artifact_revision"))
+                it.put("practice_diagnostics",practice.recordingState(request.businessId,request.profileRevision))
+            }
+        } catch(cancelled:kotlinx.coroutines.CancellationException) {
+            practice.event(observed,"UNCERTAIN","REQUEST_CANCELLED","REQUEST_CANCELLED");throw cancelled
+        } catch(error:Exception) {
+            val reason=BusinessDraftPractice.reason(error)
+            practice.event(observed,if(reason=="DRAFT_UNAVAILABLE")"FAILED" else "BLOCKED","DRAFT_NOT_RETURNED",reason)
+            throw error
+        }
     }
 }

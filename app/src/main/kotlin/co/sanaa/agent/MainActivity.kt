@@ -122,6 +122,37 @@ class MainActivity : FlutterActivity() {
                     val payload = co.sanaa.agent.core.business.KnownChannelInventory(applicationContext).snapshot()
                     withContext(Dispatchers.Main) { result.success(payload) }
                 }
+                "businessDraftPracticeStatus", "revokeBusinessDraftPractice" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val id=call.argument<String>("businessId").orEmpty();val revision=call.argument<Int>("revision") ?: 0
+                        val practice=co.sanaa.agent.core.business.BusinessDraftPractice(applicationContext)
+                        val payload=if(call.method=="revokeBusinessDraftPractice") { practice.revoke(id);org.json.JSONObject().put("revoked",true) }
+                            else practice.status(id,revision)
+                        withContext(Dispatchers.Main) { result.success(payload.toString()) }
+                    } catch(_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("PRACTICE_DIAGNOSTICS_UNAVAILABLE","Practice diagnostics could not be verified. No production score is available.",null) }
+                    }
+                }
+                "allowBusinessDraftPractice" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val id=call.argument<String>("businessId").orEmpty();val revision=call.argument<Int>("revision") ?: 0
+                        val profile=co.sanaa.agent.core.business.BusinessProfileStore(applicationContext).read(id) ?: error("PROFILE_MISSING")
+                        check(profile.getInt("revision")==revision)
+                        val practice=co.sanaa.agent.core.business.BusinessDraftPractice(applicationContext)
+                        val generation=practice.generation(id)
+                        val request=co.sanaa.agent.core.owner.OwnerActionChallenge.Request(
+                            co.sanaa.agent.core.owner.OwnerActionChallenge.Purpose.RECORD_PUBLIC_DRAFT_PRACTICE,id,revision,
+                            ContentHashing.hash("LOCAL_DRAFT_PRACTICE:$id:$revision:$generation:7"))
+                        withContext(Dispatchers.Main) {
+                            val flow=ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization=it }
+                            flow.request(request,"Record local practice draft-request timing, coded blockers and saved-artifact references for this profile for 7 days. No prompts, names, chats or generated copy in these counters. Practice data is not real pilot proof or a production score. Revocation stops future collection; history stays retained.",result) {
+                                practice.grant(id,revision,generation,7);practice.status(id,revision).toString()
+                            }
+                        }
+                    } catch(_:Exception) {
+                        withContext(Dispatchers.Main) { result.error("PRACTICE_CONSENT_UNAVAILABLE","Reopen the saved business before granting local practice recording.",null) }
+                    }
+                }
                 "businessMarketingStatus", "businessMarketingDraftHistory", "revokeBusinessMarketingDrafts", "generateBusinessMarketingDraft" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val id=call.argument<String>("businessId").orEmpty()
