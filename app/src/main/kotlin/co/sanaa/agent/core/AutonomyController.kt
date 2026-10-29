@@ -70,6 +70,22 @@ class AutonomyController(private val context: Context) {
         state.putBool("agent_active", true)
         progress("observe", "Reading your current request")
 
+        if (WhatsAppStatusCommand.matches(safeCommand)) {
+            val config=runtime.config
+            val answer=WhatsAppStatusCommand.render(WhatsAppStatusCommand.Snapshot(
+                config.whatsAppAutomationEnabled,config.whatsAppInboundEnabled,
+                config.whatsAppFollowUpsEnabled,config.whatsAppGroupsEnabled,
+                config.whatsAppStatusEnabled,config.whatsAppAlwaysOn,config.whatsAppReplyDelaySeconds,
+                co.sanaa.agent.services.AccessibilityAgentService.isBound(),
+                co.sanaa.agent.services.AgentNotificationListenerService.instance != null))
+            runtime.memory.updateInstruction(instructionId,"done")
+            runtime.memory.updateTaskJournal(taskId,"completed","report",answer)
+            runtime.memory.recordAmaraChat(answer)
+            return CommandResult(true,"completed",answer,observation="Read current WhatsApp settings and service connections.",
+                steps=listOf(mapOf("action" to "read_whatsapp_status", "success" to true,
+                    "summary" to "Current settings and access read; delivery not assessed")))
+        }
+
         ApprovalCommandParser.parse(safeCommand)?.let { decision ->
             val pending = runtime.memory.pendingApprovals().asReversed()
             val selected = when {

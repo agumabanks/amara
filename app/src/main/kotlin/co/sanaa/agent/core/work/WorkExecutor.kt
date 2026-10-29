@@ -765,7 +765,7 @@ class WorkExecutor(
         if (message.contains("ASK-", ignoreCase = true)) return blocked("Consultation reference is incomplete; no command or customer reply executed")
         val consultationScope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope }.getOrDefault("")
         val waiting = runtime.managerConsultations.waitingReferences(consultationScope)
-        if (waiting.isNotEmpty() && !Regex("(?i)^(please\\s+)?(post|share|send|check|open|show|create|schedule|stop|pause|resume|start|find|search|update|review|tell|reply|call|approve|reject|adjust|set|change)\\b").containsMatchIn(message.trim())) {
+        if (waiting.isNotEmpty() && !co.sanaa.agent.core.WhatsAppStatusCommand.matches(message) && !Regex("(?i)^(please\\s+)?(post|share|send|check|open|show|create|schedule|stop|pause|resume|start|find|search|update|review|tell|reply|call|approve|reject|adjust|set|change)\\b").containsMatchIn(message.trim())) {
             runtime.enqueueManagerReport("consultation-clarify:${item.dedupeKey}",
                 "I have customer consultations waiting. Please put the matching reference before your customer-facing answer: ${waiting.take(8).joinToString()}. For a separate task, state the action you want me to take.")
             return blocked("Manager response needs a consultation reference or an explicit command; no customer chosen by guess")
