@@ -867,7 +867,14 @@ class HumanConversationEngine(
                             current == null -> "Originating conversation changed before dispatch"
                             current.alreadyAnswered -> "Owner answered before dispatch"
                             expectedThread != null && !ConversationContextWindow.unchangedBeforeSend(expectedThread, current.beforeSendEvidence()) -> {
+                                val difference=co.sanaa.agent.actions.WhatsAppThreadDifference.compare(expectedThread,current.beforeSendEvidence())
                                 trace(workKey,"preflight_thread_changed",JSONObject()
+                                    .put("difference_readable",difference.readable)
+                                    .put("message_content_changed",difference.messageContentChanged)
+                                    .put("other_content_changed",difference.otherContentChanged)
+                                    .put("structure_changed",difference.structureChanged)
+                                    .put("expected_nodes",difference.expectedNodes)
+                                    .put("observed_nodes",difference.observedNodes)
                                     .put("expected_hash",co.sanaa.agent.core.ContentHashing.hash(expectedThread))
                                     .put("observed_hash",co.sanaa.agent.core.ContentHashing.hash(current.beforeSendEvidence()))
                                     .put("expected_length",expectedThread.length)
