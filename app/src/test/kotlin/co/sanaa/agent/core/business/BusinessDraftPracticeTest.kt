@@ -32,6 +32,9 @@ class BusinessDraftPracticeTest {
             assertEquals(0,ledger.draftPracticeSummary(BusinessDraftPractice.scope(id,2),now-1,now+1).getInt("requests"))
         }
     }
+    @Test fun expiredBusinessFactsAreReportedAsAReviewBlocker() {
+        assertEquals("REVIEWED_FACTS_REQUIRED",BusinessDraftPractice.reason(IllegalStateException("BUSINESS_FACT_EXPIRED")))
+    }
     @Test fun consentScopeExpiryClockRollbackAndPendingGrantAreBound() {
         val p=practice();p.grant(id,2,0,1);assertTrue(p.enabled(id,2));assertFalse(p.enabled(id,3))
         p.revoke(id);assertFalse(p.enabled(id,2))
