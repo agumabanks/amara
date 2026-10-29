@@ -26,6 +26,13 @@ class WhatsAppOriginRouteRecoveryTest {
         assertFalse(WhatsAppOriginRouteRecovery.recoverableFailure(WhatsAppOriginRouteRecovery.UNAVAILABLE))
         assertTrue(WhatsAppOriginRouteRecovery.recoverableFailure("WhatsApp screen is still loading"))
     }
+    @Test fun fallbackCannotEraseExpiredOriginReason() {
+        val reason=WhatsAppOriginRouteRecovery.failureReason(WhatsAppOriginRouteRecovery.UNAVAILABLE, "")
+        assertEquals(WhatsAppOriginRouteRecovery.UNAVAILABLE,reason)
+        assertFalse(WhatsAppOriginRouteRecovery.recoverableFailure(reason))
+        assertEquals("Exact phone not verified",WhatsAppOriginRouteRecovery.failureReason("route failed","Exact phone not verified"))
+        assertEquals("Exact origin evidence unavailable",WhatsAppOriginRouteRecovery.failureReason("", " "))
+    }
     @Test fun cancellationIsNeverSwallowed()=runBlocking {
         try {
             WhatsAppOriginRouteRecovery.open("wa-origin:one",{ false },{ false },{}, { throw kotlinx.coroutines.CancellationException("owner takeover") })

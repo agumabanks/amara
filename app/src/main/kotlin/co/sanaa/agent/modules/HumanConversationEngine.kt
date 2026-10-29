@@ -185,6 +185,7 @@ class HumanConversationEngine(
                 }
             }
             if(routed && !originSurface.open(conversationIdentity,chatKey,message)) {
+                val originFailure=actions.lastWhatsAppNavigationFailure
                 val bound = ContactDirectoryProvider.instance?.byId(conversationIdentity)
                 val recovered = !isGroup && bound != null && bound.canMonitor && bound.canReply &&
                     bound.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE &&
@@ -193,9 +194,11 @@ class HumanConversationEngine(
                         as? Resolution.Unique)?.entry?.id == bound.id &&
                     actions.readWhatsAppConversation(bound.normalizedPhone, maxScrolls=0, inboundMessage=message) != null &&
                     originSurface.verified(chatKey,message)
-                if (!recovered) return ReplyResult.Failed(
-                    "Originating WhatsApp conversation could not be verified: ${actions.lastWhatsAppNavigationFailure}",
-                    recoverable=WhatsAppOriginRouteRecovery.recoverableFailure(actions.lastWhatsAppNavigationFailure))
+                if (!recovered) {
+                    val reason=WhatsAppOriginRouteRecovery.failureReason(originFailure,actions.lastWhatsAppNavigationFailure)
+                    return ReplyResult.Failed("Originating WhatsApp conversation could not be verified: $reason",
+                        recoverable=WhatsAppOriginRouteRecovery.recoverableFailure(reason))
+                }
             }
             if(routed) trace(inboundWorkKey,"origin_verified",JSONObject().put("routed",routed).put("shop_scope",shop.scope))
             val phone = Normalizer.normalizeUganda(chatKey)
