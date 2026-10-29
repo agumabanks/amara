@@ -66,6 +66,28 @@ class BusinessMarketingArchiveTest {
             }
         }
     }
+    @Test fun retainedDraftFreshnessExpiresAndNeverMatchesMissingReview() {
+        val start=1_800_000_000_000L
+        var now=start
+        val profiles=BusinessProfileStore(context,codec)
+        val profile=profiles.save(JSONObject().put("business_id",first).put("public_name","Workshop").put("category","Repairs")
+            .put("timezone","Africa/Kampala").put("currency","UGX"),0)
+        val reviewed=profiles.reviewFacts(first,profile.getInt("revision"),1,start)
+        val revision=reviewed.getInt("revision")
+        val knowledge=profiles.draftKnowledge(first,revision,start)
+        val hash=co.sanaa.agent.core.ContentHashing.hash(knowledge.toString())
+        archive().append(first,draft(first).put("profile_revision",revision).put("facts_hash",hash)
+            .put("external_actions_authorized",false),null,start)
+        val service=BusinessMarketingService(context,codec,co.sanaa.agent.core.SecureConfig(context,false)) { now }
+        fun current()=service.recent(first,revision).getJSONArray("drafts").getJSONObject(0).getBoolean("current_facts")
+        assertTrue(current())
+        now=start+86_400_000L-1;assertTrue(current())
+        now++;assertFalse(current())
+        archive().append(first,draft(first).put("profile_revision",revision).put("facts_hash","")
+            .put("external_actions_authorized",false),null,now)
+        assertFalse(current())
+        assertThrows(IllegalStateException::class.java) { service.recent(first,revision+1) }
+    }
     @Test fun deletingProfileKeyCannotExposeItsDraftArchive() {
         val profiles=BusinessProfileStore(context,codec)
         val profile=profiles.save(JSONObject().put("business_id",first).put("public_name","Workshop").put("category","Repairs")

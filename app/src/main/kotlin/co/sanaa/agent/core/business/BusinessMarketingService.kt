@@ -8,10 +8,12 @@ import co.sanaa.agent.core.SecureConfig
 import org.json.JSONObject
 
 /** Owner-requested drafts. No background generation and no live phone/account mutation. */
-internal class BusinessMarketingService(private val context:Context) {
-    private val profiles=BusinessProfileStore(context)
+internal class BusinessMarketingService(private val context:Context,
+    private val codec:co.sanaa.agent.core.SecretCodec=co.sanaa.agent.core.AndroidKeystoreCodec(),
+    private val config:SecureConfig=SecureConfig(context),
+    private val clock:()->Long={ System.currentTimeMillis() }) {
+    private val profiles=BusinessProfileStore(context,codec)
     private val consent=BusinessDraftConsent(context)
-    private val config=SecureConfig(context)
     class Preparation(val scope:BusinessDraftConsent.Scope,val generation:Int)
     fun prepare(id:String,revision:Int):Preparation {
         val knowledge=profiles.draftKnowledge(id,revision)
@@ -35,13 +37,13 @@ internal class BusinessMarketingService(private val context:Context) {
     fun recent(id:String,revision:Int):JSONObject {
         val profile=profiles.read(id) ?: error("PROFILE_MISSING")
         check(profile.getInt("revision")==revision) { "PROFILE_CHANGED_RELOAD" }
-        val knowledge=profiles.draftKnowledge(id,revision)
-        val currentHash=if(knowledge.optString("status")=="REVIEWED_FOR_DRAFTS_ONLY")ContentHashing.hash(knowledge.toString()) else ""
-        val archive=BusinessFactArchive(context,co.sanaa.agent.core.AndroidKeystoreCodec(),"business-marketing-draft")
+        val knowledge=profiles.draftKnowledge(id,revision,clock())
+        val currentHash=if(knowledge.optString("status")=="REVIEWED_FOR_DRAFTS_ONLY")ContentHashing.hash(knowledge.toString()) else null
+        val archive=BusinessFactArchive(context,codec,"business-marketing-draft")
         val rows=archive.recent(id).map { reference ->
             val draft=archive.read(id,reference)
             check(draft.getString("status")=="UNREVIEWED_DRAFT" && !draft.getBoolean("external_actions_authorized")) { "DRAFT_ARCHIVE_INVALID" }
-            draft.put("artifact_revision",reference.id).put("current_facts",draft.getInt("profile_revision")==revision && draft.getString("facts_hash")==currentHash)
+            draft.put("artifact_revision",reference.id).put("current_facts",currentHash!=null && draft.getInt("profile_revision")==revision && draft.getString("facts_hash")==currentHash)
         }
         return JSONObject().put("drafts",org.json.JSONArray(rows))
     }
