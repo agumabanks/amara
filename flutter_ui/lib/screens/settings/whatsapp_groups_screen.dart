@@ -97,6 +97,40 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     }
   }
 
+  Future<void> checkGroup(String id) async {
+    String message;
+    try {
+      final response = await channel.invokeMethod<dynamic>(
+        'checkWhatsappGroup',
+        {'id': id},
+      );
+      final status = response is Map ? response['status'] : null;
+      message = switch (status) {
+        'queued' => 'Read-only group check queued. Refresh for its result.',
+        'already_known' =>
+          'A check already exists for this group. Refresh for its result.',
+        _ => 'Group check was not confirmed. Refresh before trying again.',
+      };
+    } on PlatformException catch (error) {
+      message = switch (error.code) {
+        'GROUP_ACCESS' =>
+          'Group monitoring permission is required. Review this group’s permissions.',
+        'GROUP_AMBIGUOUS' =>
+          'Group identity is ambiguous. Review the saved group entry.',
+        'GROUP_PAUSED' => 'Amara is paused; the group check was not queued.',
+        'QUEUE_FULL' =>
+          'Work queue is full; the group check was not queued. Review pending work.',
+        _ => 'Group check is unavailable. Refresh and try again.',
+      };
+    } catch (_) {
+      message = 'Group check is unavailable. Refresh and try again.';
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> openGroup(String id) async {
     try {
       final opened = await channel.invokeMethod<bool>('openWhatsappGroup', {
@@ -233,32 +267,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                           if ((g['lastReason'] as String? ?? '').isNotEmpty)
                             Text('Details: ${g['lastReason']}'),
                           TextButton.icon(
-                            onPressed: () async {
-                              try {
-                                await channel.invokeMethod(
-                                  'checkWhatsappGroup',
-                                  {'id': id},
-                                );
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Read-only group check queued. Refresh for its result.',
-                                    ),
-                                  ),
-                                );
-                              } catch (_) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Could not queue the check. Review group permission.',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
+                            onPressed: () => checkGroup(id),
                             icon: const Icon(Icons.fact_check_outlined),
                             label: const Text('Check exact group · no send'),
                           ),

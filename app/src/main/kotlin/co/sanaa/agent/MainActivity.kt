@@ -943,6 +943,10 @@ class MainActivity : FlutterActivity() {
                 "checkWhatsappGroup" -> {
                     val entry=runtime.contacts.byId(call.argument<String>("id").orEmpty())
                     if(entry?.isGroup!=true || !entry.canMonitor) result.error("GROUP_ACCESS","Group monitoring permission is required",null)
+                    else if(entry.ambiguity != co.sanaa.agent.core.Ambiguity.UNIQUE)
+                        result.error("GROUP_AMBIGUOUS","Group identity is ambiguous; check the saved directory entry",null)
+                    else if(!co.sanaa.agent.core.OwnerPower(applicationContext).isOn())
+                        result.error("GROUP_PAUSED","Amara is paused; the group check was not queued",null)
                     else {
                         val offered=runtime.workQueue.offer(co.sanaa.agent.core.work.WorkItem(
                             "group-doctor:${entry.id}:${System.currentTimeMillis()/300000}",co.sanaa.agent.core.work.Domain.INTERNAL,
@@ -952,7 +956,8 @@ class MainActivity : FlutterActivity() {
                         runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("group_doctor",""))
                         if(offered==co.sanaa.agent.core.work.WorkQueue.OfferResult.REJECTED_CAP)
                             result.error("QUEUE_FULL","Work queue is full; try again after queued work completes",null)
-                        else result.success(true)
+                        else result.success(mapOf("status" to if(offered==co.sanaa.agent.core.work.WorkQueue.OfferResult.DEDUPED)
+                            "already_known" else "queued"))
                     }
                 }
                 "whatsappGroupSettings" -> {
