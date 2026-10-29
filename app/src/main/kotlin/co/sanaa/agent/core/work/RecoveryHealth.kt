@@ -42,7 +42,7 @@ class RecoveryHealth(context: Context) {
         val alert=count>=3 && (row.optLong("last_alert")==0L || now-row.optLong("last_alert")>=6*3_600_000L)
         if(alert) row.put("last_alert",now)
         prefs.edit().putString(key,row.toString()).commit()
-        return if(alert) "${result.item.kind}: $count consecutive unsuccessful attempts. $reason. Recovery has not yet been verified; review the affected module." else null
+        return if(alert) "${result.item.kind}: $count consecutive unsuccessful work results. $reason. Recovery has not yet been verified; review the affected module." else null
     }
     /** Only typed health facts cross the device boundary; no chat, handle, caption or raw error. */
     @Synchronized fun observeHealth(snapshot: Map<String,Any>, now: Long=System.currentTimeMillis()) {
