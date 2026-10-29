@@ -24,7 +24,11 @@ class WhatsAppStatusExecutionTest {
         runtime.config.remoteWorkPaused=false
         runtime.config.systemLockout=false
     }
-    @After fun cleanup() { AgentRuntime.resetForTest() }
+    @After fun cleanup() {
+        AgentRuntime.resetForTest()
+        RuntimeStatusBus.clear(AutonomyController.RUNTIME_WORKER_ID)
+        OwnerPower(context).setOn(true)
+    }
     @Test fun actualControllerAnswersWithoutModelOrExternalTransaction() = runBlocking {
         runtime.config.whatsAppAutomationEnabled=true
         runtime.config.whatsAppInboundEnabled=false
