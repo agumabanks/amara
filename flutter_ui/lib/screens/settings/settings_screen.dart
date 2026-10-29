@@ -1,4 +1,4 @@
-import 'manager_updates_tile.dart';
+import 'manager_updates_section.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'whatsapp_groups_screen.dart';
@@ -27,6 +27,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _loadFailed = false;
   bool _detailsRefreshing = false;
   bool _detailsFailed = false;
+  int _managerRefreshGeneration = 0;
   DateTime? _lastDetailsAt;
   bool _checkingUpdate = false;
   Map<String, dynamic> _update = const {};
@@ -84,6 +85,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (mounted) {
         setState(() {
           _settings = {..._settings, ...settings};
+          _managerRefreshGeneration++;
           _loading = false;
           _loadFailed = false;
         });
@@ -121,7 +123,6 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (!mounted) return;
       // A delayed read must never overwrite newer owner switches or controls.
       const detailKeys = {
-        'managerPendingUpdates',
         'publicationEvidence',
         'youtubeQueue',
         'moduleStats',
@@ -1390,10 +1391,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                           },
                         ),
                       ),
-                    ManagerUpdatesTile(
-                      updates: (_settings['managerPendingUpdates'] as List?)?.map((value) => value.toString()).toList(),
-                      unavailable: _detailsFailed,
-                      loading: _detailsRefreshing,
+                    ManagerUpdatesSection(
+                      active: widget.active,
+                      scopeHint: _settings['managerUpdatesScope'] as String?,
+                      refreshGeneration: _managerRefreshGeneration,
                     ),
                     _buildToggleRow(
                       '24/7 inbound cover',

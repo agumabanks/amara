@@ -163,6 +163,14 @@ class AmaraSettings(private val context: Context, useEncryptedPrefs: Boolean = t
         (ManagerConsultations(context).pending(TerminalShopIdentity.observedScopeHint(context).orEmpty()) +
             ManagerDigest(context).preview(TerminalShopIdentity.observedScopeHint(context).orEmpty(),config.managerWhatsApp)).distinct()
 
+    internal fun managerUpdatesSnapshot() = ScopedManagerUpdates.read(
+        scope = { TerminalShopIdentity.observedScopeHint(context) },
+        updates = { scope -> (ManagerConsultations(context).pending(scope) +
+            ManagerDigest(context).preview(scope, config.managerWhatsApp)).distinct() })
+
+    fun managerUpdatesScopeHash(): String = TerminalShopIdentity.observedScopeHint(context)
+        ?.let(ContentHashing::hash).orEmpty()
+
     fun getAll(includeManagerUpdates: Boolean = true): Map<String, Any> = shorts.all(
         // Read the same cadence without constructing the complete automation runtime.
         intervalOverride = if (cyclePrefs.getBoolean("enabled", false))
@@ -170,6 +178,7 @@ class AmaraSettings(private val context: Context, useEncryptedPrefs: Boolean = t
             else null,
     ) + instagram.all() +
         (if (includeManagerUpdates) mapOf("managerPendingUpdates" to managerPendingUpdates()) else emptyMap()) + mapOf(
+            "managerUpdatesScope" to managerUpdatesScopeHash(),
         "amaraOn" to power.isOn(),
         "businessActivityCycleEnabled" to cyclePrefs.getBoolean("enabled",false),
         "publicAdWhatsApp" to config.publicAdWhatsApp,

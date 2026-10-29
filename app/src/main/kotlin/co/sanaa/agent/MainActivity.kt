@@ -1073,6 +1073,18 @@ class MainActivity : FlutterActivity() {
                         result.success(enabled)
                     }
                 }
+                "scopedManagerUpdates" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val snapshot = co.sanaa.agent.core.AmaraSettings(applicationContext, config = config)
+                            .managerUpdatesSnapshot()
+                        withContext(Dispatchers.Main) { result.success(mapOf(
+                            "scope" to snapshot.scopeHash, "updates" to snapshot.updates)) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) {
+                        withContext(Dispatchers.Main) { result.error("MANAGER_UPDATES_READ",
+                            "Saved manager updates could not be read for the current business", null) }
+                    }
+                }
                 "amaraSettings" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                     val settings = co.sanaa.agent.core.AmaraSettings(applicationContext, config = config)
