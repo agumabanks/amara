@@ -65,9 +65,29 @@ open class AccessibilityAgentService : AccessibilityService() {
                 android.util.Log.i("SanaaTikTokNotice",text.take(180))
             }
             if (event.packageName?.toString() != "com.whatsapp" || event.eventType != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) return
+            // A structured WhatsApp-owned notification has the same shortcut,
+            // sender, message and original time as listener intake. Queue tombstones
+            // dedupe both paths, including after listener reconnect/process death.
+            val now = System.currentTimeMillis()
+            val owned = (event.parcelableData as? android.app.Notification)?.let {
+                co.sanaa.agent.modules.WhatsAppAccessibilityIntake.read(it,now)
+            }.orEmpty()
+            if (owned.isNotEmpty()) {
+                owned.forEach { inbound ->
+                    co.sanaa.agent.core.WhatsAppIntakeStore(applicationContext).use {
+                        it.received(inbound,"accessibility-shortcut:${inbound.conversationIdentity}",now)
+                    }
+                    scope.launch {
+                        val runtime=AgentRuntime.get(applicationContext).awaitReady()
+                        runtime.evaluation.record("whatsapp_structured_accessibility_intake",fields=org.json.JSONObject()
+                            .put("shared_notification_identity",true).put("send_attempted",false))
+                        co.sanaa.agent.core.work.InboundWorkProposer.offerWhatsApp(runtime,inbound,observedAt=now)
+                    }
+                }
+                return
+            }
             val text = event.text.joinToString(" ").trim()
             if (text.isBlank()) return
-            val now = System.currentTimeMillis()
             if (text == lastNotificationSignature && now - lastNotificationAt < 30_000) return
             lastNotificationSignature = text
             lastNotificationAt = now

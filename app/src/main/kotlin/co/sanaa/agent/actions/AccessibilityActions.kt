@@ -956,7 +956,21 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     internal fun contextForSalesPilot(): Context = context.applicationContext
 
+    private var whatsAppOriginSession: WhatsAppOriginSession? = null
+
+    /** A matching full thread is still required by the caller and by transaction preflight. */
+    internal fun retainsWhatsAppOrigin(identity: String, label: String, inbound: String): Boolean {
+        val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        return root.packageName?.toString() == "com.whatsapp" &&
+            whatsAppOriginSession?.matches(identity,label,inbound,root.windowId,
+                android.os.SystemClock.elapsedRealtime()) == true &&
+            co.sanaa.agent.core.OwnerPower(context).isOn() &&
+            !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+            isVerifiedWhatsAppOrigin(label,inbound,expandCollapsed=false)
+    }
+
     internal suspend fun openWhatsAppOrigin(identity: String, label: String, inbound: String): Boolean {
+        whatsAppOriginSession = null
         lastWhatsAppNavigationFailure = ""
         // Equal labels and inbound text cannot identify a notification origin.
         // Launch this event's WhatsApp-owned route before accepting the visible UI.
@@ -977,7 +991,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var expandedAfterRoute=false
         var movedToLatest=false
         repeat(60) { attempt ->
-            if(isVerifiedWhatsAppOrigin(label,inbound,expandCollapsed=!expandedAfterRoute)) return true
+            if(isVerifiedWhatsAppOrigin(label,inbound,expandCollapsed=!expandedAfterRoute)) {
+                val root = AccessibilityAgentService.instance?.rootInActiveWindow
+                if (root?.packageName?.toString() == "com.whatsapp") {
+                    whatsAppOriginSession = WhatsAppOriginSession(identity,label,inbound,root.windowId,
+                        android.os.SystemClock.elapsedRealtime())
+                    return true
+                }
+            }
             if (lastWhatsAppNavigationFailure.startsWith("Full incoming WhatsApp message remains collapsed"))
                 expandedAfterRoute=true
             if(attempt in setOf(10,20,30)) {

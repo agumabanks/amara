@@ -25,6 +25,19 @@ object WhatsAppConversationRoutes {
         return id
     }
 
+    /** Accessibility events lack an sbn key: require the same WhatsApp shortcut
+     * used by listener identity, never invent an alternate event identity. */
+    internal fun registerOwnedNotification(notification: android.app.Notification, isGroup: Boolean): String {
+        require(!notification.shortcutId.isNullOrBlank())
+        val intent=requireNotNull(notification.contentIntent)
+        require(intent.creatorPackage == "com.whatsapp")
+        val id=identity(notification.shortcutId,"",isGroup)
+        val now=System.currentTimeMillis()
+        routes.entries.removeIf { it.value.expiresAt < now }
+        routes[id]=Route(intent,now + 24 * 3_600_000L,null,"com.whatsapp")
+        return id
+    }
+
     /**
      * WG-03: Open a route with identity verification.
      * Returns the route ID if successful, null if the route is invalid or expired.

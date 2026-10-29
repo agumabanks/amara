@@ -842,7 +842,12 @@ class HumanConversationEngine(
     internal suspend fun sendMessage(chatKey: String, message: String, eventKey: String = "", originMessage: String? = null, originIdentity: String = "", shopScope: String = "", workKey: String = "", expectedThread: String? = null): SideEffectOutcome {
         val idempotencyKey = "human-reply:${chatKey}:$eventKey:${co.sanaa.agent.core.ContentHashing.hash(message)}"
         // Navigation and draft preparation must not create an external transaction.
-        if (!(if(originMessage!=null) actions.openWhatsAppOrigin(originIdentity,chatKey,originMessage)
+        val retainedOrigin = originMessage != null && !expectedThread.isNullOrBlank() &&
+            actions.retainsWhatsAppOrigin(originIdentity,chatKey,originMessage) &&
+            actions.readWhatsAppOriginConversation(chatKey,originMessage,maxScrolls=0)?.let {
+                !it.alreadyAnswered && ConversationContextWindow.unchangedBeforeSend(expectedThread,it.beforeSendEvidence())
+            } == true
+        if (!(if(originMessage!=null) retainedOrigin || actions.openWhatsAppOrigin(originIdentity,chatKey,originMessage)
             else actions.openWhatsAppTarget(chatKey))) return SideEffectOutcome.Rejected(
             "Exact destination unavailable before dispatch: ${actions.lastWhatsAppNavigationFailure}")
         return sideEffects.execute(
