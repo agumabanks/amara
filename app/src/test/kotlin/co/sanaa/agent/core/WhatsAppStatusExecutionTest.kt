@@ -41,11 +41,16 @@ class WhatsAppStatusExecutionTest {
         assertEquals("read_whatsapp_status",result.steps.single()["action"])
         assertEquals(before,runtime.memory.allSideEffectTransactions().size)
     }
-    @Test fun remoteHoldAndOwnerStopStillBlockTheStatusEntryPoint() = runBlocking {
+    @Test fun remoteHoldBlocksStatusButOwnerStopAllowsOnlyReadOnlyStatus() = runBlocking {
         runtime.config.systemLockout=true
         assertEquals("needs_owner",AutonomyController(context).execute("check status","","").status)
         runtime.config.systemLockout=false
         OwnerPower(context).setOn(false)
-        assertEquals("needs_owner",AutonomyController(context).execute("check status","","").status)
+        val before=runtime.memory.allSideEffectTransactions().size
+        val result=AutonomyController(context).execute("Check WhatsApp status. Read only. Do not send or publish anything.","","")
+        assertTrue(result.message,result.success)
+        assertEquals("read_whatsapp_status",result.steps.single()["action"])
+        assertEquals(before,runtime.memory.allSideEffectTransactions().size)
+        assertEquals("needs_owner",AutonomyController(context).execute("send a WhatsApp reply","","").status)
     }
 }

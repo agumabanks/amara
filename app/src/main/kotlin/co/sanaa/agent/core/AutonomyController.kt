@@ -24,8 +24,13 @@ class AutonomyController(private val context: Context) {
     private val state = runtime.state
 
     suspend fun execute(command: String, selectedContact: String, selectedPhone: String, deviceLeaseHeld: Boolean = false, conversationContext: String = ""): CommandResult {
-        if (!OwnerPower(context).isOn()) return CommandResult(false, "needs_owner", "Amara is off. Turn me on in Settings to resume work.")
         runtime.config.remoteWorkBlocker()?.let { return CommandResult(false, "needs_owner", it) }
+        // A strictly parsed WhatsApp status query only reads current settings and
+        // local service bindings. Keep that diagnostic available while automation
+        // is paused; every other command remains behind the owner power switch.
+        if (!OwnerPower(context).isOn() && !WhatsAppStatusCommand.matches(command)) {
+            return CommandResult(false, "needs_owner", "Amara is off. Turn me on in Settings to resume work.")
+        }
         RuntimeStatusBus.clear(RUNTIME_WORKER_ID)
         return try {
             val result = executeInternal(command, selectedContact, selectedPhone, deviceLeaseHeld, conversationContext)
