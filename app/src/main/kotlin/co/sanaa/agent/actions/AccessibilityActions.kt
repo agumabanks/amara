@@ -988,6 +988,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             // Read toward the latest messages once, and still require exact full
             // inbound text before proceeding. Never scroll a different conversation.
             if(attempt==30 && !movedToLatest && !expandedAfterRoute && isExactWhatsAppConversation(label)) {
+                // A notification can reopen a much older position. Use only the
+                // exact, freshly rechecked WhatsApp jump control; the next loop
+                // still has to prove the original incoming row and thread.
+                movedToLatest=jumpToLatestWhatsAppOrigin(label)
                 val root=AccessibilityAgentService.instance?.rootInActiveWindow
                 val panels=root?.takeIf { it.packageName?.toString()=="com.whatsapp" }
                     ?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/message_text")
@@ -1001,8 +1005,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 val exactList=root?.takeIf { it.packageName?.toString()=="com.whatsapp" }
                     ?.findAccessibilityNodeInfosByViewId("android:id/list")
                     ?.filter { it.isVisibleToUser && it.isScrollable }?.singleOrNull()
-                movedToLatest=(panels.singleOrNull() ?: exactList)
-                    ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)==true
+                if(!movedToLatest && co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                    !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() && isExactWhatsAppConversation(label))
+                    movedToLatest=(panels.singleOrNull() ?: exactList)
+                        ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)==true
                 co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_origin_latest_read",identity,
                     org.json.JSONObject().put("scroll_acknowledged",movedToLatest).put("dispatch_attempted",false))
             }
@@ -1027,6 +1033,26 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     WhatsAppOriginText.expandableMediaPrefix(originBody(it), inbound, isMediaRow(it)) })
                 .put("route_opened", true).put("dispatch_attempted", false))
         return false
+    }
+
+    private fun jumpToLatestWhatsAppOrigin(label:String):Boolean {
+        val service=AccessibilityAgentService.instance ?: return false
+        fun eligible(root:AccessibilityNodeInfo):List<AccessibilityNodeInfo> =
+            root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/scroll_bottom").filter { it.isVisibleToUser }
+        fun safe(root:AccessibilityNodeInfo,nodes:List<AccessibilityNodeInfo>):Boolean =
+            root.packageName?.toString()=="com.whatsapp" && WhatsAppJumpLatestPolicy.allowed(
+                isExactWhatsAppConversation(label),co.sanaa.agent.core.OwnerPower(context).isOn(),
+                co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive(),nodes.map { node ->
+                    WhatsAppJumpLatestPolicy.Control(node.viewIdResourceName.orEmpty(),node.packageName?.toString().orEmpty(),
+                        node.contentDescription?.toString().orEmpty(),node.isVisibleToUser,node.isEnabled,node.isClickable)
+                })
+        val initial=service.rootInActiveWindow ?: return false
+        val first=eligible(initial);if(!safe(initial,first)) return false
+        val bounds=Rect().also(first.single()::getBoundsInScreen)
+        val live=service.rootInActiveWindow ?: return false
+        val current=eligible(live);if(initial.windowId!=live.windowId || !safe(live,current)) return false
+        if(Rect().also(current.single()::getBoundsInScreen)!=bounds) return false
+        return current.single().performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     private fun mediaCaptionRow(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
