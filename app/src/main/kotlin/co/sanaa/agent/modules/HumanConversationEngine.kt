@@ -352,8 +352,8 @@ class HumanConversationEngine(
             val rememberedFacts=knowledge?.recall(scopedKey).orEmpty()
             val currentOwnerContext=ownerContext()
             val currentGroupGuidance=if(isGroup)groupContext(contact.id) else ""
-            ProtectedInquiryPolicy.contextReason(listOf(summary,visibleConversation.asPrompt(),olderEvidence,rememberedFacts,currentOwnerContext,currentGroupGuidance)+
-                recentMessages.map { it.text }+products+services)?.let { return holdProtectedInquiry(it) }
+            ProtectedInquiryPolicy.contextReasonWithCatalogue(listOf(summary,visibleConversation.asPrompt(),olderEvidence,rememberedFacts,currentOwnerContext,currentGroupGuidance)+
+                recentMessages.map { it.text },products+services)?.let { return holdProtectedInquiry(it) }
             val prompt = buildPrompt(
                 customerName, message, currentStage, summary, recentMessages,
                 products, services, isGroup, visibleConversation.asPrompt(), rememberedFacts, shop.name, olderEvidence,

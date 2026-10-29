@@ -17,14 +17,22 @@ internal object ProtectedInquiryPolicy {
         Regex("(?<![\\p{L}\\p{N}_])"+Regex.escape(phrase)+"(?![\\p{L}\\p{N}_])")
     } }
     fun isReason(reason:String):Boolean=reason in groups.keys || reason in setOf("INQUIRY_CONTENT_REQUIRES_HUMAN_REVIEW","INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW")
-    fun contextReason(parts:Iterable<String?>):String? {
-        val bounded=mutableListOf<String>();var size=0
-        for(part in parts) {
-            if(part.isNullOrBlank())continue
-            if(part.length>16000 || bounded.size>=100 || size+part.length>64000)return "INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW"
+    fun contextReason(parts:Iterable<String?>):String? = contextReasonWithCatalogue(parts, emptyList())
+
+    /** Scan the complete bounded catalogue without counting each offering as conversation history. */
+    fun contextReasonWithCatalogue(parts:Iterable<String?>, catalogue:Iterable<String?>):String? {
+        val bounded=mutableListOf<String>();var size=0;var contextCount=0;var catalogueCount=0
+        fun add(part:String?, isCatalogue:Boolean):Boolean {
+            if(part.isNullOrBlank()) return true
+            if(part.length>16000 || size+part.length>64000) return false
+            if(isCatalogue) { if(++catalogueCount>1000) return false }
+            else { if(++contextCount>100) return false }
             size+=part.length;bounded+=part
+            return true
         }
-        // Joining catches phrases split across retained lines; cap applies before normalization.
+        for(part in parts) if(!add(part,false)) return "INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW"
+        for(part in catalogue) if(!add(part,true)) return "INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW"
+        // Scan once across every boundary; no offering is silently excluded.
         val normalized=normalize(bounded.joinToString(" "))
         return patterns.entries.firstOrNull { (_,checks)->checks.any { it.containsMatchIn(normalized) } }?.key
     }
