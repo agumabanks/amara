@@ -11,7 +11,7 @@ internal object BusinessMarketingContract {
     data class Context(val request:Request,val knowledge:JSONObject,val consent:BusinessDraftConsent.Scope,val consentGeneration:Int) {
         val factHash get()=ContentHashing.hash(knowledge.toString())
     }
-    fun validate(context:Context) {
+    fun validate(context:Context, now:Long = System.currentTimeMillis()) {
         val k=context.knowledge
         check(k.getString("status")=="REVIEWED_FOR_DRAFTS_ONLY" && !k.getBoolean("external_actions_authorized")) { "REVIEWED_FACTS_REQUIRED" }
         check(context.request.businessId==k.getString("business_id") && context.request.profileRevision==k.getInt("profile_revision")) { "WRONG_BUSINESS_OR_REVISION" }
@@ -23,6 +23,7 @@ internal object BusinessMarketingContract {
             check(key in setOf("public_name","category","description","timezone","currency","offerings","faq","brand_voice")) { "PRIVATE_FIELD_NOT_ALLOWED" }
             val fact=facts.getJSONObject(key)
             check(fact.getInt("profile_revision")==context.request.profileRevision && fact.getString("source_ref").isNotBlank()) { "FACT_PROVENANCE_REQUIRED" }
+            check(now > 0 && fact.optLong("valid_until", 0) > now) { "BUSINESS_FACT_EXPIRED" }
         }
     }
     fun prompt(context:Context):String {

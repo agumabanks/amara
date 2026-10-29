@@ -84,6 +84,21 @@ class BusinessMarketingWorkflowTest {
             BusinessMarketingContract.validateResult(context(BusinessMarketingContract.Channel.X),result().put("body","x".repeat(261)))
         }
     }
+    @Test fun expiredOrMissingFactExpiryIsRejectedAtContractBoundary() {
+        val original=context()
+        fun withExpiry(expiry:Long?):BusinessMarketingContract.Context {
+            val knowledge=JSONObject(original.knowledge.toString())
+            val fact=knowledge.getJSONObject("facts").getJSONObject("offerings")
+            if(expiry==null)fact.remove("valid_until") else fact.put("valid_until",expiry)
+            val consent=original.consent.copy(factsHash=ContentHashing.hash(knowledge.toString()))
+            return original.copy(knowledge=knowledge,consent=consent)
+        }
+        BusinessMarketingContract.validate(withExpiry(1001),1000)
+        for(expiry in listOf(null,0L,999L,1000L)) {
+            val error=assertThrows(IllegalStateException::class.java) { BusinessMarketingContract.validate(withExpiry(expiry),1000) }
+            assertEquals("BUSINESS_FACT_EXPIRED",error.message)
+        }
+    }
     @Test fun missingSaveAcknowledgementAndModelFailureCannotReturnDone()=runBlocking {
         val c=context()
         for(failModel in listOf(true,false)) {
