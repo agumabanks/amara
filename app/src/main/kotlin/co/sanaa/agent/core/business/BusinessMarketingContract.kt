@@ -26,8 +26,8 @@ internal object BusinessMarketingContract {
             check(now > 0 && fact.optLong("valid_until", 0) > now) { "BUSINESS_FACT_EXPIRED" }
         }
     }
-    fun prompt(context:Context):String {
-        validate(context)
+    fun prompt(context:Context, now:Long = System.currentTimeMillis()):String {
+        validate(context,now)
         val style=when(context.request.channel) {
             Channel.LINKEDIN -> "Organic LinkedIn post: professional context, concrete business usefulness, restrained tone. No paid campaign, targeting or spend."
             Channel.INSTAGRAM -> "Instagram caption: concise visual story and a clear invitation to ask a question."
@@ -48,8 +48,8 @@ Return JSON with title (<=100 characters), body (<=2000), source_fields (nonempt
 DATA:
 $data"""
     }
-    fun validateResult(context:Context,result:JSONObject):JSONObject {
-        validate(context)
+    fun validateResult(context:Context,result:JSONObject,now:Long = System.currentTimeMillis()):JSONObject {
+        validate(context,now)
         check(result.keys().asSequence().toSet()==setOf("title","body","source_fields","uncertainties")) { "DRAFT_SCHEMA_INVALID" }
         val title=result.get("title");val body=result.get("body")
         check(title is String && title.isNotBlank() && title.length<=100 && body is String && body.isNotBlank() &&

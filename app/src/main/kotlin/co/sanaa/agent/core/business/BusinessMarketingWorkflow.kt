@@ -10,19 +10,20 @@ internal class BusinessMarketingWorkflow(
     private val permitted:(BusinessMarketingContract.Context,String,String)->Boolean,
     private val model:suspend (String,ModelSchema,(String,String)->Boolean)->JSONObject,
     private val retain:(JSONObject)->Long,
+    private val clock:()->Long=System::currentTimeMillis,
 ) {
     suspend fun generate():JSONObject {
-        val initial=context();BusinessMarketingContract.validate(initial)
+        val initial=context();BusinessMarketingContract.validate(initial,clock())
         fun current(endpoint:String,model:String):Boolean=runCatching {
             val latest=context()
-            BusinessMarketingContract.validate(latest)
+            BusinessMarketingContract.validate(latest,clock())
             latest.request==initial.request && latest.factHash==initial.factHash && latest.consent==initial.consent &&
                 latest.consentGeneration==initial.consentGeneration && permitted(latest,endpoint,model)
         }.getOrDefault(false)
         check(current(initial.consent.endpoint,initial.consent.model)) { "MODEL_CONSENT_REQUIRED" }
-        val generated=model(BusinessMarketingContract.prompt(initial),schema,::current)
+        val generated=model(BusinessMarketingContract.prompt(initial,clock()),schema,::current)
         check(current(initial.consent.endpoint,initial.consent.model)) { "STALE_OR_REVOKED_MODEL_RESULT" }
-        val draft=BusinessMarketingContract.validateResult(initial,generated)
+        val draft=BusinessMarketingContract.validateResult(initial,generated,clock())
         val id=retain(draft)
         check(id>0) { "DRAFT_SAVE_UNCONFIRMED" }
         check(current(initial.consent.endpoint,initial.consent.model)) { "STALE_OR_REVOKED_MODEL_RESULT" }

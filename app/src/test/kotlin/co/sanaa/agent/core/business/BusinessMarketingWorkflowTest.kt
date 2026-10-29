@@ -99,6 +99,18 @@ class BusinessMarketingWorkflowTest {
             assertEquals("BUSINESS_FACT_EXPIRED",error.message)
         }
     }
+    @Test fun factExpiringDuringModelRequestCannotBeSavedOrReturned()=runBlocking {
+        val original=context();val knowledge=JSONObject(original.knowledge.toString())
+        knowledge.getJSONObject("facts").getJSONObject("offerings").put("valid_until",1001L)
+        val c=original.copy(knowledge=knowledge,consent=original.consent.copy(factsHash=ContentHashing.hash(knowledge.toString())))
+        var now=1000L;var saved=false
+        val workflow=BusinessMarketingWorkflow({c},{_,_,_->true},{_,_,permit->
+            assertTrue(permit(c.consent.endpoint,c.consent.model));now=1001L
+            assertFalse(permit(c.consent.endpoint,c.consent.model));result()
+        },{saved=true;1L},{now})
+        val error=assertThrows(IllegalStateException::class.java) { runBlocking { workflow.generate() } }
+        assertEquals("STALE_OR_REVOKED_MODEL_RESULT",error.message);assertFalse(saved)
+    }
     @Test fun missingSaveAcknowledgementAndModelFailureCannotReturnDone()=runBlocking {
         val c=context()
         for(failModel in listOf(true,false)) {
