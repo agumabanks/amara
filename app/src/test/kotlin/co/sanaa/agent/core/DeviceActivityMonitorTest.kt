@@ -118,6 +118,29 @@ class DeviceAvailabilityGuardTest {
             sleeper = { millis -> sleeper?.sleep(millis) ?: Unit },
         )
 
+    @Test fun ownerTakingOverDuringWakeBlocksWork() = runBlocking {
+        val sleeper=ScriptedSleeper { setInteractive(true); DeviceActivityMonitor.observe(AccessibilityEvent.TYPE_VIEW_CLICKED,System.currentTimeMillis()) }
+        val result=guard(sleeper)
+        assertEquals(AvailabilityBlocker.OWNER_ACTIVE,result.blocker)
+        assertFalse(result.available)
+    }
+
+    @Test fun ownerTakingOverDuringNonsecureDismissalBlocksWork() = runBlocking {
+        setInteractive(true);setLocked(true);setSecure(false)
+        val result=DeviceAvailabilityGuard.ensureAvailable(context, sleeper={
+            setLocked(false);DeviceActivityMonitor.observe(AccessibilityEvent.TYPE_VIEW_CLICKED,System.currentTimeMillis())
+        },dismissNonsecure={true})
+        assertEquals(AvailabilityBlocker.OWNER_ACTIVE,result.blocker)
+        assertFalse(result.available)
+    }
+
+    @Test fun ownerTakingOverDuringFinalCheckBlocksWork() = runBlocking {
+        setInteractive(true)
+        val result=guard(ScriptedSleeper { DeviceActivityMonitor.observe(AccessibilityEvent.TYPE_VIEW_CLICKED,System.currentTimeMillis()) })
+        assertEquals(AvailabilityBlocker.OWNER_ACTIVE,result.blocker)
+        assertFalse(result.available)
+    }
+
     @Test
     fun secureLockedKeyguardIsNeverAvailableEvenWhenScreenIsInteractive() = runBlocking {
         setInteractive(true)

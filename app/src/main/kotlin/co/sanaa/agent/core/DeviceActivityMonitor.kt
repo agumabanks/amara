@@ -98,12 +98,16 @@ object DeviceAvailabilityGuard {
             var attempts = 0
             while (!ScreenController.isScreenOn(context) && attempts < pollAttempts.coerceAtLeast(0)) {
                 sleeper(pollIntervalMs)
+                if (DeviceActivityMonitor.isUserLikelyActive())
+                    return DeviceAvailability(false, AvailabilityBlocker.OWNER_ACTIVE, OWNER_ACTIVE_REASON)
                 attempts++
             }
             if (!ScreenController.isScreenOn(context)) {
                 return DeviceAvailability(false, AvailabilityBlocker.SCREEN_OFF, SCREEN_OFF_UNWAKEABLE_REASON)
             }
         }
+        if (DeviceActivityMonitor.isUserLikelyActive())
+            return DeviceAvailability(false, AvailabilityBlocker.OWNER_ACTIVE, OWNER_ACTIVE_REASON)
         if (keyguard.isKeyguardLocked) {
             if (keyguard.isKeyguardSecure) {
                 return DeviceAvailability(false, AvailabilityBlocker.SECURE_KEYGUARD, SECURE_KEYGUARD_REASON)
@@ -114,12 +118,16 @@ object DeviceAvailabilityGuard {
                 var attempts = 0
                 while (keyguard.isKeyguardLocked && !keyguard.isKeyguardSecure && attempts < pollAttempts.coerceIn(0, 12)) {
                     sleeper(pollIntervalMs)
+                    if (DeviceActivityMonitor.isUserLikelyActive())
+                        return DeviceAvailability(false, AvailabilityBlocker.OWNER_ACTIVE, OWNER_ACTIVE_REASON)
                     attempts++
                 }
             }
         }
         // FINAL observation: availability must hold TWICE, separated by a tiny gap,
         // immediately before reporting available=true.
+        if (DeviceActivityMonitor.isUserLikelyActive())
+            return DeviceAvailability(false, AvailabilityBlocker.OWNER_ACTIVE, OWNER_ACTIVE_REASON)
         val interactiveOnce = ScreenController.isScreenOn(context)
         val lockedOnce = keyguard.isKeyguardLocked
         if (!interactiveOnce) {
@@ -127,6 +135,8 @@ object DeviceAvailabilityGuard {
         }
         if (lockedOnce) return relockedResult(keyguard)
         sleeper(FINAL_CHECK_GAP_MS)
+        if (DeviceActivityMonitor.isUserLikelyActive())
+            return DeviceAvailability(false, AvailabilityBlocker.OWNER_ACTIVE, OWNER_ACTIVE_REASON)
         val interactiveTwice = ScreenController.isScreenOn(context)
         val lockedTwice = keyguard.isKeyguardLocked
         return when {
