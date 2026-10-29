@@ -12,13 +12,15 @@ internal object WhatsAppStatusCommand {
 
     data class Snapshot(val automation: Boolean, val replies: Boolean, val followups: Boolean,
         val groups: Boolean, val statusPosts: Boolean, val alwaysOn: Boolean, val delaySeconds: Int,
-        val accessibility: Boolean, val notifications: Boolean)
+        val accessibility: Boolean, val notifications: Boolean, val ownerWorkOn: Boolean)
 
     fun render(s: Snapshot): String {
         fun on(value: Boolean)=if(value) "on" else "off"
-        return "WhatsApp settings now: Autopilot ${on(s.automation)}; customer replies ${on(s.replies)}; " +
+        return "WhatsApp settings now: automation ${on(s.automation)}; customer replies ${on(s.replies)}; " +
             "follow-ups ${on(s.followups)}; groups ${on(s.groups)}; Status posting ${on(s.statusPosts)}.\n" +
             "Always-on cover ${on(s.alwaysOn)}; reply wait ${s.delaySeconds} seconds.\n" +
+            "Amara owner switch ${if(s.ownerWorkOn) "on" else "off"}; " +
+            (if(s.ownerWorkOn) "eligible work may run subject to safety gates.\n" else "new work is paused and queued work remains held.\n") +
             "Phone access: accessibility ${if(s.accessibility) "connected" else "disconnected"}; " +
             "notification listener ${if(s.notifications) "connected" else "disconnected"}.\n" +
             "${if(!s.accessibility || !s.notifications) "Phone access needs attention. " else ""}" +

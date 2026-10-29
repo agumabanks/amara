@@ -16,9 +16,17 @@ class WhatsAppStatusCommandTest {
             assertFalse(text,WhatsAppStatusCommand.matches(text))
     }
     @Test fun disconnectedOrDisabledStateIsReportedWithoutClaimingDelivery() {
-        val result=WhatsAppStatusCommand.render(WhatsAppStatusCommand.Snapshot(false,false,true,false,false,true,30,false,false))
-        assertTrue(result.contains("Autopilot off"));assertTrue(result.contains("follow-ups on"))
+        val result=WhatsAppStatusCommand.render(WhatsAppStatusCommand.Snapshot(false,false,true,false,false,true,30,false,false,false))
+        assertTrue(result.contains("automation off"));assertTrue(result.contains("follow-ups on"))
+        assertTrue(result.contains("Amara owner switch off"));assertTrue(result.contains("queued work remains held"))
         assertTrue(result.contains("30 seconds"));assertTrue(result.contains("needs attention"))
         assertTrue(result.contains("do not prove"));assertTrue(result.contains("did not send"))
+    }
+    @Test fun enabledWhatsAppSettingsDoNotClaimEffectiveWorkWhenOwnerSwitchIsOff() {
+        val result=WhatsAppStatusCommand.render(WhatsAppStatusCommand.Snapshot(true,true,true,true,true,true,0,true,true,false))
+        assertTrue(result.contains("automation on"))
+        assertTrue(result.contains("Amara owner switch off"))
+        assertTrue(result.contains("new work is paused and queued work remains held"))
+        assertTrue(result.contains("do not prove incoming-message coverage"))
     }
 }
