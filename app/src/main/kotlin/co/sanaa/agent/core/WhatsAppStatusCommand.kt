@@ -12,15 +12,23 @@ internal object WhatsAppStatusCommand {
 
     data class Snapshot(val automation: Boolean, val replies: Boolean, val followups: Boolean,
         val groups: Boolean, val statusPosts: Boolean, val alwaysOn: Boolean, val delaySeconds: Int,
-        val accessibility: Boolean, val notifications: Boolean, val ownerWorkOn: Boolean)
+        val accessibility: Boolean, val notifications: Boolean, val ownerWorkOn: Boolean,
+        val inspectionHeld: Boolean = false, val supervisorRunning: Boolean = true)
 
     fun render(s: Snapshot): String {
         fun on(value: Boolean)=if(value) "on" else "off"
+        val workState = when {
+            !s.ownerWorkOn -> "new work is paused and queued work remains held."
+            s.inspectionHeld -> "a temporary inspection hold is active; new work is paused and queued work remains held."
+            !s.supervisorRunning -> "the work supervisor is not running; automatic work is not confirmed."
+            !s.accessibility || !s.notifications -> "automatic WhatsApp work needs phone access; check the connections below."
+            else -> "eligible work may run subject to safety gates."
+        }
         return "WhatsApp settings now: automation ${on(s.automation)}; customer replies ${on(s.replies)}; " +
             "follow-ups ${on(s.followups)}; groups ${on(s.groups)}; Status posting ${on(s.statusPosts)}.\n" +
             "Always-on cover ${on(s.alwaysOn)}; reply wait ${s.delaySeconds} seconds.\n" +
             "Amara owner switch ${if(s.ownerWorkOn) "on" else "off"}; " +
-            (if(s.ownerWorkOn) "eligible work may run subject to safety gates.\n" else "new work is paused and queued work remains held.\n") +
+            workState + "\n" +
             "Phone access: accessibility ${if(s.accessibility) "connected" else "disconnected"}; " +
             "notification listener ${if(s.notifications) "connected" else "disconnected"}.\n" +
             "${if(!s.accessibility || !s.notifications) "Phone access needs attention. " else ""}" +

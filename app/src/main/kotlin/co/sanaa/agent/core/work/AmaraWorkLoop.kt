@@ -70,6 +70,11 @@ class AmaraWorkLoop(
 
     private fun inspectionPaused(): Boolean = inspectionHold?.active() ?: (System.currentTimeMillis() < inspectionUntil)
 
+    /** Local status reads must describe a maintenance pause without releasing it. */
+    fun inspectionPauseActive(): Boolean = inspectionPaused()
+
+    fun supervisorRunning(): Boolean = startedAt.get() > 0L && currentState != LoopState.HALTED
+
     data class WorkReport(
         val itemsExecuted: Int,
         val itemsFailed: Int,
@@ -326,7 +331,8 @@ class AmaraWorkLoop(
         "tikTokPostingRemainingSeconds" to governor.tikTokPostingSecondsRemaining(),
         "tikTokPostingLimitMinutes" to governor.tikTokPostingLimitMinutes(),
         "ownerOn" to co.sanaa.agent.core.OwnerPower(executor.context).isOn(),
-        "running" to (co.sanaa.agent.core.OwnerPower(executor.context).isOn() && startedAt.get() > 0L && currentState != LoopState.HALTED),
+        "running" to (co.sanaa.agent.core.OwnerPower(executor.context).isOn() && supervisorRunning()),
+        "inspectionHeld" to inspectionPauseActive(),
         "state" to currentState.name,
         "startedAt" to startedAt.get(),
         "lastWakeAt" to lastWakeAt.get(),

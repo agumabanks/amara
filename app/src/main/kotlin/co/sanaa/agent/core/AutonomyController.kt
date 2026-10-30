@@ -83,7 +83,8 @@ class AutonomyController(private val context: Context) {
                 config.whatsAppStatusEnabled,config.whatsAppAlwaysOn,config.whatsAppReplyDelaySeconds,
                 co.sanaa.agent.services.AccessibilityAgentService.isBound(),
                 co.sanaa.agent.services.AgentNotificationListenerService.instance != null,
-                OwnerPower(context).isOn()))
+                OwnerPower(context).isOn(),runtime.workLoop.inspectionPauseActive(),
+                runtime.workLoop.supervisorRunning()))
             runtime.memory.updateInstruction(instructionId,"done")
             runtime.memory.updateTaskJournal(taskId,"completed","report",answer)
             runtime.memory.recordAmaraChat(answer)
