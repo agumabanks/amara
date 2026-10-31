@@ -17,12 +17,9 @@ class PermissionState {
     notifications: map['notifications'] == true,
   );
   final bool accessibility, battery, overlay, notificationAccess, notifications;
-  bool get ready =>
-      accessibility &&
-      battery &&
-      overlay &&
-      notificationAccess &&
-      notifications;
+  // Phone control is essential. Device-specific background and notification
+  // features improve operation but must not prevent first-time setup.
+  bool get ready => accessibility;
 }
 
 class CapabilityLabel {
