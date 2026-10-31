@@ -1499,7 +1499,8 @@ class WorkExecutor(
                 outcomeFacts = listOf("Waiting for a verified publication with its offering and account context"))
             val result = co.sanaa.agent.modules.TikTokSocialCycle(runtime).run(
                 item.payload.optString("community_post").isNotBlank(), publication,
-                if (item.payload.has("community_step")) item.payload.optInt("community_step") else (item.createdAt / 180_000L).toInt())
+                if (item.payload.has("community_step")) item.payload.optInt("community_step") else (item.createdAt / 180_000L).toInt(),
+                ownerRequested = item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check"))
             runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use { ledger ->
                 val category=if(result.optString("blocked").isNotBlank()) "BLOCKED" else
                     result.optString("interaction_outcome").takeIf { Regex("[A-Z_]{1,80}").matches(it) } ?: "UNKNOWN"

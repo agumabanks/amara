@@ -8,7 +8,7 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 class TikTokSocialCycle(private val runtime: AgentRuntime) {
-    suspend fun run(afterPost: Boolean = false, publication: JSONObject? = null, step: Int = 0): JSONObject {
+    suspend fun run(afterPost: Boolean = false, publication: JSONObject? = null, step: Int = 0, ownerRequested: Boolean = false): JSONObject {
         val started=android.os.SystemClock.elapsedRealtime()
         val budget=TikTokCommunityBudget(started)
         co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Finding businesses related to the published offering", RuntimePhase.OBSERVE)
@@ -19,7 +19,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
         val shopScope = shop.scope
         val creativeHold=CreativeQualityHold(runtime.applicationContext)
         fun upcomingPost():Boolean {
-            if(creativeHold.active) return false
+            if(creativeHold.active || ownerRequested) return false
             val tikTokAvailable=!runtime.safetyGovernor.isKindBreakerOpen(co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH)
             val youtubeAvailable=!runtime.safetyGovernor.isKindBreakerOpen(co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH)
             val tikTok=tikTokAvailable && runtime.dailyPosting.tikTokHandle().takeIf { it.isNotBlank() }?.let {
@@ -31,7 +31,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
                 runtime.dailyPosting.postImminent(co.sanaa.agent.core.work.PostingAccount("youtube",shorts.channel,shopScope)))
         }
         fun priorityReady()=upcomingPost() || runtime.workQueue.hasReadyCustomerOrPost(
-            kindAllowed={ creativeHold.allowsPriority(it) && !runtime.safetyGovernor.isKindBreakerOpen(it) })
+            kindAllowed={ (!ownerRequested || it == co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND) && creativeHold.allowsPriority(it) && !runtime.safetyGovernor.isKindBreakerOpen(it) })
         if(upcomingPost()) return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK")
             .put("observed_this_cycle",0).put("priority_reason","Original scheduled post is imminent")
         val offerings = runtime.soko.promotableOfferings()
@@ -60,7 +60,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
                 for (i in 0 until 3) {
                     val post = surface.readPost()
                     if (post?.key == claim.key)
-                        return@withTimeoutOrNull surface.verify(post, claim.response, profile.optString("display_name")).verified
+                        return@withTimeoutOrNull surface.verify(post, claim.response, profile.optString("display_name"), profile.optString("handle")).verified
                     if (!surface.next()) break
                 }
                 false
@@ -89,8 +89,16 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
         for (offset in 0 until minOf(2, queries.size)) {
             if (priorityReady()) return JSONObject().put("interaction_outcome", "YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle", 0)
             query = queries[Math.floorMod(step + offset, queries.size)]
-            targeted = kotlinx.coroutines.withTimeoutOrNull(20_000L) { surface.discover(query) } == true &&
-                kotlinx.coroutines.withTimeoutOrNull(8_000L) { surface.readPost() } != null
+            val discoveryStarted = android.os.SystemClock.elapsedRealtime()
+            val discoveryResult = kotlinx.coroutines.withTimeoutOrNull(45_000L) { surface.discover(query) }
+            val readable = if (discoveryResult == true)
+                kotlinx.coroutines.withTimeoutOrNull(8_000L) { surface.readPost() } != null else false
+            runtime.evaluation.record("tiktok_community_discovery_attempt", fields = JSONObject()
+                .put("navigation", if (discoveryResult == null) "timeout" else if (discoveryResult) "opened" else "unavailable")
+                .put("post_readable", readable)
+                .put("elapsed_ms", android.os.SystemClock.elapsedRealtime() - discoveryStarted)
+                .put("publication_attempted", false))
+            targeted = readable
             if (targeted) break
         }
         if (!targeted) return JSONObject().put("interaction_outcome", "DISCOVERY_STALLED")
@@ -107,7 +115,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             if(budget.exhausted(android.os.SystemClock.elapsedRealtime())) {
                 outcome=TikTokCommunityObservation.budgetOutcome(modelDecisions,modelFailureKind);break
             }
-            if(runtime.workQueue.hasReadyCustomerOrPost(kindAllowed = { !runtime.safetyGovernor.isKindBreakerOpen(it) })) {
+            if(priorityReady()) {
                 outcome="YIELDED_TO_PRIORITY_WORK"; break
             }
             val post=surface.readPost()
@@ -204,7 +212,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
                                 runtime.currentShopScope() != shopScope -> "Shop changed during community discovery"
                                 else -> null
                             } },
-                            act={surface.comment(post,response)},verify={RuntimeStatusBus.queueActivity("Checking the published comment", RuntimePhase.VERIFY); surface.verify(post,response,profile.optString("display_name"))})
+                            act={surface.comment(post,response)},verify={RuntimeStatusBus.queueActivity("Checking the published comment", RuntimePhase.VERIFY); surface.verify(post,response,profile.optString("display_name"),profile.optString("handle"))})
                         outcome=when(result) { is SideEffectOutcome.Verified->"VERIFIED";is SideEffectOutcome.Uncertain->"UNCERTAIN";is SideEffectOutcome.DuplicateBlocked->if(result.existingState==SideEffectState.VERIFIED) "VERIFIED" else if(result.existingState.noAutoRetry) "UNCERTAIN" else "FAILED";else->"FAILED" }
                         runtime.evaluation.record("tiktok_comment_dispatch", post.key, JSONObject()
                             .put("outcome",outcome).put("detail",when(result) {
@@ -221,7 +229,9 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             }
             if(index==3) break
             query = queries[Math.floorMod(step + index + 1, queries.size)]
-            if (kotlinx.coroutines.withTimeoutOrNull(20_000L) { surface.discover(query) } != true) {
+            val navigationBudget = minOf(50_000L, budget.remaining(android.os.SystemClock.elapsedRealtime()) - 5_000L)
+            if (navigationBudget <= 0L) { outcome=TikTokCommunityObservation.budgetOutcome(modelDecisions,modelFailureKind); break }
+            if (kotlinx.coroutines.withTimeoutOrNull(navigationBudget) { surface.discover(query) } != true) {
                 if(outcome=="NO_RELEVANT_POST") outcome="DISCOVERY_STALLED"
                 break
             }

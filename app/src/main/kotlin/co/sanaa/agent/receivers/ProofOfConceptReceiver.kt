@@ -266,6 +266,40 @@ class ProofOfConceptReceiver internal constructor(
             }
             return
         }
+        if (intent.action == "co.sanaa.agent.action.TEST_TIKTOK_COMMENT_READ") {
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("owner-tiktok-comment-read",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.TikTokCommentReadWorker>().build())
+            return
+        }
+        if (intent.action == "co.sanaa.agent.action.TEST_TIKTOK_COMMUNITY_QUEUE") {
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val runtime = AgentRuntime.get(context).awaitReady()
+                    if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                        !runtime.config.tikTokSocialEnabled || !runtime.config.tikTokCommentsEnabled) return@launch
+                    val offered = runtime.workQueue.offer(co.sanaa.agent.core.work.WorkItem(
+                        dedupeKey = "owner-community-proof:${System.currentTimeMillis() / 900_000L}",
+                        domain = co.sanaa.agent.core.work.Domain.TIKTOK,
+                        kind = co.sanaa.agent.core.work.WorkKind.TIKTOK_COMMENT_REPLY,
+                        payload = org.json.JSONObject().put("owner_always_on", true).put("manual_social_check", true),
+                        baseValueKes = 1000.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 90,
+                        requires = setOf(co.sanaa.agent.core.work.Capability.SCREEN, co.sanaa.agent.core.work.Capability.NETWORK)))
+                    val best = runtime.workQueue.peekBest(System.currentTimeMillis())
+                    val leases = org.json.JSONArray()
+                    runtime.workQueue.readableDatabase.rawQuery("SELECT kind,status,in_flight_until,deadline FROM work_items WHERE kind='TIKTOK_COMMENT_REPLY' AND status='PENDING'", null).use { c ->
+                        while(c.moveToNext()) leases.put(org.json.JSONObject().put("status",c.getString(1))
+                            .put("lease",if(c.isNull(2)) org.json.JSONObject.NULL else c.getLong(2))
+                            .put("deadline",if(c.isNull(3)) org.json.JSONObject.NULL else c.getLong(3)))
+                    }
+                    runtime.evaluation.record("owner_community_proof_queued", fields = org.json.JSONObject().put("offered", offered)
+                        .put("best_kind",best?.kind?.name.orEmpty()).put("pending_leases",leases))
+                    runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_community_proof", ""))
+                } finally { pending.finish() }
+            }
+            return
+        }
         if (!co.sanaa.agent.BuildConfig.DEBUG) return
         // Offline hardware-encoder acceptance. Fixed private fixtures only; no UI,
         // network, sharing, scheduled work, catalogue edits or publication receipts.

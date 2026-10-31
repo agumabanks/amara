@@ -964,9 +964,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
     private fun commentEntry(): AccessibilityNodeInfo? {
         val r = root() ?: return null
-        val specific = TikTokSocialControls.ids("l8h").filter { it != "v_touch_area" }
+        val specific = (TikTokSocialControls.ids("l8h").filter { it != "v_touch_area" }
             .flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
-            .filter { it.isVisibleToUser }.distinct()
+            .filter { it.isVisibleToUser } + r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/eq2")
+            .filter { it.isVisibleToUser && it.isEnabled && it.isClickable && TikTokCommentEntryChoice.observedCommentButton(
+                it.viewIdResourceName.orEmpty(), it.className?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }).distinct()
         val inline = r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/v_touch_area")
             .filter { it.isVisibleToUser && TikTokCommentEntryChoice.inlineCommentLabel(all(it).map(::label)) }.distinct()
         return when (TikTokCommentEntryChoice.choose(specific.size, inline.size)) {
@@ -980,6 +982,20 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         fun held(stage: String): Boolean {
             android.util.Log.i("SanaaAgentSocial", "Comment held before dispatch: stage=$stage")
             AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                if (stage == "comment_entry_unavailable_or_ambiguous") {
+                    val frame = root()?.let(actions::tikTokSoundFrame)
+                    co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_entry_frame", post.key,
+                        org.json.JSONObject().put("package", frame?.packageName.orEmpty())
+                            .put("window_id", frame?.windowId ?: -1)
+                            .put("nodes", org.json.JSONArray(frame?.nodes.orEmpty().filter { frame?.usable(it) == true }.map { node ->
+                                val label = "${node.text} ${node.description}".lowercase()
+                                org.json.JSONObject().put("id", node.id).put("path", node.path).put("parent", node.parent)
+                                    .put("class", node.className).put("clickable", node.clickable).put("editable", node.editable)
+                                    .put("comment_label", "comment" in label).put("reply_label", "reply" in label)
+                                    .put("left", node.bounds.left).put("top", node.bounds.top)
+                                    .put("right", node.bounds.right).put("bottom", node.bounds.bottom)
+                            })).put("publication_attempted", false))
+                }
                 co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_pre_dispatch_held", post.key,
                     org.json.JSONObject().put("stage",stage))
             }
@@ -996,8 +1012,20 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             delay(250)
         }
         val boundEditor=editor ?: return held("comment_editor_unavailable_or_ambiguous")
-        if(!boundEditor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) })) return held("comment_text_not_staged")
-        delay(400)
+        if (!tap(boundEditor)) return held("comment_editor_focus_failed")
+        delay(250)
+        // Focusing opens a new composer subtree. Rebind its live editor before staging text.
+        fun liveEditor() = nodes("eg4").singleOrNull()?.takeIf {
+            it.refresh() && it.isEditable && it.isEnabled &&
+                it.text?.toString().orEmpty() in setOf("", "Add comment...", response)
+        }
+        val value = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) }
+        val staged = TikTokReadOnlyTransition.await(
+            owned = { liveEditor()!=null }, ready = { liveEditor()?.text?.toString()==response },
+            semantic = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
+            gesture = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
+            settle = { delay(250) })
+        if(!staged) return held("comment_text_not_staged")
         // The TPS comment sheet intentionally hides the underlying feed nodes.
         // It is still bound to the exact post proven immediately before opening;
         // require the unique sheet/editor transition and exact staged text.
@@ -1006,7 +1034,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val send=nodes("cz_").singleOrNull()?.takeIf { it.isEnabled } ?: return held("comment_send_control_unavailable_or_ambiguous")
         return tap(send)
     }
+    private var exactCommentAuthor: AccessibilityNodeInfo? = null
     private fun exactCommentVisible(response: String, ownName: String): Boolean {
+        exactCommentAuthor = null
         val wantedText=ContentHashing.normalize(response)
         val wantedAuthor=ContentHashing.normalize(ownName)
         for(comment in nodes("f15").filter { ContentHashing.normalize(it.text?.toString().orEmpty())==wantedText }) {
@@ -1022,16 +1052,19 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     val statuses=TikTokSocialControls.ids("ekn")
                         .flatMap { container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
                         .map { it.text?.toString().orEmpty() }
-                    if(authors.size==1 && authors.single()==wantedAuthor && texts.size==1 && texts.single()==wantedText &&
-                        statuses.isNotEmpty() && statuses.none { it.contains("sending",true) || it.contains("failed",true) })
-                        return true
+                    if(authors.size==1 && texts.size==1 && texts.single()==wantedText &&
+                        statuses.isNotEmpty() && statuses.none { it.contains("sending",true) || it.contains("failed",true) }) {
+                        if(authors.single()==wantedAuthor) return true
+                        exactCommentAuthor=container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/title")
+                            .singleOrNull { it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable }
+                    }
                 }
                 row=row?.parent
             }
         }
         return false
     }
-    suspend fun verify(post: Post,response: String,ownName: String): VerificationEvidence {
+    suspend fun verify(post: Post,response: String,ownName: String,ownHandle: String = ""): VerificationEvidence {
         repeat(12) {
             if(root()==null) return VerificationEvidence.impossible("TikTok foreground lost",PACKAGE)
             val commentSurface = nodes("eg4").isNotEmpty() || nodes("comment_header").isNotEmpty()
@@ -1046,6 +1079,39 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             }
             if(exactCommentVisible(response,ownName))
                 return VerificationEvidence(true,0.9,PACKAGE,"comment_visible",System.currentTimeMillis())
+            // TikTok can append an unread badge to the accessibility profile name.
+            // Resolve the exact comment author by its live profile handle instead of trimming names.
+            if(ownHandle.matches(Regex("@[A-Za-z0-9._]{2,40}"))) {
+                val author=exactCommentAuthor
+                if(author!=null && tap(author)) {
+                    var matched=false
+                    var observedHandle: String? = null
+                    for(attempt in 0 until 24) {
+                        val r=root() ?: break
+                        val bounds=Rect().also(r::getBoundsInScreen)
+                        val handles=ownerHandleIds.flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
+                            .filter { node -> node.refresh() && node.isVisibleToUser && node.windowId==r.windowId &&
+                                Rect().also(node::getBoundsInScreen).let { bounds.contains(it) && it.bottom < bounds.top+bounds.height()/2 } }
+                            .map(::label).filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct()
+                        observedHandle=handles.singleOrNull()
+                        if(nodes("eg4").isEmpty() && observedHandle!=null) { matched=observedHandle.equals(ownHandle,true);break }
+                        delay(350)
+                    }
+                    AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                        EvaluationJournal(context).record("tiktok_comment_author_check",post.key,JSONObject()
+                            .put("matched",matched).put("header_observed",observedHandle!=null).put("publication_attempted",false))
+                        actions.captureScreenshot("comment_author_check").path?.let { path ->
+                            context.getExternalFilesDir("evaluation")?.let { dir ->
+                                dir.mkdirs();java.io.File(path).copyTo(java.io.File(dir,"owner-comment-author.png"),overwrite=true)
+                            }
+                        }
+                    }
+                    actions.globalBack()
+                    delay(400)
+                    if(matched) return VerificationEvidence(true,0.95,PACKAGE,"exact_comment_author_handle",System.currentTimeMillis())
+                    return VerificationEvidence.impossible("Exact comment author handle could not be bound",PACKAGE)
+                }
+            }
             delay(500)
         }
         actions.captureScreenshot("tiktok_comment_unverified_${post.key.take(12)}")

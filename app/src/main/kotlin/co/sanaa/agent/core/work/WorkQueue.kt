@@ -545,6 +545,10 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                 it.payload.optString("conversation_identity") == origin
             }.minByOrNull { it.payload.optLong("inbound_message_at").takeIf { at -> at > 0 } ?: it.createdAt }
         }
+        // Explicit owner proof requests run after customer replies and before routine promotions.
+        items.filter { it.kind == WorkKind.TIKTOK_COMMENT_REPLY &&
+            it.dedupeKey.startsWith("owner-community-proof:") && it.payload.optBoolean("manual_social_check") &&
+            it.payload.optBoolean("owner_always_on") }.minByOrNull { it.createdAt }?.let { return it }
         // Due publication precedes optional engagement/research. Inbound still wins above.
         items.filter { it.kind in setOf(WorkKind.TIKTOK_POST_PUBLISH, WorkKind.YOUTUBE_SHORT_PUBLISH) ||
             (it.kind == WorkKind.WA_BROADCAST && it.payload.optString("group_id").isNotBlank() &&

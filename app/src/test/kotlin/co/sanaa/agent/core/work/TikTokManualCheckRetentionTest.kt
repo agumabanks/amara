@@ -26,6 +26,16 @@ class TikTokManualCheckRetentionTest {
     private fun manual()=item("owner-social-discovery-check:2026-10-01",
         JSONObject().put("manual_social_check",true).put("owner_always_on",true))
 
+    @Test fun explicitProofPrecedesPromotionsButCustomerRepliesStillWin() {
+        WorkQueue(context).use { q ->
+            val proof=item("owner-community-proof:123",JSONObject().put("manual_social_check",true).put("owner_always_on",true))
+            q.offer(item("post",kind=WorkKind.TIKTOK_POST_PUBLISH));q.offer(proof)
+            assertEquals(proof.dedupeKey,q.peekBest(System.currentTimeMillis())?.dedupeKey)
+            q.offer(item("customer",kind=WorkKind.WA_REPLY_INBOUND))
+            assertEquals("customer",q.peekBest(System.currentTimeMillis())?.dedupeKey)
+        }
+    }
+
     @Test fun scheduledDiscoveryCannotDeleteTheAcceptedManualCheck() {
         WorkQueue(context).use { q ->
             val requested=manual()

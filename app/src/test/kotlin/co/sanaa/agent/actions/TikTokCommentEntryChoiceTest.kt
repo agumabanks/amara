@@ -2,6 +2,13 @@ package co.sanaa.agent.actions
 import org.junit.Assert.*
 import org.junit.Test
 class TikTokCommentEntryChoiceTest {
+    @Test fun observedButtonRequiresExactSemanticLabelAndIdentity() {
+        val id = "${TikTokSoundSelection.PACKAGE}:id/eq2"
+        assertTrue(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Read or add comments. 1,315 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Share. 1,315 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton("other:id/eq2", "android.widget.Button", "Read or add comments. 1,315 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.TextView", "Read or add comments. 1,315 comments"))
+    }
     @Test fun specificCommentAndInlinePromptDoNotCreateFalseAmbiguity() {
         assertEquals(TikTokCommentEntryChoice.Choice.SPECIFIC,TikTokCommentEntryChoice.choose(1,1))
     }
