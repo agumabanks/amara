@@ -356,6 +356,10 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         val after=root()?.let(actions::tikTokSoundFrame)
         val progress=!returned && TikTokSearchNavigation.changedPublicQuery(originalFields,after,after?.let(::fields).orEmpty())
+        if(returned) AccessibilityAgentService.instance?.applicationContext?.let {
+            AgentRuntime.get(it).memory.recordSelectorOutcome(PACKAGE,"return_from_public_search",originalBack.id,true,
+                "Fresh public Search header and destination verified; selector identity alone never permits navigation or posting")
+        }
         if(progress) AccessibilityAgentService.instance?.applicationContext?.let {
             EvaluationJournal(it).record("tiktok_search_return_progress",fields=JSONObject().put("next_public_search_step",true).put("publication_attempted",false))
         }
