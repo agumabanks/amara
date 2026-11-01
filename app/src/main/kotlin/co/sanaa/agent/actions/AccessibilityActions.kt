@@ -1727,13 +1727,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var photoSeen = false
         var completeCaptionSeen = false
         var delivery: String? = null
-        repeat(18) { attempt ->
-            // Busy groups can bury yesterday's outgoing ad hundreds of rows back.
-            // Search only inside the already verified chat; the full row still proves delivery.
-            if (attempt == 6) locatePhotoCaptionInChat(caption)
+        var matchingRowVisible = false
+        repeat(WhatsAppPhotoReceiptWindow.ATTEMPTS) { attempt ->
+            // A local photo bubble can precede its upload acknowledgment. Preserve it
+            // while it settles; searching after three seconds hid the sent marker on OPPO.
+            if (WhatsAppPhotoReceiptWindow.locate(attempt, matchingRowVisible))
+                locatePhotoCaptionInChat(target, caption)
+            matchingRowVisible = false
             // Refresh only the observation; a stale imported-preview tree can
             // outlive the return to this chat on the captured Android 11 device.
             if (attempt % 3 == 0) AccessibilityAgentService.instance?.refreshScreenObservation()
+            // A long group header proof expires after 30 seconds; renew that
+            // read-only identity proof instead of accepting an unbound conversation.
+            if (!isExactWhatsAppConversation(target, requireComposer = false))
+                ensureExactWhatsAppConversation(target, requireComposer = false)
             val root = AccessibilityAgentService.instance?.rootInActiveWindow
             if (root?.packageName?.toString() == "com.whatsapp" &&
                 isExactWhatsAppConversation(target, requireComposer = false)) {
@@ -1749,6 +1756,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         row = row.parent
                     }
                     val container = row ?: continue
+                    matchingRowVisible = true
                     completeCaptionSeen = complete
                     val media = findFirst(container) { it.viewIdResourceName in setOf(
                         "com.whatsapp:id/image", "com.whatsapp:id/thumb", "com.whatsapp:id/media_grid") &&
@@ -1799,12 +1807,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 // Preserve the newly outgoing row while its marker settles and re-read
                 // any caption expanded above before moving the viewport. History search
                 // starts only after these immediate, read-only confirmation attempts.
-                if (attempt >= 6) {
+                if (WhatsAppPhotoReceiptWindow.scroll(attempt, matchingRowVisible)) {
                     val list = root.findAccessibilityNodeInfosByViewId("android:id/list").firstOrNull { it.isScrollable }
-                    list?.performAction(if (photoSeen && completeCaptionSeen) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                    list?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
                 }
             }
-            delay(500)
+            delay(WhatsAppPhotoReceiptWindow.POLL_MS)
         }
         val observed = AccessibilityAgentService.instance?.rootInActiveWindow
         val captions = observed?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption").orEmpty()
@@ -1823,7 +1831,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return co.sanaa.agent.core.VerificationEvidence.impossible("Photo, complete caption and delivery marker were not proven in the same outgoing row")
     }
 
-    private suspend fun locatePhotoCaptionInChat(caption: String): Boolean {
+    private suspend fun locatePhotoCaptionInChat(target: String, caption: String): Boolean {
         val query = caption.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.split(Regex("\\s+"))?.take(3)?.joinToString(" ")?.take(48) ?: return false
         if (query.length < 12 || snapshot().packageName != "com.whatsapp") return false
         fun tapControl(label: String): Boolean {
@@ -1858,8 +1866,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         delay(1200)
         val later = tapControl("Later")
         delay(1200)
-        Log.i(TAG, "Photo history search: earlier=$earlier later=$later")
-        return earlier || later
+        // Search replaces the normal conversation header. Leave the observed
+        // search mode before checking the selected message and its delivery marker.
+        repeat(2) {
+            val current = AccessibilityAgentService.instance?.rootInActiveWindow
+            if (current?.packageName?.toString() == "com.whatsapp" &&
+                current.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_view_edit_text")
+                    .any { it.isVisibleToUser && it.isEditable } && co.sanaa.agent.core.OwnerPower(context).isOn()) {
+                globalBack()
+                delay(300)
+            }
+        }
+        val exact = ensureExactWhatsAppConversation(target, requireComposer = false)
+        Log.i(TAG, "Photo history search: earlier=$earlier later=$later exact=$exact")
+        return (earlier || later) && exact
     }
 
     private suspend fun openWhatsAppSearch(searchChats: Boolean = false): Boolean {
