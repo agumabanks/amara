@@ -66,6 +66,13 @@ void main() {
                   'whatsAppReplyDelaySeconds': 30,
                 };
               if (call.method == 'checkAppUpdate') return <String, dynamic>{};
+              if (call.method == 'whatsAppReplyHealth') {
+                return <String, dynamic>{
+                  'available': true,
+                  'observed': 0,
+                  'latencySamples': 0,
+                };
+              }
               writes.add(call);
               return true;
             });
