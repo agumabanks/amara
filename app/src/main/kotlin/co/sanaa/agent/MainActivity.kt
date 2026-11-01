@@ -1085,6 +1085,18 @@ class MainActivity : FlutterActivity() {
                             "Saved manager updates could not be read for the current business", null) }
                     }
                 }
+                "whatsAppReplyHealth" -> CoroutineScope(Dispatchers.IO).launch {
+                    // This local read must not wait for other module history,
+                    // Terminal IPC, catalogue sync or model availability.
+                    val snapshot=try {
+                        co.sanaa.agent.core.WhatsAppIntakeStore(applicationContext).use { it.replyHealth() }
+                    } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch(error:Exception) {
+                        android.util.Log.w("WhatsAppReplyHealth","Snapshot unavailable: ${error.javaClass.simpleName}")
+                        mapOf("available" to false)
+                    }
+                    withContext(Dispatchers.Main) { result.success(snapshot) }
+                }
                 "amaraSettings" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                     val settings = co.sanaa.agent.core.AmaraSettings(applicationContext, config = config)
@@ -1101,9 +1113,6 @@ class MainActivity : FlutterActivity() {
                         "youtubeFailureCaptureEnabled" to (co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled() && applicationContext.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).getBoolean("youtube_failure_capture",false)),
                     )
                     val details = if (summaryOnly) emptyMap() else mapOf(
-                        "whatsAppReplyHealth" to runCatching {
-                            co.sanaa.agent.core.WhatsAppIntakeStore(applicationContext).use { it.replyHealth() }
-                        }.getOrElse { mapOf("available" to false) },
                         "managerPendingUpdates" to settings.managerPendingUpdates(),
                         "publicationEvidence" to co.sanaa.agent.core.PublicationReportRead.read(applicationContext,countsOnly=false),
                         "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },

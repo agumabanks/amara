@@ -124,7 +124,6 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (!mounted) return;
       // A delayed read must never overwrite newer owner switches or controls.
       const detailKeys = {
-        'whatsAppReplyHealth',
         'publicationEvidence',
         'youtubeQueue',
         'moduleStats',
@@ -1257,12 +1256,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   icon: Icons.chat_bubble_outline,
                   description: 'Customers, groups & follow-ups',
                   children: [
-                    WhatsAppReplyHealthCard(
-                      snapshot: _settings['whatsAppReplyHealth'] is Map
-                          ? _settings['whatsAppReplyHealth'] as Map
-                          : null,
-                      loading: _detailsRefreshing,
-                    ),
+                    const WhatsAppReplyHealthSection(),
                     _buildToggleRow(
                       'Autopilot',
                       _settings['whatsAppEnabled'] == true,

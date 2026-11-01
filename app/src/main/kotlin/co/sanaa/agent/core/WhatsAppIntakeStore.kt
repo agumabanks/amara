@@ -87,7 +87,6 @@ class WhatsAppIntakeStore(context: Context) :
             "unreadableNotices" to 0,"overdueWaiting" to 0)
         val durations=mutableListOf<Long>()
         var oldestWaiting=0L
-        writableDatabase.execSQL("CREATE INDEX IF NOT EXISTS intake_seen ON intake(first_seen)")
         readableDatabase.rawQuery("SELECT first_seen,state,payload,updated_at FROM intake WHERE first_seen>=? AND first_seen<=?",
             arrayOf(since.toString(),now.toString())).use { c ->
             while(c.moveToNext()) {

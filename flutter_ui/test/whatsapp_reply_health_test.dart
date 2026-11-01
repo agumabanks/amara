@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,38 +90,73 @@ void main() {
     expect(find.textContaining('Median verified reply:'), findsNothing);
   });
 
-  testWidgets('settings details load reply health into WhatsApp panel', (
-    tester,
-  ) async {
-    const channel = MethodChannel('com.sanaa.agent/core');
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          if (call.method == 'amaraSettings') {
-            return {
-              'whatsAppReplyHealth': {
+  testWidgets(
+    'reply health loads while unrelated settings history is blocked',
+    (tester) async {
+      const channel = MethodChannel('com.sanaa.agent/core');
+      final history = Completer<Map<String, dynamic>>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'amaraSettings') {
+              if ((call.arguments as Map?)?['detailsOnly'] == true)
+                return history.future;
+              return <String, dynamic>{};
+            }
+            if (call.method == 'whatsAppReplyHealth') {
+              return {
                 'available': true,
                 'observed': 3,
                 'verifiedReplies': 2,
                 'needsReview': 1,
                 'latencySamples': 2,
                 'medianReplyMs': 30000,
-              },
-            };
-          }
-          return true;
+              };
+            }
+            return true;
+          });
+      await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('WhatsApp Autopilot'), 250);
+      await Scrollable.ensureVisible(
+        tester.element(find.text('WhatsApp Autopilot')),
+        alignment: 0.25,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('WhatsApp Autopilot'));
+      await tester.pumpAndSettle();
+      expect(find.text('Replies verified: 2'), findsOneWidget);
+      expect(find.text('Need review: 1'), findsOneWidget);
+      history.complete({
+        'whatsAppReplyHealth': {'available': false},
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Replies verified: 2'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    },
+  );
+
+  testWidgets('reply history refreshes without requesting other module data', (
+    tester,
+  ) async {
+    const channel = MethodChannel('com.sanaa.agent/core');
+    var reads = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'whatsAppReplyHealth');
+          reads++;
+          return {'available': true, 'observed': reads, 'latencySamples': 0};
         });
-    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('WhatsApp Autopilot'), 250);
-    await Scrollable.ensureVisible(
-      tester.element(find.text('WhatsApp Autopilot')),
-      alignment: 0.25,
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: WhatsAppReplyHealthSection())),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('WhatsApp Autopilot'));
+    expect(find.text('1 direct messages observed'), findsOneWidget);
+    await tester.tap(find.text('Refresh reply health'));
     await tester.pumpAndSettle();
-    expect(find.text('Replies verified: 2'), findsOneWidget);
-    expect(find.text('Need review: 1'), findsOneWidget);
+    expect(find.text('2 direct messages observed'), findsOneWidget);
+    expect(reads, 2);
     await tester.pumpWidget(const SizedBox());
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);

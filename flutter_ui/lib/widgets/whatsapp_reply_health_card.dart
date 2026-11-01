@@ -1,4 +1,55 @@
 import 'package:flutter/material.dart';
+import '../bridge/agent_channel.dart';
+
+/// Mounted only when the WhatsApp panel is expanded. Refreshes independently
+/// from the slower statistics for other modules.
+class WhatsAppReplyHealthSection extends StatefulWidget {
+  const WhatsAppReplyHealthSection({super.key});
+
+  @override
+  State<WhatsAppReplyHealthSection> createState() =>
+      _WhatsAppReplyHealthSectionState();
+}
+
+class _WhatsAppReplyHealthSectionState
+    extends State<WhatsAppReplyHealthSection> {
+  Map? _snapshot;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      final snapshot = await AgentChannel.whatsAppReplyHealth().timeout(
+        const Duration(seconds: 10),
+      );
+      if (mounted) setState(() => _snapshot = snapshot);
+    } catch (_) {
+      if (mounted) setState(() => _snapshot = const {'available': false});
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      WhatsAppReplyHealthCard(snapshot: _snapshot, loading: _loading),
+      TextButton.icon(
+        onPressed: _loading ? null : _refresh,
+        icon: const Icon(Icons.refresh),
+        label: const Text('Refresh reply health'),
+      ),
+    ],
+  );
+}
 
 class WhatsAppReplyHealthCard extends StatelessWidget {
   const WhatsAppReplyHealthCard({

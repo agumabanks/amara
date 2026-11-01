@@ -568,6 +568,12 @@ class AgentChannel {
 
   // ---- Amara Settings ----
 
+  static Future<Map<String, dynamic>> whatsAppReplyHealth() async =>
+      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'whatsAppReplyHealth',
+      ))?.cast<String, dynamic>() ??
+      const {'available': false};
+
   static Future<Map<String, dynamic>> amaraSettings({
     bool summaryOnly = false,
     bool detailsOnly = false,
