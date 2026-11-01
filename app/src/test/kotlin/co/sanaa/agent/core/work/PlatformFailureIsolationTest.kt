@@ -53,4 +53,32 @@ class PlatformFailureIsolationTest {
             g.recordExecution(WorkResult(t,WorkStatus.FAILED));assertFalse(g.isAllowed(t,0,0).allowed)
         }
     }
+    @Test fun exhaustedMessageSlotsDoNotConsumeStatusPublishingAllowance() {
+        val c=ApplicationProvider.getApplicationContext<Context>();c.deleteDatabase("amara_safety.db")
+        SafetyGovernor(c,maxDailyScreenMinutes={10}).use { g ->
+            repeat(40) { g.recordExecution(WorkResult(item(WorkKind.WA_REPLY_INBOUND),WorkStatus.DONE)) }
+            val status=item(WorkKind.WA_BROADCAST,JSONObject().put("status_media",true))
+                .copy(requires=setOf(Capability.SCREEN,Capability.CONSENT_TIER_2))
+            assertTrue(g.isAllowed(status,0,0).allowed)
+            assertEquals("Daily message limit reached (40)",g.isAllowed(item(WorkKind.WA_FOLLOWUP),0,0).reason)
+            assertFalse(g.isAllowed(status,0,3).allowed)
+            g.recordExecution(WorkResult(status,WorkStatus.DONE,screenSecondsUsed=600))
+            assertEquals(0,g.publishingSecondsRemaining(status))
+            assertFalse(g.isAllowed(status,0,0).allowed)
+            g.transitionTo(SafetyGovernor.GovernorState.HALTED,"Owner pause")
+            assertFalse(g.isAllowed(status,0,0).allowed)
+        }
+    }
+    @Test fun statusSuccessDoesNotConsumeTheLastDirectMessageSlot() {
+        val c=ApplicationProvider.getApplicationContext<Context>();c.deleteDatabase("amara_safety.db")
+        SafetyGovernor(c).use { g ->
+            repeat(39) { g.recordExecution(WorkResult(item(WorkKind.WA_REPLY_INBOUND),WorkStatus.DONE)) }
+            val status=item(WorkKind.WA_BROADCAST,JSONObject().put("status_media",true))
+            g.recordExecution(WorkResult(status,WorkStatus.DONE))
+            val followup=item(WorkKind.WA_FOLLOWUP)
+            assertTrue(g.isAllowed(followup,0,0).allowed)
+            g.recordExecution(WorkResult(followup,WorkStatus.DONE))
+            assertEquals("Daily message limit reached (40)",g.isAllowed(followup,0,0).reason)
+        }
+    }
 }
