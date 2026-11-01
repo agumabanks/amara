@@ -7,6 +7,30 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class TikTokSearchNavigationTest {
+    @Test fun oppo4763SearchCannotMasqueradeAsADraftAndHasAnExactHeaderBack() {
+        val f=frame("/tiktok/20261101/oppo-search-header.xml")
+        assertTrue(TikTokSearchNavigation.publicSearch(f))
+        assertTrue(TikTokSearchNavigation.back(f,listOf(field(f)))!!.id.endsWith("/btv"))
+        assertTrue(TikTokSearchNavigation.queryInput(f,listOf(field(f)))!=null)
+        val back=TikTokSearchNavigation.back(f,listOf(field(f)))!!
+        assertFalse(TikTokSearchNavigation.publicSearch(f.copy(nodes=f.nodes.map {
+            if(it.path==back.path)it.copy(parent="unrelated") else it})))
+    }
+    @Test fun changedIdsCanRecoverOnlyWithALabelledBackAndTheCompletePublicHeader() {
+        val captured=frame("/tiktok/20261101/oppo-search-header.xml")
+        val future=captured.copy(nodes=captured.nodes.map {when {
+            it.editable->it.copy(id="com.zhiliaoapp.musically:id/future_query")
+            it.id.endsWith("/btv")->it.copy(id="com.zhiliaoapp.musically:id/future_back",description="Back")
+            else->it}})
+        assertTrue(TikTokSearchNavigation.publicSearch(future))
+        assertFalse(TikTokSearchNavigation.publicSearch(future.copy(nodes=future.nodes.map {
+            if(it.description=="Back")it.copy(description="") else it})))
+        assertFalse(TikTokSearchNavigation.publicSearch(future.copy(nodes=future.nodes.filterNot {it.text=="Search"})))
+        val editor=future.nodes.single {it.editable}
+        assertFalse(TikTokSearchNavigation.publicSearch(future.copy(nodes=future.nodes+editor.copy(path="draft",id="caption"))))
+        for(control in listOf("Post","Next","Send","Discard"))assertFalse(TikTokSearchNavigation.publicSearch(
+            future.copy(nodes=future.nodes+editor.copy(path="control",editable=false,text=control))))
+    }
     @Test fun queryEntryRequiresThePublicSubmitHeaderAndAllowsAnEmptySearchBox() {
         val landing=frame()
         assertTrue(TikTokSearchNavigation.queryInput(landing,listOf(field(landing))) != null)

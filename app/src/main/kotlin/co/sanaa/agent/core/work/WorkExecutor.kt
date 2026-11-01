@@ -1658,7 +1658,8 @@ class WorkExecutor(
             stage("account_check_started")
             checkDailyIdentity(runtime.currentShopScope())?.let { reason ->
                 stage("account_check_held")
-                return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,reason,false))
+                return TikTokPreparationRecovery.failure(item,reason,
+                    runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null)
             }
             // Profile inspection can outlive the short Terminal lease. Reopen it
             // before catalogue access; never borrow the cached proposal binding.

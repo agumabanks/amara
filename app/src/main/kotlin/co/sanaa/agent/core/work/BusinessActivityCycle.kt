@@ -38,9 +38,11 @@ class BusinessActivityCycle(context:Context,private val intervalMinutes:()->Long
             .put("interval_minutes",intervalMinutes()).put("lanes",planned)
             .put("group_strategy","rotate_due_groups"))
     }
-    fun retireFailedOccurrence(result:WorkResult)=enabled && lane(result.item)!=null && result.status in setOf(WorkStatus.FAILED,WorkStatus.SKIPPED,WorkStatus.PARTIAL)
+    fun retireFailedOccurrence(result:WorkResult)=enabled && lane(result.item)!=null &&
+        !TikTokPreparationRecovery.retryable(result) && result.status in setOf(WorkStatus.FAILED,WorkStatus.SKIPPED,WorkStatus.PARTIAL)
     @Synchronized fun outcome(result:WorkResult,now:Long=System.currentTimeMillis()) {
         if(!enabled) return
+        if(TikTokPreparationRecovery.retryable(result))return
         val lane=lane(result.item) ?: return
         check(prefs.edit().putLong("turn:$lane",bucket(now)).commit())
         journal.record("business_cycle_turn",result.item.dedupeKey,JSONObject()

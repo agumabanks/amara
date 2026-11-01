@@ -319,7 +319,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             ready = {
                 refreshProfileTree()
                 val frame = root()?.let(actions::tikTokSoundFrame)
-                frame != null && frame.nodes.none { it.visible && TikTokSearchNavigation.isQueryId(it.id) } &&
+                frame != null && !TikTokSearchNavigation.publicSearch(frame) &&
                     visible().any { label(it).equals("Profile", true) || label(it).equals("Home", true) }
             },
             semantic = {
@@ -379,7 +379,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         val searchReason = TikTokSearchNavigation.holdReason(frame, searchFields,allowEmptyQuery=true)
         val canLeaveSearch = searchReason == null
-        if (searchFields.any { TikTokSearchNavigation.isQueryId(it.id) }) {
+        if (searchFields.any { TikTokSearchNavigation.isQueryId(it.id) } || canLeaveSearch) {
             AccessibilityAgentService.instance?.applicationContext?.let { context ->
                 EvaluationJournal(context).record("tiktok_search_return_check", fields = JSONObject()
                     .put("allowed",canLeaveSearch).put("hold_reason",searchReason.orEmpty())
@@ -531,7 +531,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 continue
             }
             if (profileNavigationHeld(current)) return null
-            if (current.any { it.isEditable && TikTokSearchNavigation.isQueryId(it.viewIdResourceName.orEmpty()) }) {
+            if (TikTokSearchNavigation.publicSearch(root()?.let(actions::tikTokSoundFrame))) {
                 // Acknowledged global Back left the observed Search unchanged.
                 // Leave only through its exact freshly bound header Back control.
                 if (!leaveObservedPublicSearch()) return null
@@ -713,7 +713,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 continue
             }
             if (profileNavigationHeld(current)) return false
-            if (current.any { it.isEditable && TikTokSearchNavigation.isQueryId(it.viewIdResourceName.orEmpty()) }) {
+            if (TikTokSearchNavigation.publicSearch(root()?.let(actions::tikTokSoundFrame))) {
                 if (!leaveObservedPublicSearch()) return false
                 continue
             }

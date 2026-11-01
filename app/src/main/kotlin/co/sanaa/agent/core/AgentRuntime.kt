@@ -723,6 +723,8 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 ?.let { dailyPosting.postImminent(it) } == true))
         },
         onOutcome = { result ->
+            val tikTokPreparationPending=co.sanaa.agent.core.work.TikTokPreparationRecovery.retryable(result) &&
+                workQueue.allPending().any {it.dedupeKey==result.item.dedupeKey}
             // Settle durable cadence before any fallible reporting or learning.
             if (result.item.kind == co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH) {
                 if (workQueue.isSettledTikTokOpportunity(result.item.dedupeKey))
@@ -732,13 +734,13 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                         remainingTarget = (config.tikTokDailyCap-dailyPosting.fixedProgress("tiktok",dailyPosting.tikTokHandle()).first).coerceAtLeast(0))
             }
             if(result.item.kind in setOf(co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH,co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH) &&
-                result.item.payload.optString("daily_plan").isBlank()) {
+                result.item.payload.optString("daily_plan").isBlank() && !tikTokPreparationPending) {
                 val payload=workQueue.boundPayload(result.item.dedupeKey) ?: result.item.payload
                 val handle=if(result.item.kind==co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH) payload.optString("youtube_channel")
                     else tikTokSocialStore.summary().optJSONObject("latest_profile")?.takeIf { it.optString("shop_scope")==payload.optString("shop_scope") }?.optString("handle").orEmpty()
                 dailyPosting.recordLegacyOutcome(result.item.copy(payload=payload),result.status,handle)
             }
-            if(result.item.payload.optString("daily_plan").isNotBlank()) {
+            if(result.item.payload.optString("daily_plan").isNotBlank() && !tikTokPreparationPending) {
                 val payload=workQueue.boundPayload(result.item.dedupeKey) ?: result.item.payload
                 dailyPosting.outcome(result.item.copy(payload=payload),result.status,
                     result.failure?.summary ?: result.status.name)?.let { message ->
