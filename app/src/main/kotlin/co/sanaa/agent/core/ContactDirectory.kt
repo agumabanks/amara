@@ -164,6 +164,9 @@ class ContactDirectory(private val store: ContactDirectoryStore) {
 
     fun upsert(entry: DirectoryEntry): DirectoryEntry = store.upsert(entry)
 
+    fun confirmSameGroup(canonicalId:String,duplicateId:String,expectedName:String):DirectoryEntry =
+        store.confirmSameGroup(canonicalId,duplicateId,expectedName)
+
     fun byId(id: String): DirectoryEntry? = store.byId(id)
 
     fun revokeAll(id: String, evidence: String) = store.revokeAll(id, evidence)

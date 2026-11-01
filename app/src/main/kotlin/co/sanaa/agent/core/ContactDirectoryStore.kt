@@ -48,13 +48,57 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
     fun upsert(entry: DirectoryEntry): DirectoryEntry {
         writableDatabase.beginTransactionNonExclusive()
         try {
-            val saved = upsertLocked(entry)
+            val canonical=canonicalGroupId(entry.id)
+            val incoming=if(canonical==entry.id) entry else {
+                val primary=requireNotNull(byIdLocked(canonical))
+                require(entry.isGroup && primary.isGroup && entry.displayName==primary.displayName) {
+                    "Observed group identity changed after owner duplicate confirmation" }
+                entry.copy(id=canonical)
+            }
+            val saved = upsertLocked(incoming)
             writableDatabase.setTransactionSuccessful()
             return saved
         } finally {
             writableDatabase.endTransaction()
         }
     }
+
+    /** Owner-confirmed equivalence retains both rows and all historical IDs. */
+    @Synchronized
+    fun confirmSameGroup(canonicalId: String, duplicateId: String, expectedName: String): DirectoryEntry {
+        require(canonicalId.isNotBlank() && duplicateId.isNotBlank() && canonicalId != duplicateId)
+        val db=writableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            require(canonicalGroupId(canonicalId)==canonicalId && canonicalGroupId(duplicateId)==duplicateId)
+            val primary=requireNotNull(byIdLocked(canonicalId));val duplicate=requireNotNull(byIdLocked(duplicateId))
+            require(listOf(primary,duplicate).all { it.isGroup && it.normalizedPhone==null &&
+                it.displayName==expectedName && it.ambiguity!=Ambiguity.AMBIGUOUS_NUMBER && it.revocationEvidence==null })
+            require(exactNameMatchesLocked(expectedName,true).map { it.id }.toSet()==setOf(canonicalId,duplicateId)) {
+                "Resolve only the exact two owner-confirmed group entries" }
+            val permissions=Operation.entries.associateWith { op ->
+                val grants=listOf(primary.permissions[op],duplicate.permissions[op])
+                when { Permission.DENY in grants -> Permission.DENY
+                    Permission.ALLOW in grants -> Permission.ALLOW
+                    else -> Permission.NONE }
+            }
+            val merged=primary.copy(aliases=primary.aliases+duplicate.aliases,
+                permissions=permissions,ambiguity=Ambiguity.UNIQUE,
+                commercialConsent=if(CommercialConsent.SUPPRESSED in setOf(primary.commercialConsent,duplicate.commercialConsent))
+                    CommercialConsent.SUPPRESSED else primary.commercialConsent,
+                whatsappSurfaceEvidence="Owner confirmed saved duplicate group IDs refer to the same group")
+            val values=ContentValues().apply { put("key","owner_group_duplicate:$duplicateId");put("value",canonicalId) }
+            db.insertOrThrow("meta",null,values)
+            persistLocked(merged,System.currentTimeMillis())
+            db.setTransactionSuccessful()
+            return merged
+        } finally { db.endTransaction() }
+    }
+
+    private fun canonicalGroupId(id:String):String = readableDatabase.rawQuery(
+        "SELECT value FROM meta WHERE key=?",arrayOf("owner_group_duplicate:$id")
+    ).use { if(it.moveToFirst()) it.getString(0) else id }
+    private fun visibleIdentity(entry:DirectoryEntry):Boolean = !entry.isGroup || canonicalGroupId(entry.id)==entry.id
 
     /** Owner correction changes classification only, never reply/outreach consent. */
     @Synchronized
@@ -144,7 +188,7 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
 
     @Synchronized
     fun byId(id: String): DirectoryEntry? = readableDatabase.query(
-        "contacts", COLUMNS, "id = ?", arrayOf(id), null, null, null, "1",
+        "contacts", COLUMNS, "id = ?", arrayOf(canonicalGroupId(id)), null, null, null, "1",
     ).use(::singleRow)
 
     @Synchronized
@@ -159,13 +203,13 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
     @Synchronized
     fun listAmbiguous(): List<DirectoryEntry> = readableDatabase.query(
         "contacts", COLUMNS, null, null, null, null, "updated_at ASC",
-    ).use { cursor -> allRows(cursor).filter { it.ambiguity != Ambiguity.UNIQUE } }
+    ).use { cursor -> allRows(cursor).filter { visibleIdentity(it) && it.ambiguity != Ambiguity.UNIQUE } }
 
     /** Every durable entry (single-authority listing source for owner UI and engines). */
     @Synchronized
     fun listAll(): List<DirectoryEntry> = readableDatabase.query(
         "contacts", COLUMNS, null, null, null, null, "display_name COLLATE NOCASE ASC",
-    ).use(::allRows)
+    ).use { cursor -> allRows(cursor).filter(::visibleIdentity) }
 
     @Synchronized
     fun setPermission(id: String, operation: Operation, allow: Boolean) {
@@ -350,7 +394,7 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
         if (wanted.isEmpty()) return emptyList()
         val all = readableDatabase.query("contacts", COLUMNS, null, null, null, null, "display_name COLLATE NOCASE ASC").use(::allRows)
         return all.filter { entry ->
-            (isGroup == null || entry.isGroup == isGroup) &&
+            visibleIdentity(entry) && (isGroup == null || entry.isGroup == isGroup) &&
                 (entry.displayName.equals(wanted, true) || entry.aliases.any { it.equals(wanted, true) })
         }
     }

@@ -156,6 +156,16 @@ class AutonomyController(private val context: Context) {
             return CommandResult(success, if (success) "completed" else "needs_owner", answer, "Checked pending approval requests.", "Resolved only an exact pending change and made no unapproved phone edit.")
         }
 
+        OwnerGroupDuplicates.target(safeCommand)?.let { name ->
+            val outcome=runCatching { OwnerGroupDuplicates.confirm(runtime,name) }
+            val success=outcome.isSuccess
+            val answer=outcome.getOrNull() ?: "Duplicate groups were not combined: ${outcome.exceptionOrNull()?.message.orEmpty()}"
+            runtime.memory.updateInstruction(instructionId,if(success) "done" else "pending")
+            runtime.memory.updateTaskJournal(taskId,if(success) "completed" else "needs_owner","report",answer)
+            runtime.memory.recordAmaraChat(answer)
+            return CommandResult(success,if(success) "completed" else "needs_owner",answer)
+        }
+
         GroupPromotionCommand.parse(safeCommand)?.let { request ->
             val outcome = runCatching { OwnerGroupPromotions.queue(runtime, request, "owner-command:$taskId") }
             val accepted = outcome.getOrNull()?.let { it.queued > 0 || it.existing > 0 } == true
