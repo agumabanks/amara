@@ -156,6 +156,16 @@ class AutonomyController(private val context: Context) {
             return CommandResult(success, if (success) "completed" else "needs_owner", answer, "Checked pending approval requests.", "Resolved only an exact pending change and made no unapproved phone edit.")
         }
 
+        GroupPromotionCommand.parse(safeCommand)?.let { request ->
+            val outcome = runCatching { OwnerGroupPromotions.queue(runtime, request, "owner-command:$taskId") }
+            val accepted = outcome.getOrNull()?.let { it.queued > 0 || it.existing > 0 } == true
+            val answer = outcome.getOrNull()?.message() ?: "Group promotions could not be queued: ${outcome.exceptionOrNull()?.message.orEmpty()}"
+            runtime.memory.updateInstruction(instructionId, if (accepted) "queued" else "pending")
+            runtime.memory.updateTaskJournal(taskId, if (accepted) "completed" else "needs_owner", "report", answer)
+            runtime.memory.recordAmaraChat(answer)
+            return CommandResult(accepted, if (accepted) "queued" else "needs_owner", answer)
+        }
+
         GroupAdCommand.target(safeCommand)?.let { requested ->
             val group = runtime.contacts.listAll().filter { it.isGroup && it.displayName.equals(requested, true) }.singleOrNull()
             val enabled = runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled

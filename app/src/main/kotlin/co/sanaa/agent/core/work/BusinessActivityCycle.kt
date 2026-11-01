@@ -55,7 +55,9 @@ class BusinessActivityCycle(context:Context,private val intervalMinutes:()->Long
             WorkKind.TIKTOK_STORY_PUBLISH -> "tiktok_story"
             WorkKind.TIKTOK_COMMENT_REPLY -> if(item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check")) null else "community"
             WorkKind.WA_BROADCAST -> when {
-                item.payload.optString("group_target").isNotBlank() -> "wa_groups"
+                // Each group has its own durable interval. A shared business turn
+                // must not suppress every other group after the first attempt.
+                item.payload.optString("group_target").isNotBlank() -> null
                 item.payload.optBoolean("status_media") -> "wa_status"
                 else -> null
             }

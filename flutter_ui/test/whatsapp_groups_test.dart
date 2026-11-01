@@ -36,8 +36,11 @@ void main() {
       );
       await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Manage group').first);
+      await tester.pumpAndSettle();
       final fresh = find.text('Start fresh ads');
       await tester.ensureVisible(fresh);
+      await tester.pumpAndSettle();
       await tester.tap(fresh);
       await tester.pumpAndSettle();
       expect(
@@ -55,6 +58,64 @@ void main() {
       expect(restarts.single, {'id': 'naalya', 'acknowledgeUnknown': true});
     },
   );
+  testWidgets('bulk reset is explicit and reports queue admission', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method == 'whatsappGroupSettings')
+            return [
+              {
+                'id': 'allowed',
+                'name': 'Allowed group',
+                'promote': true,
+                'promotionsReady': true,
+                'intervalMinutes': 30,
+              },
+              {
+                'id': 'off',
+                'name': 'Disabled group',
+                'promote': false,
+                'intervalMinutes': 1440,
+              },
+            ];
+          if (call.method == 'postToAllowedWhatsAppGroups')
+            return {'queued': 1, 'existing': 0, 'blocked': 0, 'full': 0};
+          throw StateError('Unexpected mutation: ${call.method}');
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('1 allowed · 0 need attention'), findsOneWidget);
+    await tester.tap(find.text('Reset and post now'));
+    await tester.pumpAndSettle();
+    expect(
+      calls.where((c) => c.method == 'postToAllowedWhatsAppGroups'),
+      isEmpty,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(
+      calls.where((c) => c.method == 'postToAllowedWhatsAppGroups'),
+      isEmpty,
+    );
+    await tester.tap(find.text('Reset and post now'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Queue promotions'));
+    await tester.pumpAndSettle();
+    expect(
+      calls
+          .singleWhere((c) => c.method == 'postToAllowedWhatsAppGroups')
+          .arguments,
+      {'reset': true},
+    );
+    expect(find.textContaining('Queued is not delivered'), findsOneWidget);
+  });
   testWidgets('same-name group switches save the selected identity', (
     tester,
   ) async {
@@ -85,6 +146,12 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
     await tester.pumpAndSettle();
     expect(find.text('WhatsApp groups'), findsOneWidget);
+    await tester.tap(find.text('Manage group').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.widgetWithText(SwitchListTile, 'Listen').first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(SwitchListTile, 'Listen').first);
     await tester.pumpAndSettle();
     expect(updates.single['id'], 'group-first');
@@ -120,9 +187,12 @@ void main() {
         });
     await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Manage group').first);
+    await tester.pumpAndSettle();
     expect(find.textContaining('no matching recipient'), findsOneWidget);
     final resume = find.text('Resume ads');
     await tester.ensureVisible(resume);
+    await tester.pumpAndSettle();
     await tester.tap(resume);
     await tester.pumpAndSettle();
     expect(updates.single, {

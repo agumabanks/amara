@@ -889,6 +889,22 @@ class ProofOfConceptReceiver internal constructor(
             }
             return
         }
+        // DUMP-protected owner command, using the same admission and executor as the app UI.
+        if (intent.action == "co.sanaa.agent.action.OWNER_GROUP_PROMOTIONS") {
+            val requestId = intent.getStringExtra("request_id").orEmpty()
+            if (!requestId.matches(Regex("[A-Za-z0-9_-]{1,100}"))) return
+            val pending=goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val runtime=AgentRuntime.get(context).awaitReady()
+                    val admission=co.sanaa.agent.core.OwnerGroupPromotions.queue(runtime,
+                        co.sanaa.agent.core.GroupPromotionCommand.Request(intent.getBooleanExtra("reset",false)),requestId)
+                    Log.i(TAG, admission.message())
+                } catch(error: Exception) { Log.w(TAG,"Group batch refused: ${error.javaClass.simpleName}") }
+                finally { pending.finish() }
+            }
+            return
+        }
         if (intent.action == "co.sanaa.agent.action.TEST_START_FRESH_GROUP_CAMPAIGN") {
             val target = intent.getStringExtra(EXTRA_TARGET)?.trim().orEmpty()
             if (target.isBlank() || !intent.getBooleanExtra("acknowledge_unknown", false)) return

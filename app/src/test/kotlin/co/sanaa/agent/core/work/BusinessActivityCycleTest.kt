@@ -27,6 +27,15 @@ class BusinessActivityCycleTest {
   assertFalse(cycle.completedTurn(item(WorkKind.WA_BROADCAST,JSONObject().put("status_media",true)),2000))
   assertFalse(cycle.completedTurn(item(WorkKind.WA_REPLY_INBOUND),2000))
  }
+ @Test fun groupIntervalsAreNeverConsumedByTheSharedBusinessTurn() {
+  val c=ApplicationProvider.getApplicationContext<Context>();c.getSharedPreferences("business_activity_cycle",0).edit().clear().commit()
+  val cycle=BusinessActivityCycle(c){30};cycle.enable()
+  fun group(id:String)=item(WorkKind.WA_BROADCAST,JSONObject().put("group_id",id).put("group_target","Group $id"))
+  cycle.outcome(WorkResult(group("a"),WorkStatus.DONE),1000)
+  assertFalse(cycle.completedTurn(group("a"),2000)) // its durable group due time controls spacing
+  assertFalse(cycle.completedTurn(group("b"),2000))
+  assertFalse(cycle.retireFailedOccurrence(WorkResult(group("b"),WorkStatus.FAILED)))
+ }
  @Test fun overnightResetPreservesLifetimeEvidenceAndLeavesOtherBreakersAlone() {
   val c=ApplicationProvider.getApplicationContext<Context>();c.deleteDatabase("amara_safety.db")
   SafetyGovernor(c).use { g ->

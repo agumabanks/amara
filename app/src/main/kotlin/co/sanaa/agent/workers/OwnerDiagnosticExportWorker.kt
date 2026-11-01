@@ -127,6 +127,7 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
             // Account and current UI readiness have not been observed by this export.
             else -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.UNKNOWN
         }
+        val groupRequests = runtime.workQueue.groupPromotionRequests()
         val groupRecords = groups.take(co.sanaa.agent.core.GroupDiagnosticExport.MAX_GROUPS).map { entry ->
             val settings = runtime.groupSettings.row(entry)
             val reconciliation = co.sanaa.agent.core.GroupEffectReconciliation(context)
@@ -175,7 +176,9 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
                 directoryAmbiguity = entry.ambiguity.name,
                 lastCheckPassed = settings["lastCheckPassed"] as? Boolean,
                 lastCheckAt = settings["lastCheckAt"] as? Long,
-                savedNameTruncated = co.sanaa.agent.actions.WhatsAppTargetMatching.isTruncated(entry.displayName)
+                savedNameTruncated = co.sanaa.agent.actions.WhatsAppTargetMatching.isTruncated(entry.displayName),
+                intervalMinutes = runtime.groupSettings.interval(entry),
+                requestStatus = groupRequests[entry.id]
             )
         }
         val metadata = co.sanaa.agent.core.GroupDiagnosticExport.ExportMetadata(

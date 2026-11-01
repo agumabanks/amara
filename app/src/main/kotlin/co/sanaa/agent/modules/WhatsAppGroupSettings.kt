@@ -80,7 +80,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
             }
             "intervalMinutes" -> {
                 require(value is Number)
-                val minutes=value.toInt().coerceIn(60,10080)
+                val minutes=value.toInt().coerceIn(10,10080)
                 data.put(field,minutes)
                 if(data.optLong("lastAttempt")>0) data.put("nextDue",data.optLong("lastAttempt")+minutes*60_000L)
             }
@@ -97,7 +97,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
             (data.optString("lastDispatchState") != "VERIFIED" && !(reconciledDelivery && data.optString("lastDispatchState")=="UNCERTAIN"))) return false
         val lastSuccess = data.optLong("lastSuccess", data.optLong("lastAttempt"))
         if (lastSuccess <= 0L) return false
-        val interval = data.optInt("intervalMinutes", 1440).coerceIn(60, 10080) * 60_000L
+        val interval = data.optInt("intervalMinutes", 1440).coerceIn(10, 10080) * 60_000L
         data.put("paused", false).put("consecutiveFailures", 0).put("recoveryBackoffIndex", 0)
             .put("nextDue", if(reconciledDelivery) now()+interval else maxOf(now(), lastSuccess + interval))
         check(prefs.edit().putString(entry.id, data.toString()).commit())

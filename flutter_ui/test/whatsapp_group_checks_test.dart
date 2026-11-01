@@ -80,8 +80,11 @@ void main() {
           const MaterialApp(home: WhatsAppGroupsScreen()),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Manage group').first);
+        await tester.pumpAndSettle();
         final button = find.text('Check exact group · no send');
         await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
         await tester.tap(button);
         await tester.pumpAndSettle();
         expect(find.text(entry.value.$2), findsOneWidget);

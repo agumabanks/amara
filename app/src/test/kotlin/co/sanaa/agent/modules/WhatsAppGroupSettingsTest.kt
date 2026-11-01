@@ -12,6 +12,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class WhatsAppGroupSettingsTest {
+    @Test fun thirtyMinuteOwnerIntervalSurvivesReloadAndVerifiedDelivery() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val directory=ContactDirectory(ContactDirectoryStore(context))
+        val entry=directory.upsert(DirectoryEntry("half-hour-group","Half hour group",null,emptySet(),true,
+            EntrySource.WHATSAPP,1L,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,
+            mapOf(Operation.SEND to Permission.ALLOW),null,null))
+        val settings=WhatsAppGroupSettings(context){100_000L}
+        settings.update(directory,entry.id,"intervalMinutes",30)
+        settings.outcome(entry,"DONE","","new-send","VERIFIED")
+        val restored=WhatsAppGroupSettings(context){100_000L}
+        assertEquals(30,restored.interval(entry))
+        assertEquals(100_000L+30*60_000L,restored.due(entry))
+    }
     @Test fun provenNoTriggerGroupFailureGetsOneNormalCadenceThenHolds() {
         val context=ApplicationProvider.getApplicationContext<Context>()
         val entry=DirectoryEntry("pre-send-group-failure","Permitted group",null,emptySet(),true,

@@ -550,7 +550,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                     if(config.tikTokTestMode) add("tiktok")
                     if(co.sanaa.agent.core.shorts.ShortsSettings(context).enabled) add("youtube")
                     if(config.whatsAppAutomationEnabled && config.whatsAppStatusEnabled) add("wa_status")
-                    if(config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled) add("wa_groups")
+                    // Group promotions follow their individual owner intervals.
                     if(config.tikTokSocialEnabled && config.tikTokCommentsEnabled) add("community")
                     if(config.tikTokStoriesEnabled) add("tiktok_story")
                     if(config.sokoAutoSync) add("market")
@@ -606,6 +606,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 val last=groupSettings.row(it)["lastCheckAt"] as? Long ?: 0L
                 if(last>0) last+6*3_600_000L else 0L
             } ?: Long.MAX_VALUE },
+            alwaysOn = { config.whatsAppAlwaysOn },
         ),
         WhatsAppFollowUpSource(chatStore, { config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled },
             { config.whatsAppFollowUpDays }, clientCoverage, { currentShopScope() },

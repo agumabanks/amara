@@ -914,6 +914,16 @@ class MainActivity : FlutterActivity() {
                     AgentWorkScheduler.scheduleAll(applicationContext, config.broadcastTime)
                     result.success(true)
                 }
+                "postToAllowedWhatsAppGroups" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val admission = co.sanaa.agent.core.OwnerGroupPromotions.queue(runtime,
+                            co.sanaa.agent.core.GroupPromotionCommand.Request(call.argument<Boolean>("reset") == true),
+                            "group-screen:${System.currentTimeMillis()}")
+                        withContext(Dispatchers.Main) { result.success(admission.asMap()) }
+                    } catch (error: Exception) {
+                        withContext(Dispatchers.Main) { result.error("GROUP_BATCH", "Group promotions could not be queued. Check owner power and WhatsApp settings.", null) }
+                    }
+                }
                 "startFreshWhatsAppGroupCampaign" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         require(call.argument<Boolean>("acknowledgeUnknown") == true) { "Owner acknowledgment is required" }
@@ -961,7 +971,10 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "whatsappGroupSettings" -> {
-                    result.success(runtime.contacts.listAll().filter { it.isGroup }.map(runtime.groupSettings::row))
+                    val requests = runtime.workQueue.groupPromotionRequests()
+                    result.success(runtime.contacts.listAll().filter { it.isGroup }.map {
+                        runtime.groupSettings.row(it) + mapOf("requestStatus" to (requests[it.id] ?: ""))
+                    })
                 }
                 "updateWhatsappGroup" -> {
                     try {

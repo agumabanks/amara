@@ -59,6 +59,17 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         "SELECT payload FROM work_items WHERE dedupe_key=?", arrayOf(key),
     ).use { if(it.moveToFirst()) org.json.JSONObject(it.getString(0)) else null }
 
+    /** Read-only latest batch status per saved destination, including completed jobs. */
+    fun groupPromotionRequests(): Map<String, String> = readableDatabase.rawQuery(
+        "SELECT status,payload FROM work_items WHERE kind='WA_BROADCAST' ORDER BY created_at DESC,id DESC", null
+    ).use { rows -> buildMap {
+        while(rows.moveToNext()) {
+            val payload=runCatching { org.json.JSONObject(rows.getString(1)) }.getOrNull() ?: continue
+            val id=payload.optString("group_id")
+            if(id.isNotBlank() && payload.optBoolean("owner_group_batch") && !containsKey(id)) put(id,rows.getString(0))
+        }
+    } }
+
     /** First verified execution binds a reply to its shop permanently. */
     fun bindInboundScope(key:String,scope:String):Boolean {
         if(key.isBlank() || scope.isBlank())return false
@@ -132,7 +143,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
 
     fun hasReadyCustomerOrPost(now: Long = System.currentTimeMillis(),
         kindAllowed: (WorkKind) -> Boolean = { true }): Boolean = readableDatabase.rawQuery(
-        "SELECT DISTINCT kind FROM work_items WHERE status='PENDING' AND kind IN ('WA_REPLY_INBOUND','WA_FOLLOWUP','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH') AND not_before<=? AND (deadline IS NULL OR deadline>=?)",
+        "SELECT DISTINCT kind FROM work_items WHERE status='PENDING' AND kind IN ('WA_REPLY_INBOUND','WA_FOLLOWUP','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') AND not_before<=? AND (deadline IS NULL OR deadline>=?)",
         arrayOf(now.toString(),now.toString()),
     ).use { cursor ->
         var ready = false

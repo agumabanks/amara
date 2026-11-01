@@ -29,17 +29,18 @@ class WhatsAppGroupSource(
     private val clock: () -> Long = System::currentTimeMillis,
     private val settledSchedule: (String, GroupDestination) -> Boolean = { _, _ -> false },
     private val scheduleReviewAt: (GroupDestination) -> Long = { 0L },
+    private val alwaysOn: () -> Boolean = { false },
 ) : WorkSource {
     override val domain = Domain.WHATSAPP
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
-        if (!enabled() || !snapshot.canSendExternal || snapshot.quietHours) return emptyList()
+        if (!enabled() || !snapshot.networkAvailable || snapshot.ownerActive || (snapshot.quietHours && !alwaysOn())) return emptyList()
         val now = clock()
         return groups().filter { it.id.isNotBlank() && it.name.isNotBlank() &&
             !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(it.name) }.distinctBy { it.id }.mapNotNull { group ->
             val paused = isPaused?.invoke(group) ?: false
             val due = (if (paused) recoveryDue?.invoke(group) else null)
                 ?: nextDue?.invoke(group)
-                ?: (now / (intervalFor(group).coerceIn(60, 10080) * 60_000L))
+                ?: (now / (intervalFor(group).coerceIn(10, 10080) * 60_000L))
             if (due > now) return@mapNotNull null
             val identityHash=co.sanaa.agent.core.ContentHashing.hash(group.id + ":" + group.name)
             val originalKey="wa-group-period:$due:$identityHash"
@@ -53,6 +54,7 @@ class WhatsAppGroupSource(
                 domain = domain, kind = WorkKind.WA_BROADCAST,
                 payload = JSONObject().put("group_id", group.id).put("group_target", group.name)
                     .put("recovery_check", readOnly).put("read_only", readOnly)
+                    .put("owner_always_on", alwaysOn())
                     .put("schedule_reassessment",scheduleReview)
                     .also { if(scheduleReview) it.put("schedule_original_key",originalKey).put("schedule_original_due",due) },
                 baseValueKes = if (readOnly) 120.0 else 240.0,

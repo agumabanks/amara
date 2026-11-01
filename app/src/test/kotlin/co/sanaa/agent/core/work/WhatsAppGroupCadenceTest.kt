@@ -38,6 +38,11 @@ class WhatsAppGroupCadenceTest {
         assertTrue(rows.single{it.payload.getString("group_id")=="held"}.payload.getBoolean("read_only"))
         assertFalse(rows.single{it.payload.getString("group_id")=="ready"}.payload.getBoolean("read_only"))
     }
+    @Test fun alwaysOnGroupsRetainTheirOwnCadenceThroughQuietHoursButYieldToOwner()=runBlocking {
+        val source=WhatsAppGroupSource({true},{listOf(GroupDestination("a","Sales"))},nextDue={0},clock={1000},alwaysOn={true})
+        assertTrue(source.propose(snapshot(quiet=true)).single().payload.getBoolean("owner_always_on"))
+        assertTrue(source.propose(snapshot(owner=true,quiet=true)).isEmpty())
+    }
     @Test fun ownerActivityQuietHoursAndDisablePreventAllProposals()=runBlocking {
         var enabled=true
         val source=WhatsAppGroupSource({enabled},{listOf(GroupDestination("a","Sales"))},nextDue={0},clock={1000})

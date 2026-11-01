@@ -1187,6 +1187,17 @@ class WorkExecutor(
             ) is co.sanaa.agent.core.DispatchDecision.Allowed)
         if (!allowed()) return WorkResult(item, WorkStatus.SKIPPED,
             failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Group send permission is unavailable", false))
+        if (item.payload.optBoolean("owner_reset_campaign") && item.payload.optBoolean("owner_group_batch") &&
+            item.payload.optBoolean("owner_command")) {
+            // Run once per durable request. Retrying this work cannot retire a new uncertain send.
+            try {
+                recoverTerminalShop()
+                co.sanaa.agent.core.OwnerGroupCampaignRestart(context).start(runtime, groupId, item.dedupeKey)
+            }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) { return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
+                FailureClass.PRECONDITION_GONE, "Fresh group campaign could not start: ${co.sanaa.agent.core.Redactor.safeDiagnostic(error)}; no send attempted", false)) }
+        }
         if(!item.payload.optBoolean("owner_command") && runtime.groupSettings.due(groupEntry)>System.currentTimeMillis()) return WorkResult(item,WorkStatus.SKIPPED,
             failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Group schedule is paused or not due",false))
         val scheduleReassessment=item.payload.optBoolean("schedule_reassessment")
@@ -1208,7 +1219,8 @@ class WorkExecutor(
                 it.state in setOf(co.sanaa.agent.core.SideEffectState.CLAIMED, co.sanaa.agent.core.SideEffectState.ACTING, co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING,
                     co.sanaa.agent.core.SideEffectState.UNCERTAIN)
         }
-        if (campaign != null && item.createdAt < campaign.at && !item.payload.optBoolean("read_only"))
+        val campaignWorkAt = if (campaign != null && campaign.requestKey == item.dedupeKey) maxOf(item.createdAt, campaign.at) else item.createdAt
+        if (campaign != null && campaignWorkAt < campaign.at && !item.payload.optBoolean("read_only"))
             return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf("Old campaign retired by owner; original delivery remains unknown"))
         fun reconciled(effect: co.sanaa.agent.core.SideEffectTransaction): Boolean {
             val payload=runtime.workQueue.readableDatabase.rawQuery("SELECT payload FROM work_items WHERE dedupe_key=?",arrayOf(effect.idempotencyKey))
@@ -1217,7 +1229,7 @@ class WorkExecutor(
             return runtime.groupReconciliation.provesDelivered(effect,groupId,campaignScope,payload.optString("message"))
         }
         val unresolvedDispatch = previousEffects.any {
-            !reconciled(it) && !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(campaign, groupId, campaignScope, item.createdAt, it)
+            !reconciled(it) && !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(campaign, groupId, campaignScope, campaignWorkAt, it)
         }
         val recoveryRow = runtime.groupSettings.row(groupEntry)
         if (recoveryRow["paused"] == true || unresolvedDispatch || item.payload.optBoolean("schedule_reassessment")) {
