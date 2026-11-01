@@ -467,7 +467,10 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 kind = "WA_REPLY_INBOUND", reasonCode = reason) }
         },
         shopIdentity = { TerminalShopIdentity.readFresh(context) },
-        catalogue = { soko.promotableOfferings().map { it.summary() } },
+        catalogue = { soko.promotableOfferings().map {
+            if(it.raw.optString("offering_type")=="SERVICE") it.title+" — "+co.sanaa.agent.modules.AmaraAdSpec.price(it)
+            else it.summary()
+        } },
         commerceReply = { message, history -> co.sanaa.agent.modules.WhatsAppCommerceAssistant(soko).composeReply(message,history) },
         openConsultation = { source, scope, contactId, target, question ->
             managerConsultations.open(source, scope, contactId, target, question).also { ref ->

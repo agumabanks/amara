@@ -551,29 +551,38 @@ class WorkExecutor(
             runtime.chatStore.getRecentTurns(chatKey, 8).filter { it.direction == "received" }.map { it.text })
         if (conversationStopped()) return WorkResult(item, WorkStatus.SKIPPED,
             outcomeFacts = listOf("Lead declined or opted out; no follow-up sent"))
-        val target = co.sanaa.agent.modules.WhatsAppFollowUpIdentity.target(runtime.contacts,chatKey)
-            ?: return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
-                "Follow-up conversation needs a verified phone binding; notification identity will not be searched by name",false))
         val scope=runtime.currentShopScope()
         if(!chatKey.startsWith("$scope:") || item.payload.optString("shop_scope")!=scope)
             return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Follow-up shop binding is missing or changed",false))
         val lead=runtime.clientCoverage.row(chatKey)
         if(lead==null || !runtime.clientCoverage.followUpEligible(lead) || lead.optInt("followups")!=item.payload.optInt("expected_followups",-1) || lead.optString("source_key")!=item.payload.optString("coverage_source"))
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Lead changed or owner handled it; no follow-up"))
-        val visible=actions.readWhatsAppConversation(target,maxScrolls=0)
+        fun currentRoute()=co.sanaa.agent.modules.WhatsAppFollowUpIdentity.route(runtime.contacts,chatKey,scope,
+            runtime.workQueue.boundPayload(lead.optString("source_key")))
+        val route=currentRoute()
+            ?: return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                "Follow-up needs an existing consented identity and verified phone or original WhatsApp route",false))
+        val target=route.target
+        val origin=route.origin
+        val visible=if(origin!=null) {
+            if(actions.openWhatsAppOrigin(origin.identity,origin.label,origin.message))
+                actions.readWhatsAppOriginConversation(target,origin.message,maxScrolls=0) else null
+        } else actions.readWhatsAppConversation(target,maxScrolls=0)
             ?: return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.UI_MISMATCH,"Follow-up needs a readable exact conversation",false))
+        if(visible==null)return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.UI_MISMATCH,"Original follow-up route could not prove the exact live thread",false))
         if(co.sanaa.agent.modules.LeadFollowUpPolicy.ownerOrNewMessage(visible.latestMessageText,visible.latestMessageOutgoing,lead.optString("last_reply"))) {
             if(visible.latestMessageOutgoing==true) runtime.clientCoverage.stop(chatKey,"OWNER_HANDLED")
             else inspectClientCoverage(item.copy(payload=org.json.JSONObject().put("chat_key",chatKey).put("shop_scope",scope)))
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Owner reply or newer client message observed; stale follow-up suppressed"))
         }
         val expectedThread=visible.beforeSendEvidence()
-        if(item.attempt>0 && item.payload.optString("message").isBlank()) return WorkResult(item,WorkStatus.ESCALATED,
+        if(item.attempt>0 && item.payload.optString("message").isBlank() &&
+            runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null) return WorkResult(item,WorkStatus.ESCALATED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Legacy follow-up retry has no persisted draft; reconcile prior attempts first",false))
         val summary = item.payload.optString("summary", "").trim()
         val message = item.payload.optString("message", "").trim().ifBlank {
             if (summary.isBlank()) return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No grounded conversation summary"))
-            val response = runtime.groq.completeJson(
+            val response = try { kotlinx.coroutines.withTimeoutOrNull(20_000L) { runtime.groq.completeJson(
                 """
                 ${co.sanaa.agent.core.BusinessOperatingBrief.TEXT}
                 Decide whether this unresolved business inquiry needs a useful, short follow-up.
@@ -586,7 +595,16 @@ class WorkExecutor(
                 """.trimIndent(),
                 co.sanaa.agent.api.ModelSchemas.FOLLOW_UP_DECISION,
                 "work-followup-${item.dedupeKey}",
-            )
+                includePrivateDeviceContext=false,deferRateLimited=true,
+            ) } ?: return WorkResult(item,WorkStatus.FAILED,failure=FailureInfo(FailureClass.TRANSIENT_NETWORK,
+                "Follow-up preparation timed out; no send attempted",true,retryAfterMs=60_000L))
+            } catch(cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
+            catch(error:co.sanaa.agent.api.ModelResponseException) {
+                return WorkResult(item,WorkStatus.FAILED,failure=FailureInfo(FailureClass.TRANSIENT_NETWORK,
+                    "Follow-up model preparation failed: ${error.kind}; no send attempted",
+                    error.kind.retryable || error.kind==co.sanaa.agent.api.ModelFailureKind.CIRCUIT_OPEN,
+                    retryAfterMs=error.retryAfterMs ?: 60_000L))
+            }
             if(!response.optBoolean("send")) {
                 runtime.clientCoverage.hold(chatKey)
                 return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("No useful automatic follow-up; unresolved lead retained for owner review"))
@@ -621,7 +639,7 @@ class WorkExecutor(
             content = message,
             inputs = mapOf("shop_scope" to scope,"target" to target,"content" to message),
             preflight = {
-                if(co.sanaa.agent.modules.WhatsAppFollowUpIdentity.target(runtime.contacts,chatKey)!=target)
+                if(currentRoute()!=route || origin!=null && !actions.isVerifiedWhatsAppOrigin(target,origin.message))
                     "Follow-up identity changed before dispatch"
                 else if (conversationStopped()) "Lead declined or opted out before dispatch"
                 else if(runtime.clientCoverage.row(chatKey)?.let { current ->
@@ -633,7 +651,10 @@ class WorkExecutor(
                     co.sanaa.agent.actions.WhatsAppThreadEvidence.read(actions.foregroundRoot()))) "Owner or client changed the thread; follow-up held"
                 else commercialFollowUpBlocker(runtime, target, message)
             },
-            act = { actions.transacted { sendToWhatsAppContact(target, message) } },
+            act = { if(origin!=null) {
+                if(!actions.isVerifiedWhatsAppOrigin(target,origin.message))false
+                else actions.transacted { sendInCurrentChat(message,target) }
+            } else actions.transacted { sendToWhatsAppContact(target, message) } },
             verify = { co.sanaa.agent.actions.TargetBoundVerifiers(actions).evaluateCurrentChat(target, message) }
         )
 
@@ -1078,6 +1099,10 @@ class WorkExecutor(
             runtime.config.ownerAllowsWork()
         if (!allowed()) return WorkResult(item, WorkStatus.SKIPPED,
             failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp Status is off", false))
+        if(item.payload.optBoolean("owner_fresh_status") && item.payload.optBoolean("owner_command")) {
+            recoverTerminalShop()
+            co.sanaa.agent.core.OwnerStatusCampaignRestart(context).start(runtime,item.dedupeKey)
+        }
         // Recheck cadence at execution: a queued interval must not create a burst after a delayed wake.
         if (!item.payload.optBoolean("owner_command") && runtime.memory.allSideEffectTransactions().any {
                 it.capability == CapabilityIds.POST_WHATSAPP_MEDIA_STATUS && it.idempotencyKey != item.dedupeKey &&
@@ -1094,6 +1119,7 @@ class WorkExecutor(
         catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
             failure = FailureInfo(FailureClass.APP_STATE, "Signed Terminal shop is unavailable; no Status attempted", false)) }
         val audience = "wa-status:${shop.scope}"
+        val excluded=co.sanaa.agent.core.OwnerStatusCampaignRestart(context).exclusions(shop.scope)
         var caption = item.payload.optString("message")
         var imageUrl = item.payload.optString("image_url")
         var ad = item.payload.optJSONObject("ad")?.let(co.sanaa.agent.modules.AmaraAdSpec::fromJson)
@@ -1105,7 +1131,7 @@ class WorkExecutor(
             catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
                 failure = FailureInfo(FailureClass.TRANSIENT_NETWORK, "No verified shop catalogue; no Status attempted", false)) }
             runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(offerings))
-            val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings,
+            val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings.filterNot {it.id in excluded.first},
                 select = { candidates -> runtime.growthStore.selectForAudience(candidates, audience) },
                 headline = { candidate -> co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey) },
                 rejected = { candidate -> recordHeadlineRejection(runtime, item, audience, candidate) },
@@ -1128,6 +1154,8 @@ class WorkExecutor(
                 failure = FailureInfo(FailureClass.APP_STATE, "Status creative was not saved before dispatch", false))
             runtime.growthStore.bind(item.dedupeKey, audience, listing)
         }
+        if(item.payload.optString("listing_id") in excluded.first || co.sanaa.agent.core.ContentHashing.hash(caption) in excluded.second)
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Old uncertain Status creative is excluded from the fresh campaign",false))
         if (imageUrl.isBlank() || ad == null || caption.isBlank()) return WorkResult(item, WorkStatus.ESCALATED,
             failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Bound Status creative is incomplete", false))
         val media = try { actions.prepareBoundWhatsAppStatusMedia(imageUrl, item.dedupeKey, ad) }

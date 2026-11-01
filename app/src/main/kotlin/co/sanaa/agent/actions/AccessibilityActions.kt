@@ -783,13 +783,18 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     WhatsAppMediaStatusFlow.composer(frame) != null -> WhatsAppMediaStatusFlow.Preview.READY
                     frame.nodes.any { it.visible && (it.id == "com.whatsapp:id/media_composer_layout" ||
                         it.id == "com.whatsapp:id/caption") } -> WhatsAppMediaStatusFlow.Preview.BLOCKED
-                    frame.nodes.any { frame.usable(it) && it.id == "com.whatsapp:id/contactpicker_row_name" &&
-                        it.text.trim() == "My status" } -> WhatsAppMediaStatusFlow.Preview.WAITING
-                    else -> WhatsAppMediaStatusFlow.Preview.BLOCKED
+                    WhatsAppStatusPicker.selected(frame)!=null -> WhatsAppMediaStatusFlow.Preview.WAITING
+                    else -> WhatsAppMediaStatusFlow.Preview.SETTLING
                 }
             },
             advance = {
-                val accepted = clickExactLabel("Send", "Next")
+                val root=AccessibilityAgentService.instance?.rootInActiveWindow
+                val frame=root?.let(::tikTokSoundFrame)
+                val selected=frame?.let(WhatsAppStatusPicker::selected)
+                var send:AccessibilityNodeInfo?=root
+                if(selected!=null)for(index in selected.path.split('/').drop(1))send=send?.getChild(index.toInt())
+                val accepted=selected!=null && co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                    send?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true
                 if (accepted) co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_picker_advanced",
                     fields = org.json.JSONObject().put("publication_confirmed", false))
                 accepted

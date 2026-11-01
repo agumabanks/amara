@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationContextWindowTest {
+    @Test fun oneOversizedNewestMessageDoesNotEraseAllRecentContext() {
+        val text="Prior content ".repeat(2000)+"Correction: collect blue, not red"
+        val result=ConversationContextWindow.renderRecent(listOf(co.sanaa.agent.core.ChatMessage("Customer","received",text,40000L)),java.time.ZoneId.of("Africa/Kampala"))
+        assertTrue(result.contains("Partial latest message"))
+        assertTrue(result.contains("Correction: collect blue, not red"))
+        assertTrue(result.length<=12000)
+    }
     @Test fun longerConversationRetainsFortyShortTurnsInOrder() {
         val messages=(1..40).map { co.sanaa.agent.core.ChatMessage("Customer","received","Request number $it",it*1000L) }
         val result=ConversationContextWindow.renderRecent(messages,java.time.ZoneId.of("Africa/Kampala"))

@@ -171,6 +171,12 @@ class HumanConversationEngine(
             // catalogue. All contact, thread and send checks still run below.
             val localOpening = if(isGroup) null else ConversationOpening.greetingReply(message,shop.name)
                 ?: ConversationReplyPolicy.identityReply(message,shop.name)
+            // A fresh, exact catalogue price needs no provider. Keep compound requests,
+            // pronouns, corrections and uncertain variants on the contextual model path.
+            val priceCatalogue=if(!isGroup && localOpening==null && CataloguePriceReply.candidate(message))
+                kotlinx.coroutines.withTimeoutOrNull(8_000L) { catalogue() } else null
+            val localPrice=priceCatalogue?.let { CataloguePriceReply.response(message,it,ConversationStage.PRESENTING) }
+            check(shopIdentity().scope==shop.scope) { "Terminal shop changed during price lookup" }
             val scopedKey = "${shop.scope}:" + conversationIdentity.ifBlank { chatKey }
             val incomingAt=incomingMemoryAt(originalMessageAt,inboundObservedAt,System.currentTimeMillis())
             val draftKey = "${shop.scope}:$inboundWorkKey"
@@ -180,7 +186,7 @@ class HumanConversationEngine(
             // Group permission/topic checks must still run before any model preflight.
             // A retained unsent draft can still be checked and delivered without
             // a new model call; never block that existing recovery path.
-            if (!isGroup && localOpening == null && replyDrafts?.get(draftKey)?.let(WhatsAppReplyDraftPolicy::usable) != true) {
+            if (!isGroup && localOpening == null && localPrice == null && replyDrafts?.get(draftKey)?.let(WhatsAppReplyDraftPolicy::usable) != true) {
                 if (!groq.hasConfiguredKey() || groq.replyCredentialsRejected())
                     return ReplyResult.Failed("No accepted reply model credential is available; no chat opened or send attempted",
                         recoverable=false, modelFailure=true)
@@ -346,7 +352,7 @@ class HumanConversationEngine(
                 co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {it.stop(scopedKey,"NO_REPLY_NEEDED")}
                 return ReplyResult.NoReplyNeeded("The customer acknowledged a completed exchange")
             }
-            val products = if(localOpening != null) emptyList() else catalogue()
+            val products = if(localOpening != null) emptyList() else priceCatalogue ?: catalogue()
             check(shopIdentity().scope == shop.scope) { "Terminal shop changed during reply preparation" }
             trace(inboundWorkKey,if(localOpening!=null) "local_opening_prepared" else "catalogue_verified",
                 JSONObject().put("offerings",products.size).put("shop_scope",shop.scope).put("model_required",localOpening==null))
@@ -416,7 +422,8 @@ class HumanConversationEngine(
                     else if(commerce != null) JSONObject().put("messages",org.json.JSONArray().put(commerce))
                     .put("stage",currentStage.name).put("escalate",commerce.contains("manager",true))
                     .put("escalation_reason","Delivery/payment details need confirmation")
-                    else completeReplyModel(prompt, correlationId)).let { generated ->
+                    else localPrice?.takeUnless { contact.classification==co.sanaa.agent.core.Classification.SUPPLIER }
+                        ?: completeReplyModel(prompt, correlationId)).let { generated ->
                     if(WhatsAppReplyDraftPolicy.messages(generated).any(SalesConversationPolicy::placeholder))
                         runCatching { co.sanaa.agent.core.SalesPilotLedger(actions.contextForSalesPilot()).use {
                             it.record(inboundWorkKey,shop.scope,"context","PLACEHOLDER_REJECTED") } }

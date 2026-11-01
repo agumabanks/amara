@@ -57,6 +57,15 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
                         .put("retryable", row.retryable).put("attempts", row.attemptCount))
                 }
             }))
+        runtime.evaluation.record("whatsapp_status_delivery_audit",fields=org.json.JSONObject().put("effects",org.json.JSONArray(
+            runtime.memory.allSideEffectTransactions().filter {it.capability==co.sanaa.agent.core.CapabilityIds.POST_WHATSAPP_MEDIA_STATUS}
+                .takeLast(40).map {effect ->
+                    val p=runtime.workQueue.boundPayload(effect.idempotencyKey)
+                    org.json.JSONObject().put("key_hash",co.sanaa.agent.core.ContentHashing.hash(effect.idempotencyKey))
+                        .put("state",effect.state.name).put("created_at",effect.createdAt).put("updated_at",effect.updatedAt)
+                        .put("payload_retained",p!=null).put("listing_bound",!p?.optString("listing_id").isNullOrBlank())
+                        .put("owner_retired",co.sanaa.agent.core.OwnerBacklogArchive(context).contains(effect))
+                })))
         runtime.evaluation.record("tiktok_sound_surface", fields = runtime.actions.tikTokSoundDiagnostics())
         // Optional native read: no UiAutomation registration or service suppression.
         if (includeSurface) {

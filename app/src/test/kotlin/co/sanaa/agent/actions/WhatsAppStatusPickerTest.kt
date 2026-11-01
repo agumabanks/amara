@@ -7,6 +7,31 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class WhatsAppStatusPickerTest {
+    private fun selectedStatus():TikTokSoundSelection.Frame {
+        val f=captured();val layout=f.nodes.single {it.id.endsWith("/contact_picker_layout")}
+        val nodes=f.nodes.filterNot {it.id.endsWith("/contactpicker_row_name") || it.id.endsWith("/recipients") || it.id.endsWith("/send")}
+            .map {if(it.editable)it.copy(text="") else it}
+        fun node(suffix:String,text:String,b: TikTokSoundSelection.Bounds,clickable:Boolean=false,desc:String="")=
+            TikTokSoundSelection.Node(layout.path+"/"+suffix,layout.path,"com.whatsapp",f.windowId,"com.whatsapp:id/$suffix",
+                "android.widget.TextView",text,desc,b,clickable=clickable)
+        return f.copy(nodes=nodes+listOf(
+            node("contactpicker_row_name","My status",TikTokSoundSelection.Bounds(100,240,400,290)),
+            node("recipients","My status",TikTokSoundSelection.Bounds(30,900,550,960)),
+            node("send","",TikTokSoundSelection.Bounds(590,890,700,990),true,"Send")))
+    }
+    @Test fun selectedStatusNeedsAnExactSingleRecipientSummaryAndBoundSend() {
+        val f=selectedStatus();assertNotNull(WhatsAppStatusPicker.selected(f))
+        for(id in listOf("recipients","contactpicker_row_name","send"))assertNull(WhatsAppStatusPicker.selected(
+            f.copy(nodes=f.nodes.filterNot {it.id.endsWith("/$id")})))
+    }
+    @Test fun mixedRecipientsSearchFiltersAndDuplicateSendControlsCannotAdvanceStatus() {
+        val f=selectedStatus()
+        assertNull(WhatsAppStatusPicker.selected(f.copy(nodes=f.nodes.map {if(it.id.endsWith("/recipients"))it.copy(text="My status, Other chat") else it})))
+        assertNull(WhatsAppStatusPicker.selected(f.copy(nodes=f.nodes.map {if(it.editable)it.copy(text="Group") else it})))
+        val send=f.nodes.single {it.id.endsWith("/send")}
+        assertNull(WhatsAppStatusPicker.selected(f.copy(nodes=f.nodes+send.copy(path=send.path+"-duplicate"))))
+        assertNull(WhatsAppStatusPicker.selected(f.copy(nodes=f.nodes.map {if(it.path==send.path)it.copy(packageName="other.app") else it})))
+    }
     private fun captured(): TikTokSoundSelection.Frame {
         val doc=javaClass.getResourceAsStream("/whatsapp/oppo/status-picker-filtered.xml")!!.use {
             DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
