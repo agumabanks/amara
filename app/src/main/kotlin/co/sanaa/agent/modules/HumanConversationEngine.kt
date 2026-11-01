@@ -355,7 +355,7 @@ class HumanConversationEngine(
             val products = if(localOpening != null) emptyList() else priceCatalogue ?: catalogue()
             check(shopIdentity().scope == shop.scope) { "Terminal shop changed during reply preparation" }
             trace(inboundWorkKey,if(localOpening!=null) "local_opening_prepared" else "catalogue_verified",
-                JSONObject().put("offerings",products.size).put("shop_scope",shop.scope).put("model_required",localOpening==null))
+                JSONObject().put("offerings",products.size).put("shop_scope",shop.scope).put("model_required",localOpening==null && localPrice==null))
             val services = emptyList<String>()
 
             // 3. Build prompt — with keyword-matched older evidence from long-term
@@ -470,7 +470,7 @@ class HumanConversationEngine(
                     it.record(inboundWorkKey,shop.scope,"context","CONTEXT_REVIEW_REQUIRED") } }
                 return ReplyResult.Escalate(reason)
             }
-            trace(inboundWorkKey,"model_validated",JSONObject().put("correlation_id",correlationId))
+            trace(inboundWorkKey,if(localPrice!=null && commerce==null)"catalogue_price_validated" else "model_validated",JSONObject().put("correlation_id",correlationId))
             response.optString("conversation_intent").takeIf { it in setOf("NEW_INQUIRY","EXISTING_ORDER","CORRECTION","SUPPORT","UNCLEAR") }?.let { category ->
                 runCatching { co.sanaa.agent.core.SalesPilotLedger(actions.contextForSalesPilot()).use {
                     it.record(inboundWorkKey,shop.scope,"context","INTENT_$category") } }

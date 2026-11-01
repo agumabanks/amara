@@ -14,14 +14,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class WhatsAppFollowUpIdentityTest {
-    private fun grantedRoute():Triple<ContactDirectory,String,JSONObject> {
+    private fun grantedRoute(consent:CommercialConsent=CommercialConsent.GRANTED,level:ContactPermission=ContactPermission.SEND,
+        classification:Classification=Classification.CUSTOMER,revocation:String?=null):Triple<ContactDirectory,String,JSONObject> {
         val context=ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("contact_directory.db")
         val directory=ContactDirectory(ContactDirectoryStore(context))
         val id="wa-origin:consented"
         directory.upsert(DirectoryEntry(id,"Synthetic Buyer",null,emptySet(),false,EntrySource.WHATSAPP,1L,
-            Ambiguity.UNIQUE,Classification.CUSTOMER,CommercialConsent.GRANTED,
-            ContactDirectoryStore.operationsForLevel(ContactPermission.SEND),"owned route",null))
+            Ambiguity.UNIQUE,classification,consent,
+            ContactDirectoryStore.operationsForLevel(level),"owned route",revocation))
         val p=JSONObject().put("shop_scope","708:128").put("conversation_identity",id)
             .put("sender","Synthetic Buyer").put("message","How much is the chair?")
             .put("inbound",true).put("trusted_whatsapp_notification",true)
@@ -43,11 +44,10 @@ class WhatsAppFollowUpIdentityTest {
         assertNull(WhatsAppFollowUpIdentity.route(d,"other:$id","708:128",p))
     }
     @Test fun replyPermissionAloneIsNeverUpgradedToCommercialFollowUp() {
-        val (d,id,p)=grantedRoute();val entry=d.byId(id)!!
-        for(changed in listOf(entry.copy(commercialConsent=CommercialConsent.UNKNOWN),
-            entry.copy(permissions=ContactDirectoryStore.operationsForLevel(ContactPermission.REPLY)),
-            entry.copy(classification=Classification.PERSONAL),entry.copy(revocationEvidence="owner revoked"))) {
-            d.upsert(changed)
+        for(fixture in listOf<()->Triple<ContactDirectory,String,JSONObject>>(
+            {grantedRoute(consent=CommercialConsent.UNKNOWN)}, {grantedRoute(level=ContactPermission.REPLY)},
+            {grantedRoute(classification=Classification.PERSONAL)}, {grantedRoute(revocation="owner revoked")})) {
+            val (d,id,p)=fixture()
             assertNull(WhatsAppFollowUpIdentity.route(d,"708:128:$id","708:128",p))
         }
     }
