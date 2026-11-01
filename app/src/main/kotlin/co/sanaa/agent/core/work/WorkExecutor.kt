@@ -1793,7 +1793,8 @@ class WorkExecutor(
             // A user can switch accounts in TikTok while Amara is preparing.
             checkDailyIdentity(shopScope)?.let { reason ->
                 stage("final_account_check_held")
-                return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,reason,false))
+                return TikTokPreparationRecovery.failure(item,reason,
+                    runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null)
             }
             runtime.dailyPosting.permit(item)?.let { reason ->
                 return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))

@@ -31,6 +31,7 @@ class TikTokPreparationRecoveryTest {
         assertFalse(TikTokPreparationRecovery.retryable(TikTokPreparationRecovery.failure(item(),
             "TikTok account or shop does not match today's plan; no post dispatched",false,1000)))
         assertFalse(TikTokPreparationRecovery.retryable(TikTokPreparationRecovery.failure(item().copy(deadline=5000),message,false,1000)))
+        assertFalse(TikTokPreparationRecovery.retryable(TikTokPreparationRecovery.failure(item(1).copy(deadline=91000),message,false,1000)))
         assertFalse(TikTokPreparationRecovery.retryable(TikTokPreparationRecovery.failure(item().copy(payload=JSONObject()),message,false,1000)))
     }
     @Test fun repeatedMissingIdentityStopsAfterTwoRetriesAndKeepsAnHonestFailure() {
