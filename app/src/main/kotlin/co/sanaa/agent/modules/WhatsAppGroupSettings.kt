@@ -19,17 +19,19 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
 
     fun row(entry: DirectoryEntry): Map<String,Any> {
         val data=JSONObject(prefs.getString(entry.id,"{}")!!)
+        val reserved=co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(entry.displayName)
         return mapOf("id" to entry.id,"name" to entry.displayName,
+            "unsupportedDestination" to reserved,
             "listen" to (entry.canMonitor && data.optBoolean("listen",true)),
             "reply" to (entry.canReply && data.optBoolean("reply",true)),
-            "promote" to (entry.canSend && data.optBoolean("promote",true)),
+            "promote" to (!reserved && entry.canSend && data.optBoolean("promote",true)),
             "purpose" to data.optString("purpose"),
             "rules" to data.optString("rules"),
             "offerKeywords" to data.optString("offerKeywords"),
             "replyKeywords" to data.optString("replyKeywords"),
             "intervalMinutes" to data.optInt("intervalMinutes",1440),
             "originVerified" to entry.id.startsWith("wa-origin:"),
-            "promotionsReady" to (entry.ambiguity==Ambiguity.UNIQUE && entry.canSend),
+            "promotionsReady" to (!reserved && entry.ambiguity==Ambiguity.UNIQUE && entry.canSend),
             "lastSeen" to maxOf(entry.lastVerifiedAt ?: 0L,data.optLong("lastObservedAt")),
             "paused" to data.optBoolean("paused"),
             "lastReason" to readableReason(data.optString("lastReason")),

@@ -116,6 +116,40 @@ void main() {
     );
     expect(find.textContaining('Queued is not delivered'), findsOneWidget);
   });
+  testWidgets('legacy self entry cannot be enabled as a promotion group', (
+    tester,
+  ) async {
+    final mutations = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'whatsappGroupSettings')
+            return [
+              {
+                'id': 'self',
+                'name': 'You',
+                'promote': false,
+                'unsupportedDestination': true,
+                'promotionsReady': false,
+                'intervalMinutes': 1440,
+              },
+            ];
+          mutations.add(call);
+          return true;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('0 allowed · 0 need attention'), findsOneWidget);
+    expect(find.text('Not a group destination'), findsOneWidget);
+    await tester.tap(find.text('Manage group'));
+    await tester.pumpAndSettle();
+    final control = find.widgetWithText(SwitchListTile, 'Post ads');
+    expect(tester.widget<SwitchListTile>(control).onChanged, isNull);
+    expect(mutations, isEmpty);
+  });
   testWidgets('same-name group switches save the selected identity', (
     tester,
   ) async {

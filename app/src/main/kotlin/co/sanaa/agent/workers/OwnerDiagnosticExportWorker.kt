@@ -178,7 +178,8 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
                 lastCheckAt = settings["lastCheckAt"] as? Long,
                 savedNameTruncated = co.sanaa.agent.actions.WhatsAppTargetMatching.isTruncated(entry.displayName),
                 intervalMinutes = runtime.groupSettings.interval(entry),
-                requestStatus = groupRequests[entry.id]
+                requestStatus = groupRequests[entry.id],
+                reservedDestination = settings["unsupportedDestination"] as? Boolean
             )
         }
         val metadata = co.sanaa.agent.core.GroupDiagnosticExport.ExportMetadata(

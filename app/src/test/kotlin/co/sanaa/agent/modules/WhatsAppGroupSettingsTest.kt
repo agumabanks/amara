@@ -12,6 +12,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class WhatsAppGroupSettingsTest {
+    @Test fun legacySelfAndStatusEntriesAreNotReportedAsPromotionGroups() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val settings=WhatsAppGroupSettings(context)
+        for(name in listOf("You","You (You)","Message yourself","My status","My statuses")) {
+            val entry=DirectoryEntry("reserved-$name",name,null,emptySet(),true,
+                EntrySource.WHATSAPP,1L,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,
+                mapOf(Operation.SEND to Permission.ALLOW),null,null)
+            val row=settings.row(entry)
+            assertEquals(true,row["unsupportedDestination"])
+            assertEquals(false,row["promote"])
+            assertEquals(false,row["promotionsReady"])
+            assertTrue(entry.canSend) // Raw historical grants are not rewritten.
+        }
+    }
     @Test fun thirtyMinuteOwnerIntervalSurvivesReloadAndVerifiedDelivery() {
         val context=ApplicationProvider.getApplicationContext<Context>()
         val directory=ContactDirectory(ContactDirectoryStore(context))

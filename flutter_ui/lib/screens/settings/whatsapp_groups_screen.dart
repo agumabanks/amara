@@ -389,7 +389,9 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               Text(
-                                g['promote'] != true
+                                g['unsupportedDestination'] == true
+                                    ? 'Not a group destination'
+                                    : g['promote'] != true
                                     ? 'Promotions off'
                                     : g['promotionsReady'] != true
                                     ? 'Identity needs review'
@@ -549,11 +551,16 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                   SwitchListTile(
                                     contentPadding: EdgeInsets.zero,
                                     title: const Text('Post ads'),
-                                    subtitle: const Text(
-                                      'Designed product and service posters',
+                                    subtitle: Text(
+                                      g['unsupportedDestination'] == true
+                                          ? 'Self and Status entries cannot receive group promotions.'
+                                          : 'Designed product and service posters',
                                     ),
                                     value: g['promote'] == true,
-                                    onChanged: (v) => update(g, 'promote', v),
+                                    onChanged:
+                                        g['unsupportedDestination'] == true
+                                        ? null
+                                        : (v) => update(g, 'promote', v),
                                   ),
                                   DropdownButtonFormField<int>(
                                     initialValue: interval,
