@@ -16,12 +16,16 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class) @Config(sdk=[28])
 class WhatsAppOwnerWindowTest {
-    @Test fun ownerAnswerDuringWindowSuppressesPreparedGreetingWithoutCreatingSendEffect() = runBlocking {
+    @Test fun ownerAnswerDuringWindowSuppressesPreparedGreetingWithoutCreatingSendEffect() = checkWindow(true)
+    @Test fun greetingWithoutModelKeyOrCatalogueStillWaitsAndHonorsOwnerAnswer() = checkWindow(false)
+
+    private fun checkWindow(modelAvailable:Boolean) = runBlocking {
         val context=ApplicationProvider.getApplicationContext<Context>()
         context.databaseList().forEach { context.deleteDatabase(it) }
         OwnerPower(context).setOn(true)
         val config=SecureConfig(context,useEncryptedPrefs=false).apply {
-            groqApiKey="synthetic-key";whatsAppAutomationEnabled=true;whatsAppInboundEnabled=true
+            groqApiKey=if(modelAvailable)"synthetic-key" else "";groqApiKey2="";groqApiKeys=""
+            whatsAppAutomationEnabled=true;whatsAppInboundEnabled=true
         }
         val store=ContactDirectoryStore(context)
         val directory=ContactDirectory(store)
@@ -46,6 +50,7 @@ class WhatsAppOwnerWindowTest {
             val engine=HumanConversationEngine(config,GroqClient(config),memory,chats,AccessibilityActions(context),
                 SideEffectRunner(SideEffectLedger.from(memory)),NotificationReporter(context),
                 shopIdentity={TerminalShopIdentity(12,34,"Synthetic shop",Long.MAX_VALUE,"")},
+                catalogue={error("A greeting must not depend on catalogue retrieval")},
                 preparationObservation={_,stage,_->if(stage=="waiting_for_owner")waiting=true},originSurface=surface)
             val sendAt=System.currentTimeMillis()+2_000L
             val result=engine.processMessage(entry.displayName,"Buyer","Hello",inboundWorkKey="window-inbound",

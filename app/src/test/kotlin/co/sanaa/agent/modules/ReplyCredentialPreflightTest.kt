@@ -64,6 +64,16 @@ class ReplyCredentialPreflightTest {
             assertEquals(0,opens)
             assertEquals(1,server.requestCount)
             assertTrue(memory.allSideEffectTransactions().isEmpty())
+            // A deterministic greeting must get as far as exact route proof
+            // during the same cooldown, without a second provider request.
+            val greeting=engine.processMessage("Synthetic buyer","Synthetic buyer","Hello",
+                inboundWorkKey="synthetic-greeting",conversationIdentity="synthetic-origin",
+                expectedShopScope="12:34",trustedWhatsAppNotification=true)
+            assertTrue(greeting is ReplyResult.Failed)
+            assertFalse((greeting as ReplyResult.Failed).modelFailure)
+            assertEquals(1,opens)
+            assertEquals(1,server.requestCount)
+            assertTrue(memory.allSideEffectTransactions().isEmpty())
         } finally {
             server.shutdown();chats.close();memory.close()
         }

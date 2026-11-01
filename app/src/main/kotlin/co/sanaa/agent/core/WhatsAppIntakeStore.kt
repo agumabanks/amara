@@ -68,6 +68,64 @@ class WhatsAppIntakeStore(context: Context) :
     fun state(id: String): String? = readableDatabase.rawQuery("SELECT state FROM intake WHERE id=?", arrayOf(id))
         .use { if (it.moveToFirst()) it.getString(0) else null }
 
+    /** Observation metadata only; command execution independently proves the owner. */
+    @Synchronized fun noteManagerCandidate(id: String) {
+        val raw=readableDatabase.rawQuery("SELECT payload FROM intake WHERE id=?",arrayOf(id)).use {
+            if(it.moveToFirst())it.getString(0) else null
+        } ?: return
+        val payload=JSONObject(raw).put("manager_command_candidate",true)
+        writableDatabase.execSQL("UPDATE intake SET payload=? WHERE id=? AND payload=?",arrayOf(payload.toString(),id,raw))
+    }
+
+    /** Device-wide direct-message observations, not a customer/sales success
+     * score. Original receipt time and terminal outcomes survive rescans. */
+    fun replyHealth(now: Long = System.currentTimeMillis()): Map<String, Any> {
+        require(now > 0)
+        val since=(now-86_400_000L).coerceAtLeast(0)
+        val counts=mutableMapOf("observed" to 0,"verifiedReplies" to 0,"alreadyAnswered" to 0,
+            "noReplyNeeded" to 0,"waiting" to 0,"needsReview" to 0,"policyHeld" to 0,"ownerArchived" to 0,
+            "unreadableNotices" to 0,"overdueWaiting" to 0)
+        val durations=mutableListOf<Long>()
+        var oldestWaiting=0L
+        writableDatabase.execSQL("CREATE INDEX IF NOT EXISTS intake_seen ON intake(first_seen)")
+        readableDatabase.rawQuery("SELECT first_seen,state,payload,updated_at FROM intake WHERE first_seen>=? AND first_seen<=?",
+            arrayOf(since.toString(),now.toString())).use { c ->
+            while(c.moveToNext()) {
+                val payload=runCatching { JSONObject(c.getString(2)) }.getOrNull()
+                if(payload==null || !payload.has("is_group")) {
+                    if(c.getString(1)=="NEEDS_REVIEW") counts["unreadableNotices"]=counts.getValue("unreadableNotices")+1
+                    continue
+                }
+                if(payload.optBoolean("is_group") || payload.optBoolean("is_missed_call") ||
+                    payload.optBoolean("manager_command_candidate")) continue
+                val category=when(c.getString(1)) {
+                    "DELIVERY_VERIFIED" -> "verifiedReplies"
+                    "ANSWERED" -> "alreadyAnswered"
+                    "NO_REPLY_NEEDED" -> "noReplyNeeded"
+                    "RECEIVED","QUEUED","QUEUE_RECORDED","DEFERRED" -> "waiting"
+                    "NEEDS_REVIEW" -> "needsReview"
+                    "HELD_POLICY" -> "policyHeld"
+                    "OWNER_ARCHIVED" -> "ownerArchived"
+                    else -> continue
+                }
+                counts["observed"]=counts.getValue("observed")+1
+                counts[category]=counts.getValue(category)+1
+                if(category=="waiting") {
+                    val age=(now-c.getLong(0)).coerceAtLeast(0)
+                    oldestWaiting=maxOf(oldestWaiting,age)
+                    if(age>=60_000L) counts["overdueWaiting"]=counts.getValue("overdueWaiting")+1
+                }
+                if(category=="verifiedReplies" && c.getLong(3) in c.getLong(0)..now)
+                    durations.add(c.getLong(3)-c.getLong(0))
+            }
+        }
+        durations.sort()
+        return counts + mapOf("available" to true,"sampledAt" to now,"windowStart" to since,
+            "oldestWaitingMs" to oldestWaiting,"latencySamples" to durations.size,
+            "medianReplyMs" to if(durations.isEmpty()) -1L else durations[(durations.size-1)/2],
+            "p95ReplyMs" to if(durations.isEmpty()) -1L else durations[((durations.size*95+99)/100)-1])
+    }
+
     /** Hashed identities and timing only; no conversation bodies or names. */
     fun waitEvidence(): org.json.JSONArray {
         val result = org.json.JSONArray()

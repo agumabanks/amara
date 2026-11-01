@@ -30,11 +30,22 @@ class ConversationKnowledge(context: Context,private val codec:SecretCodec=Andro
         try {
             var recorded=0;var duplicate=0;var stale=0;var invalid=0
             checkedRows(chatKey,db,now) // never recreate a lost conversation key to conceal another kind's history
+            val candidates=linkedMapOf<String,MutableSet<String>>()
             for(i in 0 until minOf(facts.length(),6)) {
                 val fact=facts.optJSONObject(i)
                 if(fact==null) { invalid++;continue }
                 val kind=fact.optString("kind");val quote=fact.optString("evidence").trim()
                 if(!validEvidence(kind,quote,message)) { invalid++;continue }
+                if(!candidates.getOrPut(kind) { linkedSetOf() }.add(quote)) duplicate++
+            }
+            for((kind,quotes) in candidates) {
+                // Preserve the actual wording between quotes, including "not"
+                // and "instead". Array order or last-place mention cannot prove
+                // a preference. An oversized/unsafe span is ignored, not inferred.
+                val quote=if(quotes.size==1)quotes.single() else message.substring(
+                    quotes.minOf {message.indexOf(it)},quotes.maxOf {message.lastIndexOf(it)+it.length})
+                if(!validEvidence(kind,quote,message)) {invalid+=quotes.size;continue}
+                duplicate+=quotes.size-1
                 val prior=db.rawQuery("SELECT evidence,updated_at,encoding FROM facts WHERE chat_key=? AND kind=?",arrayOf(chatKey,kind)).use { cursor ->
                     if(cursor.moveToFirst())Row(kind,cursor.getString(0),cursor.getLong(1),cursor.getInt(2)) else null
                 }

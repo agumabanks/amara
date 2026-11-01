@@ -167,6 +167,10 @@ class HumanConversationEngine(
                 return holdProtectedInquiry(reason)
             }
             val intent=SalesConversationPolicy.intent(message)
+            // These exact, non-commercial openings require no provider or
+            // catalogue. All contact, thread and send checks still run below.
+            val localOpening = if(isGroup) null else ConversationOpening.greetingReply(message,shop.name)
+                ?: ConversationReplyPolicy.identityReply(message,shop.name)
             val scopedKey = "${shop.scope}:" + conversationIdentity.ifBlank { chatKey }
             val incomingAt=incomingMemoryAt(originalMessageAt,inboundObservedAt,System.currentTimeMillis())
             val draftKey = "${shop.scope}:$inboundWorkKey"
@@ -176,7 +180,7 @@ class HumanConversationEngine(
             // Group permission/topic checks must still run before any model preflight.
             // A retained unsent draft can still be checked and delivered without
             // a new model call; never block that existing recovery path.
-            if (!isGroup && replyDrafts?.get(draftKey)?.let(WhatsAppReplyDraftPolicy::usable) != true) {
+            if (!isGroup && localOpening == null && replyDrafts?.get(draftKey)?.let(WhatsAppReplyDraftPolicy::usable) != true) {
                 if (!groq.hasConfiguredKey() || groq.replyCredentialsRejected())
                     return ReplyResult.Failed("No accepted reply model credential is available; no chat opened or send attempted",
                         recoverable=false, modelFailure=true)
@@ -342,9 +346,10 @@ class HumanConversationEngine(
                 co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {it.stop(scopedKey,"NO_REPLY_NEEDED")}
                 return ReplyResult.NoReplyNeeded("The customer acknowledged a completed exchange")
             }
-            val products = catalogue()
+            val products = if(localOpening != null) emptyList() else catalogue()
             check(shopIdentity().scope == shop.scope) { "Terminal shop changed during reply preparation" }
-            trace(inboundWorkKey,"catalogue_verified",JSONObject().put("offerings",products.size).put("shop_scope",shop.scope))
+            trace(inboundWorkKey,if(localOpening!=null) "local_opening_prepared" else "catalogue_verified",
+                JSONObject().put("offerings",products.size).put("shop_scope",shop.scope).put("model_required",localOpening==null))
             val services = emptyList<String>()
 
             // 3. Build prompt — with keyword-matched older evidence from long-term
@@ -372,7 +377,7 @@ class HumanConversationEngine(
             catch(_: Exception) { null }
 
             val contextFingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(
-                org.json.JSONArray().put(visibleConversation.beforeSendEvidence()).put("conversation_policy_357")
+                org.json.JSONArray().put(visibleConversation.beforeSendEvidence()).put("conversation_policy_358")
                     .put(org.json.JSONArray(recentMessages.map { org.json.JSONArray().put(it.timestamp).put(it.direction).put(it.text) }))
                     .put(org.json.JSONArray(products.sorted())).put(currentOwnerContext).toString().toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }

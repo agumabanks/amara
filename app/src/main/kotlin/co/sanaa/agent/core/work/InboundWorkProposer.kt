@@ -22,6 +22,9 @@ object InboundWorkProposer {
         // distinguish a customer inquiry from an owner command. It grants nothing.
         val managerCommand = !inbound.isGroup && !inbound.isMissedCall &&
             runtime.actions.isManagerCandidate(runtime.config.managerWhatsApp,inbound.sender,inbound.senderPhone)
+        if(managerCommand) co.sanaa.agent.core.WhatsAppIntakeStore(runtime.applicationContext).use {
+            it.noteManagerCandidate(intakeId)
+        }
         // Open the opportunity before any policy return or queue decision. Later
         // ClientInquiryCoverage events join it by the same work identity and scope.
         val inquiry = InboundInquiryMeasurement.open(runtime.applicationContext, inbound, observedAt,

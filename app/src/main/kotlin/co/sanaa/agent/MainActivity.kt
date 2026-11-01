@@ -1101,6 +1101,9 @@ class MainActivity : FlutterActivity() {
                         "youtubeFailureCaptureEnabled" to (co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled() && applicationContext.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).getBoolean("youtube_failure_capture",false)),
                     )
                     val details = if (summaryOnly) emptyMap() else mapOf(
+                        "whatsAppReplyHealth" to runCatching {
+                            co.sanaa.agent.core.WhatsAppIntakeStore(applicationContext).use { it.replyHealth() }
+                        }.getOrElse { mapOf("available" to false) },
                         "managerPendingUpdates" to settings.managerPendingUpdates(),
                         "publicationEvidence" to co.sanaa.agent.core.PublicationReportRead.read(applicationContext,countsOnly=false),
                         "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },
