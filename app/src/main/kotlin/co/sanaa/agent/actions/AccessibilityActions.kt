@@ -1656,8 +1656,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     WhatsAppMediaStatusFlow.recipientComposer(frame, target) != null -> WhatsAppMediaStatusFlow.Preview.READY
                     frame.nodes.any { it.visible && (it.id == "com.whatsapp:id/media_composer_layout" ||
                         it.id == "com.whatsapp:id/caption") } -> WhatsAppMediaStatusFlow.Preview.BLOCKED
-                    frame.nodes.any { frame.usable(it) && it.id == "com.whatsapp:id/contactpicker_row_name" &&
-                        WhatsAppTargetMatching.matches(it.text, target) } -> WhatsAppMediaStatusFlow.Preview.WAITING
+                    WhatsAppAttachmentPicker.selected(frame, target) != null -> WhatsAppMediaStatusFlow.Preview.WAITING
                     // Recipient selection may remove the picker before the media preview
                     // is mounted. Read for up to ten seconds without advancing or sending.
                     // Permission loss, another app and a malformed visible preview still block.
@@ -1666,12 +1665,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             },
             advance = { if (!permitted()) false else {
                 val root = AccessibilityAgentService.instance?.rootInActiveWindow
-                val controls = mutableListOf<AccessibilityNodeInfo>()
-                if (root != null) collectNodes(root, controls) { it.isVisibleToUser && it.isClickable && it.isEnabled &&
-                    it.contentDescription?.toString() in setOf("Send", "Next") }
-                val button = controls.singleOrNull()
-                if (button == null) false else {
-                    if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                val frame = root?.let(::tikTokSoundFrame)
+                val bound = frame?.let { WhatsAppAttachmentPicker.selected(it, target) }
+                if (root == null || bound == null) false else {
+                    var button: AccessibilityNodeInfo? = root
+                    for (index in bound.path.split('/').drop(1)) button = button?.getChild(index.toInt())
+                    if (button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true)
                         throw IllegalStateException("Attachment picker transition was not acknowledged; do not repeat")
                     true
                 }
