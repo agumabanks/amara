@@ -32,8 +32,18 @@ class WhatsAppStatusPickerTest {
         assertNull(WhatsAppStatusPicker.selected(f.copy(nodes=f.nodes+send.copy(path=send.path+"-duplicate"))))
         assertNull(WhatsAppStatusPicker.selected(f.copy(nodes=f.nodes.map {if(it.path==send.path)it.copy(packageName="other.app") else it})))
     }
-    private fun captured(): TikTokSoundSelection.Frame {
-        val doc=javaClass.getResourceAsStream("/whatsapp/oppo/status-picker-filtered.xml")!!.use {
+    @Test fun capturedPrivacyExclusionsRemainOneStatusRecipient() {
+        val f=captured("status-selected-privacy.xml")
+        assertTrue(WhatsAppStatusPicker.permitted(f))
+        assertNotNull(WhatsAppStatusPicker.selected(f))
+        for(label in listOf("Status (25 excluded), Other chat","Status, Other chat","Status (all contacts)","Status (25 excluded) Other chat"))
+            assertNull(WhatsAppStatusPicker.selected(f.copy(nodes=f.nodes.map {
+                if(it.id.endsWith("/recipients")) it.copy(text=label) else it})))
+        val recipients=f.nodes.single {it.id.endsWith("/recipients")}
+        assertNull(WhatsAppStatusPicker.selected(f.copy(nodes=f.nodes+recipients.copy(path=recipients.path+"/duplicate"))))
+    }
+    private fun captured(name:String="status-picker-filtered.xml"): TikTokSoundSelection.Frame {
+        val doc=javaClass.getResourceAsStream("/whatsapp/oppo/$name")!!.use {
             DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
         }
         val window=doc.documentElement.getAttribute("window_id").toInt()

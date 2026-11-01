@@ -29,7 +29,7 @@ internal object WhatsAppStatusPicker {
         val row=nodes.singleOrNull {it.id=="com.whatsapp:id/contactpicker_row_name" &&
             it.text.trim()=="My status" && frame.inside(it,layout)} ?: return null
         val recipients=nodes.singleOrNull {it.id=="com.whatsapp:id/recipients" &&
-            it.text.trim() in setOf("My status","Status") && frame.inside(it,layout)} ?: return null
+            Regex("(?:My status|Status)(?: \\(\\d+ excluded\\))?").matches(it.text.trim()) && frame.inside(it,layout)} ?: return null
         val send=nodes.singleOrNull {it.id=="com.whatsapp:id/send" && it.description=="Send" && it.clickable && frame.inside(it,layout)} ?: return null
         return send.takeIf {it.bounds.left>=frame.bounds.right/2 && recipients.bounds.right<=it.bounds.left &&
             recipients.bounds.top>=row.bounds.bottom && recipients.bounds.top<it.bounds.bottom && recipients.bounds.bottom>it.bounds.top}
