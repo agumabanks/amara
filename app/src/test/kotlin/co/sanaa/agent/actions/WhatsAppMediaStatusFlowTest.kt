@@ -43,6 +43,29 @@ class WhatsAppMediaStatusFlowTest {
             { true }, { false }, {}))
     }
 
+    @Test fun recipientTransitionWaitsWithoutTouchingAnUnboundSendControl() = runBlocking {
+        var waits = 0; var advances = 0; var sends = 0
+        val result = WhatsAppMediaStatusFlow.publish(
+            { if (waits < 4) WhatsAppMediaStatusFlow.Preview.SETTLING else WhatsAppMediaStatusFlow.Preview.READY },
+            { advances++; true }, { sends++; true }, { waits++ })
+        assertTrue(result); assertEquals(4, waits); assertEquals(0, advances); assertEquals(1, sends)
+    }
+
+    @Test fun neverMountedPreviewTimesOutWithNoDispatchAndNoTap() = runBlocking {
+        var waits = 0
+        assertFalse(WhatsAppMediaStatusFlow.publish({ WhatsAppMediaStatusFlow.Preview.SETTLING },
+            { fail("No unbound picker tap"); false }, { fail("No unbound send"); false }, { waits++ }))
+        assertEquals(40, waits)
+    }
+
+    @Test fun permissionLossDuringTransitionStopsWithoutSend() = runBlocking {
+        var reads = 0; var waits = 0
+        assertFalse(WhatsAppMediaStatusFlow.publish(
+            { if (reads++ == 0) WhatsAppMediaStatusFlow.Preview.SETTLING else WhatsAppMediaStatusFlow.Preview.BLOCKED },
+            { fail("No picker tap"); false }, { fail("No send"); false }, { waits++ }))
+        assertEquals(1, waits)
+    }
+
     @Test fun actualPreviewHasSeparateFinalSend() {
         val f = captured(); val c = WhatsAppMediaStatusFlow.composer(f)
         assertNotNull(c); assertEquals("com.whatsapp:id/send", c!!.send.id)

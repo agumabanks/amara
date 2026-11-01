@@ -4,7 +4,7 @@ package co.sanaa.agent.actions
  * final Send is a proven publication trigger; an unresolved picker transition
  * stays potentially dispatched so the transaction cannot automatically replay it. */
 internal object WhatsAppMediaStatusFlow {
-    enum class Preview { WAITING, READY, BLOCKED }
+    enum class Preview { WAITING, SETTLING, READY, BLOCKED }
 
     suspend fun publish(
         preview: () -> Preview,
@@ -17,6 +17,8 @@ internal object WhatsAppMediaStatusFlow {
             when (preview()) {
                 Preview.READY -> return sendFinal() || advanced
                 Preview.BLOCKED -> return advanced
+                // A transitioning frame is observation-only: never guess a Send control.
+                Preview.SETTLING -> Unit
                 Preview.WAITING -> if (!advanced) advanced = advance()
             }
             settle()

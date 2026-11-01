@@ -1658,7 +1658,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         it.id == "com.whatsapp:id/caption") } -> WhatsAppMediaStatusFlow.Preview.BLOCKED
                     frame.nodes.any { frame.usable(it) && it.id == "com.whatsapp:id/contactpicker_row_name" &&
                         WhatsAppTargetMatching.matches(it.text, target) } -> WhatsAppMediaStatusFlow.Preview.WAITING
-                    else -> WhatsAppMediaStatusFlow.Preview.BLOCKED
+                    // Recipient selection may remove the picker before the media preview
+                    // is mounted. Read for up to ten seconds without advancing or sending.
+                    // Permission loss, another app and a malformed visible preview still block.
+                    else -> WhatsAppMediaStatusFlow.Preview.SETTLING
                 }
             },
             advance = { if (!permitted()) false else {
