@@ -41,6 +41,9 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val variant=if(separated)parts.drop(1).joinToString(" · ") else null
     private val title=type(headline,64f,32f,190,fg,heavy=true,
         maxLines=if(headline.split(Regex("\\s+")).size in 2..3)2 else Int.MAX_VALUE)
+    private val attention=ad.attentionHook.takeIf { it.isNotBlank() }?.let {
+        type(if(video)ad.motion?.hook ?: it else it,54f,30f,150,fg,heavy=true)
+    }
     private val variantType=variant?.let{type(it,24f,20f,62,fg)}
     private val brand=type(ad.brand.uppercase(Locale.ROOT),21f,18f,50,if(dark)green else fg,light=true)
     private val price=type(ad.price,45f,28f,62,fg,heavy=true)
@@ -137,8 +140,13 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         val closing=if(video)ease((t-9f)/1f) else 0f
         background(c,t)
         draw(c,brand,134f)
-        draw(c,title,182f)
-        val titleEnd=182f+title.height
+        // The opening beat earns attention before the offer is explained. Product
+        // photography, price and enquiry route stay present throughout the video.
+        val openingBeat=video && attention!=null && t<1.8f
+        if(attention!=null && (!video || openingBeat))draw(c,attention,182f)
+        val titleTop=if(!video && attention!=null)182f+attention.height+16f else 182f
+        if(!openingBeat)draw(c,title,titleTop)
+        val titleEnd=if(openingBeat)182f+attention!!.height else titleTop+title.height
         variantType?.let{draw(c,it,titleEnd+13f)}
         val copyEnd=titleEnd+(variantType?.let{it.height+13f} ?: 0f)
         val normalTop=maxOf(if(treatment=="showcase")290f else 322f,copyEnd+34f)

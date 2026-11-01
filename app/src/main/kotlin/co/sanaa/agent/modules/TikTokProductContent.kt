@@ -65,9 +65,13 @@ data class TikTokProductContent(val imageUrl: String, val shoppingUrl: String, v
                 AudienceAdCopy.Angle("Marking paperwork as ${ad.stampWording}?", "Would you like us to confirm availability?")
                 else AudienceAdCopy.angle(listing, listing.id.hashCode())
             val caption = buildString {
-                append(title)
-                append(" — ${ad.price}\n")
-                append("\n${angle.opening}")
+                if(motionVersion==AmaraMotionPlan.CONVERSION_VERSION) {
+                    append(angle.opening)
+                    append("\n\n$title — ${ad.price}")
+                } else {
+                    append(title)
+                    append(" — ${ad.price}\n\n${angle.opening}")
+                }
                 (if (freshMotion == null) AudienceAdCopy.fact(listing) else
                     freshMotion.detail.takeIf { freshMotion.detailSource == "description" }.orEmpty())
                     .takeIf { it.isNotBlank() }?.let { append("\n$it") }

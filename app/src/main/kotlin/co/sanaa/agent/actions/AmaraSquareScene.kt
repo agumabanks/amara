@@ -43,19 +43,25 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
             p.color=green;p.strokeWidth=2f
             c.drawLine(left,65f,right,65f,p)
         }
+        val attention=ad.attentionHook.takeIf { it.isNotBlank() }?.let {
+            AdTextLayout.headline(it,width,76,32f,24f,foreground,
+                if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL)
+        }
+        attention?.let { AdTextLayout.draw(c,it,left,80f) }
+        val contentTop=if(attention==null)80f else 80f+attention.height+18f
         val titleWidth=if(split) 244 else width
         val titleX=when(design){"split"->428f;else->left}
-        val titleY=if(split)144f else 80f
+        val titleY=if(split)maxOf(144f,contentTop) else contentTop
         val title=AdTextLayout.headline(ad.headline,titleWidth,if(split)260 else 142,
             if(split)49f else 57f,if(split)24f else 32f,foreground,
             if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL)
         AdTextLayout.draw(c,title,titleX,titleY)
         val box=when(design) {
-            "split"->RectF(left,115f,398f,506f)
-            "editorial"->RectF(322f,115f,right,506f)
-            "studio"->RectF(145f,80f+title.height+18f,575f,506f)
-            "framed"->RectF(72f,80f+title.height+24f,648f,490f)
-            else->RectF(left,80f+title.height+18f,right,506f)
+            "split"->RectF(left,maxOf(115f,contentTop),398f,506f)
+            "editorial"->RectF(322f,maxOf(115f,contentTop),right,506f)
+            "studio"->RectF(145f,contentTop+title.height+18f,575f,506f)
+            "framed"->RectF(72f,contentTop+title.height+24f,648f,490f)
+            else->RectF(left,contentTop+title.height+18f,right,506f)
         }
         if(!CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank { ad.headline },ad.gallery)) {
             val crop=CataloguePhotoBounds.content(photo)

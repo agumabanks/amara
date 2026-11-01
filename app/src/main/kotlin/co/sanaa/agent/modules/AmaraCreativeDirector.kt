@@ -70,7 +70,8 @@ object AmaraCreativeDirector {
         val choices = if (fixedStamp == null) (if(offeringAware && OfferingVisualEvidence.isGarment(listing.title,motionVersion)) listOf("Make your team recognisable.", "Your team. Your identity.") else if (legacy) hooks(listing.title) else if(editorial) editorialHooks(listing.title) else relevantHooks(listing.title))
             else if(editorial) listOf("Mark it $fixedStamp.", "$fixedStamp. On the record.")
             else listOf("Mark it $fixedStamp.", "When the paperwork says $fixedStamp.")
-        val hook = choices[Math.floorMod(variant, choices.size)]
+        val hook = if(motionVersion==AmaraMotionPlan.CONVERSION_VERSION && fixedStamp==null)
+            AttentionAdCopy.hook(listing,variant) else choices[Math.floorMod(variant, choices.size)]
         val fact = (if (legacy) AudienceAdCopy.fact(listing, 90) else OfferingEvidence.fact(listing, 90))
             .takeIf { it.isNotBlank() && it.split(Regex("\\s+")).size <= 13 }
         val question = if (fixedStamp != null) "Confirm ink and availability." else

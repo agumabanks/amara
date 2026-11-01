@@ -12,7 +12,7 @@ class GroupPromotionContentTest {
         val post = GroupPromotionContent.from(item())!!
         assertEquals(item().imageUrl, post.imageUrl)
         assertTrue(post.caption.contains("Blue fabric, adjustable height."))
-        assertTrue(post.caption.startsWith("Office chair — UGX 120,000"))
+        assertTrue(post.caption.startsWith("Make room for a better workday.\n\nOffice chair — UGX 120,000"))
         assertTrue(post.caption.contains("https://soko24.co/product/office-chair"))
         assertFalse(post.caption.contains("<p>"))
         assertTrue(post.caption.contains("confirm availability"))
@@ -58,7 +58,8 @@ class GroupPromotionContentTest {
         val post=GroupPromotionContent.from(listing)!!
         assertFalse(post.caption.contains("Picture this"))
         assertFalse(post.caption.contains("…"))
-        assertTrue(post.caption.startsWith("LED Neon Signs — UGX 120,000"))
+        assertTrue(post.caption.startsWith("Give them a reason to stop and look."))
+        assertTrue(post.caption.contains("LED Neon Signs — UGX 120,000"))
         assertTrue(post.caption.contains("/product/office-chair"))
     }
     @Test fun repeatedTitleIsRemovedButACompleteCatalogueFactIsKept() {
@@ -73,7 +74,8 @@ class GroupPromotionContentTest {
         for(detailed in listOf(false,true)) {
             val ad=GroupPromotionContent.from(listing,detailed)!!
             assertFalse(ad.caption.contains("FAQs"));assertFalse(ad.caption.contains("sizing"));assertFalse(ad.caption.contains("Yes, contact"))
-            assertTrue(ad.caption.startsWith("Annual Report Design — From UGX 800,000"))
+            assertTrue(ad.caption.startsWith("Your year's work deserves a story."))
+            assertTrue(ad.caption.contains("Annual Report Design — From UGX 800,000"))
             assertTrue(ad.caption.contains("/service/annual-report-design-uganda"));assertEquals(listing.imageUrl,ad.imageUrl)
         }
     }

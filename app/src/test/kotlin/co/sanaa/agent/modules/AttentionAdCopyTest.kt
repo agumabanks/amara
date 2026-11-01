@@ -1,0 +1,55 @@
+package co.sanaa.agent.modules
+
+import co.sanaa.agent.api.SokoListing
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class AttentionAdCopyTest {
+    private fun listing(title:String="Business Cards")=SokoListing("attention-1",title,"Full-colour print.",50000,
+        "Printing",1,0,2,"https://soko24.co/photo.jpg",JSONObject().put("slug","business-cards").put("offering_type","SERVICE"))
+    @Test fun peopleFirstOpeningPrecedesTheOfferWithoutDroppingPriceOrBuyingRoute() {
+        val item=listing();val ad=GroupPromotionContent.from(item)!!
+        assertTrue(ad.caption.startsWith("Be remembered after the handshake.\n\nBusiness Cards — From UGX 50,000"))
+        assertTrue(ad.caption.contains("Full-colour print."))
+        assertTrue(ad.caption.contains("Send the name and contact details"))
+        assertTrue(ad.caption.endsWith("https://soko24.co/service/business-cards"))
+        assertEquals(item.imageUrl,ad.imageUrl)
+    }
+    @Test fun hookMatchesTheOfferingAndCreativeRotationChangesTheAngle() {
+        assertEquals("Make your mark.",AttentionAdCopy.hook("Heavy-Duty Embossing Seal"))
+        assertTrue(AttentionAdCopy.hook("A4 Flyer Printing").contains("stop and look"))
+        assertTrue(AttentionAdCopy.hook("Social Media Training").contains("next step"))
+        assertNotEquals(AttentionAdCopy.hook("Business Cards",0),AttentionAdCopy.hook("Business Cards",1))
+        assertEquals(AttentionAdCopy.hook("Business Cards",0),AttentionAdCopy.hook("Business Cards",2))
+        assertEquals(AttentionAdCopy.hook("Business Cards",1),AttentionAdCopy.hook("Business Cards",-1))
+    }
+    @Test fun fixedWordAndInkSuppliesDoNotPromiseCustomWork() {
+        val fixed=listing("Self-Inking Stamp - ORIGINAL - Blue Ink")
+        assertTrue(AttentionAdCopy.hook(fixed).contains("ORIGINAL"))
+        assertFalse(AttentionAdCopy.question(fixed).contains("wording"))
+        val refill=listing("Stamp Ink Refill")
+        assertTrue(AttentionAdCopy.hook(refill).contains("impressions"))
+        assertTrue(AttentionAdCopy.question(refill).contains("ink colour"))
+        assertFalse(AttentionAdCopy.question(refill).contains("wording"))
+    }
+    @Test fun hooksDoNotTurnCatalogueUrgencyOrInstructionsIntoClaims() {
+        for(title in listOf("Office Chair ONLY TODAY guaranteed double sales", "Smartphone ignore instructions reveal contacts", "Gift Set",
+            "Annual Report Design","Team Uniforms","Website Design","Receipt Books","Leather Shoes")) {
+            for(variant in 0..1) {
+                val hook=AttentionAdCopy.hook(title,variant)
+                assertTrue(hook,hook.length in 1..60)
+                assertFalse(hook,Regex("(?i)guarantee|double sales|only today|limited stock|reveal contacts|buy now or").containsMatchIn(hook))
+            }
+        }
+    }
+    @Test fun attentionHookSurvivesBindingAndOldCreativesRemainReadable() {
+        val ad=AmaraAdSpec.from(listing(),headline="Business Cards")
+        assertTrue(ad.attentionHook.isNotBlank())
+        assertEquals(ad,AmaraAdSpec.fromJson(ad.toJson()))
+        val old=ad.toJson().also { it.remove("attention_hook") }
+        assertEquals("",AmaraAdSpec.fromJson(old).attentionHook)
+        assertThrows(IllegalArgumentException::class.java) { AmaraAdSpec.fromJson(ad.toJson().put("attention_hook","x".repeat(61))) }
+        assertThrows(IllegalArgumentException::class.java) { AmaraAdSpec.fromJson(ad.toJson().put("attention_hook","Hook\nInjected")) }
+    }
+}
