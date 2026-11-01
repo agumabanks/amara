@@ -6,12 +6,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AttentionAdCopyTest {
-    private fun listing(title:String="Business Cards")=SokoListing("attention-1",title,"Full-colour print.",50000,
+    private fun listing(title:String="Business Cards")=SokoListing("attention-1",title,"Double-sided print on 300 gsm stock.",50000,
         "Printing",1,0,2,"https://soko24.co/photo.jpg",JSONObject().put("slug","business-cards").put("offering_type","SERVICE"))
     @Test fun peopleFirstOpeningPrecedesTheOfferWithoutDroppingPriceOrBuyingRoute() {
         val item=listing();val ad=GroupPromotionContent.from(item)!!
         assertTrue(ad.caption.startsWith("Be remembered after the handshake.\n\nBusiness Cards — From UGX 50,000"))
-        assertTrue(ad.caption.contains("Full-colour print."))
+        assertTrue(ad.caption.contains("Double-sided print on 300 gsm stock."))
         assertTrue(ad.caption.contains("Send the name and contact details"))
         assertTrue(ad.caption.endsWith("https://soko24.co/service/business-cards"))
         assertEquals(item.imageUrl,ad.imageUrl)
