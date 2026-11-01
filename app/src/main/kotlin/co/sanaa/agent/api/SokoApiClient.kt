@@ -104,8 +104,10 @@ class SokoApiClient(private val config: SecureConfig, private val identity: () -
             .header("Accept", "application/json")
             .header("X-Terminal-Identity", pageIdentity.assertion)
             .build()
-        client.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
+        run {
+            // A reply deadline must cancel the socket/body read, rather than wait
+            // for the bridge's much longer general-purpose HTTP timeout.
+            val (response,body)=cancellableExchange(client.newCall(request))
             currentCoroutineContext().ensureActive()
             if (response.code == 429) throw SokoRateLimited(SokoRateLimited.delayMs(response.header("Retry-After")))
             if (!response.isSuccessful) throw IllegalStateException("Soko database bridge returned HTTP ${response.code}")
