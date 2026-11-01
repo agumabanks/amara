@@ -124,6 +124,7 @@ object InboundWorkProposer {
                     .put("inbound_observed_at", observedAt)
                     .put("inbound_message_at", inbound.messageTimestamp)
                     .put("owner_takeover_at", ownerTakeoverAt)
+                    .put("prepare_during_owner_window", true)
                     .put("reply_delay_seconds", if (managerCommand || inbound.isMissedCall) 0 else runtime.config.whatsAppReplyDelaySeconds)
                     .put("owner_always_on", runtime.config.whatsAppAlwaysOn),
                 baseValueKes = WorkScorer.defaultBaseValue(WorkKind.WA_REPLY_INBOUND),

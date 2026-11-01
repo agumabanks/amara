@@ -3,6 +3,11 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.json.JSONObject
 class SalesConversationPolicyTest {
+    @Test fun friendlySmallTalkDoesNotForceAnOwnerHandoff() {
+        for(text in listOf("hey brother","How have you been?","how are you?"))
+            assertEquals(SalesConversationPolicy.Intent.BUSINESS,SalesConversationPolicy.intent(text))
+        assertEquals(SalesConversationPolicy.Intent.PERSONAL,SalesConversationPolicy.intent("you left me"))
+    }
     @Test fun acknowledgementsAndWrongChatsDoNotRestartASale() {
         for(text in listOf("Okay boss","Okay good 👌","Thank you","Ok please"))
             assertEquals(SalesConversationPolicy.Intent.ACKNOWLEDGEMENT,SalesConversationPolicy.intent(text))

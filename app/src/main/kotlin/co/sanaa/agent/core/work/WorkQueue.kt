@@ -290,7 +290,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                 item.baseValueKes.toString(), item.deadline?.toString(), item.urgencyHalfLifeHours.toString(),
                 item.estimatedScreenSeconds.toString(), item.requires.joinToString(","),
                 item.riskTier.name, System.currentTimeMillis().toString(), item.attempt.toString(),
-                maxOf(item.payload.optLong("owner_takeover_at", 0L),
+                maxOf(WhatsAppReplyTiming.preparationAt(item.payload),
                     if(item.kind==WorkKind.TIKTOK_COMMENT_REPLY) item.payload.optLong("community_not_before",0L) else 0L).toString()
             )
         )

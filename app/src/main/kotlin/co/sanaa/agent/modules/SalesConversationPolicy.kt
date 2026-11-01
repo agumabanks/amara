@@ -7,7 +7,7 @@ internal object SalesConversationPolicy {
         val text=message.trim()
         if(Regex("(?i)\\b(wrong (?:chat|number)|mistakenly sent|don['’]?t need (?:any )?help|do not (?:reply|message)|stop (?:replying|messaging))\\b").containsMatchIn(text)) return Intent.WRONG_CHAT
         if(Regex("(?i)^(?:ok(?:ay)?(?: (?:boss|sir|please|then|good))?|thanks(?: a lot)?|thank you(?: very much)?|alright|got it)[.! ,👌👍🙏]*$").matches(text)) return Intent.ACKNOWLEDGEMENT
-        if(Regex("(?i)^(?:you left me|how have you been|hey bro(?:ther)?)[.! ?😭😂]*$").matches(text)) return Intent.PERSONAL
+        if(Regex("(?i)^(?:you left me)[.! ?😭😂]*$").matches(text)) return Intent.PERSONAL
         if(Regex("(?i)\\b(instead|actually|change|correct|edit|soft copy|already ordered|existing order)\\b").containsMatchIn(text)) return Intent.CORRECTION
         return Intent.BUSINESS
     }

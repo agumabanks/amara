@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationContextWindowTest {
+    @Test fun longerConversationRetainsFortyShortTurnsInOrder() {
+        val messages=(1..40).map { co.sanaa.agent.core.ChatMessage("Customer","received","Request number $it",it*1000L) }
+        val result=ConversationContextWindow.renderRecent(messages,java.time.ZoneId.of("Africa/Kampala"))
+        assertTrue(result.contains("Request number 1"))
+        assertTrue(result.contains("Request number 40"))
+        assertTrue(result.indexOf("Request number 1")<result.indexOf("Request number 40"))
+    }
+    @Test fun largePastedHistoryIsBoundedAndLatestCorrectionSurvives() {
+        val messages=(1..39).map { co.sanaa.agent.core.ChatMessage("Customer","received","x".repeat(5000),it*1000L) } +
+            co.sanaa.agent.core.ChatMessage("Customer","received","Correction: blue, not red",40_000L)
+        val result=ConversationContextWindow.renderRecent(messages,java.time.ZoneId.of("Africa/Kampala"))
+        assertTrue(result.length<=12_000)
+        assertTrue(result.contains("Correction: blue, not red"))
+    }
     @Test fun latestCorrectionSurvivesLongVisibleHistory() {
         val result=ConversationContextWindow.renderVisible((1..100).joinToString("\n") { "Older request $it: " + "x".repeat(70) } +
             "\nCorrection: blue not red, and collect tomorrow.")

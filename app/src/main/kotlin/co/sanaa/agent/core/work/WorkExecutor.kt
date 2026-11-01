@@ -438,6 +438,7 @@ class WorkExecutor(
                     .put("message",visible.latestMessageText).put("shop_scope",scope).put("conversation_identity",identity)
                     .put("trusted_whatsapp_notification",false).put("verified_origin_screen",true).put("screen_observed",true)
                     .put("inbound_observed_at",now).put("inbound_message_at",0).put("owner_takeover_at",eligibleAt)
+                    .put("prepare_during_owner_window",true)
                     .put("owner_always_on",runtime.config.whatsAppAlwaysOn),
                 baseValueKes=300.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45,
                 requires=setOf(Capability.SCREEN,Capability.NETWORK,Capability.GROQ,Capability.CONSENT_TIER_2)))
@@ -529,7 +530,8 @@ class WorkExecutor(
                 .put("conversation_identity",chatKey.removePrefix("$scope:")).put("trusted_whatsapp_notification",false)
                 .put("screen_observed",true).put("verified_origin_screen",origin!=null)
                 .put("inbound_observed_at",now).put("inbound_message_at",0)
-                .put("owner_takeover_at",delay).put("owner_always_on",runtime.config.whatsAppAlwaysOn),
+                .put("owner_takeover_at",delay).put("prepare_during_owner_window",true)
+                .put("owner_always_on",runtime.config.whatsAppAlwaysOn),
             baseValueKes=300.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45,
             requires=setOf(Capability.SCREEN,Capability.NETWORK,Capability.GROQ,Capability.CONSENT_TIER_2)))
         runtime.evaluation.record("client_screen_inbound_recovered",key,org.json.JSONObject().put("offered",offered.name).put("shop_scope",scope).put("send_attempted",false))
@@ -852,6 +854,7 @@ class WorkExecutor(
                     conversationIdentity = item.payload.optString("conversation_identity"),
                     originalMessageAt = item.payload.optLong("inbound_message_at"),
                     inboundObservedAt = item.payload.optLong("inbound_observed_at"),
+                    ownerTakeoverAt = item.payload.optLong("owner_takeover_at"),
                     originRouteFromScreen = item.payload.optBoolean("screen_observed") && item.payload.optBoolean("verified_origin_screen"),
                     trustedWhatsAppNotification = item.payload.optBoolean("trusted_whatsapp_notification", false) ||
                         (item.payload.optBoolean("inbound", false) && item.dedupeKey.startsWith("wa-inbound:")),

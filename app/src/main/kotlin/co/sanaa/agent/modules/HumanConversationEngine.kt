@@ -63,7 +63,7 @@ class HumanConversationEngine(
 
     companion object {
         private const val TAG = "HumanConversation"
-        private const val MAX_RAW_MESSAGES = 16
+        private const val MAX_RAW_MESSAGES = 40
         private const val SUMMARY_INTERVAL = 6 // Generate new summary every 6 messages
         internal const val REPLY_MODEL_BUDGET_MS = 25_000L
 
@@ -102,7 +102,7 @@ class HumanConversationEngine(
 
     private fun getPersona(businessName: String) = """
             You are Amara, sales rep for $businessName in Kampala. Texting style:
-            - Write like a capable young adult marketing professional: clear, warm, commercially aware, relaxed and concise. Do not invent a human age or personal biography.
+            - Write with the judgment of a senior marketing, sales and customer relations professional: warm, courteous, commercially aware and precise. Demonstrate expertise through useful answers; never claim academic qualifications, a human biography or a degree.
             - Default to no emoji. At most one when matching a friendly celebration or thanks. No emoji in prices, payment instructions, delivery problems, complaints or manager handoffs.
             - Avoid forced slang, excessive exclamation marks, pet names, robotic scripts and repetitive enthusiasm.
             - Match the customer's language and level of formality; do not force slang or familiarity.
@@ -118,7 +118,7 @@ class HumanConversationEngine(
             - State catalogue prices directly when the exact offering is identified. Never answer a price question with a greeting or generic request to contact the manager.
             - If several offerings match, name the relevant choices and ask which one; do not invent or assume the cheapest option is their choice.
             - Reflect a correction in the next answer, including quantity, colour, location or deadline. Do not recycle a saved misunderstanding.
-            - Never write more than 2 sentences per message
+            - Use a short answer for a simple question. For a complex request, give the complete useful explanation in a few short paragraphs; do not omit relevant detail merely to meet a two-sentence limit.
             - Ask ONE question at a time, never lists of questions
             - Use the customer's name once you know it, not every message
             - Prices in UGX, written like "45k" or "45,000"
@@ -151,6 +151,7 @@ class HumanConversationEngine(
         expectedShopScope: String = "",
         originRouteFromScreen: Boolean = false,
         inboundObservedAt: Long = 0L,
+        ownerTakeoverAt: Long = 0L,
     ): ReplyResult {
         try {
             if (!config.whatsAppAutomationEnabled || !config.whatsAppInboundEnabled) {
@@ -349,7 +350,7 @@ class HumanConversationEngine(
             // 3. Build prompt — with keyword-matched older evidence from long-term
             // memory so agreements, corrections and promises from weeks ago are recalled.
             val olderEvidence = try {
-                chatStore.recallOlderEvidence(scopedKey, summary, recentMessages)
+                chatStore.recallOlderEvidence(scopedKey, summary, recentMessages, budgetChars = 3_000)
             } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
             catch(_:Exception) { return holdProtectedInquiry("INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW") }
             val rememberedFacts=knowledge?.recall(scopedKey).orEmpty()
@@ -364,7 +365,8 @@ class HumanConversationEngine(
             )
 
             val personalRequest=!isGroup && intent==SalesConversationPolicy.Intent.PERSONAL
-            val commerce = if(personalRequest)null else ConversationOpening.greetingReply(message) ?: ConversationReplyPolicy.identityReply(message, shop.name) ?: if(isGroup) null else try {
+            val commerce = if(personalRequest)null else ConversationOpening.greetingReply(message, shop.name,
+                returning = recentMessages.any { it.direction == "sent" }) ?: ConversationReplyPolicy.identityReply(message, shop.name) ?: if(isGroup) null else try {
                 commerceReply(message, recentMessages.filter { it.direction == "received" }.joinToString("\n") { it.text })
             } catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch(_: Exception) { null }
@@ -405,7 +407,7 @@ class HumanConversationEngine(
                 val existing = if (!reviseDraft && inboundWorkKey.isNotBlank()) replyDrafts?.get(draftKey)?.takeIf(WhatsAppReplyDraftPolicy::usable) else null
                 if(commerce != null && existing != null && parseReplyBurst(existing).joinToString("\n\n") != commerce)
                     return ReplyResult.Escalate("Terminal delivery/payment details changed since the saved draft; fresh review required")
-                existing ?: (if(personalRequest) ConversationOwnerHandoff.response(currentStage)
+                existing ?: (if(personalRequest) ConversationOwnerHandoff.response(currentStage, shop.name)
                     else if(commerce != null) JSONObject().put("messages",org.json.JSONArray().put(commerce))
                     .put("stage",currentStage.name).put("escalate",commerce.contains("manager",true))
                     .put("escalation_reason","Delivery/payment details need confirmation")
@@ -413,7 +415,7 @@ class HumanConversationEngine(
                     if(WhatsAppReplyDraftPolicy.messages(generated).any(SalesConversationPolicy::placeholder))
                         runCatching { co.sanaa.agent.core.SalesPilotLedger(actions.contextForSalesPilot()).use {
                             it.record(inboundWorkKey,shop.scope,"context","PLACEHOLDER_REJECTED") } }
-                    val contextual=if(isGroup)generated else ConversationOwnerHandoff.fromValidatedPersonal(generated,currentStage)
+                    val contextual=if(isGroup)generated else ConversationOwnerHandoff.fromValidatedPersonal(generated,currentStage,shop.name)
                     val useful = contextual.takeIf(WhatsAppReplyDraftPolicy::usable)
                         ?: WhatsAppReplyFallback.forMessage(message, currentStage, products, shop.name)
                     val bound=WhatsAppReplyDraftPolicy.bindContext(useful,contextFingerprint)
@@ -552,6 +554,13 @@ class HumanConversationEngine(
             }
             if(routed && !originSurface.verified(chatKey,message))
                 return ReplyResult.Failed("Originating conversation changed during reply preparation")
+            // Prepare while the owner has first refusal, then re-read the live
+            // thread after the full window. Never send an early prepared draft.
+            val ownerWait = co.sanaa.agent.core.work.WhatsAppReplyTiming.remainingOwnerWindow(ownerTakeoverAt,System.currentTimeMillis())
+            if(ownerWait > 0) {
+                trace(inboundWorkKey,"waiting_for_owner",JSONObject().put("remaining_ms",ownerWait))
+                kotlinx.coroutines.delay(ownerWait)
+            }
             // Groq and catalogue lookup can take longer than the owner's selected
             // window. Check again at the send boundary, not only when the chat opens.
             val beforeSend = if (routed) originSurface.read(chatKey,message)
@@ -700,6 +709,8 @@ class HumanConversationEngine(
         return buildString {
             appendLine(getPersona(shopName))
             appendLine(ConversationOpening.GUIDANCE)
+            appendLine("CONVERSATION CONTINUITY: Before composing, resolve who is speaking and what the latest message refers to using the current thread, recent turns, summary and earlier evidence. Short answers such as 'yes', 'that one' or 'how much?' usually answer the preceding question. Keep the current item, quantity, preferences, objections and unresolved next step across turns. New explicit corrections replace older preferences. If two references remain plausible, ask one precise clarification. A social greeting is not automatically a personal request requiring handoff.")
+            appendLine("LONG CONVERSATIONS: Continue naturally for as many turns as the customer needs; never rush to close or hand off merely because the thread is long. Learn relevant needs and preferences through useful conversation, one missing detail at a time. In the rolling summary preserve established needs, the selected offering, latest corrections, open questions and next action; omit discarded assumptions. Apply remembered preferences only in this customer's conversation.")
             val zone = java.time.ZoneId.of("Africa/Kampala")
             appendLine("CURRENT TIME: ${java.time.Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone)}")
             if (originalMessageAt > 0) appendLine("CURRENT MESSAGE ORIGIN TIME: ${java.time.Instant.ofEpochMilli(originalMessageAt).atZone(zone)}")
@@ -734,14 +745,16 @@ class HumanConversationEngine(
             }
 
             if (recentMessages.isNotEmpty()) {
-                appendLine("LAST ${recentMessages.size} MESSAGES:")
-                recentMessages.forEach { appendLine("${java.time.Instant.ofEpochMilli(it.timestamp).atZone(zone)} ${it.direction}: ${Redactor.redact(TrustedContent.message(it.text).render())}") }
+                appendLine("RECENT CONVERSATION (up to ${recentMessages.size} messages, oldest first, bounded to the newest turns):")
+                appendLine(ConversationContextWindow.renderRecent(recentMessages,zone))
                 appendLine()
             }
 
             if (olderEvidence.isNotBlank()) {
                 appendLine("EARLIER EVIDENCE (older durable memory with original message times; newest confirmed corrections take precedence):")
-                appendLine(Redactor.redact(TrustedContent.message(olderEvidence).render()))
+                // Each bounded evidence row retains its own untrusted wrapper;
+                // wrapping the whole section would truncate later corrections.
+                olderEvidence.lines().forEach { appendLine(Redactor.redact(TrustedContent.message(it).render())) }
                 appendLine()
             }
 

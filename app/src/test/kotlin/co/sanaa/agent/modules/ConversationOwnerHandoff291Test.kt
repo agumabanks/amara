@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationOwnerHandoff291Test {
+    @Test fun handoffNamesTheVerifiedBusinessWithoutClaimingToBeTheOwner() {
+        val safe=ConversationOwnerHandoff.response(ConversationStage.DISCOVERY,"Banks Studio")
+        val text=WhatsAppReplyDraftPolicy.messages(safe).single()
+        assertTrue(text.contains("business assistant for Banks Studio"))
+        assertTrue(text.contains("personal message for the owner"))
+        assertTrue(ConversationOwnerHandoff.isHandoff(safe))
+        assertNull(SalesReplyUnderstanding.blocker(safe))
+    }
     private fun proposed()=JSONObject().put("messages",JSONArray().put("Sure, I will buy you food and meet you tonight."))
         .put("stage","CLOSING").put("summary","Unverified personal promise")
         .put("conversation_intent","PERSONAL").put("next_step","Meet the owner")
@@ -16,7 +24,8 @@ class ConversationOwnerHandoff291Test {
         val safe=ConversationOwnerHandoff.fromValidatedPersonal(proposed,ConversationStage.DISCOVERY)
         val text=WhatsAppReplyDraftPolicy.messages(safe).single()
         assertTrue(ConversationOwnerHandoff.isHandoff(safe))
-        assertTrue(text.contains("AI assistant"));assertTrue(text.contains("owner"))
+        assertTrue(text.contains("Amara"));assertTrue(text.contains("owner"))
+        assertTrue(text.contains("business assistant"));assertFalse(text.contains("can’t answer on their behalf"))
         assertFalse(text.contains("food"));assertFalse(text.contains("tonight"))
         assertEquals("DISCOVERY",safe.getString("stage"))
         assertTrue(safe.getBoolean("escalate"))

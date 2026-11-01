@@ -538,6 +538,20 @@ class AutonomousWorkIntegrationTest {
         }
     }
 
+    @Test fun preparedInboundIsClaimableWhileOwnerRetainsTheThirtySecondSendWindow() {
+        WorkQueue(context).use { queue ->
+            val now=System.currentTimeMillis()
+            val sendAt=now+30_000L
+            queue.offer(WorkItem("prepare-takeover-test",Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,
+                payload=org.json.JSONObject().put("inbound",true).put("inbound_observed_at",now)
+                    .put("owner_takeover_at",sendAt).put("prepare_during_owner_window",true),
+                baseValueKes=300.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=30))
+            val candidate=requireNotNull(queue.peekBest(now))
+            assertEquals(sendAt,candidate.payload.getLong("owner_takeover_at"))
+            assertEquals(30_000L,WhatsAppReplyTiming.remainingOwnerWindow(candidate.payload.getLong("owner_takeover_at"),now))
+        }
+    }
+
     @Test fun selectedTikTokContentSurvivesDurableRetry() {
         WorkQueue(context).use { queue ->
             val item = WorkItem("post-binding", Domain.TIKTOK, WorkKind.TIKTOK_POST_PUBLISH,
