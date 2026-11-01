@@ -10,6 +10,15 @@ import org.json.JSONObject
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35])
 class BusinessActivityCycleTest {
+ @Test fun statusKeepsItsOwnSavedIntervalRatherThanTikToksBusinessTurn() {
+  val c=ApplicationProvider.getApplicationContext<Context>();c.getSharedPreferences("business_activity_cycle",0).edit().clear().commit()
+  val cycle=BusinessActivityCycle(c){30};cycle.enable()
+  val status=item(WorkKind.WA_BROADCAST,JSONObject().put("status_media",true))
+  cycle.outcome(WorkResult(status,WorkStatus.DONE),1000)
+  assertNull(BusinessActivityCycle.lane(status))
+  assertFalse(cycle.completedTurn(status,2000))
+  assertFalse(cycle.retireFailedOccurrence(WorkResult(status,WorkStatus.FAILED)))
+ }
  private fun item(k:WorkKind,p:JSONObject=JSONObject())=WorkItem("key-$k",Domain.INTERNAL,k,p,1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=1)
  @Test fun failedTurnSurvivesRestartButOtherLanesAndNextCycleContinue() {
   val c=ApplicationProvider.getApplicationContext<Context>();c.getSharedPreferences("business_activity_cycle",0).edit().clear().commit()

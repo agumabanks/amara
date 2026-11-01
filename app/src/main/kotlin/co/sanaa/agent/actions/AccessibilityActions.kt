@@ -833,7 +833,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     /** Navigate only to the owner's published Status; never opens the add-Status composer. */
     internal suspend fun openOwnWhatsAppStatus(): Boolean {
-        if (mediaStatusSentAt <= 0) return false
+        if (mediaStatusSentAt <= 0 || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+            co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
         if (snapshot().packageName != "com.whatsapp") return false
         // Verification must leave an unfinished photo preview or discard prompt intact.
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false

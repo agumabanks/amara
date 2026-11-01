@@ -235,15 +235,9 @@ class TargetBoundVerifiers(private val actions: AccessibilityActions) {
     suspend fun verifyWhatsAppMediaStatus(caption: String): VerificationEvidence {
         captionlessMediaStatusEvidence(caption)?.let { return it }
         // Sending often returns to Chats. Reopen the published owner Status for read-only proof.
-        actions.openOwnWhatsAppStatus()
-        var expansionAttempted=false
-        return pollPublication(caption, "WhatsApp media Status", PublicationSurfaces.WHATSAPP_PACKAGE) {
-            val evidence=actions.observeOwnMediaStatus(caption)
-            if(!evidence.verified && !expansionAttempted) {
-                expansionAttempted=actions.expandOwnStatusCaption(caption)
-                actions.observeOwnMediaStatus(caption)
-            } else evidence
-        }
+        return WhatsAppStatusReceiptAwait.await(
+            open={actions.openOwnWhatsAppStatus()},observe={actions.observeOwnMediaStatus(caption)},
+            expand={actions.expandOwnStatusCaption(caption)},settle={kotlinx.coroutines.delay(800)})
     }
 
     suspend fun verifyTikTokPost(caption: String, account: String = ""): VerificationEvidence {

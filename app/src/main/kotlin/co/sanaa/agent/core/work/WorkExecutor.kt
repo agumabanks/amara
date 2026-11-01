@@ -1106,7 +1106,7 @@ class WorkExecutor(
         // Recheck cadence at execution: a queued interval must not create a burst after a delayed wake.
         if (!item.payload.optBoolean("owner_command") && runtime.memory.allSideEffectTransactions().any {
                 it.capability == CapabilityIds.POST_WHATSAPP_MEDIA_STATUS && it.idempotencyKey != item.dedupeKey &&
-                    it.createdAt > System.currentTimeMillis() - (if(runtime.activityCycle.enabled) runtime.businessCycleIntervalMinutes else runtime.config.whatsAppStatusIntervalMinutes.toLong()) * 60_000L &&
+                    it.createdAt > System.currentTimeMillis() - runtime.config.whatsAppStatusIntervalMinutes.toLong() * 60_000L &&
                     it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
             }) return WorkResult(item, WorkStatus.SKIPPED,
                 outcomeFacts = listOf("WhatsApp Status interval is not due"))

@@ -58,7 +58,8 @@ class BusinessActivityCycle(context:Context,private val intervalMinutes:()->Long
                 // Each group has its own durable interval. A shared business turn
                 // must not suppress every other group after the first attempt.
                 item.payload.optString("group_target").isNotBlank() -> null
-                item.payload.optBoolean("status_media") -> "wa_status"
+                // Status also owns its saved cadence, independently of TikTok.
+                item.payload.optBoolean("status_media") -> null
                 else -> null
             }
             WorkKind.MARKET_ANALYSIS -> if(!item.payload.optBoolean("manager_orders")) "market" else null

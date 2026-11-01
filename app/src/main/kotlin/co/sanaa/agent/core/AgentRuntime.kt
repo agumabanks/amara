@@ -552,7 +552,6 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 if(activityCycle.enabled) activityCycle.observePlan(buildSet {
                     if(config.tikTokTestMode) add("tiktok")
                     if(co.sanaa.agent.core.shorts.ShortsSettings(context).enabled) add("youtube")
-                    if(config.whatsAppAutomationEnabled && config.whatsAppStatusEnabled) add("wa_status")
                     // Group promotions follow their individual owner intervals.
                     if(config.tikTokSocialEnabled && config.tikTokCommentsEnabled) add("community")
                     if(config.tikTokStoriesEnabled) add("tiktok_story")
@@ -576,7 +575,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         co.sanaa.agent.core.shorts.ShortsWorkSource(context),
         co.sanaa.agent.core.work.sources.WhatsAppStatusSource(
             enabled = { config.whatsAppAutomationEnabled && config.whatsAppStatusEnabled },
-            intervalMinutes = { if(activityCycle.enabled) businessCycleIntervalMinutes.toInt() else config.whatsAppStatusIntervalMinutes },
+            intervalMinutes = { config.whatsAppStatusIntervalMinutes },
             latestAttemptAt = { memory.latestSideEffectAttemptAt(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS) },
             hasUnresolvedEffect = { memory.unresolvedSideEffectTransactions(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).isNotEmpty() },
             hasPending = { workQueue.allPending().any { it.kind == co.sanaa.agent.core.work.WorkKind.WA_BROADCAST && it.payload.optBoolean("status_media") } },

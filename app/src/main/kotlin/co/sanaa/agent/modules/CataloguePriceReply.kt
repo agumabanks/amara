@@ -7,9 +7,10 @@ import org.json.JSONObject
 internal object CataloguePriceReply {
     private val priceQuestion=Regex("(?i)^(?:(?:hi|hello)[,!. ]+)?(?:please )?(?:how much (?:is|are|does)|what(?:'s| is| are) (?:the )?(?:price|cost)|(?:price|cost) (?:of|for))\\b")
     private val additionalRequest=Regex("(?i)\\b(deliver|delivery|discount|deposit|payment|refund|tomorrow|today|available|stock|actually|instead|change|correct|order|ordered|paid|quote|quotation)\\b")
+    private val nounFirstPrice=Regex("(?i)^what(?:'s| is| are) (?:the )?[^?!.]{1,100} (?:price|cost)[?!. ]*$")
     private val row=Regex("^(.+) — ((?:From )?UGX ([0-9,]+))$")
     private val ignored=setOf("hi","hello","please","how","much","is","are","does","what","the","price","cost","of","for","a","an","it","this","that","your","one")
-    fun candidate(message:String):Boolean=message.length<=240 && priceQuestion.containsMatchIn(message.trim()) &&
+    fun candidate(message:String):Boolean=message.length<=240 && (priceQuestion.containsMatchIn(message.trim()) || nounFirstPrice.matches(message.trim())) &&
         !additionalRequest.containsMatchIn(message) && message.count {it=='?'}<=1
     fun response(message:String,catalogue:List<String>,stage:ConversationStage):JSONObject? {
         if(!candidate(message))return null
