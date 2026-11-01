@@ -21,9 +21,15 @@ object AttentionAdCopy {
                 listOf("Put your name on the work.","Your business. Your mark.")
             "business card" in text ->
                 listOf("Be remembered after the handshake.","Turn an introduction into a connection.")
+            has("backdrop","exhibition","booth") ->
+                listOf("Give your booth a focal point.","Let your booth start the conversation.")
+            OfferingVisualEvidence.isGarment(title) ->
+                listOf("Make your team recognisable.","Your team. Your identity.")
+            "brand identity" in text || "brand style" in text ->
+                listOf("Give your business an identity of its own.","Make your identity one people remember.")
             has("flyer","leaflet","banner","poster","sign","signs") ->
                 listOf("Give them a reason to stop and look.","Your next offer deserves to be seen.")
-            has("logo","branding") || "brand identity" in text || "brand style" in text ->
+            has("logo","branding") ->
                 listOf("Build a brand you are proud to show.","What should people remember about you?")
             has("training","course","workshop") ->
                 listOf("Ready for your next step?", "Turn curiosity into a new skill.")

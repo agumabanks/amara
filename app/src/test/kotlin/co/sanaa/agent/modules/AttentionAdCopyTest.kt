@@ -20,6 +20,11 @@ class AttentionAdCopyTest {
         assertEquals("Make your mark.",AttentionAdCopy.hook("Heavy-Duty Embossing Seal"))
         assertTrue(AttentionAdCopy.hook("A4 Flyer Printing").contains("stop and look"))
         assertTrue(AttentionAdCopy.hook("Social Media Training").contains("next step"))
+        for(variant in 0..1) {
+            assertTrue(AttentionAdCopy.hook("Exhibition Booth Backdrop Printing",variant).contains("booth"))
+            assertTrue(AttentionAdCopy.hook("Brand Style Guide & Identity Development",variant).contains("identity"))
+        }
+        assertEquals("Make your team recognisable.",AttentionAdCopy.hook("Branded Basic Waist Apron",0))
         assertNotEquals(AttentionAdCopy.hook("Business Cards",0),AttentionAdCopy.hook("Business Cards",1))
         assertEquals(AttentionAdCopy.hook("Business Cards",0),AttentionAdCopy.hook("Business Cards",2))
         assertEquals(AttentionAdCopy.hook("Business Cards",1),AttentionAdCopy.hook("Business Cards",-1))
