@@ -17,6 +17,8 @@ internal object SalesConversationPolicy {
         .containsMatchIn(text)
     fun businessClaimBlocker(incoming: String, reply: String): String? {
         if(placeholder(reply))return "Placeholder output rejected; a fresh customer answer is required"
+        if(intent(incoming)==Intent.CORRECTION && ConversationCorrectionPolicy.unsupportedPromise(reply))
+            return "Requested correction needs verified manager action; an unsupported edit promise cannot be sent"
         if(intent(incoming)==Intent.CORRECTION && Regex("(?i)\\b(how many (?:do you|would you)|how many.*need|buy (?:a |another )?new)\\b").containsMatchIn(reply))
             return "Existing request correction needs context; no new sale assumed"
         if(intent(incoming)==Intent.CORRECTION && Regex("(?i)\\b(?:we can|we will|i will|i['’]ll)\\b.{0,40}\\b(?:edit|change|set|correct)\\b").containsMatchIn(reply))

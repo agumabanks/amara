@@ -1,0 +1,50 @@
+package co.sanaa.agent.modules
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ConversationCorrectionPolicyTest {
+    private fun reply(text:String)=JSONObject().put("messages",JSONArray().put(text)).put("stage","DISCOVERY")
+        .put("summary","Customer asked for a date correction").put("conversation_intent","CORRECTION")
+        .put("next_step","Review existing poster").put("escalate",false)
+
+    @Test fun observedPosterPromiseBecomesAFactualAcknowledgementAndTrackedHandoff() {
+        val original=reply("Got it, we'll update the poster date to 24 October. Please confirm that's the only change needed so we can finalize the design.")
+        val safe=ConversationCorrectionPolicy.ground(original,"Actually change only the date to 24 October.")
+        val text=WhatsAppReplyDraftPolicy.messages(safe).single()
+        assertFalse(ConversationCorrectionPolicy.unsupportedPromise(text))
+        assertFalse(text.contains("Please confirm"))
+        assertTrue(text.contains("manager needs to confirm"))
+        assertTrue(safe.getBoolean("escalate"))
+        assertTrue(safe.getBoolean("correction_claim_grounded"))
+        assertTrue(safe.getString("summary").contains("24 October"))
+        assertNull(SalesReplyUnderstanding.blocker(safe))
+        assertNotNull(SalesConversationPolicy.businessClaimBlocker("Actually change only the date",WhatsAppReplyDraftPolicy.messages(original).single()))
+        assertNull(SalesConversationPolicy.businessClaimBlocker("Actually change only the date",text))
+        assertFalse(original.getBoolean("escalate"))
+    }
+
+    @Test fun contractedAndCompletedEditClaimsCannotPass() {
+        for(text in listOf("We'll update it.","We’ll edit the poster.","We can change the date.",
+            "Your poster has been updated.","The date was changed.","I cannot confirm the fee, but we will update the poster."))
+            assertTrue(text,ConversationCorrectionPolicy.unsupportedPromise(text))
+    }
+
+    @Test fun honestLimitationsAndQuestionsRemainUnchanged() {
+        for(text in listOf("We can’t update that without the original file.","We will not change the date yet.",
+            "I cannot confirm an edit yet.","The requested date is 24 October; what is the original order reference?")) {
+            val value=reply(text)
+            assertFalse(text,ConversationCorrectionPolicy.unsupportedPromise(text))
+            assertSame(value,ConversationCorrectionPolicy.ground(value,"Change the date"))
+        }
+    }
+
+    @Test fun ordinaryRepliesAndInvalidOutputCannotAuthorizeAFallback() {
+        val ordinary=reply("The two packs cost UGX 60,000.").put("conversation_intent","NEW_INQUIRY")
+        assertSame(ordinary,ConversationCorrectionPolicy.ground(ordinary,"How much?"))
+        for(value in listOf(reply("We'll update it").apply {remove("next_step")},reply("We'll update it").put("requires_context_review",true)))
+            assertSame(value,ConversationCorrectionPolicy.ground(value,"Change the date"))
+    }
+}
