@@ -96,11 +96,27 @@ class IncomingReplyCheckpointTest {
             assertEquals(marketing().dedupeKey,q.peekBest(now)?.dedupeKey)
         }
     }
-    @Test fun fiftyOlderManagerReportsCannotHideANewWaitingCustomer() {
+    @Test fun managerReportsCannotConsumeTheFiveReservedCustomerSlots() {
         WorkQueue(context).use {q ->
-            repeat(55) {i->q.offer(incoming().copy(dedupeKey="manager-$i",payload=JSONObject().put("manager_report",true).put("message","Synthetic manager report"),createdAt=1000L+i))}
-            q.offer(incoming().copy(createdAt=100000));assertTrue(q.hasReadyIncomingReply())
-            assertEquals(incoming().dedupeKey,q.peekBest(System.currentTimeMillis())?.dedupeKey)
+            repeat(25) {i->assertEquals(WorkQueue.OfferResult.ACCEPTED,q.offer(incoming().copy(dedupeKey="manager-$i",
+                payload=JSONObject().put("manager_report",true).put("message","Synthetic manager report"))))}
+            repeat(5) {i->assertEquals(WorkQueue.OfferResult.ACCEPTED,q.offer(incoming().copy(dedupeKey="customer-$i")))}
+            assertTrue(q.hasReadyIncomingReply());assertEquals("customer-0",q.peekBest(System.currentTimeMillis())?.dedupeKey)
+            assertEquals(WorkQueue.OfferResult.DEFERRED_CAP,q.offer(incoming().copy(dedupeKey="sixth-customer")))
+            assertEquals(30,q.allPending().size)
+        }
+    }
+    @Test fun fiftyRestoredReportsCannotHideAnAlreadyAdmittedCustomerOutsideTheSelectionWindow() {
+        WorkQueue(context).use {q ->
+            q.offer(incoming())
+            q.offer(incoming().copy(dedupeKey="manager-template",payload=JSONObject().put("manager_report",true)))
+            // Restored/older queues may exceed today's admission cap. Keep their rows;
+            // the selection LIMIT must still find the waiting person first.
+            repeat(55) {i->q.writableDatabase.execSQL("""INSERT INTO work_items
+                (dedupe_key,domain,kind,payload,base_value_kes,urgency_half_life_hours,estimated_screen_seconds,requires,risk_tier,created_at,status)
+                SELECT ?,domain,kind,payload,base_value_kes,urgency_half_life_hours,estimated_screen_seconds,requires,risk_tier,1,'PENDING'
+                FROM work_items WHERE dedupe_key='manager-template'""",arrayOf("restored-report-$i"))}
+            assertTrue(q.hasReadyIncomingReply());assertEquals(incoming().dedupeKey,q.peekBest(System.currentTimeMillis())?.dedupeKey)
         }
     }
     @Test fun aThirtyMinutePromotionCanWaitForATwoMinuteSalesConversationWithoutCatchUp() {

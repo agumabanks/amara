@@ -313,7 +313,9 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
      * admission slot. Existing inbound overflow stays FIFO; no work is evicted. */
     private fun reservedInboundCapacity(db: SQLiteDatabase, item: WorkItem, pending: Int): Boolean {
         if (!InboundAdmissionBacklog.eligible(item) || pending >= 30) return false
-        val replies = db.rawQuery("SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND kind='WA_REPLY_INBOUND' AND status='PENDING'", null)
+        // Manager digests use the same kind but must not consume customer reservations.
+        val replies = db.rawQuery("""SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND kind='WA_REPLY_INBOUND'
+            AND status='PENDING' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0""", null)
             .use { it.moveToFirst(); it.getInt(0) }
         return replies < 5
     }
