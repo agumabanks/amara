@@ -48,6 +48,8 @@ object WhatsAppReplyCaseAudit {
                     else -> "WAITING"
                 }
                 rows.put(JSONObject().put("key_hash",ContentHashing.hash(key)).put("contact_hash",contactHash(name))
+                    .put("incoming_hash",p.optString("message").takeIf {contactHashFilter!=null && it.isNotBlank()}?.let(ContentHashing::hash))
+                    .put("incoming_chars",p.optString("message").length.takeIf {contactHashFilter!=null})
                     .put("conversation_hash",contactHash(p.optString("conversation").ifBlank {name}))
                     .put("scope_hash",scope.takeIf(String::isNotBlank)?.let(ContentHashing::hash) ?: "")
                     .put("queue_state",c.getString(2)).put("intake_state",state).put("outcome",outcome)
@@ -69,6 +71,8 @@ object WhatsAppReplyCaseAudit {
                 val name=p.optString("sender").ifBlank {p.optString("conversation")};if(name.isBlank())continue
                 if(!matches(name,p.optString("conversation")))continue
                 rows.put(JSONObject().put("key_hash",ContentHashing.hash(c.getString(0))).put("contact_hash",contactHash(name))
+                    .put("incoming_hash",p.optString("message").takeIf {contactHashFilter!=null && it.isNotBlank()}?.let(ContentHashing::hash))
+                    .put("incoming_chars",p.optString("message").length.takeIf {contactHashFilter!=null})
                     .put("conversation_hash",contactHash(p.optString("conversation").ifBlank {name})).put("scope_hash","")
                     .put("queue_state","NOT_ADMITTED").put("intake_state",c.getString(2)).put("outcome",when(c.getString(2)) {
                         "DELIVERY_VERIFIED"->"REPLY_VERIFIED";"ANSWERED"->"OWNER_OR_EXISTING_REPLY";"NO_REPLY_NEEDED"->"NO_REPLY_NEEDED";else->"INTAKE_REVIEW"})

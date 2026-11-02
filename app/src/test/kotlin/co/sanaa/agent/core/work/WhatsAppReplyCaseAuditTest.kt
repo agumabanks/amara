@@ -51,6 +51,7 @@ class WhatsAppReplyCaseAuditTest {
             val report=WhatsAppReplyCaseAudit.read(q,intake,{fail("No unrelated effect lookup");null},at,
                 WhatsAppReplyCaseAudit.contactHash("Selected synthetic buyer"))
             val rows=report.getJSONArray("cases");assertEquals(1,rows.length())
+            assertEquals(co.sanaa.agent.core.ContentHashing.hash("Private synthetic buyer message"),rows.getJSONObject(0).getString("incoming_hash"))
             assertTrue(report.getBoolean("contact_filtered"));assertEquals("ORIGIN_ROUTE_UNAVAILABLE",rows.getJSONObject(0).getString("reason_code"))
             assertFalse(report.toString().contains("Selected synthetic"));assertFalse(report.toString().contains(id))
             assertEquals("NEEDS_REVIEW",intake.state(id));assertEquals(206,q.evaluationSnapshot().length())
@@ -73,6 +74,7 @@ class WhatsAppReplyCaseAuditTest {
             assertEquals(WhatsAppReplyCaseAudit.contactHash(" SENIOR   SYNTHETIC "),row.getString("contact_hash"))
             assertEquals("PROVIDER_COOLDOWN",row.getString("reason_code"));assertEquals("NEEDS_REVIEW",row.getString("outcome"))
             assertFalse(report.toString().contains("Senior Synthetic"));assertFalse(report.toString().contains("Private synthetic"))
+            assertFalse(row.has("incoming_hash"));assertFalse(row.has("incoming_chars"))
             assertFalse(report.toString().contains(id));assertFalse(report.getBoolean("send_attempted"));assertFalse(report.getBoolean("receipts_changed"))
             assertEquals("NEEDS_REVIEW",q.readableDatabase.rawQuery("SELECT status FROM work_items WHERE dedupe_key=?",arrayOf(id)).use {it.moveToFirst();it.getString(0)})
         }}
