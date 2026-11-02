@@ -397,6 +397,10 @@ class WorkExecutor(
         }
         val source=desk.current(key,scope) ?: return WorkResult(item,WorkStatus.DONE,
             outcomeFacts=listOf("Original work changed or owner closed it; no restart"))
+        runtime.groq.replyPreparationBlocker()?.let { blocked ->
+            return retained(blocked.reason,"Amara will recheck when reply preparation is available; no chat was opened.",
+                if(blocked.retryAfterMs!=null) "AMARA_PREPARATION" else "OWNER_REVIEW",blocked.retryAfterMs ?: 300_000L)
+        }
         // Persist a bounded retry time before navigation, including interrupted scans.
         desk.checked(key,"AMARA_INSPECTION","Exact conversation check in progress; no send attempted",delay=15*60_000L)
         val identity=source.payload.optString("conversation_identity")
@@ -488,6 +492,12 @@ class WorkExecutor(
         if(item.payload.optString("shop_scope")!=scope || !chatKey.startsWith("$scope:") || lead==null || lead.optString("state") !in setOf("WAITING_CLIENT","NEEDS_REPLY","OWNER_REVIEW","OWNER_HANDLED"))
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Conversation no longer requires a coverage check"))
         runtime.clientCoverage.checked(chatKey)
+        runtime.groq.replyPreparationBlocker()?.let { blocked ->
+            runtime.workBlockers.flag("client-coverage:"+co.sanaa.agent.core.ContentHashing.hash(chatKey),
+                "Client inquiry follow-through",blocked.reason,blocked.retryAfterMs==null,
+                "The conversation remains unresolved. No chat was opened; a fresh eligible incoming still takes priority.")
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf(blocked.reason,"No chat opened or reply claimed"))
+        }
         val sourceKey=lead.getString("source_key")
         val sourcePayload=runtime.workQueue.boundPayload(sourceKey)
         val identity=chatKey.removePrefix("$scope:")
@@ -569,6 +579,10 @@ class WorkExecutor(
         val route=currentRoute()
             ?: return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
                 "Follow-up needs an existing consented identity and verified phone or original WhatsApp route",false))
+        if(item.payload.optString("message").isBlank()) runtime.groq.replyPreparationBlocker()?.let {blocked ->
+            return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.TRANSIENT_NETWORK,
+                blocked.reason,blocked.retryAfterMs!=null,blocked.retryAfterMs))
+        }
         val target=route.target
         val origin=route.origin
         val visible=if(origin!=null) {

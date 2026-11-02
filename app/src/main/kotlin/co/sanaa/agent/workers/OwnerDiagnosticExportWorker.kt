@@ -49,6 +49,10 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
             .put("nightly_doctor", org.json.JSONObject(co.sanaa.agent.core.work.NightlyDoctorCleanup.diagnostics(context)))
             .put("business_cycle",org.json.JSONObject().put("enabled",runtime.activityCycle.enabled).put("interval_minutes",runtime.config.tikTokPostIntervalMinutes))
             .put("loop", org.json.JSONObject(runtime.workLoop.diagnostics())))
+        co.sanaa.agent.core.WhatsAppIntakeStore(context).use { intake ->
+            runtime.evaluation.record("whatsapp_reply_cases",fields=co.sanaa.agent.core.work.WhatsAppReplyCaseAudit.read(
+                runtime.workQueue,intake,runtime.memory::findSideEffectTransaction))
+        }
         runtime.evaluation.record("model_failure_summary", fields = org.json.JSONObject()
             .put("failures", org.json.JSONArray().apply {
                 runtime.memory.recentBrainFailures(20).forEach { row ->

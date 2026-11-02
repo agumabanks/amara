@@ -75,6 +75,10 @@ class GroqClient(
     fun replyCredentialWaitMs(): Long? = replyCredentials().waitMillis(whatsappRouting.replyKeys())
     fun replyCredentialsRejected(): Boolean = replyCredentials().allRejected(whatsappRouting.replyKeys())
     fun hasConfiguredReplyKey():Boolean=whatsappRouting.replyKeys().isNotEmpty()
+    /** Read/preparation callers must not mark a chat read during a known outage. */
+    fun replyPreparationBlocker():ReplyPreparationAvailability.Blocker? =
+        ReplyPreparationAvailability.blocker(hasConfiguredReplyKey(),replyCredentialsRejected(),replyCredentialWaitMs())
+
     fun whatsAppAiStatus():JSONObject=whatsappRouting.status().put("waitMs",replyCredentialWaitMs() ?: 0L).put("allRejected",replyCredentialsRejected())
         .put("capacity",config.whatsAppGroqCapacity())
 

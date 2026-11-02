@@ -470,6 +470,29 @@ class ModelGatewayBehaviorTest {
         assertEquals(1,server.requestCount)
         assertTrue(sleeps.isEmpty())
     }
+    @Test fun readAndFollowUpPreflightUsesActualReplyCooldownWithoutProbingTheProviderAgain()=runBlocking {
+        config.groqApiKey="reply-one";config.groqApiKey2="reply-two";config.groqApiKeys=""
+        val groq=client()
+        repeat(2) {server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","120").setBody("{}"))}
+        expectFailure {groq.completeJson("synthetic",ModelSchema("sales_reply",mapOf("reply" to FieldType.STRING)),
+            "read-preflight",includePrivateDeviceContext=false,deferRateLimited=true)}
+        assertEquals(2,server.requestCount)
+        val blocked=requireNotNull(groq.replyPreparationBlocker())
+        assertEquals(120_000L,blocked.retryAfterMs);assertTrue(blocked.reason.contains("no chat opened"))
+        repeat(5) {assertEquals(blocked,groq.replyPreparationBlocker())}
+        assertEquals(2,server.requestCount);assertTrue(sleeps.isEmpty())
+        fakeNow+=120_000L
+        assertNull(groq.replyPreparationBlocker());assertEquals(2,server.requestCount)
+    }
+    @Test fun rejectedReplyCredentialCannotAdvertiseReadinessJustBecauseItHasNoCooldown()=runBlocking {
+        config.groqApiKey="reply-only";config.groqApiKey2="";config.groqApiKeys=""
+        val groq=client();server.enqueue(MockResponse().setResponseCode(401).setBody("{}"))
+        expectFailure {groq.completeJson("synthetic",ModelSchema("sales_reply",mapOf("reply" to FieldType.STRING)),
+            "rejected-preflight",includePrivateDeviceContext=false,deferRateLimited=true)}
+        assertNull(groq.replyCredentialWaitMs())
+        val blocked=requireNotNull(groq.replyPreparationBlocker());assertNull(blocked.retryAfterMs)
+        assertTrue(blocked.reason.contains("No accepted"));assertEquals(1,server.requestCount)
+    }
     @Test fun reservedReplyCredentialAndModelRemainAvailableWhenMarketingIsRateLimited()=runBlocking {
         config.groqApiKey="marketing-key";config.groqApiKey2="reply-key"
         WhatsAppAiRouting(config).save("reserved","example/reply-model",listOf(ModelGateway.sha256Hex("reply-key")),null)
