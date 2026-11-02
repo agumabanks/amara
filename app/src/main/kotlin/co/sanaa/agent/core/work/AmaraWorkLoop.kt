@@ -517,7 +517,7 @@ class AmaraWorkLoop(
             val verdict = governor.isAllowed(
                 item,
                 sessionScreenSeconds,
-                results.count { it.status == WorkStatus.DONE && Capability.CONSENT_TIER_2 in it.item.requires },
+                results.count { it.consumesExternalAction },
                 liveSnapshot,
             )
             if (!verdict.allowed) {

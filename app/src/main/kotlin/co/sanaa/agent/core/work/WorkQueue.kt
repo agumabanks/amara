@@ -565,8 +565,9 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             it.payload.optBoolean("owner_always_on") }.minByOrNull { it.createdAt }?.let { return it }
         // Due publication precedes optional engagement/research. Inbound still wins above.
         items.filter { it.kind in setOf(WorkKind.TIKTOK_POST_PUBLISH, WorkKind.YOUTUBE_SHORT_PUBLISH) ||
-            (it.kind == WorkKind.WA_BROADCAST && it.payload.optString("group_id").isNotBlank() &&
-                it.payload.optString("group_target").isNotBlank() && !it.payload.optBoolean("recovery_check") && !it.payload.optBoolean("read_only")) }
+            (it.kind == WorkKind.WA_BROADCAST && (it.payload.optBoolean("status_media") ||
+                it.payload.optString("group_id").isNotBlank() && it.payload.optString("group_target").isNotBlank()) &&
+                !it.payload.optBoolean("recovery_check") && !it.payload.optBoolean("read_only")) }
             .minByOrNull { it.createdAt }?.let { return it }
         items.filter { it.kind == WorkKind.WA_FOLLOWUP }.minByOrNull { it.createdAt }?.let { return it }
         return items.maxByOrNull { WorkScorer.score(it, context) }

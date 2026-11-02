@@ -179,7 +179,7 @@ class SafetyGovernor(
             // Status consumes its existing wa_status publishing allowance, not a
             // direct-message slot. Never reset historical message counters.
             val mediaStatus = result.item.kind == WorkKind.WA_BROADCAST && result.item.payload.optBoolean("status_media")
-            if (!mediaStatus && result.item.kind in setOf(WorkKind.WA_FOLLOWUP, WorkKind.WA_REPLY_INBOUND, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER)) {
+            if (!mediaStatus && !result.noExternalAction && result.item.kind in setOf(WorkKind.WA_FOLLOWUP, WorkKind.WA_REPLY_INBOUND, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER)) {
                 incrementCounter("daily", "messages_sent", dayStart, 1)
             }
         } else if (result.status == WorkStatus.FAILED) {

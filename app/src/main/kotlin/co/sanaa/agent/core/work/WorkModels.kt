@@ -67,7 +67,12 @@ data class WorkResult(
     val failure: FailureInfo? = null,
     /** Cooperative preparation handoff only; not a failed attempt or publication. */
     val yieldedBeforeDispatch: Boolean = false,
-)
+    /** Proven observation-only outcome; checking an owner reply sends nothing. */
+    val noExternalAction: Boolean = false,
+) {
+    val consumesExternalAction: Boolean
+        get() = status == WorkStatus.DONE && !noExternalAction && Capability.CONSENT_TIER_2 in item.requires
+}
 
 /**
  * Status of a work item after execution.

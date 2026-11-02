@@ -871,7 +871,7 @@ class WorkExecutor(
             }
             if (inbound.isMissedCall) {
                 runtime.reporter.report("Missed WhatsApp call", inbound.sender, co.sanaa.agent.notifications.NotificationReporter.Priority.ACTION_NEEDED)
-                return WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Recorded a missed WhatsApp call and notified the owner"))
+                return WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Recorded a missed WhatsApp call and notified the owner"),noExternalAction=true)
             }
             if(co.sanaa.agent.modules.WhatsAppNotificationParser.isUnreadableMedia(inbound.message)) {
                 co.sanaa.agent.core.WhatsAppIntakeStore(context).use {
@@ -989,6 +989,7 @@ class WorkExecutor(
                 if (success) WorkStatus.DONE else if (result is co.sanaa.agent.modules.ReplyResult.Escalate) WorkStatus.ESCALATED else WorkStatus.FAILED,
                 screenSecondsUsed = ((System.currentTimeMillis() - started) / 1000).toInt(),
                 outcomeFacts = listOf(summary),
+                noExternalAction = result is co.sanaa.agent.modules.ReplyResult.AlreadyAnswered || result is co.sanaa.agent.modules.ReplyResult.NoReplyNeeded,
                 failure = if (success) null else FailureInfo(if ((result as? co.sanaa.agent.modules.ReplyResult.Failed)?.modelFailure == true) FailureClass.APP_STATE else FailureClass.UI_MISMATCH, summary, (result as? co.sanaa.agent.modules.ReplyResult.Failed)?.recoverable ?: false,
                     (result as? co.sanaa.agent.modules.ReplyResult.Failed)?.retryAfterMs),
             )
