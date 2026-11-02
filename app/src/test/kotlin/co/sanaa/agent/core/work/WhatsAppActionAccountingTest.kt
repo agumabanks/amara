@@ -69,6 +69,12 @@ class WhatsAppActionAccountingTest {
             val status = item("status", WorkKind.WA_BROADCAST, JSONObject().put("status_media", true), created = 3000)
             val check = item("status-check", WorkKind.WA_BROADCAST, JSONObject().put("status_media", true).put("read_only", true), value = 1e9, created = 1)
             listOf(check, status, group).forEach(queue::offer)
+            // Admission stamps the actual observation time, rather than accepting
+            // caller-provided age. Restore explicit historical ages for this case.
+            listOf(check, status, group).forEach { row ->
+                queue.writableDatabase.execSQL("UPDATE work_items SET created_at=? WHERE dedupe_key=?",
+                    arrayOf(row.createdAt.toString(), row.dedupeKey))
+            }
             assertEquals(group.dedupeKey, queue.peekBest(System.currentTimeMillis())?.dedupeKey)
             queue.complete(group.dedupeKey)
             assertEquals(status.dedupeKey, queue.peekBest(System.currentTimeMillis())?.dedupeKey)
