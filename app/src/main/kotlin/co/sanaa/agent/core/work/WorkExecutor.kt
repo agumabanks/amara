@@ -100,6 +100,8 @@ class WorkExecutor(
                 WorkKind.INTERNAL_HEALTH_CHECK -> executeInternalHealthCheck(item)
                 WorkKind.INTERNAL_CONFIG_SYNC -> executeInternalConfigSync(item)
             }
+        } catch (handoff: IncomingReplyCheckpoint.PreparationInterrupted) {
+            handoff.result
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (limited: co.sanaa.agent.api.SokoRateLimited) {
@@ -1166,9 +1168,13 @@ class WorkExecutor(
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Old uncertain Status creative is excluded from the fresh campaign",false))
         if (imageUrl.isBlank() || ad == null || caption.isBlank()) return WorkResult(item, WorkStatus.ESCALATED,
             failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Bound Status creative is incomplete", false))
-        val media = try { actions.prepareBoundWhatsAppStatusMedia(imageUrl, item.dedupeKey, ad) }
+        IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
+        val media = try { actions.prepareBoundWhatsAppStatusMedia(imageUrl, item.dedupeKey, ad,
+            IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null}) }
+        catch (cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
         catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
             failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Status creative could not be prepared; no send attempted", false)) }
+        IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
         val outcome = sideEffects.execute(
             capabilityId = CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,
             workKey = item.dedupeKey,
@@ -1416,7 +1422,10 @@ class WorkExecutor(
                         FailureClass.POLICY_BLOCKED, "Queued promotion no longer matches this group's offer topics", false))
             }
         }
-        val media = if (imageUrl.isNotBlank()) actions.prepareBoundWhatsAppPhoto(imageUrl, item.dedupeKey, groupAd) else null
+        IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
+        val media = if (imageUrl.isNotBlank()) actions.prepareBoundWhatsAppPhoto(imageUrl, item.dedupeKey, groupAd,
+            IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null}) else null
+        IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
         if(media==null) return WorkResult(item,WorkStatus.FAILED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Group photo could not be prepared; no text-only ad was sent",false))
         if (campaign != null && campaign.scope == shop.scope &&
@@ -1800,7 +1809,9 @@ class WorkExecutor(
         val preparationContext = kotlin.coroutines.coroutineContext
         IncomingReplyCheckpoint.yield(item, runtime.workQueue,
             { runtime.memory.findSideEffectTransaction(it) != null })?.let { return it }
+        val incomingPriority=IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null}
         val adFile = actions.prepareBoundTikTokAd(productContent.imageUrl, item.dedupeKey, productContent.ad) {
+            incomingPriority()
             preparationContext[kotlinx.coroutines.Job]?.let { job ->
                 if (!job.isActive) throw kotlinx.coroutines.CancellationException("Ad preparation cancelled")
             }
@@ -1947,7 +1958,8 @@ class WorkExecutor(
                 failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Saved Story artwork changed; review required",false))
             saved
         } ?: content.ad
-        val file = actions.prepareBoundTikTokAd(content.imageUrl,item.dedupeKey,storyAd)
+        val file = actions.prepareBoundTikTokAd(content.imageUrl,item.dedupeKey,storyAd,ensureActive=
+            IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null})
         val digest = co.sanaa.agent.actions.BoundTikTokMedia.sha256(file.readBytes())
         val freshShop = co.sanaa.agent.core.ShopSessionRecovery(
             read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context) },

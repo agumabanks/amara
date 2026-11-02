@@ -1,19 +1,33 @@
 package co.sanaa.agent.core.work
 
-/** Only call before entering any external-effect runner or publication editor.
- * Existing effects, including uncertain/verified ones, forbid a preparation replay. */
+/** Explicit preparation checkpoints only. An existing effect forbids a replay. */
 object IncomingReplyCheckpoint {
     private val optionalKinds = setOf(WorkKind.TIKTOK_POST_PUBLISH, WorkKind.TIKTOK_STORY_PUBLISH,
         WorkKind.YOUTUBE_SHORT_PUBLISH, WorkKind.INSTAGRAM_PUBLISH)
+    fun promotional(item:WorkItem):Boolean = item.kind in optionalKinds || item.kind==WorkKind.WA_BROADCAST &&
+        (item.payload.optString("group_target").isNotBlank() || item.payload.optBoolean("status_media"))
 
     fun yield(item: WorkItem, queue: WorkQueue, hasEffect: (String) -> Boolean): WorkResult? {
-        if (item.kind !in optionalKinds || item.payload.optBoolean("owner_command") ||
-            hasEffect(item.dedupeKey) || !queue.hasReadyIncomingReply(excludeKeys = setOf(item.dedupeKey))) return null
-        return WorkResult(item, WorkStatus.SKIPPED, yieldedBeforeDispatch = true,
-            outcomeFacts = listOf("Preparation retained for an incoming WhatsApp inquiry; no dispatch attempted"))
+        if (!promotional(item) || hasEffect(item.dedupeKey) ||
+            !queue.hasReadyIncomingReply(excludeKeys = setOf(item.dedupeKey))) return null
+        return handoff(item)
     }
+    private fun handoff(item:WorkItem)=WorkResult(item, WorkStatus.SKIPPED, yieldedBeforeDispatch = true,
+        outcomeFacts = listOf("Preparation retained for an incoming WhatsApp inquiry; no dispatch attempted"))
 
-    fun valid(result: WorkResult): Boolean = result.yieldedBeforeDispatch &&
-        result.item.kind in optionalKinds && !result.item.payload.optBoolean("owner_command") &&
+    /** Used by the renderer's existing cooperative callback, never inside an editor. */
+    fun check(item:WorkItem,queue:WorkQueue,hasEffect:(String)->Boolean) {
+        yield(item,queue,hasEffect)?.let {throw PreparationInterrupted(it)}
+    }
+    /** Rendering may call every frame; one bounded queue read per quarter second. */
+    fun monitor(item:WorkItem,queue:WorkQueue,now:()->Long={android.os.SystemClock.elapsedRealtime()},
+        hasEffect:(String)->Boolean):()->Unit {
+        var last:Long?=null
+        return { val at=now();if(last==null || at-last!!>=250L) {last=at;check(item,queue,hasEffect)} }
+    }
+    class PreparationInterrupted internal constructor(val result:WorkResult):
+        kotlinx.coroutines.CancellationException("Preparation yielded to an incoming WhatsApp inquiry")
+
+    fun valid(result: WorkResult): Boolean = result.yieldedBeforeDispatch && promotional(result.item) &&
         result.status == WorkStatus.SKIPPED && result.failure == null
 }

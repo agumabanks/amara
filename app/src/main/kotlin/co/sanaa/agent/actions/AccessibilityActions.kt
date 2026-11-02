@@ -2595,10 +2595,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return file
     }
 
-    fun prepareBoundWhatsAppPhoto(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec? = null): Pair<Uri, String> {
+    fun prepareBoundWhatsAppPhoto(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec? = null, ensureActive:()->Unit={}): Pair<Uri, String> {
+        ensureActive()
         // Check before a cached static file can be reused, as well as on first render.
         ad?.let { co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(it.copy(format="photo")) }
-        val file = if(ad!=null) prepareBoundTikTokAd(imageUrl,bindingKey,ad.copy(format="photo"),mediaStore="whatsapp-bound-media")
+        val file = if(ad!=null) prepareBoundTikTokAd(imageUrl,bindingKey,ad.copy(format="photo"),mediaStore="whatsapp-bound-media",ensureActive=ensureActive)
         else BoundTikTokMedia.prepare(File(context.filesDir, "whatsapp-bound-media"), bindingKey, reclaimSpace={ store,needed ->
             val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
             BoundMediaCleanupPolicy(context.filesDir,runtime.memory,runtime.workQueue).autoReclaimSpace(store,needed)
@@ -2606,10 +2607,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return FileProvider.getUriForFile(context, "${context.packageName}.files", file) to BoundTikTokMedia.sha256(file.readBytes())
     }
 
-    fun prepareBoundWhatsAppStatusMedia(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec): Pair<Uri, String> {
+    fun prepareBoundWhatsAppStatusMedia(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec, ensureActive:()->Unit={}): Pair<Uri, String> {
+        ensureActive()
         // Existing bound photo receipts retain their bytes and MIME type across upgrades.
-        if (ad.format == "photo") return prepareBoundWhatsAppPhoto(imageUrl, bindingKey, ad)
-        val file = prepareBoundTikTokAd(imageUrl, bindingKey, ad,mediaStore="whatsapp-bound-media")
+        if (ad.format == "photo") return prepareBoundWhatsAppPhoto(imageUrl, bindingKey, ad,ensureActive)
+        val file = prepareBoundTikTokAd(imageUrl, bindingKey, ad,mediaStore="whatsapp-bound-media",ensureActive=ensureActive)
         return FileProvider.getUriForFile(context, "${context.packageName}.files", file) to BoundTikTokMedia.sha256(file.readBytes())
     }
 

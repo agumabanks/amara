@@ -51,13 +51,71 @@ class IncomingReplyCheckpointTest {
             assertFalse(q.releaseForIncomingReply(handoff) { false })
         }
     }
-    @Test fun repliesAndExplicitOwnerWorkNeverBecomeOptionalMarketingHandoffs() {
+    @Test fun repliesStayPrimaryAndOwnerRequestedAdsAreRetainedWhenSalesInterrupt() {
         WorkQueue(context).use { q ->
             q.offer(incoming())
             assertNull(IncomingReplyCheckpoint.yield(incoming(), q) { false })
             val owner = marketing().copy(payload = JSONObject().put("owner_command", true))
-            assertNull(IncomingReplyCheckpoint.yield(owner, q) { false })
+            assertTrue(IncomingReplyCheckpoint.valid(requireNotNull(IncomingReplyCheckpoint.yield(owner,q) {false})))
             assertFalse(IncomingReplyCheckpoint.valid(WorkResult(incoming(), WorkStatus.SKIPPED, yieldedBeforeDispatch = true)))
+        }
+    }
+    @Test fun groupAndStatusPreparationYieldWithoutChangingTheirBoundCreativeOrAttempt() {
+        WorkQueue(context).use {q ->
+            for(payload in listOf(JSONObject().put("group_target","Permitted synthetic group"),JSONObject().put("status_media",true))) {
+                val ad=marketing().copy(dedupeKey="whatsapp-${payload.keys().next()}",kind=WorkKind.WA_BROADCAST,domain=Domain.WHATSAPP,payload=payload)
+                q.offer(ad);assertTrue(q.markInFlight(ad.dedupeKey))
+                val bound=JSONObject(payload.toString()).put("message","Frozen synthetic ad").put("listing_id","fixture")
+                assertTrue(q.bindGroupPayload(ad.dedupeKey,bound));q.offer(incoming())
+                val handoff=requireNotNull(IncomingReplyCheckpoint.yield(ad,q) {false})
+                assertTrue(q.releaseForIncomingReply(handoff) {false})
+                assertEquals(bound.toString(),q.boundPayload(ad.dedupeKey).toString())
+                assertEquals(2,q.allPending().single {it.dedupeKey==ad.dedupeKey}.attempt)
+                assertNull(IncomingReplyCheckpoint.yield(ad,q) {true})
+            }
+        }
+    }
+    @Test fun rendererCanStopAtACooperativeCheckpointAndResumeTheSameOccurrence() {
+        WorkQueue(context).use {q ->
+            val ad=marketing();q.offer(ad);q.markInFlight(ad.dedupeKey)
+            var at=0L;val check=IncomingReplyCheckpoint.monitor(ad,q,now={at}) {false}
+            check();q.offer(incoming());at=250
+            val stop=assertThrows(IncomingReplyCheckpoint.PreparationInterrupted::class.java) {check()}
+            assertTrue(q.releaseForIncomingReply(stop.result) {false})
+            assertEquals(ad.payload.toString(),q.boundPayload(ad.dedupeKey).toString())
+        }
+    }
+    @Test fun customerPreparationStartsDuringGraceButProviderBackoffDoesNotStarveMarketing() {
+        WorkQueue(context).use {q ->
+            val now=System.currentTimeMillis();q.offer(marketing())
+            val live=incoming().copy(payload=JSONObject(incoming().payload.toString()).put("prepare_during_owner_window",true)
+                .put("owner_takeover_at",now+30000).put("inbound_observed_at",now))
+            q.offer(live);assertTrue(q.hasReadyIncomingReply(now));assertEquals(30000L,WhatsAppReplyTiming.remainingOwnerWindow(live.payload.getLong("owner_takeover_at"),now))
+            q.deferPending(live.dedupeKey,now+600000)
+            assertFalse(q.hasReadyIncomingReply(now));assertNull(IncomingReplyCheckpoint.yield(marketing(),q) {false})
+            assertEquals(marketing().dedupeKey,q.peekBest(now)?.dedupeKey)
+        }
+    }
+    @Test fun fiftyOlderManagerReportsCannotHideANewWaitingCustomer() {
+        WorkQueue(context).use {q ->
+            repeat(55) {i->q.offer(incoming().copy(dedupeKey="manager-$i",payload=JSONObject().put("manager_report",true).put("message","Synthetic manager report"),createdAt=1000L+i))}
+            q.offer(incoming().copy(createdAt=100000));assertTrue(q.hasReadyIncomingReply())
+            assertEquals(incoming().dedupeKey,q.peekBest(System.currentTimeMillis())?.dedupeKey)
+        }
+    }
+    @Test fun aThirtyMinutePromotionCanWaitForATwoMinuteSalesConversationWithoutCatchUp() {
+        val at=System.currentTimeMillis();context.getSharedPreferences("tiktok_cadence",Context.MODE_PRIVATE).edit().clear().commit()
+        val cadence=TikTokCadence(context);val due=cadence.dueAt(30,at-30*60000L)
+        WorkQueue(context).use {q ->
+            val ad=marketing().copy(dedupeKey="tiktok-due-$due");q.offer(ad);q.markInFlight(ad.dedupeKey)
+            q.offer(incoming());val yielded=requireNotNull(IncomingReplyCheckpoint.yield(ad,q) {false})
+            assertTrue(q.releaseForIncomingReply(yielded) {false});assertEquals(incoming().dedupeKey,q.peekBest(at)?.dedupeKey)
+            q.complete(incoming().dedupeKey)
+            val afterConversation=due+2*60000L
+            assertEquals(ad.dedupeKey,q.peekBest(afterConversation)?.dedupeKey)
+            cadence.finishOpportunity(ad.dedupeKey,30,afterConversation)
+            assertEquals(afterConversation+30*60000L,cadence.dueAt(30,afterConversation))
+            assertEquals(2,q.allPending().single {it.dedupeKey==ad.dedupeKey}.attempt)
         }
     }
     @Test fun screenRecoveredInquiryKeepsItsClockAndHasNoCopiedCustomerBody() {

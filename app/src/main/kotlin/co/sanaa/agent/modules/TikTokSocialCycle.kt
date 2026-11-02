@@ -5,6 +5,7 @@ import co.sanaa.agent.api.*
 import co.sanaa.agent.core.*
 import co.sanaa.agent.core.social.*
 import kotlinx.coroutines.CancellationException
+import co.sanaa.agent.core.work.IncomingReplyRead
 import org.json.JSONObject
 
 class TikTokSocialCycle(private val runtime: AgentRuntime) {
@@ -55,16 +56,21 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
         store.metrics(profile.put("shop_scope", shopScope))
         // At most one read-only reconciliation, no more than once per claim per six hours.
         (if (afterPost) null else store.nextReconciliation(shopScope = shopScope, accountHandle = profile.optString("handle")))?.let { claim ->
-            val verified = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-                if (!surface.discover(claim.creator)) return@withTimeoutOrNull false
+            val reconciliation = IncomingReplyRead.await(45_000L,{runtime.workQueue.hasReadyIncomingReply()}) {
+                if (!surface.discover(claim.creator)) return@await false
                 for (i in 0 until 3) {
                     val post = surface.readPost()
                     if (post?.key == claim.key)
-                        return@withTimeoutOrNull surface.verify(post, claim.response, profile.optString("display_name"), profile.optString("handle")).verified
+                        return@await surface.verify(post, claim.response, profile.optString("display_name"), profile.optString("handle")).verified
                     if (!surface.next()) break
                 }
                 false
-            } ?: false
+            }
+            val verified=when(reconciliation) {
+                is IncomingReplyRead.Result.Ready -> reconciliation.value
+                IncomingReplyRead.Result.Yielded -> return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle",0)
+                IncomingReplyRead.Result.TimedOut -> false
+            }
             store.recordReconciliation(claim.key, claim.response, verified)
             runtime.evaluation.record("tiktok_reconciliation", claim.key, JSONObject().put("verified", verified))
             // Reconciliation is read-only maintenance, not the entire community session.
@@ -90,7 +96,11 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             if (priorityReady()) return JSONObject().put("interaction_outcome", "YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle", 0)
             query = queries[Math.floorMod(step + offset, queries.size)]
             val discoveryStarted = android.os.SystemClock.elapsedRealtime()
-            val discoveryResult = kotlinx.coroutines.withTimeoutOrNull(45_000L) { surface.discover(query) }
+            val discoveryResult=when(val read=IncomingReplyRead.await(45_000L,{runtime.workQueue.hasReadyIncomingReply()}) {surface.discover(query)}) {
+                is IncomingReplyRead.Result.Ready -> read.value
+                IncomingReplyRead.Result.Yielded -> return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle",0)
+                IncomingReplyRead.Result.TimedOut -> null
+            }
             val readable = if (discoveryResult == true)
                 kotlinx.coroutines.withTimeoutOrNull(8_000L) { surface.readPost() } != null else false
             runtime.evaluation.record("tiktok_community_discovery_attempt", fields = JSONObject()
@@ -139,9 +149,14 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
                     if(modelAvailable) {
                         try {
                             RuntimeStatusBus.queueActivity("Reading the post and preparing a useful response", RuntimePhase.THINK)
-                            decision = kotlinx.coroutines.withTimeoutOrNull(budget.modelAllowance(android.os.SystemClock.elapsedRealtime())) {
+                            decision = when(val read=IncomingReplyRead.await(budget.modelAllowance(android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1L),
+                                {runtime.workQueue.hasReadyIncomingReply()}) {
                                 runtime.groq.completeJson(prompt(post,store.recentResponses(),shopScope,
                                     shop.name,focusedOfferings),SCHEMA,"tiktok-social-${post.key.take(20)}",includePrivateDeviceContext=false)
+                            }) {
+                                is IncomingReplyRead.Result.Ready -> read.value
+                                IncomingReplyRead.Result.Yielded -> return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle",observed)
+                                IncomingReplyRead.Result.TimedOut -> null
                             }
                             if(decision==null) {
                                 modelAvailable=false

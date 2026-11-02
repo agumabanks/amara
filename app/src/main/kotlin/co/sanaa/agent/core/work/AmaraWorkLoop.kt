@@ -563,6 +563,10 @@ class AmaraWorkLoop(
                 }
             }
 
+            // An enquiry can arrive after selection while permissions are checked.
+            // Re-select before claiming lower-priority work; no attempt or cadence is consumed.
+            if(item.kind!=WorkKind.WA_REPLY_INBOUND && queue.hasReadyIncomingReply(
+                    excludeKinds=excludedKinds,excludeKeys=excludedKeys)) continue
             // Execute
             if (!queue.markInFlight(item.dedupeKey)) continue
             blockers.admitted(item)

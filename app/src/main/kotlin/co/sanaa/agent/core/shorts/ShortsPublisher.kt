@@ -119,7 +119,8 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         settings.status(if(original) "Preparing original catalogue video" else "Retrieving verified TikTok video and soundtrack")
         IncomingReplyCheckpoint.yield(item, runtime.workQueue,
             { runtime.memory.findSideEffectTransaction(it) != null })?.let { yieldedPreparation=true;return it }
-        val file=try { if(originalContent!=null) actions.prepareBoundTikTokAd(originalContent.imageUrl,mediaBindingKey,youtubeAd!!,mediaStore="youtube-bound-video")
+        val file=try { if(originalContent!=null) actions.prepareBoundTikTokAd(originalContent.imageUrl,mediaBindingKey,youtubeAd!!,mediaStore="youtube-bound-video",ensureActive=
+            IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null})
             else TikTokFinishedExport(context,actions).capture(sourceCaption,source) }
             catch(e: Exception) { if(e is kotlinx.coroutines.CancellationException) throw e;return held(e.message ?: "TikTok export failed") }
         if(original) originalMedia=file
