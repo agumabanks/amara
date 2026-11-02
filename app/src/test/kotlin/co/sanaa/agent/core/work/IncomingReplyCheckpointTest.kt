@@ -100,9 +100,10 @@ class IncomingReplyCheckpointTest {
         WorkQueue(context).use {q ->
             repeat(25) {i->assertEquals(WorkQueue.OfferResult.ACCEPTED,q.offer(incoming().copy(dedupeKey="manager-$i",
                 payload=JSONObject().put("manager_report",true).put("message","Synthetic manager report"))))}
-            repeat(5) {i->assertEquals(WorkQueue.OfferResult.ACCEPTED,q.offer(incoming().copy(dedupeKey="customer-$i")))}
+            val trusted=incoming().copy(payload=JSONObject(incoming().payload.toString()).put("trusted_whatsapp_notification",true))
+            repeat(5) {i->assertEquals(WorkQueue.OfferResult.ACCEPTED,q.offer(trusted.copy(dedupeKey="customer-$i")))}
             assertTrue(q.hasReadyIncomingReply());assertEquals("customer-0",q.peekBest(System.currentTimeMillis())?.dedupeKey)
-            assertEquals(WorkQueue.OfferResult.DEFERRED_CAP,q.offer(incoming().copy(dedupeKey="sixth-customer")))
+            assertEquals(WorkQueue.OfferResult.DEFERRED_CAP,q.offer(trusted.copy(dedupeKey="sixth-customer")))
             assertEquals(30,q.allPending().size)
         }
     }
