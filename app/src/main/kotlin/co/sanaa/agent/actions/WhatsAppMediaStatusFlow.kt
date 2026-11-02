@@ -6,6 +6,19 @@ package co.sanaa.agent.actions
 internal object WhatsAppMediaStatusFlow {
     enum class Preview { WAITING, SETTLING, READY, BLOCKED }
 
+    /** Android may expose no root while the picker mounts its media preview.
+     * Missing evidence permits waiting only; a readable foreign window stops. */
+    fun preview(frame: TikTokSoundSelection.Frame?, ownerOn: Boolean): Preview = when {
+        !ownerOn -> Preview.BLOCKED
+        frame == null -> Preview.SETTLING
+        frame.packageName != "com.whatsapp" -> Preview.BLOCKED
+        composer(frame) != null -> Preview.READY
+        frame.nodes.any { it.visible && (it.id == "com.whatsapp:id/media_composer_layout" ||
+            it.id == "com.whatsapp:id/caption") } -> Preview.BLOCKED
+        WhatsAppStatusPicker.selected(frame) != null -> Preview.WAITING
+        else -> Preview.SETTLING
+    }
+
     suspend fun publish(
         preview: () -> Preview,
         advance: () -> Boolean,

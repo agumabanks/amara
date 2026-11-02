@@ -776,16 +776,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         delay(500)
         val result=WhatsAppMediaStatusFlow.publish(
             preview = {
-                val frame = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
-                when {
-                    !co.sanaa.agent.core.OwnerPower(context).isOn() || frame?.packageName != "com.whatsapp" ->
-                        WhatsAppMediaStatusFlow.Preview.BLOCKED
-                    WhatsAppMediaStatusFlow.composer(frame) != null -> WhatsAppMediaStatusFlow.Preview.READY
-                    frame.nodes.any { it.visible && (it.id == "com.whatsapp:id/media_composer_layout" ||
-                        it.id == "com.whatsapp:id/caption") } -> WhatsAppMediaStatusFlow.Preview.BLOCKED
-                    WhatsAppStatusPicker.selected(frame)!=null -> WhatsAppMediaStatusFlow.Preview.WAITING
-                    else -> WhatsAppMediaStatusFlow.Preview.SETTLING
-                }
+                AccessibilityAgentService.instance?.refreshScreenObservation()
+                val frame = foregroundRoot()?.takeIf { it.refresh() }?.let(::tikTokSoundFrame)
+                WhatsAppMediaStatusFlow.preview(frame, co.sanaa.agent.core.OwnerPower(context).isOn())
             },
             advance = {
                 val root=whatsAppStatusRoot()

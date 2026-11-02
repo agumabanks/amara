@@ -7,6 +7,29 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class WhatsAppMediaStatusFlowTest {
+    @Test fun missingWindowBetweenPickerAndPreviewWaitsThenSendsOnce() = runBlocking {
+        var samples = 0; var advances = 0; var sends = 0
+        val ready = captured()
+        assertTrue(WhatsAppMediaStatusFlow.publish(
+            { if (samples == 0) WhatsAppMediaStatusFlow.Preview.WAITING else
+                WhatsAppMediaStatusFlow.preview(if (samples < 5) null else ready, true) },
+            { advances++; true }, { sends++; true }, { samples++ }))
+        assertEquals(1, advances); assertEquals(1, sends); assertEquals(5, samples)
+    }
+
+    @Test fun absentWindowCannotSendAndForeignWindowOrOwnerStopEndsWaiting() = runBlocking {
+        var waits = 0
+        assertFalse(WhatsAppMediaStatusFlow.publish({ WhatsAppMediaStatusFlow.preview(null, true) },
+            { fail("No unbound picker tap"); false }, { fail("No unbound send"); false }, { waits++ }))
+        assertEquals(40, waits)
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED, WhatsAppMediaStatusFlow.preview(null, false))
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,
+            WhatsAppMediaStatusFlow.preview(captured().copy(packageName = "another.app"), true))
+        val wrongRecipient = captured().let { frame -> frame.copy(nodes = frame.nodes.map {
+            if (it.text.startsWith("Status (")) it.copy(text = "Private recipient") else it
+        }) }
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED, WhatsAppMediaStatusFlow.preview(wrongRecipient, true))
+    }
     private fun captured(): TikTokSoundSelection.Frame {
         val doc = javaClass.getResourceAsStream("/whatsapp/oppo/status-media-preview.xml")!!.use {
             DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
