@@ -1,4 +1,6 @@
 import 'manager_updates_section.dart';
+import 'ad_studio_screen.dart';
+import 'whatsapp_ai_screen.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'whatsapp_groups_screen.dart';
@@ -803,12 +805,26 @@ class _SettingsScreenState extends State<SettingsScreen>
                   ],
                 ),
                 _SettingsPanel(
-                  title: const Text('Ad publishing'),
+                  title: const Text('Ad Studio 360'),
                   icon: Icons.image_outlined,
                   description: _settings['adPublishingHold'] == true
                       ? 'Paused for artwork review'
                       : 'Scheduled posts, group ads & Status',
                   children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.auto_awesome_mosaic_outlined),
+                      title: const Text('Open Ad Studio'),
+                      subtitle: const Text(
+                        'Templates, ad details, previews and saved artwork',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AdStudioScreen(),
+                        ),
+                      ),
+                    ),
                     _buildToggleRow(
                       'Pause ad publishing',
                       _settings['adPublishingHold'] == true,
@@ -1257,6 +1273,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                   description: 'Customers, groups & follow-ups',
                   children: [
                     const WhatsAppReplyHealthSection(),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.speed_outlined),
+                      title: const Text('WhatsApp reply AI'),
+                      subtitle: const Text('Dedicated credentials, model and connection health'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WhatsAppAiScreen())),
+                    ),
                     _buildToggleRow(
                       'Autopilot',
                       _settings['whatsAppEnabled'] == true,

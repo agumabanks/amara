@@ -11,6 +11,16 @@ internal class GroqCredentialPool(restored: Map<String, Long> = emptyMap(),
     private val rejected = mutableSetOf<String>()
     private var next = 0
 
+    /** Moving an existing key between lanes must retain its known provider wait. */
+    @Synchronized fun inheritKnownWaits(values:Map<String,Long>) {
+        val now=clock();var changed=false
+        values.forEach {(id,until)->
+            if(id.matches(Regex("[a-f0-9]{64}")) && until>now && until-now<=MAX_COOLDOWN_MS &&
+                until>(coolingUntil[id] ?: 0L)) {coolingUntil[id]=until;changed=true}
+        }
+        if(changed)save(coolingUntil.toMap())
+    }
+
     @Synchronized fun ordered(configured: List<String>): List<String> {
         val keys = configured.distinct()
         if (coolingUntil.keys.retainAll(keys.map(::alias).toSet())) save(coolingUntil.toMap())
@@ -38,7 +48,7 @@ internal class GroqCredentialPool(restored: Map<String, Long> = emptyMap(),
         configured.isNotEmpty() && configured.all { it in rejected }
 
     @Synchronized fun rateLimited(key: String, retryAfterMs: Long?) {
-        val wait = (retryAfterMs ?: DEFAULT_COOLDOWN_MS).coerceIn(DEFAULT_COOLDOWN_MS, MAX_COOLDOWN_MS)
+        val wait = retryAfterMs?.takeIf {it>0}?.coerceIn(1_000L,MAX_COOLDOWN_MS) ?: DEFAULT_COOLDOWN_MS
         val now = clock()
         coolingUntil[alias(key)] = if (now > Long.MAX_VALUE - wait) Long.MAX_VALUE else now + wait
         save(coolingUntil.toMap())

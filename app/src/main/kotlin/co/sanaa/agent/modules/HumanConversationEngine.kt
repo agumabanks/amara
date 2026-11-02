@@ -187,7 +187,7 @@ class HumanConversationEngine(
             // A retained unsent draft can still be checked and delivered without
             // a new model call; never block that existing recovery path.
             if (!isGroup && localOpening == null && localPrice == null && replyDrafts?.get(draftKey)?.let(WhatsAppReplyDraftPolicy::usable) != true) {
-                if (!groq.hasConfiguredKey() || groq.replyCredentialsRejected())
+                if (!groq.hasConfiguredReplyKey() || groq.replyCredentialsRejected())
                     return ReplyResult.Failed("No accepted reply model credential is available; no chat opened or send attempted",
                         recoverable=false, modelFailure=true)
                 groq.replyCredentialWaitMs()?.let { wait ->

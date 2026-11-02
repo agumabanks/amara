@@ -6,6 +6,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppStatusReceiptAwaitTest {
+    @Test fun aViewerThatClosesBeforeCaptionEvidenceIsReopenedReadOnly()=runBlocking {
+        var at=0L;var opens=0;var reads=0
+        val receipt=WhatsAppStatusReceiptAwait.await(open={opens++;true},
+            observe={reads++;if(opens>=2)verified() else VerificationEvidence.impossible("Viewer closed")},
+            expand={false},settle={at+=1000},now={at},timeoutMs=10000,viewerPresent={opens>=2})
+        assertTrue(receipt.verified);assertEquals(2,opens);assertEquals(4,reads)
+    }
     private fun verified()=VerificationEvidence(true,1.0,"com.whatsapp","PUBLISHED",1L)
     @Test fun lateUploadReopensOwnerStatusUntilTheExactReceiptCanBeRead()=runBlocking {
         var at=0L;var opens=0;var reads=0

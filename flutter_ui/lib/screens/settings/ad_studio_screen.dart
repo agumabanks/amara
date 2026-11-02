@@ -1,0 +1,710 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../bridge/agent_channel.dart';
+
+class AdStudioScreen extends StatefulWidget {
+  const AdStudioScreen({super.key});
+  @override
+  State<AdStudioScreen> createState() => _AdStudioScreenState();
+}
+
+class _AdStudioScreenState extends State<AdStudioScreen> {
+  Map<String, dynamic>? _data;
+  Map<String, dynamic> _settings = {};
+  String _channel = 'groups';
+  String? _error, _listing, _previewTemplate;
+  bool _dirty = false, _busy = false, _loadingCatalogue = false;
+  List<Map<String, dynamic>>? _catalogue;
+  Map<String, dynamic>? _preview;
+  final Map<String, Future<Uint8List>> _samples = {};
+  final Map<String, Future<Uint8List>> _thumbnails = {};
+  int _generation = 0;
+  String get _scope => _data!['scope'] as String;
+  Map<String, dynamic> get _options =>
+      (_settings['channels'] as Map)[_channel] as Map<String, dynamic>;
+  List<Map<String, dynamic>> get _channels => (_data!['channels'] as List)
+      .map((e) => Map<String, dynamic>.from(e as Map))
+      .toList();
+  List<String> get _templates => List<String>.from(
+    _channels.singleWhere((e) => e['id'] == _channel)['templates'] as List,
+  );
+  List<String> get _enabled => List<String>.from(_options['templates'] as List);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  String _message(Object e) => e is PlatformException
+      ? e.message ?? 'Ad Studio is unavailable.'
+      : 'Could not complete this request. Please try again.';
+  Future<void> _load() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final data = await AgentChannel.adStudio();
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _settings = Map<String, dynamic>.from(
+          jsonDecode(jsonEncode(data['settings'])) as Map,
+        );
+        _dirty = false;
+        _catalogue = null;
+        _preview = null;
+        _listing = null;
+        _thumbnails.clear();
+        _generation++;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = _message(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _change(String key, dynamic value) => setState(() {
+    _options[key] = value;
+    _dirty = true;
+    _preview = null;
+    _error = null;
+    _generation++;
+  });
+  Future<bool> _save() async {
+    if (_busy) return false;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final saved = await AgentChannel.saveAdStudio(
+        _scope,
+        _settings['revision'] as int,
+        Map<String, dynamic>.from(_settings['channels'] as Map),
+      );
+      if (!mounted) return false;
+      setState(() {
+        _settings = Map<String, dynamic>.from(
+          jsonDecode(jsonEncode(saved)) as Map,
+        );
+        _dirty = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Saved for new ads. Posting schedules are unchanged.'),
+        ),
+      );
+      return true;
+    } catch (e) {
+      if (mounted) setState(() => _error = _message(e));
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _loadCatalogue() async {
+    if (_loadingCatalogue || _busy) return;
+    setState(() {
+      _loadingCatalogue = true;
+      _error = null;
+    });
+    try {
+      final rows = await AgentChannel.adStudioCatalogue(_scope);
+      if (mounted)
+        setState(() {
+          _catalogue = rows;
+          _listing = rows.firstOrNull?['id'] as String?;
+        });
+    } catch (e) {
+      if (mounted) setState(() => _error = _message(e));
+    } finally {
+      if (mounted) setState(() => _loadingCatalogue = false);
+    }
+  }
+
+  Future<void> _generate() async {
+    if (_listing == null || _busy) return;
+    if (_dirty && !await _save()) return;
+    if (!mounted) return;
+    final generation = ++_generation;
+    final channel = _channel;
+    final template = _previewTemplate ?? _templates.first;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _preview = null;
+    });
+    try {
+      final result = await AgentChannel.adStudioPreview(
+        _scope,
+        channel,
+        template,
+        _listing!,
+      );
+      if (mounted && generation == _generation)
+        setState(() => _preview = result);
+    } catch (e) {
+      if (mounted) setState(() => _error = _message(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _name(String value) => value
+      .replaceFirst('square-', '')
+      .split('-')
+      .map((v) => v.isEmpty ? v : '${v[0].toUpperCase()}${v.substring(1)}')
+      .join(' ');
+  Widget _image(Future<Uint8List> future, {double? height}) =>
+      FutureBuilder<Uint8List>(
+        future: future,
+        builder: (_, snapshot) => snapshot.hasData
+            ? Image.memory(
+                snapshot.data!,
+                fit: BoxFit.contain,
+                height: height,
+                gaplessPlayback: true,
+              )
+            : SizedBox(
+                height: height ?? 150,
+                child: Center(
+                  child: snapshot.hasError
+                      ? const Icon(Icons.broken_image_outlined)
+                      : const CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+      );
+  Widget _note(String text, {IconData icon = Icons.info_outline}) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 19),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text)),
+        ],
+      ),
+    ),
+  );
+  Widget _templateGallery(BuildContext tabContext) => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Use this channel for new ads'),
+        subtitle: const Text(
+          'Channel permissions and posting schedules still apply.',
+        ),
+        value: _options['enabled'] == true,
+        onChanged: _busy ? null : (v) => _change('enabled', v),
+      ),
+      _note(
+        'Choose the artwork Amara may rotate through. These are sample layouts; use Preview to see your own offering.',
+      ),
+      GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: MediaQuery.sizeOf(context).width > 650 ? 3 : 2,
+          childAspectRatio: _channel == 'groups' ? .72 : .48,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+        ),
+        itemCount: _templates.length,
+        itemBuilder: (_, index) {
+          final template = _templates[index];
+          final selected = _enabled.contains(template);
+          final key = '$_channel:$template';
+          return Card(
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: selected
+                    ? Theme.of(context).colorScheme.primary
+                    : Colors.white12,
+                width: selected ? 2 : 1,
+              ),
+            ),
+            child: Column(
+              children: [
+                Expanded(
+                  child: _image(
+                    _samples.putIfAbsent(
+                      key,
+                      () => AgentChannel.adStudioSample(_channel, template),
+                    ),
+                  ),
+                ),
+                CheckboxListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  dense: true,
+                  title: Text(_name(template)),
+                  value: selected,
+                  onChanged: _busy
+                      ? null
+                      : (v) {
+                          final next = [..._enabled];
+                          if (v == true) {
+                            next.add(template);
+                          } else {
+                            next.remove(template);
+                          }
+                          _change('templates', next);
+                        },
+                ),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          setState(() {
+                            _previewTemplate = template;
+                            _preview = null;
+                          });
+                          DefaultTabController.of(tabContext).animateTo(2);
+                        },
+                  child: const Text('Preview offering'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+      const SizedBox(height: 16),
+      const Text(
+        'Stories and Instagram reuse their verified source artwork. Ad Studio does not change an ad that has already been attempted.',
+      ),
+    ],
+  );
+  Widget _details() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      _note(
+        'Always included: the business name, offering identity and a way for customers to respond.',
+        icon: Icons.lock_outline,
+      ),
+      for (final entry in const {
+        'showPrice': (
+          'Price',
+          'Show catalogue prices in the artwork, caption and video text.',
+        ),
+        'showPhone': (
+          'Public WhatsApp number',
+          'Use the verified public catalogue or business number.',
+        ),
+        'showLink': (
+          'Shopping link',
+          'Keep this enabled if the offering has no public phone number.',
+        ),
+        'showDescription': (
+          'Supporting details',
+          'Include a short, grounded catalogue fact.',
+        ),
+        'showHook': (
+          'Attention opening',
+          'Start with a relevant question or attention line.',
+        ),
+        'showLocation': (
+          'Location hashtags',
+          'Include location tags from the business catalogue.',
+        ),
+      }.entries)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(entry.value.$1),
+          subtitle: Text(entry.value.$2),
+          value: _options[entry.key] == true,
+          onChanged: _busy ? null : (v) => _change(entry.key, v),
+        ),
+      const Divider(),
+      const Text('Artwork theme'),
+      const SizedBox(height: 10),
+      Wrap(
+        spacing: 8,
+        children: ['automatic', 'light', 'dark']
+            .map(
+              (value) => ChoiceChip(
+                label: Text(_name(value)),
+                selected: _options['theme'] == value,
+                onSelected: _busy ? null : (_) => _change('theme', value),
+              ),
+            )
+            .toList(),
+      ),
+      const SizedBox(height: 16),
+      _note(
+        'These switches control text Amara adds. Text already printed inside a catalogue photograph remains visible. Review the preview before using that photograph.',
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Only public catalogue details are used. Price, availability and offer terms are never invented.',
+      ),
+    ],
+  );
+  Widget _previewPanel() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      _note(
+        'Preview uses the production artwork renderer and the saved options for this business. Generating a preview sends nothing.',
+      ),
+      if (_catalogue == null)
+        FilledButton.icon(
+          onPressed: _loadingCatalogue || _busy ? null : _loadCatalogue,
+          icon: const Icon(Icons.inventory_2_outlined),
+          label: Text(
+            _loadingCatalogue
+                ? 'Loading offerings…'
+                : 'Load business offerings',
+          ),
+        ),
+      if (_catalogue != null && _catalogue!.isEmpty)
+        const Text(
+          'No current offering with a usable photo and shopping route was found.',
+        ),
+      if (_catalogue?.isNotEmpty == true) ...[
+        DropdownButtonFormField<String>(
+          initialValue: _listing,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Offering'),
+          items: _catalogue!
+              .map(
+                (r) => DropdownMenuItem(
+                  value: r['id'] as String,
+                  child: Text(
+                    r['title'] as String,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: _busy
+              ? null
+              : (v) => setState(() {
+                  _listing = v;
+                  _preview = null;
+                  _generation++;
+                }),
+        ),
+        const SizedBox(height: 16),
+        DropdownButtonFormField<String>(
+          key: ValueKey('$_channel:$_previewTemplate'),
+          initialValue: _previewTemplate ?? _templates.first,
+          decoration: const InputDecoration(labelText: 'Template'),
+          items: _templates
+              .map((t) => DropdownMenuItem(value: t, child: Text(_name(t))))
+              .toList(),
+          onChanged: _busy
+              ? null
+              : (v) => setState(() {
+                  _previewTemplate = v;
+                  _preview = null;
+                  _generation++;
+                }),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: _busy ? null : _generate,
+          icon: const Icon(Icons.visibility_outlined),
+          label: Text(
+            _busy
+                ? 'Preparing artwork…'
+                : _dirty
+                ? 'Save options and preview'
+                : 'Generate preview',
+          ),
+        ),
+      ],
+      if (_preview != null) ...[
+        const SizedBox(height: 18),
+        Text(
+          '${_preview!['listing']}',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        if (_preview!['format'] == 'video')
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('Video frames · opening, offering and closing'),
+          ),
+        SizedBox(
+          height: _channel == 'groups' ? 330 : 390,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: (_preview!['frames'] as List).length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (_, i) => SizedBox(
+              width: _channel == 'groups' ? 310 : 220,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: Image.memory(
+                      (_preview!['frames'] as List)[i] as Uint8List,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  Text('${(_preview!['seconds'] as List)[i]}s'),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text('Caption'),
+        const SizedBox(height: 8),
+        SelectableText(_preview!['caption'] as String),
+      ],
+    ],
+  );
+  Widget _library() {
+    final rows = (_data!['library'] as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    if (rows.isEmpty)
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.photo_library_outlined, size: 48),
+              const SizedBox(height: 16),
+              const Text(
+                'New artwork will appear here as Amara prepares ads. Saved artwork does not mean it was posted.',
+              ),
+              TextButton(
+                onPressed: _busy ? null : _load,
+                child: const Text('Refresh library'),
+              ),
+            ],
+          ),
+        ),
+      );
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: rows.length + 1,
+      itemBuilder: (_, index) {
+        if (index == 0)
+          return _note(
+            'Saved artwork is separate from delivery. Only VERIFIED means Amara confirmed publication. Unknown results remain held.',
+          );
+        final row = rows[index - 1];
+        final id = row['id'] as String;
+        final delivery = row['delivery'] as String;
+        final label =
+            {
+              'VERIFIED': 'Verified publication',
+              'UNCERTAIN': 'Delivery unknown · held',
+              'PREPARED': 'Prepared · no delivery proof',
+              'FAILED': 'Attempt failed',
+              'CLAIMED': 'Preparing publication',
+              'ACTING': 'Posting in progress',
+              'VERIFICATION_PENDING': 'Checking publication',
+            }[delivery] ??
+            delivery;
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (row['mediaAvailable'] == true)
+                  Center(
+                    child: _image(
+                      _thumbnails.putIfAbsent(
+                        id,
+                        () => AgentChannel.adStudioThumbnail(_scope, id),
+                      ),
+                      height: 210,
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Text(
+                  row['title'] as String,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                Text('${_name(row['template'] as String)} · ${row['format']}'),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: delivery == 'VERIFIED'
+                        ? Colors.greenAccent
+                        : delivery == 'UNCERTAIN'
+                        ? Colors.amber
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SelectableText(row['caption'] as String),
+                if (row['mediaAvailable'] == true)
+                  TextButton.icon(
+                    onPressed: () async {
+                      try {
+                        await AgentChannel.adStudioOpenArtwork(_scope, id);
+                      } catch (e) {
+                        if (mounted) setState(() => _error = _message(e));
+                      }
+                    },
+                    icon: const Icon(Icons.open_in_new),
+                    label: const Text('Open saved artwork'),
+                  )
+                else
+                  const Text(
+                    'Media is no longer stored. Its delivery record is retained.',
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+    length: 4,
+    child: Builder(
+      builder: (context) => PopScope(
+        canPop: !_dirty && !_busy,
+        onPopInvokedWithResult: (didPop, result) async {
+          if (didPop || _busy) return;
+          final leave = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Discard unsaved changes?'),
+              content: const Text('Saved settings will stay in use.'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Keep editing'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Discard'),
+                ),
+              ],
+            ),
+          );
+          if (leave == true && mounted) {
+            setState(() => _dirty = false);
+            if (context.mounted) Navigator.pop(context);
+          }
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('Ad Studio 360'),
+            actions: [
+              if (_dirty)
+                TextButton(
+                  onPressed: _busy ? null : _save,
+                  child: const Text('Save'),
+                )
+              else
+                IconButton(
+                  onPressed: _busy ? null : _load,
+                  icon: const Icon(Icons.refresh),
+                  tooltip: 'Refresh studio',
+                ),
+            ],
+          ),
+          body: _data == null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: _busy
+                        ? const CircularProgressIndicator()
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _error ??
+                                    'Open Soko Terminal to verify your business, then retry.',
+                              ),
+                              TextButton(
+                                onPressed: _load,
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                  ),
+                )
+              : Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.storefront_outlined, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(_data!['business'] as String)),
+                          if (_dirty) const Text('Unsaved'),
+                        ],
+                      ),
+                    ),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: _channels
+                            .map(
+                              (c) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                child: ChoiceChip(
+                                  label: Text(c['label'] as String),
+                                  selected: _channel == c['id'],
+                                  onSelected: _busy
+                                      ? null
+                                      : (_) => setState(() {
+                                          _channel = c['id'] as String;
+                                          _preview = null;
+                                          _previewTemplate = null;
+                                          _generation++;
+                                        }),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                    if (_busy) const LinearProgressIndicator(),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(color: Colors.amber),
+                        ),
+                      ),
+                    const TabBar(
+                      isScrollable: true,
+                      tabs: [
+                        Tab(text: 'Templates'),
+                        Tab(text: 'Ad details'),
+                        Tab(text: 'Preview'),
+                        Tab(text: 'Artwork library'),
+                      ],
+                    ),
+                    Expanded(
+                      child: TabBarView(
+                        children: [
+                          _templateGallery(context),
+                          _details(),
+                          _previewPanel(),
+                          _library(),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    ),
+  );
+}

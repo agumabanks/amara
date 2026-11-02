@@ -566,6 +566,74 @@ class AgentChannel {
       }) ??
       false;
 
+  static Future<Map<String, dynamic>> adStudio() async =>
+      Map<String, dynamic>.from(
+        jsonDecode((await _channel.invokeMethod<String>('adStudio'))!) as Map,
+      );
+  static Future<Map<String, dynamic>> saveAdStudio(
+    String scope,
+    int revision,
+    Map<String, dynamic> channels,
+  ) async => Map<String, dynamic>.from(
+    jsonDecode(
+          (await _channel.invokeMethod<String>('saveAdStudio', {
+            'scope': scope,
+            'revision': revision,
+            'channels': channels,
+          }))!,
+        )
+        as Map,
+  );
+  static Future<List<Map<String, dynamic>>> adStudioCatalogue(
+    String scope,
+  ) async =>
+      (jsonDecode(
+                (await _channel.invokeMethod<String>('adStudioCatalogue', {
+                  'scope': scope,
+                }))!,
+              )
+              as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+  static Future<Uint8List> adStudioSample(
+    String channel,
+    String template,
+  ) async => (await _channel.invokeMethod<Uint8List>('adStudioSample', {
+    'channel': channel,
+    'template': template,
+  }))!;
+  static Future<Map<String, dynamic>> adStudioPreview(
+    String scope,
+    String channel,
+    String template,
+    String listingId,
+  ) async => Map<String, dynamic>.from(
+    (await _channel.invokeMethod<Map>('adStudioPreview', {
+      'scope': scope,
+      'channel': channel,
+      'template': template,
+      'listingId': listingId,
+    }))!,
+  );
+  static Future<Uint8List> adStudioThumbnail(String scope, String id) async =>
+      (await _channel.invokeMethod<Uint8List>('adStudioThumbnail', {
+        'scope': scope,
+        'id': id,
+      }))!;
+  static Future<bool> adStudioOpenArtwork(String scope, String id) async =>
+      await _channel.invokeMethod<bool>('adStudioOpenArtwork', {
+        'scope': scope,
+        'id': id,
+      }) ??
+      false;
+
+  static Future<Map<String, dynamic>> whatsAppAiSettings() async =>
+      Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('whatsAppAiSettings'))!) as Map);
+  static Future<Map<String, dynamic>> saveWhatsAppAiSettings(Map<String,dynamic> settings) async =>
+      Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('saveWhatsAppAiSettings',settings))!) as Map);
+  static Future<Map<String, dynamic>> testWhatsAppAi() async =>
+      Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('testWhatsAppAi'))!) as Map);
+
   // ---- Amara Settings ----
 
   static Future<Map<String, dynamic>> whatsAppReplyHealth() async =>

@@ -411,7 +411,7 @@ class ModelGateway(
                         throw ModelResponseException(error.message ?: "Model rate limited", error.kind,
                             error.stage, error.responseHash, error.attemptCount, error.validationErrors,
                             error.rawRedactedExcerpt, error.cause,
-                            (outcome.retryAfterMs ?: 60_000L).coerceAtLeast(60_000L))
+                            outcome.retryAfterMs?.takeIf {it>0}?.coerceAtLeast(1_000L) ?: 60_000L)
                     }
                     if (!error.kind.retryable) {
                         record(stage, model, requestId(error), error.responseHash, attemptNumber, retryable = false,

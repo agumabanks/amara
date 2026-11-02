@@ -6,7 +6,7 @@ import kotlin.math.*
 /** A shared resolved brand, assembled by converging light paths and staggered letter motion. */
 internal object SokoSignatureMotion {
     private fun ease(x:Float)=1f-(1f-x.coerceIn(0f,1f)).pow(3)
-    fun draw(c:Canvas,t:Float) {
+    fun draw(c:Canvas,t:Float,showLink:Boolean=true) {
         val ink=SokoBrandMotion.INK;val green=SokoBrandMotion.GREEN;val paper=SokoBrandMotion.PAPER
         c.drawColor(ink);val p=Paint(Paint.ANTI_ALIAS_FLAG)
         val arrive=ease(t/.9f);val cx=326f;val cy=570f
@@ -56,6 +56,6 @@ internal object SokoSignatureMotion {
         p.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);p.textSize=33f;p.color=paper;p.alpha=(255*e).toInt()
         val line="Find it. Make it yours.";c.drawText(line,cx-p.measureText(line)/2,750f+12f*(1-e),p)
         p.textSize=28f;p.color=green;p.alpha=(255*e).toInt();val url="soko24.co"
-        c.drawText(url,cx-p.measureText(url)/2,813f,p)
+        if(showLink)c.drawText(url,cx-p.measureText(url)/2,813f,p)
     }
 }

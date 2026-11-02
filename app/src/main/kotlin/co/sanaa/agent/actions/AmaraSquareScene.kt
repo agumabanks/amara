@@ -86,7 +86,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         }
         val priceX=if(design=="split")428f else left
         val priceY=if(split) maxOf(440f,titleY+title.height+36f) else 551f
-        text(c,ad.price,priceX,priceY,if(split)32f else 42f,foreground,true,if(split)244f else 624f)
+        if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice")) text(c,ad.price,priceX,priceY,if(split)32f else 42f,foreground,true,if(split)244f else 624f)
         val panel=RectF(left,585f,right,681f)
         val quiet=design=="framed" || design=="editorial"
         if(quiet) {
@@ -100,7 +100,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         }
         val panelInk=if(quiet)foreground else if(ad.whatsapp!=null || dark)ink else paper
         text(c,if(ad.whatsapp!=null) "WhatsApp" else "Explore the details",left+22f,615f,20f,panelInk,available=580f)
-        if(ad.whatsapp!=null) {
+        if(ad.whatsapp!=null && co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink")) {
             p.typeface=Typeface.create("sans-serif",Typeface.NORMAL);p.textSize=18f
             val url="soko24.co"
             text(c,url,right-22f-p.measureText(url),615f,18f,if(quiet && dark)green else Color.rgb(26,83,70))

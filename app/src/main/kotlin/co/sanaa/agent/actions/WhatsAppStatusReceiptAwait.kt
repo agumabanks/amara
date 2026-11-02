@@ -6,10 +6,11 @@ import co.sanaa.agent.core.VerificationEvidence
 internal object WhatsAppStatusReceiptAwait {
     suspend fun await(open:suspend ()->Boolean,observe:()->VerificationEvidence,
         expand:suspend ()->Boolean,settle:suspend ()->Unit,
-        now:()->Long={android.os.SystemClock.elapsedRealtime()},timeoutMs:Long=60_000L):VerificationEvidence {
+        now:()->Long={android.os.SystemClock.elapsedRealtime()},timeoutMs:Long=60_000L,
+        viewerPresent:()->Boolean={true}):VerificationEvidence {
         require(timeoutMs in 1L..60_000L)
         val deadline=now()+timeoutMs
-        var opened=false;var expanded=false
+        var opened=false;var expanded=false;var absentSamples=0
         var evidence=VerificationEvidence.impossible("Published owner Status is not observable yet")
         while(now()<deadline) {
             if(!opened)opened=open()
@@ -21,6 +22,10 @@ internal object WhatsAppStatusReceiptAwait {
                     evidence=observe()
                     if(evidence.verified)return evidence
                 }
+                // Status viewers can finish and close while an upload/caption is
+                // settling. Reopen for observation only; never repeat the publish.
+                absentSamples=if(viewerPresent())0 else absentSamples+1
+                if(absentSamples>=3) {opened=false;expanded=false;absentSamples=0}
             }
             settle()
         }

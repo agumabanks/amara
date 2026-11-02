@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GroqCredentialPoolTest {
+    @Test fun shortExplicitProviderWaitIsPreservedAndUnknownWaitUsesTheConservativeDefault() {
+        var now=1000L
+        val pool=GroqCredentialPool {now}
+        pool.rateLimited("short",8_000L)
+        assertEquals(8_000L,pool.waitMillis(listOf("short")))
+        now+=8_000L
+        assertNull(pool.waitMillis(listOf("short")))
+        pool.rateLimited("unknown",null)
+        assertEquals(60_000L,pool.waitMillis(listOf("unknown")))
+        pool.rateLimited("minimum",1L)
+        assertEquals(1_000L,pool.waitMillis(listOf("minimum")))
+    }
     @Test fun knownCooldownSurvivesRecreationWithoutPersistingCredentialMaterial() {
         var now = 1000L
         var saved = emptyMap<String, Long>()

@@ -237,7 +237,8 @@ class TargetBoundVerifiers(private val actions: AccessibilityActions) {
         // Sending often returns to Chats. Reopen the published owner Status for read-only proof.
         return WhatsAppStatusReceiptAwait.await(
             open={actions.openOwnWhatsAppStatus()},observe={actions.observeOwnMediaStatus(caption)},
-            expand={actions.expandOwnStatusCaption(caption)},settle={kotlinx.coroutines.delay(800)})
+            expand={actions.expandOwnStatusCaption(caption)},settle={kotlinx.coroutines.delay(800)},
+            viewerPresent={actions.ownWhatsAppStatusViewerVisible()})
     }
 
     suspend fun verifyTikTokPost(caption: String, account: String = ""): VerificationEvidence {

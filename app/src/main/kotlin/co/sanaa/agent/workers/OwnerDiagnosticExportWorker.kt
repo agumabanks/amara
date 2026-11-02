@@ -101,6 +101,7 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
                 .put("all_rejected", runtime.groq.replyCredentialsRejected())
                 .put("reply_wait_ms", runtime.groq.replyCredentialWaitMs() ?: 0L)
                 .put("capacity_headers", runtime.config.groqCapacityObservation()))
+            .put("reply_ai",runtime.groq.whatsAppAiStatus().also {it.remove("available");it.remove("reserved")})
             .put("verified_by_capability", verifiedCounts).put("uncertain_by_capability", uncertainCounts)
             .put("community", runtime.tikTokSocialStore.summary()))
         co.sanaa.agent.core.shorts.ShortsQueue(context).use { queue ->

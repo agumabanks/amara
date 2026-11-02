@@ -36,6 +36,23 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
      */
     var groqApiKeys: String by stringPreference("groq_api_keys")
 
+    /** Owner-only WhatsApp routing. Never part of remote overrides or public settings. */
+    internal fun whatsAppAiConfiguration():org.json.JSONObject = runCatching {
+        org.json.JSONObject(prefs.getString("whatsapp_ai_configuration","{}")!!)
+    }.getOrDefault(org.json.JSONObject())
+    internal fun retainWhatsAppAiConfiguration(value:org.json.JSONObject) {
+        require(value.keys().asSequence().all {it in setOf("mode","model","reserved","keys")})
+        check(prefs.edit().putString("whatsapp_ai_configuration",value.toString()).commit())
+    }
+    internal fun whatsAppGroqCooldowns():Map<String,Long> = runCatching {
+        val value=org.json.JSONObject(prefs.getString("whatsapp_groq_cooldowns","{}")!!)
+        value.keys().asSequence().filter {it.matches(Regex("[a-f0-9]{64}"))}.associateWith(value::getLong)
+    }.getOrDefault(emptyMap())
+    internal fun retainWhatsAppGroqCooldowns(value:Map<String,Long>) {
+        require(value.keys.all {it.matches(Regex("[a-f0-9]{64}"))})
+        check(prefs.edit().putString("whatsapp_groq_cooldowns",org.json.JSONObject(value).toString()).commit())
+    }
+
     internal fun groqCooldowns(): Map<String, Long> = runCatching {
         val value = org.json.JSONObject(prefs.getString("groq_cooldowns", "{}")!!)
         value.keys().asSequence().filter { it.matches(Regex("[a-f0-9]{64}")) }
@@ -50,9 +67,13 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
     internal fun retainGroqCapacity(observation: org.json.JSONObject) {
         // Fields originate from the bounded structural allowlist in GroqClient.
         require(observation.keys().asSequence().all { it in setOf("observed_at", "http_status",
-            "limit_requests_rpd", "remaining_requests_rpd", "limit_tokens_tpm", "remaining_tokens_tpm", "model", "stage", "request_bytes") })
+            "limit_requests_rpd", "remaining_requests_rpd", "limit_tokens_tpm", "remaining_tokens_tpm", "model", "stage", "request_bytes",
+            "retry_after_ms","limit_kind","quota_limit","quota_used","quota_requested") })
         check(prefs.edit().putString("groq_capacity", observation.toString()).commit())
+        if(observation.optString("stage") in setOf("sales_reply","follow_up_decision","whatsapp_inbound_classification","conversation_reply","conversation_decision"))
+            check(prefs.edit().putString("whatsapp_groq_capacity",observation.toString()).commit())
     }
+    fun whatsAppGroqCapacity():org.json.JSONObject=runCatching {org.json.JSONObject(prefs.getString("whatsapp_groq_capacity","{}")!!)}.getOrDefault(org.json.JSONObject())
     fun groqCapacityObservation(): org.json.JSONObject = runCatching {
         org.json.JSONObject(prefs.getString("groq_capacity", "{}")!!)
     }.getOrDefault(org.json.JSONObject())

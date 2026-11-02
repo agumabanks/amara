@@ -95,9 +95,12 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
                     org.json.JSONObject().put("listing_id",candidate.id).put("dispatch_started",false)) })
                 ?: return held("No eligible catalogue offering; no upload dispatched")
             originalListingId=prepared.listing.id
-            co.sanaa.agent.modules.TikTokProductContent.from(prepared.listing,runtime.config.publicAdWhatsApp,
+            val content=co.sanaa.agent.modules.TikTokProductContent.from(prepared.listing,runtime.config.publicAdWhatsApp,
                 prepared.listing.raw.optString("shop_name"),prepared.headline,creativeVariant=item.dedupeKey.hashCode())
                 ?: return held("Catalogue creative is incomplete; no upload dispatched")
+            val studio=try {co.sanaa.agent.core.AdStudioSettings(context).prepare(scope,"youtube",item.dedupeKey,prepared.listing,content.ad,content.caption)}
+                catch(e:co.sanaa.agent.core.AdStudioSettings.Paused) {return held(e.message.orEmpty())}
+            content.copy(ad=studio.ad,caption=studio.caption)
         } else null
         val youtubeAd=originalContent?.ad?.let(YouTubeLinkPolicy::artwork)
         val mediaBindingKey="${item.dedupeKey}:youtube-link-free-v1"
@@ -247,7 +250,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         val outcome=effects.execute(capabilityId=CapabilityIds.POST_YOUTUBE_SHORT,
             inputs=mapOf("shop_scope" to scope,"target" to channel,"message" to "$title\n$caption\n$digest"),
             workKey=item.dedupeKey,idempotencyKey=item.dedupeKey,target=channel,content="$title\n$caption\n$digest",initiator=Initiator.RECURRING_SCHEDULE,
-            preflight={ if(!contentReserved()) "DUPLICATE_CONTENT" else if(rateCapReached()) "RATE_CAP: YouTube daily cap reached" else if(!settings.enabled || settings.channel!=channel || !settings.audioCleared ||
+            preflight={ co.sanaa.agent.core.AdStudioSettings(context).staleReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload) ?: if(!contentReserved()) "DUPLICATE_CONTENT" else if(rateCapReached()) "RATE_CAP: YouTube daily cap reached" else if(!settings.enabled || settings.channel!=channel || !settings.audioCleared ||
                 settings.visibility!=visibility || settings.madeForKids!=madeForKids) "YouTube settings changed" else null },
             act={
                 // The server fences both devices before the single local trigger.

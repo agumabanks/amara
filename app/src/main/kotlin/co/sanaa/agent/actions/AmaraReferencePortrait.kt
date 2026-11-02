@@ -50,7 +50,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val panelColor=if(dark && ad.whatsapp!=null)green else if(dark)paper else ink
     private val panelInk=if(dark)ink else paper
     private val contact=type(ad.whatsapp ?: if(ad.youtubeLinkFree) "Search Soko 24" else "soko24.co →",39f,26f,56,panelInk,heavy=true,available=500)
-    private val destination=type(if(ad.youtubeLinkFree) ad.brand else if(ad.whatsapp!=null) "Explore ${ad.brand} on soko24.co" else ad.brand,
+    private val destination=type(if(!co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink")) ad.brand else if(ad.youtubeLinkFree) ad.brand else if(ad.whatsapp!=null) "Explore ${ad.brand} on soko24.co" else ad.brand,
         21f,18f,60,fg,light=true)
     private val question=type(ad.motion?.takeIf{it.detailSource=="description"}?.detail
         ?: ad.motion?.question ?: if(ad.offeringType=="SERVICE")"Tell us what you need." else "Let’s talk about your order.",
@@ -133,7 +133,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     }
     fun draw(c:Canvas,seconds:Float) {
         if (video && ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION && seconds >= 12f) {
-            SokoSignatureMotion.draw(c, seconds - 12f)
+            SokoSignatureMotion.draw(c, seconds - 12f, showLink=co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink"))
             return
         }
         val t=seconds.coerceIn(0f,12f)
@@ -159,7 +159,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         }
         val closingPriceTop=maxOf(680f,box.bottom+32f)
         val priceTop=mix(864f,closingPriceTop,closing)
-        draw(c,price,priceTop)
+        if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice")) draw(c,price,priceTop)
         val ctaTop=mix(944f,closingPriceTop+84f,closing)
         fill(panelColor);c.drawRoundRect(RectF(left,ctaTop,right,ctaTop+120f),25f,25f,p)
         val label=type(if(ad.whatsapp!=null) "LET’S TALK ON WHATSAPP" else "SHOP / EXPLORE THE DETAILS",
@@ -192,7 +192,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
             c.restore()
             c.save();c.translate(32f*(1f-reveal),0f)
             draw(c,type("Find it. Make it yours.",21f,18f,54,fg,light=true,available=340),signatureTop+8f,left+181f)
-            draw(c,type(if(ad.youtubeLinkFree) "Search Soko 24" else "soko24.co",19f,19f,26,if(dark)green else ink,available=340),signatureTop+34f,left+181f)
+            if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink")) draw(c,type(if(ad.youtubeLinkFree) "Search Soko 24" else "soko24.co",19f,19f,26,if(dark)green else ink,available=340),signatureTop+34f,left+181f)
             c.restore()
             c.restore()
         }

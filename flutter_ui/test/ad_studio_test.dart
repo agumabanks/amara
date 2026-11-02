@@ -1,0 +1,196 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sanaa_agent_ui/screens/settings/ad_studio_screen.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('com.sanaa.agent/core');
+  final pixel = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
+  );
+  Map<String, dynamic> options(List<String> templates) => {
+    'enabled': true,
+    'templates': templates,
+    'theme': 'automatic',
+    for (final key in [
+      'showPrice',
+      'showPhone',
+      'showLink',
+      'showDescription',
+      'showHook',
+      'showLocation',
+    ])
+      key: true,
+  };
+  Map<String, dynamic> snapshot({
+    List<Map<String, dynamic>> library = const [],
+  }) => {
+    'scope': '7:8',
+    'business': 'Example Shop',
+    'settings': {
+      'revision': 0,
+      'channels': {
+        'groups': options(['square-calm', 'square-split']),
+        'status': options(['editorial', 'poster']),
+      },
+    },
+    'channels': [
+      {
+        'id': 'groups',
+        'label': 'WhatsApp groups',
+        'templates': ['square-calm', 'square-split'],
+      },
+      {
+        'id': 'status',
+        'label': 'WhatsApp Status',
+        'templates': ['editorial', 'poster'],
+      },
+    ],
+    'library': library,
+  };
+  tearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null),
+  );
+
+  testWidgets('price choice saves only the selected business and channel', (
+    tester,
+  ) async {
+    Map? saved;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'adStudio') return jsonEncode(snapshot());
+          if (call.method == 'adStudioSample') return pixel;
+          if (call.method == 'saveAdStudio') {
+            saved = call.arguments as Map;
+            return jsonEncode({'revision': 1, 'channels': saved!['channels']});
+          }
+          fail('Unexpected publication or bridge method: ${call.method}');
+        });
+    await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ad details'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Price'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unsaved'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(saved!['scope'], '7:8');
+    expect(saved!['revision'], 0);
+    expect(((saved!['channels'] as Map)['groups'] as Map)['showPrice'], false);
+    expect(((saved!['channels'] as Map)['status'] as Map)['showPrice'], true);
+    expect(find.text('Unsaved'), findsNothing);
+  });
+  testWidgets(
+    'a rejected stale save keeps the owner choices visible and unsaved',
+    (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'adStudio') return jsonEncode(snapshot());
+            if (call.method == 'adStudioSample') return pixel;
+            if (call.method == 'saveAdStudio')
+              throw PlatformException(
+                code: 'STALE',
+                message: 'Settings changed elsewhere; reload before saving',
+              );
+            fail('Unexpected method ${call.method}');
+          });
+      await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ad details'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(SwitchListTile, 'Price'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Settings changed elsewhere'), findsOneWidget);
+      expect(find.text('Unsaved'), findsOneWidget);
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, 'Price'),
+            )
+            .value,
+        false,
+      );
+    },
+  );
+  testWidgets(
+    'catalogue preview is explicit and never calls publication or enables a template',
+    (tester) async {
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            if (call.method == 'adStudio') return jsonEncode(snapshot());
+            if (call.method == 'adStudioSample') return pixel;
+            if (call.method == 'adStudioCatalogue')
+              return jsonEncode([
+                {'id': '17', 'title': 'Office chair', 'price': 'UGX 120,000'},
+              ]);
+            if (call.method == 'adStudioPreview')
+              return {
+                'frames': [pixel],
+                'caption': 'Office chair\nExample Shop',
+                'format': 'photo',
+                'listing': 'Office chair',
+                'seconds': [0],
+              };
+            fail('Preview must not save, enqueue or publish: ${call.method}');
+          });
+      await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
+      await tester.pumpAndSettle();
+      expect(calls, isNot(contains('adStudioCatalogue')));
+      await tester.tap(find.text('Preview'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load business offerings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generate preview'));
+      await tester.pumpAndSettle();
+      expect(calls, contains('adStudioPreview'));
+      await tester.drag(find.text('Generate preview'), const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(find.text('Office chair\nExample Shop'), findsOneWidget);
+      expect(calls.where((c) => c == 'adStudioPreview').length, 1);
+      expect(calls, isNot(contains('saveAdStudio')));
+    },
+  );
+  testWidgets('an uncertain receipt stays unknown in the artwork library', (
+    tester,
+  ) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'adStudio')
+            return jsonEncode(
+              snapshot(
+                library: [
+                  {
+                    'id': 'a',
+                    'title': 'Office chair',
+                    'template': 'square-calm',
+                    'format': 'photo',
+                    'caption': 'Example catalogue caption',
+                    'delivery': 'UNCERTAIN',
+                    'mediaAvailable': false,
+                  },
+                ],
+              ),
+            );
+          if (call.method == 'adStudioSample') return pixel;
+          fail('Unexpected method ${call.method}');
+        });
+    await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Artwork library'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delivery unknown · held'), findsOneWidget);
+    expect(find.text('Verified publication'), findsNothing);
+    expect(
+      find.textContaining('Its delivery record is retained.'),
+      findsOneWidget,
+    );
+  });
+}

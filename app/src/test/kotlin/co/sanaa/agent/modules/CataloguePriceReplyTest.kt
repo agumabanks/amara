@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CataloguePriceReplyTest {
+    @Test fun ordinaryForPriceAndExplicitQuantitiesDoNotNeedAModelWhenOneOfferingIsExact() {
+        assertEquals("Office Chair — UGX 90,000.",WhatsAppReplyDraftPolicy.messages(reply("How much for the office chair?")!!).single())
+        val quantity=reply("How much for two office chairs?")!!
+        assertTrue(WhatsAppReplyDraftPolicy.messages(quantity).single().contains("UGX 180,000"))
+        assertNull(SalesReplyUnderstanding.blocker(quantity))
+        assertNull(reply("How much for two logo designs?")) // A starting service price is not a fixed total.
+        assertNull(reply("How much for two chairs?")) // Office versus dining remains ambiguous.
+        assertNull(reply("How much for two office chairs and delivery?"))
+    }
+    @Test fun aRangeRequestUsesOnlyCurrentExamplesAndDoesNotClaimStockOrAnEntireInventory() {
+        val response=reply("What do you sell?")!!
+        val text=WhatsAppReplyDraftPolicy.messages(response).single()
+        assertTrue(text.contains("few options"));assertTrue(text.contains("Office Chair"))
+        assertFalse(text.contains("in stock",true));assertNull(SalesReplyUnderstanding.blocker(response))
+        assertNull(reply("What products do you have available today?"))
+        assertNull(reply("What services do you offer?"))
+        assertNull(reply("How much for 2 office chairs?",listOf("Office Chair 2 Seater — UGX 90,000")))
+    }
     private val catalogue=listOf("Office Chair — UGX 90,000","Dining Chair — UGX 80,000","Logo Design — From UGX 120,000")
     private fun reply(message:String,rows:List<String> = catalogue)=CataloguePriceReply.response(message,rows,ConversationStage.PRESENTING)
     @Test fun exactCatalogueAnswersPassTheFullContextSchemaWithoutModelOrOutagePlaceholders() {

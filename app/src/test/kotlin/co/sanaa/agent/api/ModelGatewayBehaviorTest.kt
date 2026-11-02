@@ -54,6 +54,7 @@ class ModelGatewayBehaviorTest {
         config.groqApiKey = "test-key"
         config.groqEndpoint = server.url("/v1/chat/completions").toString()
         config.groqVisionModel = "test-vision-model"
+        config.retainWhatsAppAiConfiguration(JSONObject())
         config.visionConsent = true
         sleeps.clear()
         fakeNow = 1_000_000L
@@ -456,6 +457,35 @@ class ModelGatewayBehaviorTest {
         assertEquals("Bearer fallback-key", server.takeRequest().getHeader("Authorization"))
     }
 
+    @Test fun shortProviderRetryIsNotExpandedToAMinuteByAnyReplyLayer() = runBlocking {
+        config.groqApiKey="primary-key"
+        config.groqApiKey2=""
+        val groq=client()
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","8").setBody("{}"))
+        val error=expectFailure {groq.completeJson("synthetic request",null,"short-reply",includePrivateDeviceContext=false,deferRateLimited=true)}
+        assertEquals(8_000L,error.retryAfterMs)
+        assertEquals(8_000L,groq.replyCredentialWaitMs())
+        assertEquals(co.sanaa.agent.core.work.RecoveryDecision.Requeue(8_000L),
+            co.sanaa.agent.core.work.WorkExecutor.inboundRecovery(1,"rate limited",error.retryAfterMs))
+        assertEquals(1,server.requestCount)
+        assertTrue(sleeps.isEmpty())
+    }
+    @Test fun reservedReplyCredentialAndModelRemainAvailableWhenMarketingIsRateLimited()=runBlocking {
+        config.groqApiKey="marketing-key";config.groqApiKey2="reply-key"
+        WhatsAppAiRouting(config).save("reserved","example/reply-model",listOf(ModelGateway.sha256Hex("reply-key")),null)
+        val groq=client()
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","120").setBody("{}"))
+        expectFailure {groq.completeJson("marketing",null,"marketing",includePrivateDeviceContext=false,deferRateLimited=true)}
+        assertNull(groq.replyCredentialWaitMs())
+        enqueueAll(groqContent("{\"answer\":\"ready\"}"))
+        assertEquals("ready",groq.completeJson("customer",ModelSchema("sales_reply",requiredFields=mapOf("answer" to FieldType.STRING)),
+            "reply",includePrivateDeviceContext=false,deferRateLimited=true).getString("answer"))
+        val marketing=server.takeRequest();val reply=server.takeRequest()
+        assertEquals("Bearer marketing-key",marketing.getHeader("Authorization"))
+        assertEquals("Bearer reply-key",reply.getHeader("Authorization"))
+        assertEquals("example/reply-model",JSONObject(reply.body.readUtf8()).getString("model"))
+        assertEquals(2,server.requestCount)
+    }
     @Test fun allThrottledCredentialsDeferWithoutReopeningProviderConnection() = runBlocking {
         config.groqApiKey = "primary-key"
         config.groqApiKey2 = "fallback-key"

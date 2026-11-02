@@ -64,12 +64,22 @@ class GroqClient(
     private val replyGateway = ModelGateway(memory = memory, sleeper = sleeper, clock = clock)
     private val credentials = GroqCredentialPool(config.groqCooldowns(), config::retainGroqCooldowns, clock)
 
+    private val whatsappRouting=WhatsAppAiRouting(config)
+    private val whatsappCredentials=GroqCredentialPool(config.whatsAppGroqCooldowns(),config::retainWhatsAppGroqCooldowns,clock)
+    private fun replyCredentials()=if(whatsappRouting.isolated())whatsappCredentials.also {
+        it.inheritKnownWaits(config.whatsAppGroqCooldowns());it.inheritKnownWaits(config.groqCooldowns())
+    } else credentials.also {it.inheritKnownWaits(config.whatsAppGroqCooldowns())}
+    private fun whatsAppStage(stage:String)=stage in setOf(SALES_REPLY_STAGE,"follow_up_decision","whatsapp_inbound_classification","conversation_reply","conversation_decision")
+
     /** A local reply preflight; no app navigation or provider request. */
-    fun replyCredentialWaitMs(): Long? = credentials.waitMillis(configuredKeys())
-    fun replyCredentialsRejected(): Boolean = credentials.allRejected(configuredKeys())
+    fun replyCredentialWaitMs(): Long? = replyCredentials().waitMillis(whatsappRouting.replyKeys())
+    fun replyCredentialsRejected(): Boolean = replyCredentials().allRejected(whatsappRouting.replyKeys())
+    fun hasConfiguredReplyKey():Boolean=whatsappRouting.replyKeys().isNotEmpty()
+    fun whatsAppAiStatus():JSONObject=whatsappRouting.status().put("waitMs",replyCredentialWaitMs() ?: 0L).put("allRejected",replyCredentialsRejected())
+        .put("capacity",config.whatsAppGroqCapacity())
 
     /** Diagnostic count only; credential material is never exported. */
-    fun configuredKeyCount(): Int = configuredKeys().size
+    fun configuredKeyCount(): Int = (configuredKeys()+whatsappRouting.replyKeys()).distinct().size
 
     /** Legacy entry point: strict JSON, no schema. Rejects empty/no JSON with MALFORMED_ASSISTANT_JSON. */
     suspend fun completeJson(prompt: String): JSONObject = completeJson(prompt, null)
@@ -87,14 +97,16 @@ class GroqClient(
         includePrivateDeviceContext: Boolean = true, deferRateLimited: Boolean = false,
         publicBusinessDraft:Boolean=false, localEvidenceReview:Boolean=false, requestPermit:(String,String)->Boolean={ _,_ -> true }): JSONObject {
         require(!(publicBusinessDraft && localEvidenceReview)) { "Conflicting isolated model contexts" }
-        if (configuredKeys().isEmpty()) throw IllegalStateException("Groq API key is not configured")
         val stage = if(localEvidenceReview) LEARNING_INVESTIGATION_STAGE else schema?.name ?: STAGE_CHAT_JSON
-        val stageGateway = if (stage == SALES_REPLY_STAGE) replyGateway else gateway
+        val replyLane=whatsAppStage(stage)
+        val selectedModel=if(replyLane)whatsappRouting.model() else config.groqModel
+        if((if(replyLane)whatsappRouting.replyKeys() else configuredKeys()).isEmpty()) throw IllegalStateException(if(replyLane)"WhatsApp reply credential is not configured" else "Groq API key is not configured")
+        val stageGateway = if (replyLane) replyGateway else gateway
         // Defense in depth: no credential material can reach the provider request body
         // even if an upstream caller forgot to redact.
         val safePrompt = co.sanaa.agent.core.Redactor.redact(prompt)
         return withContext(Dispatchers.IO) {
-            stageGateway.execute(stage, config.groqModel, allowRepair = true, correlationId = correlationId, deferRateLimited = deferRateLimited) { ctx ->
+            stageGateway.execute(stage, selectedModel, allowRepair = true, correlationId = correlationId, deferRateLimited = deferRateLimited) { ctx ->
                 val messages = JSONArray()
                     .put(JSONObject().put("role", "system").put("content", if(localEvidenceReview) LEARNING_INVESTIGATION_SYSTEM else if(publicBusinessDraft) PUBLIC_BUSINESS_DRAFT_SYSTEM else systemPrompt(jsonMode = true, includePrivateDeviceContext = includePrivateDeviceContext)))
                     .put(JSONObject().put("role", "user").put("content", safePrompt))
@@ -104,12 +116,12 @@ class GroqClient(
                     )
                 }
                 val body = JSONObject()
-                    .put("model", config.groqModel)
+                    .put("model", selectedModel)
                     .put("temperature", 0.2)
                     .put("max_completion_tokens", if (stage == "tiktok_contextual_interaction") 220 else 1200)
                     .put("response_format", JSONObject().put("type", "json_object"))
                     .put("messages", messages)
-                if (config.groqModel.startsWith("openai/gpt-oss-")) body.put("reasoning_effort", "low")
+                if (selectedModel.startsWith("openai/gpt-oss-")) body.put("reasoning_effort", "low")
                 when (val wire = wireCallWithFallback(body, stage,requestPermit)) {
                     is WireOutcome.Failed -> ModelGateway.AttemptResult.Failure(wire.error, wire.retryAfterMs)
                     is WireOutcome.Reply -> jsonOutcome(wire, schema, stage)
@@ -151,7 +163,7 @@ class GroqClient(
     }
 
     /** Safe health predicate; does not reveal or test a credential. */
-    fun hasConfiguredKey(): Boolean = configuredKeys().isNotEmpty()
+    fun hasConfiguredKey(): Boolean = configuredKeys().isNotEmpty() || hasConfiguredReplyKey()
 
     /** Legacy vision entry point: strict JSON, no schema validation. */
     suspend fun completeVisionJson(prompt: String, imageFile: File): JSONObject =
@@ -275,8 +287,13 @@ class GroqClient(
                 "x-ratelimit-remaining-tokens" to "remaining_tokens_tpm").forEach { (header, field) ->
                 resp.header(header)?.toLongOrNull()?.takeIf { it >= 0 }?.let { capacity.put(field, it) }
             }
-            config.retainGroqCapacity(capacity)
             val rawBody = exchange.second
+            if(resp.code==429) {
+                val diagnostic=GroqLimitDiagnostic.read(rawBody)
+                diagnostic.keys().forEach {capacity.put(it,diagnostic.get(it))}
+                ModelGateway.parseRetryAfterSeconds(resp.header("Retry-After"))?.let {capacity.put("retry_after_ms",it)}
+            }
+            config.retainGroqCapacity(capacity)
             val hash = ModelGateway.sha256Hex(rawBody)
             val requestId = resp.header(REQUEST_ID_HEADER).orEmpty()
             Log.i(TAG, "Model response: code=${resp.code} bodyLength=${rawBody.length}")
@@ -330,7 +347,9 @@ class GroqClient(
 
     /** Rotate ready credentials and remember 429/401 per key across requests. */
     private suspend fun wireCallWithFallback(body: JSONObject, stage: String,requestPermit:(String,String)->Boolean={ _,_ -> true }): WireOutcome {
-        val keys = configuredKeys()
+        val replyLane=whatsAppStage(stage)
+        val credentials=if(replyLane)replyCredentials() else this.credentials.also {it.inheritKnownWaits(config.whatsAppGroqCooldowns())}
+        val keys = if(replyLane)whatsappRouting.replyKeys() else configuredKeys()
         val ready = credentials.ordered(keys)
         if (ready.isEmpty()) {
             val wait = credentials.waitMillis(keys)
@@ -370,13 +389,7 @@ class GroqClient(
     }
 
     /** De-duplicate and bound a remote-configured pool without ever revealing it. */
-    private fun configuredKeys(): List<String> = sequenceOf(config.groqApiKey, config.groqApiKey2, config.groqApiKeys)
-        .flatMap { it.split(Regex("[\\n,;]+")).asSequence() }
-        .map(String::trim)
-        .filter(String::isNotBlank)
-        .distinct()
-        .take(MAX_CONFIGURED_KEYS)
-        .toList()
+    private fun configuredKeys(): List<String> = whatsappRouting.generalKeys()
 
     private fun classifiedTransportFailure(error: IOException, stage: String): ModelResponseException {
         val kind = if (error is SocketTimeoutException) ModelFailureKind.TIMEOUT else ModelFailureKind.TRANSPORT

@@ -1110,6 +1110,66 @@ class MainActivity : FlutterActivity() {
                     }
                     withContext(Dispatchers.Main) { result.success(snapshot) }
                 }
+                "whatsAppAiSettings", "saveWhatsAppAiSettings", "testWhatsAppAi" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val ready=runtime.awaitReady()
+                        val value:Any=when(call.method) {
+                            "whatsAppAiSettings"->ready.groq.whatsAppAiStatus().toString()
+                            "saveWhatsAppAiSettings"->{
+                                co.sanaa.agent.api.WhatsAppAiRouting(config).save(call.argument<String>("mode").orEmpty(),
+                                    call.argument<String>("model").orEmpty(),call.argument<List<String>>("reserved") ?: emptyList(),
+                                    call.argument<String>("newKeys"),call.argument<Boolean>("clearKeys")==true)
+                                ready.groq.whatsAppAiStatus().toString()
+                            }
+                            else->{
+                                check(!ready.workQueue.hasReadyIncomingReply() && ready.workQueue.allPending().none {
+                                    it.kind==co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND && it.payload.optBoolean("inbound") &&
+                                        !it.payload.optBoolean("manager_report") && it.payload.optLong("inbound_observed_at")>System.currentTimeMillis()-300000
+                                }) {"A recent customer inquiry is waiting; let it finish before running a synthetic connection check"}
+                                val started=System.currentTimeMillis()
+                                val response=kotlinx.coroutines.withTimeout(25_000L) {ready.groq.completeJson(
+                                    "Synthetic connection check only. A customer says hello to Example Shop. Return a short greeting in the sales_reply schema, conversation_intent NEW_INQUIRY, next_step Await the question. No order, payment, availability or completed action is confirmed.",
+                                    co.sanaa.agent.modules.SalesReplyUnderstanding.schema,"whatsapp-ai-probe-$started",includePrivateDeviceContext=false,deferRateLimited=true)}
+                                org.json.JSONObject().put("ready",co.sanaa.agent.modules.SalesReplyUnderstanding.blocker(response)==null)
+                                    .put("elapsedMs",System.currentTimeMillis()-started).put("sendAttempted",false).toString()
+                            }
+                        }
+                        withContext(Dispatchers.Main) {result.success(value)}
+                    } catch(cancelled:kotlinx.coroutines.CancellationException) {
+                        withContext(kotlinx.coroutines.NonCancellable+Dispatchers.Main) {result.error("WHATSAPP_AI_UNAVAILABLE","WhatsApp AI check timed out; no message was sent",null)}
+                    } catch(e:Exception) {withContext(Dispatchers.Main) {result.error("WHATSAPP_AI_UNAVAILABLE",e.message ?: "WhatsApp AI settings unavailable",null)}}
+                }
+                "adStudioOpenArtwork" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val scope=call.argument<String>("scope").orEmpty()
+                        require(co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext).scope==scope) {"Business changed; reload Ad Studio"}
+                        val file=co.sanaa.agent.core.AdStudioLibrary(applicationContext).file(scope,call.argument<String>("id").orEmpty())
+                        val uri=androidx.core.content.FileProvider.getUriForFile(applicationContext,"$packageName.files",file)
+                        withContext(Dispatchers.Main) {
+                            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,if(file.extension=="mp4")"video/mp4" else "image/jpeg")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                            result.success(true)
+                        }
+                    } catch(e:Exception) {withContext(Dispatchers.Main) {result.error("ARTWORK_VIEW_UNAVAILABLE","No compatible viewer is available, or this artwork is no longer stored",null)}}
+                }
+                "adStudio", "saveAdStudio", "adStudioCatalogue", "adStudioPreview", "adStudioSample", "adStudioThumbnail" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val studio=co.sanaa.agent.core.AdStudioService(applicationContext,runtime.awaitReady())
+                        val scope=call.argument<String>("scope").orEmpty()
+                        val value:Any=when(call.method) {
+                            "adStudio"->studio.snapshot().toString()
+                            "saveAdStudio"->studio.save(scope,call.argument<Number>("revision")!!.toLong(),
+                                org.json.JSONObject(call.argument<Map<String,Any>>("channels") ?: emptyMap<String,Any>())).toString()
+                            "adStudioCatalogue"->studio.catalogue(scope).toString()
+                            "adStudioPreview"->studio.preview(scope,call.argument<String>("channel").orEmpty(),
+                                call.argument<String>("template").orEmpty(),call.argument<String>("listingId").orEmpty())
+                            "adStudioSample"->studio.sample(call.argument<String>("channel").orEmpty(),call.argument<String>("template").orEmpty())
+                            else->studio.thumbnail(scope,call.argument<String>("id").orEmpty())
+                        }
+                        withContext(Dispatchers.Main) { result.success(value) }
+                    } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch(e:Exception) { withContext(Dispatchers.Main) {result.error("AD_STUDIO_UNAVAILABLE",e.message ?: "Ad Studio could not complete this request",null)} }
+                }
                 "amaraSettings" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                     val settings = co.sanaa.agent.core.AmaraSettings(applicationContext, config = config)

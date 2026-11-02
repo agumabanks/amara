@@ -739,15 +739,15 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (!started) return false
         if (waitForForegroundPackage("com.whatsapp", 10_000) == null) return false
         delay(800)
-        fun pickerFrame() = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame)
-        val initial = pickerFrame() ?: return false
+        fun pickerFrame() = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
+        val initial = pickerFrame() ?: return statusPreparationFailed("picker_root_missing",caption)
         run {
-            if (!WhatsAppStatusPicker.permitted(initial)) return false
+            if (!WhatsAppStatusPicker.permitted(initial)) return statusPreparationFailed("picker_not_bound",caption)
             val filter = WhatsAppStatusPicker.filter(initial)
             if (filter != null) {
                 fun boundField(): AccessibilityNodeInfo? {
                     if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return null
-                    val root=AccessibilityAgentService.instance?.rootInActiveWindow ?: return null
+                    val root=whatsAppStatusRoot() ?: return null
                     val live=tikTokSoundFrame(root) ?: return null
                     val field=WhatsAppStatusPicker.filter(live) ?: return null
                     if (!WhatsAppStatusPicker.sameFilter(initial,live))
@@ -774,9 +774,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 choose={ clickSearchResult("My status") },settle={ delay(250) },attempts=30,timeBudgetMs=7_500L)) return false
         }
         delay(500)
-        return WhatsAppMediaStatusFlow.publish(
+        val result=WhatsAppMediaStatusFlow.publish(
             preview = {
-                val frame = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame)
+                val frame = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
                 when {
                     !co.sanaa.agent.core.OwnerPower(context).isOn() || frame?.packageName != "com.whatsapp" ->
                         WhatsAppMediaStatusFlow.Preview.BLOCKED
@@ -788,7 +788,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 }
             },
             advance = {
-                val root=AccessibilityAgentService.instance?.rootInActiveWindow
+                val root=whatsAppStatusRoot()
                 val frame=root?.let(::tikTokSoundFrame)
                 val selected=frame?.let(WhatsAppStatusPicker::selected)
                 var send:AccessibilityNodeInfo?=root
@@ -800,10 +800,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 accepted
             },
             sendFinal = {
-                val root = AccessibilityAgentService.instance?.rootInActiveWindow
+                val root = whatsAppStatusRoot()
                 val frame = root?.let(::tikTokSoundFrame)
                 val composer = frame?.let(WhatsAppMediaStatusFlow::composer)
-                if (root == null || frame == null || composer == null) false else {
+                if (root == null || frame == null || composer == null) statusPreparationFailed("composer_not_bound",caption) else {
                     var field: AccessibilityNodeInfo? = root
                     for (index in composer.field.path.split('/').drop(1)) field = field?.getChild(index.toInt())
                     val wrote = WhatsAppPickerSearch.matches(composer.field.text, caption) ||
@@ -811,12 +811,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, caption)
                         }) == true
                     delay(350)
-                    val currentRoot = AccessibilityAgentService.instance?.rootInActiveWindow
+                    val currentRoot = whatsAppStatusRoot()
                     val current = currentRoot?.let(::tikTokSoundFrame)
                     val bound = current?.let(WhatsAppMediaStatusFlow::composer)
                     if (!wrote || co.sanaa.agent.core.PublicationDeviceGate(context).blocker() != null || !co.sanaa.agent.core.OwnerPower(context).isOn() || current == null || bound == null ||
                         current.windowId != frame.windowId || current.bounds != frame.bounds ||
-                        !WhatsAppPickerSearch.matches(bound.field.text, caption)) false else {
+                        !WhatsAppPickerSearch.matches(bound.field.text, caption)) statusPreparationFailed("caption_or_window_changed",caption) else {
                         var send: AccessibilityNodeInfo? = currentRoot
                         for (index in bound.send.path.split('/').drop(1)) send = send?.getChild(index.toInt())
                         val accepted = send?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
@@ -829,6 +829,33 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             },
             settle = { delay(250) },
         )
+        if(mediaStatusSentAt<=0)statusPreparationFailed("final_send_not_acknowledged",caption)
+        return result
+    }
+
+    private fun whatsAppStatusRoot():AccessibilityNodeInfo? {
+        AccessibilityAgentService.instance?.refreshScreenObservation()
+        return foregroundRoot()?.takeIf {it.packageName?.toString()=="com.whatsapp" && it.refresh()}
+    }
+    internal fun ownWhatsAppStatusViewerVisible():Boolean {
+        val frame=whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
+        val nodes=frame.nodes.filter(frame::usable)
+        return nodes.none {it.editable || it.clickable && it.description=="Send"} &&
+            nodes.any {it.id=="com.whatsapp:id/status_container"} &&
+            nodes.count {it.id=="com.whatsapp:id/name" && it.text=="My status"}==1
+    }
+    private fun statusPreparationFailed(stage:String,expected:String):Boolean {
+        val frame=foregroundRoot()?.let(::tikTokSoundFrame)
+        val nodes=frame?.nodes.orEmpty()
+        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_preparation_blocked",fields=org.json.JSONObject()
+            .put("stage",stage).put("package",frame?.packageName.orEmpty()).put("window",frame?.windowId ?: -1)
+            .put("caption_editor_count",nodes.count {it.id=="com.whatsapp:id/caption" && it.editable})
+            .put("editable_count",nodes.count {it.editable}).put("recipient_chips",nodes.count {it.id=="com.whatsapp:id/recipient_chips"})
+            .put("exact_caption_visible",nodes.any {it.id=="com.whatsapp:id/caption" && WhatsAppPickerSearch.matches(it.text,expected)})
+            .put("composer_bound",frame?.let(WhatsAppMediaStatusFlow::composer)!=null)
+            .put("picker_bound",frame?.let(WhatsAppStatusPicker::permitted)==true)
+            .put("final_send_acknowledged",mediaStatusSentAt>0).put("publication_confirmed",false))
+        return false
     }
 
     /** Navigate only to the owner's published Status; never opens the add-Status composer. */
@@ -837,7 +864,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
         if (snapshot().packageName != "com.whatsapp") return false
         // Verification must leave an unfinished photo preview or discard prompt intact.
-        val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val root = whatsAppStatusRoot() ?: return false
         val frame = tikTokSoundFrame(root) ?: return false
         val entries = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, entries) { it.isVisibleToUser && it.isEditable && it.viewIdResourceName == "com.whatsapp:id/entry" }
@@ -846,7 +873,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame, inputs)) return false
         if (WhatsAppStatusNavigation.publishedLabel(frame) == null) {
             if (!ensureWhatsAppHome()) return false
-            var current = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame) ?: return false
+            var current = whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
             if (WhatsAppStatusNavigation.canReopenChats(current)) {
                 // Observed HomeActivity can lose its bottom navigation. Reopen it
                 // once only from the exact empty Chats surface; no draft or text is touched.
@@ -854,7 +881,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 delay(400)
                 if (!launchPackage("com.whatsapp") || waitForForegroundPackage("com.whatsapp") == null) return false
                 for (attempt in 0 until 20) {
-                    current = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame) ?: return false
+                    current = whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
                     if (WhatsAppStatusNavigation.publishedLabel(current) != null || current.nodes.any {
                         current.usable(it) && it.id == "com.whatsapp:id/navigation_bar_item_large_label_view" && it.text == "Updates"
                     }) break
@@ -866,7 +893,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 delay(700)
             }
         }
-        val liveRoot = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val liveRoot = whatsAppStatusRoot() ?: return false
         val live = tikTokSoundFrame(liveRoot) ?: return false
         val label = WhatsAppStatusNavigation.publishedLabel(live) ?: return false
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
@@ -877,7 +904,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         // to this final Send may be opened; older statuses and overflow controls stay untouched.
         for (attempt in 0 until 20) {
             delay(250)
-            val status = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame) ?: return false
+            val status = whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
             val date = WhatsAppStatusNavigation.recentEntry(status, mediaStatusSentAt, System.currentTimeMillis()) ?: continue
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
             return tapByPosition(date.bounds.left + (date.bounds.right - date.bounds.left) / 2,
@@ -915,7 +942,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     /** Read-only proof gate: preview/recipient chooser text is never a published Status. */
     internal fun observeOwnMediaStatus(caption: String): co.sanaa.agent.core.VerificationEvidence {
-        val root = AccessibilityAgentService.instance?.rootInActiveWindow
+        val root = whatsAppStatusRoot()
             ?: return co.sanaa.agent.core.VerificationEvidence.impossible("WhatsApp Status surface is unavailable")
         val packageName = root.packageName?.toString().orEmpty()
         val wanted = co.sanaa.agent.core.ContentHashing.normalize(caption)
@@ -2367,7 +2394,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
     }
 
-    private fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long = 45L): ByteArray {
+    internal fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long = 45L): ByteArray {
         val response = OkHttpClient.Builder().callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
             .build().newCall(Request.Builder().url(imageUrl).build()).execute()
         return response.use { download ->
@@ -2557,6 +2584,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         // Validate sharing before the transaction can enter its dispatch phase.
         ensureActive()
         FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        runCatching {
+            val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+            val payload=runtime.workQueue.boundPayload(bindingKey)
+            val scope=payload?.optString("shop_scope").orEmpty()
+            if(scope.isNotBlank() && payload?.optJSONObject("ad")!=null)
+                co.sanaa.agent.core.AdStudioLibrary(context).record(scope,bindingKey,file,ad,
+                    payload.optString("caption").ifBlank {payload.optString("message")})
+        }
         return file
     }
 
