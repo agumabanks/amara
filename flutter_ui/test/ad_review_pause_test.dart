@@ -17,9 +17,9 @@ void main() {
     });
     await tester.pumpWidget(const MaterialApp(home:SettingsScreen()));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Ad publishing'),250);
+    await tester.scrollUntilVisible(find.text('Ad Studio 360'),250);
     expect(find.text('Paused for artwork review'),findsOneWidget);
-    await tester.tap(find.text('Ad publishing'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Ad Studio 360'));await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Pause ad publishing'));
     final row=find.ancestor(of:find.text('Pause ad publishing'),matching:find.byType(Row)).first;
     final toggle=find.descendant(of:row,matching:find.byType(Switch));

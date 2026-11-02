@@ -153,7 +153,7 @@ void main() {
         await capture('overview');
         for (final panel in [
           'Soko Access',
-          'Ad publishing',
+          'Ad Studio 360',
           'TikTok',
           'Instagram',
           'YouTube Shorts',
