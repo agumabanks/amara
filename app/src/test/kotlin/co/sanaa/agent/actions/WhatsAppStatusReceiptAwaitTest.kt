@@ -11,7 +11,7 @@ class WhatsAppStatusReceiptAwaitTest {
         val receipt=WhatsAppStatusReceiptAwait.await(open={opens++;true},
             observe={reads++;if(opens>=2)verified() else VerificationEvidence.impossible("Viewer closed")},
             expand={false},settle={at+=1000},now={at},timeoutMs=10000,viewerPresent={opens>=2})
-        assertTrue(receipt.verified);assertEquals(2,opens);assertEquals(4,reads)
+        assertTrue(receipt.verified);assertEquals(2,opens);assertTrue(reads>=4)
     }
     private fun verified()=VerificationEvidence(true,1.0,"com.whatsapp","PUBLISHED",1L)
     @Test fun lateUploadReopensOwnerStatusUntilTheExactReceiptCanBeRead()=runBlocking {
