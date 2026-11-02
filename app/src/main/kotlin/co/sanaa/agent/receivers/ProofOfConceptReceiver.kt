@@ -20,14 +20,14 @@ import kotlinx.coroutines.launch
 
 /** Shell-only calibration hook. Android's DUMP permission prevents third-party apps from invoking it. */
 class ProofOfConceptReceiver internal constructor(
-    private val submitDiagnostic: (Context, co.sanaa.agent.workers.DiagnosticExportKind, Boolean) -> Unit,
+    private val submitDiagnostic: (Context, co.sanaa.agent.workers.DiagnosticExportKind, Boolean,String?) -> Unit,
 ) : BroadcastReceiver() {
-    constructor() : this({ context, kind, surface ->
-        co.sanaa.agent.workers.OwnerDiagnosticExportWorker.enqueue(context, kind, surface)
+    constructor() : this({ context, kind, surface,contactHash ->
+        co.sanaa.agent.workers.OwnerDiagnosticExportWorker.enqueue(context, kind, surface,contactHash)
     })
 
-    private fun queueDiagnostic(context: Context, kind: co.sanaa.agent.workers.DiagnosticExportKind, surface: Boolean) {
-        try { submitDiagnostic(context, kind, surface) }
+    private fun queueDiagnostic(context: Context, kind: co.sanaa.agent.workers.DiagnosticExportKind, surface: Boolean,contactHash:String?=null) {
+        try { submitDiagnostic(context, kind, surface,contactHash) }
         catch (error: Exception) {
             Log.w(TAG, "Read-only diagnostic could not be queued: ${error.javaClass.simpleName}")
         }
@@ -154,8 +154,10 @@ class ProofOfConceptReceiver internal constructor(
         // path can bypass the universal side-effect boundary in production.
         // Read-only export remains available to ADB shell (receiver requires DUMP).
         if (intent.action == "co.sanaa.agent.action.EXPORT_OBSERVATION") {
+            val contactHash=intent.getStringExtra("reply_contact_hash")
+            if(contactHash!=null && !contactHash.matches(Regex("[a-f0-9]{64}")))return
             queueDiagnostic(context, co.sanaa.agent.workers.DiagnosticExportKind.OBSERVATION,
-                intent.getBooleanExtra("include_surface", false))
+                intent.getBooleanExtra("include_surface", false),contactHash)
             return
         }
         // WG-01: DUMP-protected group diagnostic export — allowlisted metadata only.

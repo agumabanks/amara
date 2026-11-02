@@ -24,7 +24,7 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
         return try {
             withContext(Dispatchers.IO) {
                 when (kind) {
-                    DiagnosticExportKind.OBSERVATION -> observation(inputData.getBoolean("include_surface", false))
+                    DiagnosticExportKind.OBSERVATION -> observation(inputData.getBoolean("include_surface", false),inputData.getString("reply_contact_hash"))
                     DiagnosticExportKind.GROUPS -> groups()
                 }
             }
@@ -37,7 +37,7 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
         }
     }
 
-    private suspend fun observation(includeSurface: Boolean) {
+    private suspend fun observation(includeSurface: Boolean,replyContactHash:String?) {
         val context = applicationContext
         val runtime = AgentRuntime.get(context).awaitReady()
         runtime.evaluation.record("queue_inspection", fields = org.json.JSONObject()
@@ -51,7 +51,7 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
             .put("loop", org.json.JSONObject(runtime.workLoop.diagnostics())))
         co.sanaa.agent.core.WhatsAppIntakeStore(context).use { intake ->
             runtime.evaluation.record("whatsapp_reply_cases",fields=co.sanaa.agent.core.work.WhatsAppReplyCaseAudit.read(
-                runtime.workQueue,intake,runtime.memory::findSideEffectTransaction))
+                runtime.workQueue,intake,runtime.memory::findSideEffectTransaction,contactHashFilter=replyContactHash))
         }
         runtime.evaluation.record("model_failure_summary", fields = org.json.JSONObject()
             .put("failures", org.json.JSONArray().apply {
@@ -214,15 +214,18 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
 
     companion object {
         private const val TAG = "SanaaAgentPOC"
-        internal fun request(kind: DiagnosticExportKind, surface: Boolean): OneTimeWorkRequest =
-            OneTimeWorkRequestBuilder<OwnerDiagnosticExportWorker>()
+        internal fun request(kind: DiagnosticExportKind, surface: Boolean,replyContactHash:String?=null): OneTimeWorkRequest {
+            require(replyContactHash==null || replyContactHash.matches(Regex("[a-f0-9]{64}")))
+            return OneTimeWorkRequestBuilder<OwnerDiagnosticExportWorker>()
                 .setInputData(workDataOf("kind" to kind.name,
+                    "reply_contact_hash" to replyContactHash.takeIf {kind==DiagnosticExportKind.OBSERVATION},
                     "include_surface" to (kind == DiagnosticExportKind.OBSERVATION && surface)))
                 .build()
+        }
 
-        internal fun enqueue(context: Context, kind: DiagnosticExportKind, surface: Boolean) {
+        internal fun enqueue(context: Context, kind: DiagnosticExportKind, surface: Boolean,replyContactHash:String?=null) {
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                "owner-diagnostic-${kind.name.lowercase()}", ExistingWorkPolicy.KEEP, request(kind, surface))
+                "owner-diagnostic-${kind.name.lowercase()}", ExistingWorkPolicy.KEEP, request(kind, surface,replyContactHash))
         }
     }
 }

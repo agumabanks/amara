@@ -28,7 +28,7 @@ class DiagnosticExportDispatchTest {
 
     @Test fun coldObservationDispatchReturnsWithoutInitializingRuntime() {
         val calls = mutableListOf<Pair<DiagnosticExportKind, Boolean>>()
-        val receiver = ProofOfConceptReceiver { _, kind, surface -> calls += kind to surface }
+        val receiver = ProofOfConceptReceiver { _, kind, surface, _ -> calls += kind to surface }
         receiver.onReceive(context, Intent("co.sanaa.agent.action.EXPORT_OBSERVATION"))
         assertEquals(listOf(DiagnosticExportKind.OBSERVATION to false), calls)
         assertFalse(AgentRuntime.isInitializedForTest())
@@ -36,7 +36,7 @@ class DiagnosticExportDispatchTest {
 
     @Test fun explicitSurfaceReadIsPassedToTheDeferredWorkerOnly() {
         val calls = mutableListOf<Pair<DiagnosticExportKind, Boolean>>()
-        val receiver = ProofOfConceptReceiver { _, kind, surface -> calls += kind to surface }
+        val receiver = ProofOfConceptReceiver { _, kind, surface, _ -> calls += kind to surface }
         receiver.onReceive(context, Intent("co.sanaa.agent.action.EXPORT_OBSERVATION")
             .putExtra("include_surface", true))
         assertEquals(listOf(DiagnosticExportKind.OBSERVATION to true), calls)
@@ -45,7 +45,7 @@ class DiagnosticExportDispatchTest {
 
     @Test fun groupExportAlsoDefersRuntimeAndCannotRequestRawSurface() {
         val calls = mutableListOf<Pair<DiagnosticExportKind, Boolean>>()
-        val receiver = ProofOfConceptReceiver { _, kind, surface -> calls += kind to surface }
+        val receiver = ProofOfConceptReceiver { _, kind, surface, _ -> calls += kind to surface }
         receiver.onReceive(context, Intent("co.sanaa.agent.action.EXPORT_GROUP_DIAGNOSTICS")
             .putExtra("include_surface", true))
         assertEquals(listOf(DiagnosticExportKind.GROUPS to false), calls)
@@ -54,17 +54,19 @@ class DiagnosticExportDispatchTest {
 
     @Test fun deferredRequestBindsWorkerKindAndOnlyAllowsObservationSurface() {
         for (kind in DiagnosticExportKind.entries) {
-            val request = OwnerDiagnosticExportWorker.request(kind, true)
+            val hash="a".repeat(64)
+            val request = OwnerDiagnosticExportWorker.request(kind, true,hash)
             assertEquals(OwnerDiagnosticExportWorker::class.java.name, request.workSpec.workerClassName)
             assertEquals(kind.name, request.workSpec.input.getString("kind"))
             assertEquals(kind == DiagnosticExportKind.OBSERVATION,
                 request.workSpec.input.getBoolean("include_surface", false))
+            assertEquals(hash.takeIf {kind==DiagnosticExportKind.OBSERVATION},request.workSpec.input.getString("reply_contact_hash"))
         }
         assertFalse(AgentRuntime.isInitializedForTest())
     }
 
     @Test fun schedulerFailureDoesNotCrashReceiverOrExposePrivateError() {
-        val receiver = ProofOfConceptReceiver { _, _, _ ->
+        val receiver = ProofOfConceptReceiver { _, _, _, _ ->
             throw IllegalStateException("private synthetic storage detail")
         }
         receiver.onReceive(context, Intent("co.sanaa.agent.action.EXPORT_OBSERVATION"))
@@ -72,5 +74,25 @@ class DiagnosticExportDispatchTest {
         assertTrue(log.contains("IllegalStateException"))
         assertFalse(log.contains("private synthetic"))
         assertFalse(AgentRuntime.isInitializedForTest())
+    }
+
+    @Test fun targetedCaseExportPassesOnlyAHashWithoutInitializingRuntime() {
+        val hashes=mutableListOf<String?>();val hash="b".repeat(64)
+        val receiver=ProofOfConceptReceiver {_,kind,surface,target ->
+            assertEquals(DiagnosticExportKind.OBSERVATION,kind);assertFalse(surface);hashes+=target
+        }
+        receiver.onReceive(context,Intent("co.sanaa.agent.action.EXPORT_OBSERVATION").putExtra("reply_contact_hash",hash))
+        assertEquals(listOf(hash),hashes);assertFalse(AgentRuntime.isInitializedForTest())
+    }
+    @Test fun malformedPrivateContactFilterNeverQueuesAnExport() {
+        var calls=0
+        val receiver=ProofOfConceptReceiver {_,_,_,_ -> calls++}
+        for(value in listOf("Private synthetic name","b".repeat(65),"../private", "")) {
+            receiver.onReceive(context,Intent("co.sanaa.agent.action.EXPORT_OBSERVATION").putExtra("reply_contact_hash",value))
+        }
+        assertEquals(0,calls);assertFalse(AgentRuntime.isInitializedForTest())
+        assertThrows(IllegalArgumentException::class.java) {
+            OwnerDiagnosticExportWorker.request(DiagnosticExportKind.OBSERVATION,false,"Private synthetic name")
+        }
     }
 }

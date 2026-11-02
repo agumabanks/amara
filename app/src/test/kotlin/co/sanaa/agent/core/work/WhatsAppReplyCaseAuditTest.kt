@@ -22,6 +22,47 @@ class WhatsAppReplyCaseAuditTest {
         JSONObject().put("inbound",true).put("sender",name).put("conversation",name).put("message","Private synthetic buyer message")
             .put("shop_scope","7:8").put("inbound_observed_at",at).put("inbound_message_at",at).put("owner_takeover_at",at+30000),
         300.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45)
+    private fun fillOldQueue(q:WorkQueue,at:Long) {
+        q.offer(item("old-template","Synthetic queue buyer",at))
+        repeat(205) { i -> q.writableDatabase.execSQL("""INSERT INTO work_items
+            (dedupe_key,domain,kind,payload,base_value_kes,urgency_half_life_hours,estimated_screen_seconds,created_at,status)
+            SELECT ?,domain,kind,payload,base_value_kes,urgency_half_life_hours,estimated_screen_seconds,?,'NEEDS_REVIEW'
+            FROM work_items WHERE dedupe_key='old-template'""",arrayOf("old-$i",at.toString())) }
+    }
+    @Test fun latestIntakeOnlyEnquiryRemainsVisibleBehindAFullQueueSample() {
+        WorkQueue(context).use {q -> WhatsAppIntakeStore(context).use {intake ->
+            val at=now;fillOldQueue(q,at-86_400_000)
+            val id=intake.received(event("Synthetic intake buyer",at-1000),"notice",at-1000)
+            intake.disposition(id,"HELD_POLICY","contact_permission")
+            val report=WhatsAppReplyCaseAudit.read(q,intake,{null},at)
+            val rows=report.getJSONArray("cases")
+            assertEquals(200,rows.length());assertTrue(report.getBoolean("sample_limited"))
+            assertEquals(WhatsAppReplyCaseAudit.contactHash("Synthetic intake buyer"),rows.getJSONObject(0).getString("contact_hash"))
+            assertEquals("NOT_ADMITTED",rows.getJSONObject(0).getString("queue_state"))
+            assertEquals("HELD_POLICY",intake.state(id));assertEquals(206,q.evaluationSnapshot().length())
+        }}
+    }
+    @Test fun hashedContactFilterFindsIntakeBeyondUnrelatedQueueRowsWithoutChangingAnything() {
+        WorkQueue(context).use {q -> WhatsAppIntakeStore(context).use {intake ->
+            val at=now;fillOldQueue(q,at-86_400_000)
+            val id=intake.received(event("Selected synthetic buyer",at-1000),"notice",at-1000)
+            intake.disposition(id,"NEEDS_REVIEW","Exact notification route is unavailable")
+            intake.received(event("Another synthetic buyer",at-500),"other",at-500)
+            val report=WhatsAppReplyCaseAudit.read(q,intake,{fail("No unrelated effect lookup");null},at,
+                WhatsAppReplyCaseAudit.contactHash("Selected synthetic buyer"))
+            val rows=report.getJSONArray("cases");assertEquals(1,rows.length())
+            assertTrue(report.getBoolean("contact_filtered"));assertEquals("ORIGIN_ROUTE_UNAVAILABLE",rows.getJSONObject(0).getString("reason_code"))
+            assertFalse(report.toString().contains("Selected synthetic"));assertFalse(report.toString().contains(id))
+            assertEquals("NEEDS_REVIEW",intake.state(id));assertEquals(206,q.evaluationSnapshot().length())
+        }}
+    }
+    @Test fun rawContactLabelsCannotBecomeAnExportFilter() {
+        WorkQueue(context).use {q -> WhatsAppIntakeStore(context).use {intake ->
+            assertThrows(IllegalArgumentException::class.java) {
+                WhatsAppReplyCaseAudit.read(q,intake,{null},contactHashFilter="Private contact label")
+            }
+        }}
+    }
     @Test fun reportMatchesAContactWithoutExportingNamesBodiesPhonesOrRawWorkKeys() {
         WorkQueue(context).use {q -> WhatsAppIntakeStore(context).use {intake ->
             val at=now-60000;val id=intake.received(event("Senior Synthetic",at),"notice",at)
