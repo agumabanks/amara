@@ -166,6 +166,12 @@ void main() {
           await tester.tap(find.text(panel));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: panel);
+          if (panel == 'Ad Studio 360') {
+            expect(find.byTooltip('Refresh studio'), findsOneWidget);
+            await tester.pageBack();
+            await tester.pumpAndSettle();
+            continue;
+          }
           if (panel == 'WhatsApp Autopilot') await capture('whatsapp');
           await tester.tap(find.text(panel));
           await tester.pumpAndSettle();

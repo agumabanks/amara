@@ -22,6 +22,9 @@ void main() {
     await tester.tap(find.text('Ad Studio 360'));await tester.pumpAndSettle();
     expect(find.byTooltip('Refresh studio'), findsOneWidget);
     await tester.pageBack();await tester.pumpAndSettle();
+    final panel = find.ancestor(of:find.text('Ad Studio 360'),matching:find.byType(ExpansionTile));
+    await tester.tap(find.descendant(of:panel,matching:find.byIcon(Icons.expand_more)));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Pause ad publishing'));
     final row=find.ancestor(of:find.text('Pause ad publishing'),matching:find.byType(Row)).first;
     final toggle=find.descendant(of:row,matching:find.byType(Switch));

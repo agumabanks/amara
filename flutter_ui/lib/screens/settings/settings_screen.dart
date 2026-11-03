@@ -804,19 +804,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 24),
                   ],
                 ),
-                Card(
-                  child: Column(children: [
-                    ListTile(
-                      leading: const Icon(Icons.image_outlined),
-                      title: const Text('Ad Studio 360'),
-                      subtitle: Text(_settings['adPublishingHold'] == true
-                          ? 'Paused for artwork review'
-                          : 'Templates, previews and saved artwork'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(builder: (_) => const AdStudioScreen()),
-                      ),
+                _SettingsPanel(
+                  icon: Icons.image_outlined,
+                  description: _settings['adPublishingHold'] == true
+                      ? 'Paused for artwork review'
+                      : 'Templates, previews and saved artwork',
+                  title: InkWell(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => const AdStudioScreen()),
                     ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Text('Ad Studio 360'),
+                    ),
+                  ),
+                  children: [
                     _buildToggleRow(
                       'Pause ad publishing',
                       _settings['adPublishingHold'] == true,
@@ -830,7 +832,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         height: 1.4,
                       ),
                     ),
-                  ]),
+                  ],
                 ),
                 _SettingsPanel(
                   title: const Text('TikTok'),
