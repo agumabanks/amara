@@ -566,9 +566,9 @@ class AgentChannel {
       }) ??
       false;
 
-  static Future<Map<String, dynamic>> adStudio() async =>
+  static Future<Map<String, dynamic>> adStudio({bool includeLibrary = true}) async =>
       Map<String, dynamic>.from(
-        jsonDecode((await _channel.invokeMethod<String>('adStudio'))!) as Map,
+        jsonDecode((await _channel.invokeMethod<String>('adStudio', {'includeLibrary': includeLibrary}))!) as Map,
       );
   static Future<Map<String, dynamic>> saveAdStudio(
     String scope,

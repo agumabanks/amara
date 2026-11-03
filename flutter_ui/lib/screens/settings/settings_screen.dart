@@ -804,25 +804,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 24),
                   ],
                 ),
-                _SettingsPanel(
-                  title: const Text('Ad Studio 360'),
-                  icon: Icons.image_outlined,
-                  description: _settings['adPublishingHold'] == true
-                      ? 'Paused for artwork review'
-                      : 'Scheduled posts, group ads & Status',
-                  children: [
+                Card(
+                  child: Column(children: [
                     ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.auto_awesome_mosaic_outlined),
-                      title: const Text('Open Ad Studio'),
-                      subtitle: const Text(
-                        'Templates, ad details, previews and saved artwork',
-                      ),
+                      leading: const Icon(Icons.image_outlined),
+                      title: const Text('Ad Studio 360'),
+                      subtitle: Text(_settings['adPublishingHold'] == true
+                          ? 'Paused for artwork review'
+                          : 'Templates, previews and saved artwork'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const AdStudioScreen(),
-                        ),
+                        MaterialPageRoute<void>(builder: (_) => const AdStudioScreen()),
                       ),
                     ),
                     _buildToggleRow(
@@ -838,7 +830,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         height: 1.4,
                       ),
                     ),
-                  ],
+                  ]),
                 ),
                 _SettingsPanel(
                   title: const Text('TikTok'),

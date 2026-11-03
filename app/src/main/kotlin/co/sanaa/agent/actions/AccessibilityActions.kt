@@ -2054,6 +2054,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val service = AccessibilityAgentService.instance ?: return false
         var submittedPin = false
         var workspaceRetried = false
+        var taskRestarted = false
         var lastRecoveryState = ""
         repeat(40) {
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
@@ -2073,6 +2074,21 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 delay(700)
                 return@repeat
             }
+            if (recoveryState == "unclassified_retry" || (workspaceRetried && recoveryState == "workspace_load_retry_available")) {
+                val now = System.currentTimeMillis()
+                val recovery = context.getSharedPreferences("terminal_task_recovery", Context.MODE_PRIVATE)
+                if (taskRestarted || now - recovery.getLong("last_restart", 0L) in 0 until 300_000L) return false
+                // Start a fresh Terminal activity without pressing an ambiguous retry button.
+                if (!recovery.edit().putLong("last_restart", now).commit()) return false
+                val accepted = launchPackage(SOKO_PACKAGE, Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                co.sanaa.agent.core.EvaluationJournal(context).record("terminal_task_restart",
+                    fields=org.json.JSONObject().put("screen_class", recoveryState).put("launch_accepted", accepted))
+                if (!accepted) return false
+                taskRestarted = true
+                delay(1500)
+                service.refreshScreenObservation()
+                return@repeat
+            }
             if (TerminalWorkspaceRetry.eligible(screen.packageName, screen.visibleText, workspaceRetried)) {
                 workspaceRetried = true
                 if (!clickExactLabel("Try again")) return false
@@ -2088,7 +2104,6 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             }
             // Unknown retry surfaces are evidence, not authorization to click or
             // dismiss a possibly transactional/account error.
-            if(recoveryState=="unclassified_retry") return false
             if (screen.contains("Staff Login")) {
                 // Remaining on login is not evidence of a bad credential. Never
                 // turn a slow response or selector mismatch into repeated guesses.
@@ -3236,14 +3251,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return candidates.asReversed().any { it.performAction(action) }
     }
 
-    private fun launchPackage(packageName: String): Boolean = runCatching {
+    private fun launchPackage(packageName: String, extraFlags: Int = 0): Boolean = runCatching {
         if(ownerCredentialSurface())return false
         if(packageName in co.sanaa.agent.core.shorts.YouTubePolicyGuard.PACKAGES &&
             co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state()!=co.sanaa.agent.core.shorts.YouTubePolicyStore.State.OWNER_REVIEWED)return false
         groupChatProof = null
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
-        (AccessibilityAgentService.instance ?: context).startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+        (AccessibilityAgentService.instance ?: context).startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or extraFlags)); true
     }.onFailure { Log.e(TAG, "Could not launch $packageName", it) }.getOrDefault(false)
 
     private fun failed(step: String): Boolean {

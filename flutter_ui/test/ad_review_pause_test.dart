@@ -20,6 +20,8 @@ void main() {
     await tester.scrollUntilVisible(find.text('Ad Studio 360'),250);
     expect(find.text('Paused for artwork review'),findsOneWidget);
     await tester.tap(find.text('Ad Studio 360'));await tester.pumpAndSettle();
+    expect(find.byTooltip('Refresh studio'), findsOneWidget);
+    await tester.pageBack();await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Pause ad publishing'));
     final row=find.ancestor(of:find.text('Pause ad publishing'),matching:find.byType(Row)).first;
     final toggle=find.descendant(of:row,matching:find.byType(Switch));

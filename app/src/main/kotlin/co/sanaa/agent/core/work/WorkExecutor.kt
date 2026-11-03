@@ -182,7 +182,11 @@ class WorkExecutor(
                 .any { it.idempotencyKey != excludingKey }
 
         internal fun needsSharedShopRecovery(item: WorkItem): Boolean =
-            item.kind != WorkKind.WA_BROADCAST || item.payload.optString("group_target").isBlank()
+            when (item.kind) {
+                WorkKind.WA_REPLY_INBOUND -> !item.payload.optBoolean("inbound")
+                WorkKind.WA_BROADCAST -> item.payload.optString("group_target").isBlank()
+                else -> true
+            }
 
         internal fun classifyPreparationException(error: Exception): FailureClass = when (error) {
             is java.net.UnknownHostException, is java.net.ConnectException,
@@ -881,7 +885,14 @@ class WorkExecutor(
                     "Incoming client media needs review: no readable message or verified caption. Open the original chat; no automatic answer was invented.",false))
             }
             if (item.payload.optBoolean("manager_command_candidate")) return executeManagerCommand(item, runtime)
-            val replyScope=runtime.currentShopScope()
+            val replyScope = try {
+                runtime.currentShopScope()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                    FailureClass.APP_STATE, "Waiting for verified Terminal shop before replying", true, 60_000L))
+            }
             if(!runtime.workQueue.bindInboundScope(item.dedupeKey,replyScope))
                 return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
                     "Inbound reply shop binding changed or is unavailable; no customer answer sent",false))

@@ -14,13 +14,14 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
     private fun shop(expected:String?=null):TerminalShopIdentity=TerminalShopIdentity.readFresh(context).also {
         require(expected==null || expected==it.scope) {"Business changed; reload Ad Studio"}
     }
-    fun snapshot():JSONObject {
-        val shop=shop();AdStudioLibrary(context).importExisting(shop.scope,runtime.memory,runtime.workQueue)
+    fun snapshot(includeLibrary:Boolean=true):JSONObject {
+        val shop=shop()
+        if(includeLibrary) AdStudioLibrary(context).importExisting(shop.scope,runtime.memory,runtime.workQueue)
         return JSONObject().put("scope",shop.scope).put("business",shop.name)
             .put("settings",AdStudioSettings(context).read(shop.scope))
             .put("channels",JSONArray(AdStudioPolicy.channels.map {(id,label)->JSONObject().put("id",id).put("label",label)
                 .put("templates",JSONArray(AdStudioPolicy.templates(id)))}))
-            .put("library",AdStudioLibrary(context).list(shop.scope,runtime.memory))
+            .apply { if(includeLibrary) put("library",AdStudioLibrary(context).list(shop.scope,runtime.memory)) }
     }
     fun save(scope:String,revision:Long,channels:JSONObject):JSONObject {
         shop(scope);return AdStudioSettings(context).save(scope,revision,channels)

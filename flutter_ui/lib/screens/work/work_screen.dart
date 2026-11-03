@@ -20,13 +20,14 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
   Map<String, dynamic> _autonomy = const {};
   bool _loading = true;
   bool _refreshing = false;
+  bool _reviewsExpanded = false;
   Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 5),
       (_) => _refresh(),
@@ -41,7 +42,9 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(covariant WorkScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _refresh();
+    if (widget.active && !oldWidget.active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+    }
   }
 
   @override
@@ -61,17 +64,14 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
       return;
     _refreshing = true;
     try {
-      final values = await Future.wait([
-        AgentChannel.missionControl(),
-        AgentChannel.autonomousDashboard(),
+      await Future.wait([
+        AgentChannel.autonomousDashboard().then((value) {
+          if (mounted) setState(() { _autonomy = value; _loading = false; });
+        }),
+        AgentChannel.missionControl().then((value) {
+          if (mounted) setState(() => _mission = value);
+        }),
       ]);
-      if (mounted) {
-        setState(() {
-          _mission = values[0];
-          _autonomy = values[1];
-          _loading = false;
-        });
-      }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     } finally {
@@ -257,14 +257,19 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
           IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh)),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
+      body: RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
                 children: [
-                  _loopCard(loop, queueItems.length, queue),
+                  ListTile(
+                    leading: const Icon(Icons.analytics_outlined),
+                    title: const Text('Jobs and analysis'),
+                    onTap: () => Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => const JobsAnalysisScreen())),
+                  ),
+                  if (_loading) const LinearProgressIndicator()
+                  else _loopCard(loop, queueItems.length, queue),
                   const SizedBox(height: 20),
                   if (waitingInbound > 0) Card(
                     child: ListTile(
@@ -297,7 +302,8 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
                       subtitle: const Text(
                         'Swipe to resolve a hold. Check the conversation first.',
                       ),
-                      children: reviewItems
+                      onExpansionChanged: (value) => setState(() => _reviewsExpanded = value),
+                      children: !_reviewsExpanded ? const [] : reviewItems
                           .map(
                             (item) => TaskSwipe(
                               id: 'review-${item['key']}',

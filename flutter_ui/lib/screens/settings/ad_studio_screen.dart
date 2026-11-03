@@ -20,6 +20,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   final Map<String, Future<Uint8List>> _samples = {};
   final Map<String, Future<Uint8List>> _thumbnails = {};
   int _generation = 0;
+  Future<Map<String, dynamic>>? _libraryRequest;
   String get _scope => _data!['scope'] as String;
   Map<String, dynamic> get _options =>
       (_settings['channels'] as Map)[_channel] as Map<String, dynamic>;
@@ -46,10 +47,11 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       _error = null;
     });
     try {
-      final data = await AgentChannel.adStudio();
+      final data = await AgentChannel.adStudio(includeLibrary: false);
       if (!mounted) return;
       setState(() {
         _data = data;
+        _libraryRequest = null;
         _settings = Map<String, dynamic>.from(
           jsonDecode(jsonEncode(data['settings'])) as Map,
         );
@@ -715,7 +717,23 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     ],
   );
   Widget _library() {
-    final rows = (_data!['library'] as List)
+    if (_data!['library'] == null) {
+      return FutureBuilder<Map<String, dynamic>>(
+        future: _libraryRequest ??= AgentChannel.adStudio(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError || (snapshot.hasData && snapshot.data!['scope'] != _scope)) {
+            return Center(child: TextButton(onPressed: _load, child: const Text('Reload artwork for the current business')));
+          }
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          return _artworkRows(snapshot.data!['library'] as List);
+        },
+      );
+    }
+    return _artworkRows(_data!['library'] as List);
+  }
+
+  Widget _artworkRows(List entries) {
+    final rows = entries
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
     if (rows.isEmpty)
@@ -951,7 +969,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                           _templateGallery(context),
                           _details(),
                           _previewPanel(),
-                          _library(),
+                          Builder(builder: (_) => _library()),
                         ],
                       ),
                     ),

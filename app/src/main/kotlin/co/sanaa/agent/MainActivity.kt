@@ -1167,7 +1167,7 @@ class MainActivity : FlutterActivity() {
                         val studio=co.sanaa.agent.core.AdStudioService(applicationContext,runtime.awaitReady())
                         val scope=call.argument<String>("scope").orEmpty()
                         val value:Any=when(call.method) {
-                            "adStudio"->studio.snapshot().toString()
+                            "adStudio"->studio.snapshot(call.argument<Boolean>("includeLibrary") ?: true).toString()
                             "saveAdStudio"->studio.save(scope,call.argument<Number>("revision")!!.toLong(),
                                 org.json.JSONObject(call.argument<Map<String,Any>>("channels") ?: emptyMap<String,Any>())).toString()
                             "adStudioCatalogue"->studio.catalogue(scope).toString()
