@@ -42,7 +42,7 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
         val titleWidth=if(terms!=null && showPrice && terms.percent>0)if(square)450 else 430 else (right-left).toInt()
         text(c,ad.headline,left,titleY,titleWidth,if(square)100 else 170,if(square)43f else 64f,if(square)24f else 30f)
         val box=if(square)RectF(left,238f,right,448f) else RectF(left,438f,right,810f)
-        if(!CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank {ad.headline},ad.gallery)) {
+        if(ad.motion?.direction!="kinetic" && !CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank {ad.headline},ad.gallery)) {
             val photo=photos[if(video)(t/3.5f).toInt().mod(photos.size) else 0]
             val crop=CataloguePhotoBounds.content(photo)
             val area=RectF(box).apply {inset(18f,18f)}
