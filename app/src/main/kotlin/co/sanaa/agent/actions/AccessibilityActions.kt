@@ -805,9 +805,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 accepted
             },
             sendFinal = {
-                val root = whatsAppStatusRoot()
-                val frame = root?.let(::tikTokSoundFrame)
-                val composer = frame?.let(WhatsAppMediaStatusFlow::composer)
+                fun permitted()=co.sanaa.agent.core.OwnerPower(context).isOn() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
+                val ready=awaitWhatsAppFinalComposer(permitted=::permitted)
+                val root=ready?.surface
+                val frame=ready?.frame
+                val composer=ready?.composer
                 if (root == null || frame == null || composer == null) statusPreparationFailed("composer_not_bound",caption) else {
                     var field: AccessibilityNodeInfo? = root
                     for (index in composer.field.path.split('/').drop(1)) field = field?.getChild(index.toInt())
@@ -816,9 +818,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, caption)
                         }) == true
                     delay(350)
-                    val currentRoot = whatsAppStatusRoot()
-                    val current = currentRoot?.let(::tikTokSoundFrame)
-                    val bound = current?.let(WhatsAppMediaStatusFlow::composer)
+                    val currentBinding=if(wrote)awaitWhatsAppFinalComposer(permitted=::permitted) else null
+                    val currentRoot=currentBinding?.surface
+                    val current=currentBinding?.frame
+                    val bound=currentBinding?.composer
                     if (!wrote || co.sanaa.agent.core.PublicationDeviceGate(context).blocker() != null || !co.sanaa.agent.core.OwnerPower(context).isOn() || current == null || bound == null ||
                         current.windowId != frame.windowId || current.bounds != frame.bounds ||
                         !WhatsAppPickerSearch.matches(bound.field.text, caption)) statusPreparationFailed("caption_or_window_changed",caption) else {
@@ -842,6 +845,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         AccessibilityAgentService.instance?.refreshScreenObservation()
         return foregroundRoot()?.takeIf {it.packageName?.toString()=="com.whatsapp" && it.refresh()}
     }
+    private suspend fun awaitWhatsAppFinalComposer(target:String?=null,permitted:()->Boolean):WhatsAppFinalComposerAwait.Bound<AccessibilityNodeInfo>? =
+        WhatsAppFinalComposerAwait.read(capture={
+            AccessibilityAgentService.instance?.refreshScreenObservation()
+            foregroundRoot()?.takeIf {it.refresh()}?.let {root ->tikTokSoundFrame(root)?.let {root to it}}
+        },permitted=permitted,target=target,settle={delay(150)})
+
     internal fun ownWhatsAppStatusViewerVisible():Boolean {
         val frame=whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
         val nodes=frame.nodes.filter(frame::usable)
@@ -1745,18 +1754,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 }
             } },
             sendFinal = {
-                val root = whatsAppStatusRoot()
-                val frame = root?.let(::tikTokSoundFrame)
-                val composer = frame?.let { WhatsAppMediaStatusFlow.recipientComposer(it, target) }
+                val ready=awaitWhatsAppFinalComposer(target,::permitted)
+                val root=ready?.surface
+                val frame=ready?.frame
+                val composer=ready?.composer
                 if (root == null || frame == null || composer == null || !permitted()) false else {
                     var field: AccessibilityNodeInfo? = root
                     for (index in composer.field.path.split('/').drop(1)) field = field?.getChild(index.toInt())
                     val wrote = composer.field.text == caption || field?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
                         Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, caption) }) == true
                     delay(350)
-                    val currentRoot = whatsAppStatusRoot()
-                    val current = currentRoot?.let(::tikTokSoundFrame)
-                    val bound = current?.let { WhatsAppMediaStatusFlow.recipientComposer(it, target) }
+                    val currentBinding=if(wrote)awaitWhatsAppFinalComposer(target,::permitted) else null
+                    val currentRoot=currentBinding?.surface
+                    val current=currentBinding?.frame
+                    val bound=currentBinding?.composer
                     if (!wrote || !permitted() || current == null || bound == null ||
                         current.windowId != frame.windowId || current.bounds != frame.bounds || bound.field.text != caption) false else {
                         var send: AccessibilityNodeInfo? = currentRoot
