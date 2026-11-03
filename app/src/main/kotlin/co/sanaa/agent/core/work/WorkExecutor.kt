@@ -418,9 +418,8 @@ class WorkExecutor(
         // Notification routes can expire. The existing unique phone binding is
         // the only fallback; a historical display name never becomes a search.
         val phone=co.sanaa.agent.modules.WhatsAppFollowUpIdentity.target(runtime.contacts,chatKey)
-        val fromOrigin=if(actions.openWhatsAppOrigin(origin.identity,origin.label,origin.message))
-            actions.readWhatsAppOriginConversation(origin.label,origin.message,maxScrolls=0) else null
-        val visible=fromOrigin ?: phone?.let { actions.readWhatsAppConversation(it,maxScrolls=0) }
+        val visible=phone?.let { actions.readWhatsAppConversation(it,maxScrolls=0) }
+            ?: actions.inspectWhatsAppOriginConversation(origin.identity,origin.label)
             ?: return retained("Exact original conversation route and verified-phone fallback are unavailable.",
                 "Review this contact's original chat and existing phone binding; neither route could be verified. No guessed search or send.")
         if(!visible.latestMessageComplete || visible.latestMessageText.isBlank() || visible.latestMessageOutgoing==null)
@@ -512,8 +511,7 @@ class WorkExecutor(
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Conversation retained with an identity blocker"))
         }
         val visible=if(origin!=null) {
-            if(!actions.openWhatsAppOrigin(origin.identity,origin.label,origin.message))null
-            else actions.readWhatsAppOriginConversation(origin.label,origin.message,maxScrolls=0)
+            actions.inspectWhatsAppOriginConversation(origin.identity,origin.label)
         } else actions.readWhatsAppConversation(target,maxScrolls=0)
         if(visible==null)return WorkResult(item,WorkStatus.DONE,
             outcomeFacts=listOf("Exact conversation unavailable; request retained for the next coverage check"))

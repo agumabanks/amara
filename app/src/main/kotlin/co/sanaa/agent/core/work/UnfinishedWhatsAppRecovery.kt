@@ -51,6 +51,29 @@ class UnfinishedWhatsAppRecovery(private val queue: WorkQueue) {
     }
     fun checked(key: String, responsibility: String, reason: String, now: Long=System.currentTimeMillis(),
         delay: Long=6*3_600_000L) = synchronized(queue) {
+        val source=candidate(key)?.payload
+        val scope=source?.optString("shop_scope").orEmpty()
+        val identity=source?.optString("conversation_identity").orEmpty()
+        // One native conversation read covers inspection scheduling for its
+        // preserved enquiries. None is answered, resumed, or deleted by this.
+        val siblings=if(scope.isBlank() || identity.isBlank()) emptyList() else
+            queue.readableDatabase.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE kind='WA_REPLY_INBOUND' AND status IN ('NEEDS_REVIEW','OWNER_CLOSED')",null).use {c ->buildList {
+                while(c.moveToNext()) {
+                    val p=runCatching {JSONObject(c.getString(1))}.getOrNull() ?: continue
+                    if(p.optString("shop_scope")==scope && p.optString("conversation_identity")==identity &&
+                        p.optBoolean("inbound") && !p.optBoolean("is_group") && !p.optBoolean("manager_report") &&
+                        !p.optBoolean("manager_command_candidate") && p.optString("owner_disposition").isBlank()) add(c.getString(0))
+                }
+            }}
+        for(sibling in siblings.filter {it!=key}) {
+            val sharedReason="Inspection scheduled with another enquiry in the same conversation; original request remains unresolved"
+            queue.writableDatabase.execSQL(
+                "INSERT OR IGNORE INTO whatsapp_unfinished_checks(work_key,checked_at,next_at,responsibility,reason) VALUES(?,?,?,?,?)",
+                arrayOf<Any>(sibling,now,now+delay,"CONVERSATION_CHECK_SHARED",sharedReason))
+            queue.writableDatabase.execSQL(
+                "UPDATE whatsapp_unfinished_checks SET checked_at=?,next_at=?,responsibility='CONVERSATION_CHECK_SHARED',reason=? WHERE work_key=? AND next_at<?",
+                arrayOf<Any>(now,now+delay,sharedReason,sibling,now+delay))
+        }
         queue.writableDatabase.execSQL("INSERT OR REPLACE INTO whatsapp_unfinished_checks(work_key,checked_at,next_at,responsibility,reason) VALUES(?,?,?,?,?)",
             arrayOf<Any>(key,now,now+delay,responsibility,Redactor.redact(reason).take(600)))
     }

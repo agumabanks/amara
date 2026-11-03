@@ -1450,6 +1450,30 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return readCurrentWhatsAppConversation(target, maxScrolls, inboundMessage)
     }
 
+    /** A permitted recovery may read the current chat even if an old incoming
+     * moved off screen. It cannot mint the proof used by an original reply. */
+    internal suspend fun inspectWhatsAppOriginConversation(identity:String,label:String):WhatsAppChatContext? {
+        whatsAppOriginSession=null
+        fun allowed()=co.sanaa.agent.core.OwnerPower(context).isOn() &&
+            !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+            co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
+        return WhatsAppRoutedInspection.read(identity,label,::allowed,
+            open={co.sanaa.agent.modules.WhatsAppOriginRouteRecovery.open(identity,
+                attempt={co.sanaa.agent.modules.WhatsAppConversationRoutes.open(it)},
+                listenerBound={co.sanaa.agent.services.AgentNotificationListenerService.instance!=null},
+                requestRebind={},settle={delay(250)})},
+            frame={
+                AccessibilityAgentService.instance?.refreshScreenObservation()
+                foregroundRoot()?.takeIf {it.refresh()}?.let {root ->
+                    val editors=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").filter {it.isVisibleToUser && it.isEditable}
+                    val titles=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact_name").filter {it.isVisibleToUser}
+                    WhatsAppRoutedInspection.Frame(root.windowId,root.packageName?.toString().orEmpty(),
+                        titles.size==1 && WhatsAppTargetMatching.matches(titles.single().text?.toString().orEmpty(),label) && editors.size==1,
+                        editors.any {!it.isShowingHintText && !it.text.isNullOrBlank()})
+                }
+            },observe={readCurrentWhatsAppConversation(label,0,null)},settle={delay(200)})
+    }
+
     private suspend fun readCurrentWhatsAppConversation(
         target: String,
         maxScrolls: Int,

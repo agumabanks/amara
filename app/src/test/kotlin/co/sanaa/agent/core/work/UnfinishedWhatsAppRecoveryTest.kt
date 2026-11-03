@@ -50,6 +50,8 @@ class UnfinishedWhatsAppRecoveryTest {
     @Test fun fairReassessmentAndResponsibilityPersistAcrossReopen() {
         WorkQueue(context).use { q ->
             review(q,"old");review(q,"independent",created=200)
+            q.writableDatabase.execSQL("UPDATE work_items SET payload=? WHERE dedupe_key='independent'",
+                arrayOf(q.boundPayload("independent")!!.put("conversation_identity","wa-origin:independent").toString()))
             val desk=UnfinishedWhatsAppRecovery(q)
             desk.checked("old","OWNER_REVIEW","Native delivery needs owner review",1_000,6*3_600_000L)
             assertEquals("independent",desk.next("12:34",1_001)!!.key)
@@ -59,6 +61,41 @@ class UnfinishedWhatsAppRecoveryTest {
             desk.checked("independent","AMARA_INSPECTION","Route not yet available",1_001,30*60_000L)
             assertNull(desk.next("12:34",1_002))
             assertEquals("independent",desk.next("12:34",1_001+30*60_000L)!!.key)
+        }
+    }
+    @Test fun manyOldQuestionsInOneChatShareAnInspectionWithoutClosingAnyRequest() {
+        WorkQueue(context).use {q ->
+            repeat(25) {review(q,"same-$it",created=100+it.toLong())}
+            val desk=UnfinishedWhatsAppRecovery(q)
+            desk.checked("same-0","AMARA_INSPECTION","Inspecting exact current thread",1000,900000)
+            assertNull(desk.next("12:34",1001))
+            repeat(25) {assertEquals("NEEDS_REVIEW",status(q,"same-$it"));assertEquals(0,q.boundPayload("same-$it")!!.optInt("unfinished_recovery_count"))}
+            assertNotNull(desk.next("12:34",901000))
+        }
+    }
+    @Test fun sharedInspectionDoesNotDelayAnotherShopConversationOrFreshInbound() {
+        WorkQueue(context).use {q ->
+            review(q,"old");review(q,"same");review(q,"other-shop","56:78")
+            review(q,"other-chat")
+            q.writableDatabase.execSQL("UPDATE work_items SET payload=? WHERE dedupe_key='other-chat'",
+                arrayOf(q.boundPayload("other-chat")!!.put("conversation_identity","wa-origin:other").toString()))
+            val desk=UnfinishedWhatsAppRecovery(q);desk.checked("old","OWNER_REVIEW","Original retained",1000,900000)
+            assertEquals("other-chat",desk.next("12:34",1001)!!.key)
+            assertEquals("other-shop",desk.next("56:78",1001)!!.key)
+            val fresh=WorkItem("fresh",Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,
+                JSONObject(q.boundPayload("old")!!.toString()).put("inbound_observed_at",1001),300.0,
+                urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45)
+            q.offer(fresh);assertEquals("fresh",q.peekBest(System.currentTimeMillis())!!.dedupeKey)
+        }
+    }
+    @Test fun sharedCheckNeverShortensAnExistingLongerOwnerReview() {
+        WorkQueue(context).use {q ->
+            review(q,"old");review(q,"same")
+            val desk=UnfinishedWhatsAppRecovery(q)
+            desk.checked("same","OWNER_REVIEW","Retain owner review",1000,86400000)
+            desk.checked("old","AMARA_INSPECTION","Short read",2000,900000)
+            assertEquals(86401000L,q.readableDatabase.rawQuery("SELECT next_at FROM whatsapp_unfinished_checks WHERE work_key='same'",null).use {it.moveToFirst();it.getLong(0)})
+            assertEquals("NEEDS_REVIEW",status(q,"same"))
         }
     }
     @Test fun anotherShopIsNeverAdoptedAndUnscopedHistoryCannotResume() {
