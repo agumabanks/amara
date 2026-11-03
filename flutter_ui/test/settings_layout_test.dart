@@ -73,6 +73,9 @@ void main() {
                   'latencySamples': 0,
                 };
               }
+              if (call.method == 'adStudio') {
+                throw PlatformException(code: 'SHOP_OFFLINE', message: 'Terminal is offline');
+              }
               writes.add(call);
               return true;
             });
