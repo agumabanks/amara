@@ -2075,6 +2075,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 return@repeat
             }
             if (recoveryState == "unclassified_retry" || (workspaceRetried && recoveryState == "workspace_load_retry_available")) {
+                if (TerminalWorkspaceRetry.protectsSession(screen.visibleText)) return false
                 val now = System.currentTimeMillis()
                 val recovery = context.getSharedPreferences("terminal_task_recovery", Context.MODE_PRIVATE)
                 if (taskRestarted || now - recovery.getLong("last_restart", 0L) in 0 until 300_000L) return false

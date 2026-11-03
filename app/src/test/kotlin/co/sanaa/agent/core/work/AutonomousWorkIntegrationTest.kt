@@ -466,6 +466,8 @@ class AutonomousWorkIntegrationTest {
             payload=payload,baseValueKes=1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=0)
         assertFalse(WorkExecutor.needsSharedShopRecovery(item(org.json.JSONObject().put("group_target","Sales team"))))
         assertTrue(WorkExecutor.needsSharedShopRecovery(item(org.json.JSONObject().put("run_module",true))))
+        val incoming = item(org.json.JSONObject().put("inbound",true)).copy(kind=WorkKind.WA_REPLY_INBOUND)
+        assertFalse(WorkExecutor.needsSharedShopRecovery(incoming))
     }
 
     @Test fun successfulRecoveryDoesNotReopenBreakerFromHistoricalFailureRate() {

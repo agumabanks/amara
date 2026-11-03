@@ -239,6 +239,12 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
         ),
         actions: [
           IconButton(
+            tooltip: 'Jobs and analysis',
+            icon: const Icon(Icons.analytics_outlined),
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const JobsAnalysisScreen())),
+          ),
+          IconButton(
             tooltip: 'All post and send receipts',
             onPressed: () => Navigator.push(
               context,
@@ -262,12 +268,6 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
                 children: [
-                  ListTile(
-                    leading: const Icon(Icons.analytics_outlined),
-                    title: const Text('Jobs and analysis'),
-                    onTap: () => Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => const JobsAnalysisScreen())),
-                  ),
                   if (_loading) const LinearProgressIndicator()
                   else _loopCard(loop, queueItems.length, queue),
                   const SizedBox(height: 20),

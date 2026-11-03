@@ -17,6 +17,11 @@ class TerminalWorkspaceRetryTest {
         for (protected in listOf("OTP", "Enter your phone number", "Payment", "Confirm sale"))
             assertFalse(TerminalWorkspaceRetry.eligible(app,listOf("Workspace failed",protected,"Try again"),false))
     }
+    @Test fun restartDoesNotDiscardPaymentOrCredentialScreens() {
+        assertTrue(TerminalWorkspaceRetry.protectsSession(listOf("Payment failed", "Retry")))
+        assertTrue(TerminalWorkspaceRetry.protectsSession(listOf("Password", "Try again")))
+        assertFalse(TerminalWorkspaceRetry.protectsSession(listOf("Could not connect", "Try again")))
+    }
     @Test fun requiresAnExactRetryLabelAndErrorContext() {
         assertFalse(TerminalWorkspaceRetry.eligible(app,listOf("Workspace error","Try again later"),false))
         assertTrue(TerminalWorkspaceRetry.eligible(app,listOf("Could not load your workspace","TRY AGAIN"),false))

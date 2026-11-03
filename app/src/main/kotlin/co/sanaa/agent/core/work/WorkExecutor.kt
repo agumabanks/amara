@@ -890,7 +890,7 @@ class WorkExecutor(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
                     FailureClass.APP_STATE, "Waiting for verified Terminal shop before replying", true, 60_000L))
             }
             if(!runtime.workQueue.bindInboundScope(item.dedupeKey,replyScope))
