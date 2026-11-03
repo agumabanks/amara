@@ -7,10 +7,10 @@ import org.junit.Test
 class WhatsAppRoutedInspectionTest {
     private val chat=WhatsAppRoutedInspection.Frame(7,"com.whatsapp",true,false)
     @Test fun olderScrollPositionMustReachTheLatestMessagesBeforeReading() = runBlocking {
-        var latest=false;var moves=0;var reads=0
+        var samples=0;var moves=0;var reads=0
         assertEquals("Latest incoming",WhatsAppRoutedInspection.read("route","Buyer",{true},{true},
-            {chat.copy(atLatest=latest)},{reads++;"Latest incoming"},{},{moves++;latest=true;true}))
-        assertEquals(1,moves);assertEquals(1,reads)
+            {chat.copy(atLatest=samples>=4)},{reads++;"Latest incoming"},{samples++},{moves++;true}))
+        assertEquals(1,moves);assertEquals(1,reads);assertEquals(4,samples)
     }
     @Test fun unresolvedOldScrollPositionCannotInventAFreshIncoming() = runBlocking {
         var moves=0

@@ -14,8 +14,11 @@ internal object WhatsAppRoutedInspection {
             if(before!=null && before.packageName!="com.whatsapp") {settle();return@repeat}
             if(before!=null && before.window>=0 && before.exactHeader && !before.draftVisible) {
                 if(!before.atLatest) {
-                    if(moved || !toLatest())return null
-                    moved=true;settle();return@repeat
+                    if(!moved) {
+                        if(!toLatest())return null
+                        moved=true
+                    }
+                    settle();return@repeat
                 }
                 val value=observe()
                 val after=frame()
