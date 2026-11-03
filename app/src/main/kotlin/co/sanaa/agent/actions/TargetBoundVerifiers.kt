@@ -29,12 +29,17 @@ internal object MediaStatusFreshness {
         if (attemptedAt <= 0 || now < attemptedAt || now - attemptedAt > 120_000L) return false
         fun format(pattern: String, at: Long) = java.text.SimpleDateFormat(pattern, java.util.Locale.ROOT)
             .apply { timeZone = zone }.format(java.util.Date(at))
-        val attemptMinute = format("HH:mm", attemptedAt)
-        val sameDay = format("yyyyMMdd", attemptedAt) == format("yyyyMMdd", now)
+        // WhatsApp timestamps the uploaded Status, which can settle in the next
+        // minute after final Send. Accept only minute buckets crossed within
+        // this attempt's existing bounded window, never earlier or future ones.
+        val today=format("yyyyMMdd",now)
+        val observedMinutes=generateSequence(attemptedAt/60_000L*60_000L) {it+60_000L}
+            .takeWhile {it<=now}.filter {format("yyyyMMdd",it)==today}
+            .map {"today, "+format("HH:mm",it)}.toSet()
         return labels.any { label ->
             val clean = label.trim().lowercase(java.util.Locale.ROOT)
             clean == "just now" || (clean == "1 minute ago" && now - attemptedAt >= 60_000L) ||
-                (sameDay && clean == "today, $attemptMinute")
+                clean in observedMinutes
         }
     }
 }

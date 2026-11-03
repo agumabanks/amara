@@ -120,6 +120,19 @@ class WhatsAppStatusNavigationTest {
         assertNull(WhatsAppStatusNavigation.recentEntry(recent(), sent, sent - 1, zone))
         assertNull(WhatsAppStatusNavigation.recentEntry(recent("1 minute ago"), sent, sent + 10_000, zone))
     }
+    @Test fun uploadCrossingMinuteBoundaryCanOpenOnlyItsNewBoundedOwnerRow() {
+        val ack=java.time.Instant.parse("2026-11-03T10:13:30.495Z").toEpochMilli()
+        assertNotNull(WhatsAppStatusNavigation.recentEntry(recent("Today, 13:14"),ack,ack+50_000,zone))
+        for(label in listOf("Today, 13:12","Today, 13:15","Today, 10:51","Yesterday, 13:14"))
+            assertNull(WhatsAppStatusNavigation.recentEntry(recent(label),ack,ack+50_000,zone))
+        assertNull(WhatsAppStatusNavigation.recentEntry(recent("Today, 13:14"),ack,ack+120_001,zone))
+    }
+    @Test fun midnightUploadDoesNotRelabelYesterdayOrAcceptAFutureMinute() {
+        val ack=java.time.Instant.parse("2026-11-03T20:59:50Z").toEpochMilli()
+        assertTrue(MediaStatusFreshness.matches(listOf("Today, 00:00"),ack,ack+30_000,zone))
+        assertFalse(MediaStatusFreshness.matches(listOf("Today, 23:59"),ack,ack+30_000,zone))
+        assertFalse(MediaStatusFreshness.matches(listOf("Today, 00:01"),ack,ack+30_000,zone))
+    }
     @Test fun allOwnRowEvidenceMustShareTheSameAvailableWindow() {
         val f = recent()
         for (id in listOf("com.whatsapp:id/toolbar", "android:id/list", "com.whatsapp:id/contact_photo", "com.whatsapp:id/views_count")) {
