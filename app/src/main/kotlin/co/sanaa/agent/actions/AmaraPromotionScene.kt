@@ -20,6 +20,7 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
     private val left=48f
     private val terms=ad.promotion
     private val showPrice=AdStudioPolicy.visible(ad,"showPrice")
+    private val crops=photos.map(CataloguePhotoBounds::content)
     private fun fill(color:Int) {p.color=color;p.alpha=255;p.shader=null;p.style=Paint.Style.FILL}
     private fun text(c:Canvas,value:String,x:Float,y:Float,width:Int,height:Int,max:Float,min:Float,color:Int=ink) {
         if(value.isBlank())return
@@ -43,8 +44,9 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
         text(c,ad.headline,left,titleY,titleWidth,if(square)100 else 170,if(square)43f else 64f,if(square)24f else 30f)
         val box=if(square)RectF(left,238f,right,448f) else RectF(left,438f,right,810f)
         if(ad.motion?.direction!="kinetic" && !CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank {ad.headline},ad.gallery)) {
-            val photo=photos[if(video)(t/3.5f).toInt().mod(photos.size) else 0]
-            val crop=CataloguePhotoBounds.content(photo)
+            val index=if(video)(t/3.5f).toInt().mod(photos.size) else 0
+            val photo=photos[index]
+            val crop=crops[index]
             val area=RectF(box).apply {inset(18f,18f)}
             fill(Color.WHITE);c.drawRoundRect(box,if(spotlight)40f else 18f,if(spotlight)40f else 18f,p)
             val zoom=if(video).96f+.025f*(1f+sin(t*.65f)) else 1f
