@@ -84,9 +84,9 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
     }
     private fun response(c:Canvas,top:Float,height:Float) {
         panel(c,RectF(left,top,right,top+height),accent,18f)
-        text(c,if(ad.whatsapp!=null)"ORDER ON WHATSAPP" else "EXPLORE THE DETAILS",left+20,top+12,(right-left-40).toInt(),26,if(square)17f else 20f,16f,accentInk,false)
+        text(c,if(ad.whatsapp!=null)"ORDER ON WHATSAPP" else "EXPLORE THE DETAILS",left+20,top+if(square)8f else 12f,(right-left-40).toInt(),26,if(square)15f else 20f,14f,accentInk,false)
         val route=ad.whatsapp ?: if(ad.youtubeLinkFree)"Search Soko 24" else "soko24.co"
-        text(c,route,left+20,top+if(square)35f else 44f,(right-left-80).toInt(),if(square)43 else 58,if(square)35f else 45f,23f,accentInk)
+        text(c,route,left+20,top+if(square)29f else 44f,(right-left-80).toInt(),if(square)34 else 52,if(square)30f else 43f,21f,accentInk)
         text(c,"↗",right-50,top+height/2-10,34,40,30f,24f,accentInk)
     }
     fun draw(c:Canvas,seconds:Float) {
