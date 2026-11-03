@@ -22,7 +22,11 @@ internal object AdTextLayout {
                 .setAlignment(alignment).setIncludePad(false).setLineSpacing(4f, 1.04f)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build()
         }
-        var size = maximum
+        // Fit the longest word before wrapping so narrow product columns do not
+        // leave a single letter on its own line. Very long codes still wrap at minimum.
+        paint.textSize = maximum
+        val longest = clean.split(' ').maxOf { paint.measureText(it) }
+        var size = if (longest > width) (maximum * width / longest).coerceAtLeast(minimum) else maximum
         var result = layout(size)
         while (result.height > maxHeight && size > minimum) { size -= 1f; result = layout(size) }
         require(result.height <= maxHeight) { "Headline exceeds the readable artwork area" }
