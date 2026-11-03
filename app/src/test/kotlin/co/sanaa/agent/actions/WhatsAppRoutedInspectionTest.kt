@@ -6,6 +6,18 @@ import org.junit.Test
 
 class WhatsAppRoutedInspectionTest {
     private val chat=WhatsAppRoutedInspection.Frame(7,"com.whatsapp",true,false)
+    @Test fun olderScrollPositionMustReachTheLatestMessagesBeforeReading() = runBlocking {
+        var latest=false;var moves=0;var reads=0
+        assertEquals("Latest incoming",WhatsAppRoutedInspection.read("route","Buyer",{true},{true},
+            {chat.copy(atLatest=latest)},{reads++;"Latest incoming"},{},{moves++;latest=true;true}))
+        assertEquals(1,moves);assertEquals(1,reads)
+    }
+    @Test fun unresolvedOldScrollPositionCannotInventAFreshIncoming() = runBlocking {
+        var moves=0
+        assertNull(WhatsAppRoutedInspection.read("route","Buyer",{true},{true},{chat.copy(atLatest=false)},
+            {fail("Old visible message is not a fresh incoming");"Never"},{},{moves++;true}))
+        assertEquals(1,moves)
+    }
     @Test fun oldMessageMayBeOffScreenButExactOwnedRouteCanReadCurrentThread() = runBlocking {
         var opens=0;var reads=0;var samples=0
         val result=WhatsAppRoutedInspection.read("owned-route","Synthetic buyer",{true},{opens++;true},

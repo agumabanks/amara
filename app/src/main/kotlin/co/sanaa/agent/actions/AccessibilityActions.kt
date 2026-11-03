@@ -1467,11 +1467,15 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 foregroundRoot()?.takeIf {it.refresh()}?.let {root ->
                     val editors=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").filter {it.isVisibleToUser && it.isEditable}
                     val titles=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact_name").filter {it.isVisibleToUser}
+                    val lists=root.findAccessibilityNodeInfosByViewId("android:id/list").filter {it.isVisibleToUser}
+                    val atLatest=lists.size==1 && lists.single().actionList.none {it.id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD} &&
+                        root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/scroll_bottom").none {it.isVisibleToUser}
                     WhatsAppRoutedInspection.Frame(root.windowId,root.packageName?.toString().orEmpty(),
                         titles.size==1 && WhatsAppTargetMatching.matches(titles.single().text?.toString().orEmpty(),label) && editors.size==1,
-                        editors.any {!it.isShowingHintText && !it.text.isNullOrBlank()})
+                        editors.any {!it.isShowingHintText && !it.text.isNullOrBlank()},atLatest)
                 }
-            },observe={readCurrentWhatsAppConversation(label,0,null)},settle={delay(200)})
+            },observe={readCurrentWhatsAppConversation(label,0,null)},settle={delay(200)},
+            toLatest={jumpToLatestWhatsAppOrigin(label)})
     }
 
     private suspend fun readCurrentWhatsAppConversation(
