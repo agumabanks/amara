@@ -19,6 +19,21 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
       g['promote'] == true &&
       (g['paused'] == true || g['promotionsReady'] != true);
 
+  String stateLabel(Map<String, dynamic> g) {
+    if (g['unsupportedDestination'] == true) return 'Not a group destination';
+    if (g['promote'] != true) return 'Promotions off';
+    if (g['promotionsReady'] != true) return 'Destination needs review';
+    if (g['promotionState'] == 'DELIVERY_REVIEW')
+      return 'Delivery unknown · held';
+    if (g['paused'] == true) return 'Promotions held';
+    return 'Interval posting enabled';
+  }
+
+  String shortDate(num value) {
+    final d = DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal();
+    return '${d.day}/${d.month} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
   Future<void> postAllowed({required bool reset}) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -307,6 +322,10 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                 const Text(
                   'Each group follows its saved interval. Confirmed delivery and blocked work are shown separately.',
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  '${groups.where((g) => g['promote'] == true && !attention(g)).length} ready for their schedule · ${groups.where((g) => g['promotionState'] == 'DELIVERY_REVIEW').length} await delivery review',
+                ),
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
@@ -388,17 +407,22 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                 g['name'] as String,
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
+                              Text(stateLabel(g)),
+                              if ((g['directoryMatchCount'] as num? ?? 1) > 1)
+                                const Text(
+                                  'This saved name matches multiple entries. Review the destination before posting.',
+                                ),
                               Text(
-                                g['unsupportedDestination'] == true
-                                    ? 'Not a group destination'
-                                    : g['promote'] != true
-                                    ? 'Promotions off'
-                                    : g['promotionsReady'] != true
-                                    ? 'Identity needs review'
-                                    : g['paused'] == true
-                                    ? 'Promotions held'
-                                    : 'Interval posting enabled',
+                                (g['lastPromotionAt'] as num? ?? 0) > 0
+                                    ? 'Last confirmed delivery: ${shortDate(g['lastPromotionAt'] as num)}'
+                                    : 'No confirmed delivery recorded',
                               ),
+                              if (g['promote'] == true &&
+                                  !attention(g) &&
+                                  (g['nextPromotionAt'] as num? ?? 0) > 0)
+                                Text(
+                                  'Next scheduled opportunity: ${shortDate(g['nextPromotionAt'] as num)}',
+                                ),
                               Text(
                                 interval == 1440
                                     ? 'Daily'

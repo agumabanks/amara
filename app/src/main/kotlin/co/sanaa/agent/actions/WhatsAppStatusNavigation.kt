@@ -4,6 +4,10 @@ package co.sanaa.agent.actions
  * control; a tile-centre gesture could hit that control and open the composer. */
 internal object WhatsAppStatusNavigation {
     private fun app(frame: TikTokSoundSelection.Frame) = frame.packageName == "com.whatsapp" && frame.windowId >= 0
+    fun updatesTabVisible(frame:TikTokSoundSelection.Frame):Boolean = app(frame) && frame.nodes.any {
+        frame.usable(it) && it.text=="Updates" && it.id in setOf(
+            "com.whatsapp:id/navigation_bar_item_large_label_view","com.whatsapp:id/navigation_bar_item_small_label_view")
+    }
 
     fun canReopenChats(frame: TikTokSoundSelection.Frame): Boolean {
         if (!app(frame) || frame.nodes.any { it.visible && it.editable }) return false
@@ -11,7 +15,7 @@ internal object WhatsAppStatusNavigation {
         return nodes.count { it.id == "com.whatsapp:id/fab" && it.description == "New chat" && it.clickable } == 1 &&
             nodes.count { it.id == "android:id/list" } == 1 &&
             nodes.any { it.description == "WhatsApp" } &&
-            nodes.none { it.id == "com.whatsapp:id/navigation_bar_item_large_label_view" && it.text == "Updates" }
+            !updatesTabVisible(frame)
     }
 
     fun publishedLabel(frame: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {
@@ -19,7 +23,7 @@ internal object WhatsAppStatusNavigation {
         val nodes = frame.nodes.filter(frame::usable)
         val row = nodes.singleOrNull { it.id == "com.whatsapp:id/status_tile_layout" &&
             it.description == "My statuses" && it.clickable } ?: return null
-        val label = nodes.singleOrNull { it.parent == row.path && it.id == "com.whatsapp:id/contact_name" &&
+        val label = nodes.singleOrNull { frame.inside(it,row) && it.id == "com.whatsapp:id/contact_name" &&
             it.text == "My status" && !it.editable } ?: return null
         if (nodes.count { frame.inside(it, row) && it.id == "com.whatsapp:id/status_preview" } != 1) return null
         val x = label.bounds.left + (label.bounds.right - label.bounds.left) / 2
@@ -27,6 +31,16 @@ internal object WhatsAppStatusNavigation {
         if (!row.bounds.contains(label.bounds) || label.bounds.top < row.bounds.top + (row.bounds.bottom - row.bounds.top) / 2 ||
             nodes.any { it.clickable && it.description == "New status" && it.bounds.contains(x, y) }) return null
         return label
+    }
+
+    /** Some WhatsApp versions open the owner's viewer directly from the tile. */
+    fun ownViewer(frame:TikTokSoundSelection.Frame?):Boolean {
+        if(frame==null || !app(frame) || frame.nodes.any {it.visible && it.editable})return false
+        val nodes=frame.nodes.filter(frame::usable)
+        return nodes.count {it.id=="com.whatsapp:id/status_container"}==1 &&
+            nodes.count {it.id=="com.whatsapp:id/name" && it.text=="My status"}==1 &&
+            nodes.count {it.id=="com.whatsapp:id/date"}==1 &&
+            nodes.none {it.clickable && (it.description=="Send" || it.description=="New status")}
     }
 
     fun recentEntry(frame: TikTokSoundSelection.Frame, attemptedAt: Long, now: Long,

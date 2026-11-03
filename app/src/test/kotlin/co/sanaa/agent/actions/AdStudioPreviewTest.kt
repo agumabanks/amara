@@ -12,6 +12,22 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class) @Config(sdk=[35]) @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdStudioPreviewTest {
+    @Test fun campaignReviewUsesTheProductionRendererWithOptionalLocalCataloguePhotography() {
+        val path=System.getenv("AMARA_REVIEW_PHOTO")?.let(::File)?.takeIf {it.isFile}
+        val photo=path?.readBytes() ?: AdStudioPreview.samplePhoto()
+        val out=File("build/reports/ad-studio-campaign-review").apply {mkdirs()}
+        val day=java.time.LocalDate.now(AdPromotion.ZONE)
+        for(square in listOf(true,false))for(style in listOf("offer-ribbon","offer-spotlight"))for(dark in listOf(false,true)) {
+            val ad=AmaraAdSpec("Thermal Mini Printer","UGX 160,000","+256700000000","DESIGN PREVIEW",
+                template=if(square)"square-$style" else style,background=if(dark)1 else 0,
+                format=if(square)"photo" else "video",aspect=if(square)"square" else "portrait",
+                promotion=AdPromotion("sample",200000,160000,day.toString(),day.plusDays(2).toString()),
+                availability="Sample terms · not a live offer")
+            val frames=AdStudioPreview.frames(ad,listOf(photo))
+            frames.forEachIndexed {index,frame ->out.resolve("${if(square)"photo" else "video"}-$style-${if(dark)"dark" else "light"}-$index.jpg").writeBytes(frame)}
+            assertEquals(if(square)1 else 3,frames.size)
+        }
+    }
     @Test fun everySquareDesignRendersARealPreviewAndAHiddenPriceChangesTheRenderedArtwork() {
         val photo=AdStudioPreview.samplePhoto();val out=File("build/reports/ad-studio-review").apply {mkdirs()}
         for(design in SquareAdRotation.DESIGNS) {

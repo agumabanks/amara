@@ -7,6 +7,23 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class WhatsAppMediaStatusFlowTest {
+    @Test fun groupMissingRootWaitsAndOnlyTheExactMountedRecipientCanSend() = runBlocking {
+        var reads=0;var sends=0
+        val bound=captured().let {f ->f.copy(nodes=f.nodes.map {if(it.text.startsWith("Status ("))it.copy(text="Example Group") else it})}
+        assertTrue(WhatsAppMediaStatusFlow.publish(
+            {WhatsAppMediaStatusFlow.recipientPreview(if(reads<4)null else bound,"Example Group",true)},
+            {fail("No picker click without picker proof");false},{sends++;true},{reads++}))
+        assertEquals(4,reads);assertEquals(1,sends)
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(bound,"Other Group",true))
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(null,"Example Group",false))
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(bound.copy(packageName="other.app"),"Example Group",true))
+    }
+    @Test fun groupMissingRootCannotAdvanceOrSendAndTimesOutBoundedly() = runBlocking {
+        var reads=0
+        assertFalse(WhatsAppMediaStatusFlow.publish({WhatsAppMediaStatusFlow.recipientPreview(null,"Example Group",true)},
+            {fail("No picker");false},{fail("No send");false},{reads++}))
+        assertEquals(40,reads)
+    }
     @Test fun missingWindowBetweenPickerAndPreviewWaitsThenSendsOnce() = runBlocking {
         var samples = 0; var advances = 0; var sends = 0
         val ready = captured()

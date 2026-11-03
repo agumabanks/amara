@@ -865,19 +865,33 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     /** Navigate only to the owner's published Status; never opens the add-Status composer. */
     internal suspend fun openOwnWhatsAppStatus(): Boolean {
+        fun blocked(stage:String):Boolean {
+            val f=whatsAppStatusRoot()?.let(::tikTokSoundFrame)
+            val nodes=f?.nodes.orEmpty()
+            co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_receipt_navigation",fields=org.json.JSONObject()
+                .put("stage",stage).put("window_available",f!=null)
+                .put("own_tile",f?.let(WhatsAppStatusNavigation::publishedLabel)!=null)
+                .put("own_viewer",WhatsAppStatusNavigation.ownViewer(f))
+                .put("updates_tab",f?.let(WhatsAppStatusNavigation::updatesTabVisible)==true)
+                .put("date_rows",nodes.count {it.id=="com.whatsapp:id/date_time"})
+                .put("editable_count",nodes.count {it.visible && it.editable})
+                .put("send_acknowledged",mediaStatusSentAt>0).put("publication_confirmed",false))
+            return false
+        }
         if (mediaStatusSentAt <= 0 || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
-            co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
-        if (snapshot().packageName != "com.whatsapp") return false
+            co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return blocked("owner_or_send_gate")
+        if (foregroundPackageName() != "com.whatsapp") return blocked("foreground_unavailable")
         // Verification must leave an unfinished photo preview or discard prompt intact.
-        val root = whatsAppStatusRoot() ?: return false
-        val frame = tikTokSoundFrame(root) ?: return false
+        val root = whatsAppStatusRoot() ?: return blocked("root_missing")
+        val frame = tikTokSoundFrame(root) ?: return blocked("frame_missing")
+        if(WhatsAppStatusNavigation.ownViewer(frame))return true
         val entries = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, entries) { it.isVisibleToUser && it.isEditable && it.viewIdResourceName == "com.whatsapp:id/entry" }
         val inputs = entries.map { WhatsAppMediaStatusFlow.ConversationInput(it.text?.toString().orEmpty(),
             android.os.Build.VERSION.SDK_INT >= 26 && it.isShowingHintText) }
-        if (WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame, inputs)) return false
+        if (WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame, inputs)) return blocked("draft_preserved")
         if (WhatsAppStatusNavigation.publishedLabel(frame) == null) {
-            if (!ensureWhatsAppHome()) return false
+            if (!ensureWhatsAppHome()) return blocked("home_unavailable")
             var current = whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
             if (WhatsAppStatusNavigation.canReopenChats(current)) {
                 // Observed HomeActivity can lose its bottom navigation. Reopen it
@@ -887,20 +901,18 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 if (!launchPackage("com.whatsapp") || waitForForegroundPackage("com.whatsapp") == null) return false
                 for (attempt in 0 until 20) {
                     current = whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
-                    if (WhatsAppStatusNavigation.publishedLabel(current) != null || current.nodes.any {
-                        current.usable(it) && it.id == "com.whatsapp:id/navigation_bar_item_large_label_view" && it.text == "Updates"
-                    }) break
+                    if (WhatsAppStatusNavigation.publishedLabel(current) != null || WhatsAppStatusNavigation.updatesTabVisible(current)) break
                     delay(250)
                 }
             }
             if (WhatsAppStatusNavigation.publishedLabel(current) == null) {
-                if (!clickExactLabel("Updates")) return false
+                if (!clickExactLabel("Updates")) return blocked("updates_unavailable")
                 delay(700)
             }
         }
         val liveRoot = whatsAppStatusRoot() ?: return false
         val live = tikTokSoundFrame(liveRoot) ?: return false
-        val label = WhatsAppStatusNavigation.publishedLabel(live) ?: return false
+        val label = WhatsAppStatusNavigation.publishedLabel(live) ?: return blocked("owner_tile_unavailable")
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         // The lower label is disjoint from New status, unlike the tile centre.
         if (!tapByPosition(label.bounds.left + (label.bounds.right - label.bounds.left) / 2,
@@ -910,12 +922,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         for (attempt in 0 until 20) {
             delay(250)
             val status = whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
+            if(WhatsAppStatusNavigation.ownViewer(status))return true
             val date = WhatsAppStatusNavigation.recentEntry(status, mediaStatusSentAt, System.currentTimeMillis()) ?: continue
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
             return tapByPosition(date.bounds.left + (date.bounds.right - date.bounds.left) / 2,
                 date.bounds.top + (date.bounds.bottom - date.bounds.top) / 2)
         }
-        return false
+        return blocked("fresh_owner_entry_unavailable")
     }
 
     /** Expand only the matching caption's Read more span, never an adjacent URL/control. */
@@ -1716,21 +1729,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null
         val dispatched = WhatsAppMediaStatusFlow.publish(
             preview = {
-                val frame = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame)
-                when {
-                    !permitted() || frame?.packageName != "com.whatsapp" -> WhatsAppMediaStatusFlow.Preview.BLOCKED
-                    WhatsAppMediaStatusFlow.recipientComposer(frame, target) != null -> WhatsAppMediaStatusFlow.Preview.READY
-                    frame.nodes.any { it.visible && (it.id == "com.whatsapp:id/media_composer_layout" ||
-                        it.id == "com.whatsapp:id/caption") } -> WhatsAppMediaStatusFlow.Preview.BLOCKED
-                    WhatsAppAttachmentPicker.selected(frame, target) != null -> WhatsAppMediaStatusFlow.Preview.WAITING
-                    // Recipient selection may remove the picker before the media preview
-                    // is mounted. Read for up to ten seconds without advancing or sending.
-                    // Permission loss, another app and a malformed visible preview still block.
-                    else -> WhatsAppMediaStatusFlow.Preview.SETTLING
-                }
+                val frame = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
+                WhatsAppMediaStatusFlow.recipientPreview(frame,target,permitted())
             },
             advance = { if (!permitted()) false else {
-                val root = AccessibilityAgentService.instance?.rootInActiveWindow
+                val root = whatsAppStatusRoot()
                 val frame = root?.let(::tikTokSoundFrame)
                 val bound = frame?.let { WhatsAppAttachmentPicker.selected(it, target) }
                 if (root == null || bound == null) false else {
@@ -1742,7 +1745,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 }
             } },
             sendFinal = {
-                val root = AccessibilityAgentService.instance?.rootInActiveWindow
+                val root = whatsAppStatusRoot()
                 val frame = root?.let(::tikTokSoundFrame)
                 val composer = frame?.let { WhatsAppMediaStatusFlow.recipientComposer(it, target) }
                 if (root == null || frame == null || composer == null || !permitted()) false else {
@@ -1751,7 +1754,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     val wrote = composer.field.text == caption || field?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
                         Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, caption) }) == true
                     delay(350)
-                    val currentRoot = AccessibilityAgentService.instance?.rootInActiveWindow
+                    val currentRoot = whatsAppStatusRoot()
                     val current = currentRoot?.let(::tikTokSoundFrame)
                     val bound = current?.let { WhatsAppMediaStatusFlow.recipientComposer(it, target) }
                     if (!wrote || !permitted() || current == null || bound == null ||
@@ -1767,7 +1770,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             settle = { delay(250) },
         )
         if (!dispatched) {
-            val frame = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame)
+            val frame = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
             co.sanaa.agent.core.EvaluationJournal(context).record("group_photo_composer_unverified", fields = org.json.JSONObject()
                 .put("whatsapp_foreground", frame?.packageName == "com.whatsapp")
                 .put("recipient_chips", frame?.nodes?.count { it.visible && it.id == "com.whatsapp:id/recipient_chips" } ?: 0)

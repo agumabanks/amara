@@ -19,6 +19,17 @@ internal object WhatsAppMediaStatusFlow {
         else -> Preview.SETTLING
     }
 
+    /** The group picker has the same temporary missing-root transition as Status. */
+    fun recipientPreview(frame:TikTokSoundSelection.Frame?,target:String,permitted:Boolean):Preview = when {
+        !permitted || target.isBlank() -> Preview.BLOCKED
+        frame==null -> Preview.SETTLING
+        frame.packageName!="com.whatsapp" -> Preview.BLOCKED
+        recipientComposer(frame,target)!=null -> Preview.READY
+        frame.nodes.any {it.visible && (it.id=="com.whatsapp:id/media_composer_layout" || it.id=="com.whatsapp:id/caption")} -> Preview.BLOCKED
+        WhatsAppAttachmentPicker.selected(frame,target)!=null -> Preview.WAITING
+        else -> Preview.SETTLING
+    }
+
     suspend fun publish(
         preview: () -> Preview,
         advance: () -> Boolean,

@@ -31,6 +31,13 @@ class WhatsAppStatusNavigationTest {
             id = "com.whatsapp:id/navigation_bar_item_large_label_view", text = "Updates"))))
         assertFalse(WhatsAppStatusNavigation.canReopenChats(frame("own-status-tile.xml")))
     }
+    @Test fun smallUnselectedUpdatesLabelIsPresentNavigationAndMustNotReopenWhatsApp() {
+        val f=frame("chats-without-tabs.xml");val n=f.nodes.single {it.id=="com.whatsapp:id/fab"}
+        val current=f.copy(nodes=f.nodes+n.copy(path="updates",id="com.whatsapp:id/navigation_bar_item_small_label_view",text="Updates",description="",clickable=false))
+        assertTrue(WhatsAppStatusNavigation.updatesTabVisible(current))
+        assertFalse(WhatsAppStatusNavigation.canReopenChats(current))
+        assertFalse(WhatsAppStatusNavigation.updatesTabVisible(current.copy(packageName="other.app")))
+    }
 
     @Test fun draftsForeignWindowsMissingHeaderAndUnavailableHomeRemainHeld() {
         val f = frame("chats-without-tabs.xml"); val n = f.nodes.single { it.id == "com.whatsapp:id/fab" }
@@ -48,6 +55,25 @@ class WhatsAppStatusNavigationTest {
         assertTrue(label.bounds.top >= add.bounds.bottom)
         assertEquals("My status", label.text)
         assertEquals("com.whatsapp:id/contact_name", label.id)
+    }
+    @Test fun nestedPublishedLabelRemainsBoundToTheOwnTileAndAvoidsAddStatus() {
+        val f=frame("own-status-tile.xml");val label=WhatsAppStatusNavigation.publishedLabel(f)!!
+        val row=f.nodes.single {it.description=="My statuses"}
+        val wrapper=label.copy(path=row.path+"/wrapper",parent=row.path,id="",text="",bounds=label.bounds)
+        val nested=f.copy(nodes=f.nodes.map {if(it.path==label.path)it.copy(path=wrapper.path+"/label",parent=wrapper.path) else it}+wrapper)
+        assertEquals("My status",WhatsAppStatusNavigation.publishedLabel(nested)!!.text)
+    }
+    @Test fun directOwnerViewerIsNavigationOnlyAndNeverConfusedWithAnEditorOrAnotherPerson() {
+        val base=frame("own-status-list.xml");val n=base.nodes.first()
+        val viewer=base.copy(nodes=listOf(n.copy(path="container",id="com.whatsapp:id/status_container",text=""),
+            n.copy(path="name",id="com.whatsapp:id/name",text="My status"),n.copy(path="date",id="com.whatsapp:id/date",text="Just now")))
+        assertTrue(WhatsAppStatusNavigation.ownViewer(viewer))
+        assertFalse(WhatsAppStatusNavigation.ownViewer(null))
+        assertFalse(WhatsAppStatusNavigation.ownViewer(viewer.copy(packageName="another.app")))
+        assertFalse(WhatsAppStatusNavigation.ownViewer(viewer.copy(nodes=viewer.nodes.map {if(it.path=="name")it.copy(text="Another person") else it})))
+        assertFalse(WhatsAppStatusNavigation.ownViewer(viewer.copy(nodes=viewer.nodes+n.copy(path="draft",editable=true))))
+        assertFalse(WhatsAppStatusNavigation.ownViewer(viewer.copy(nodes=viewer.nodes+n.copy(path="send",description="Send",clickable=true))))
+        assertFalse(WhatsAppStatusNavigation.ownViewer(viewer.copy(nodes=viewer.nodes.filterNot {it.path=="date"})))
     }
 
     @Test fun missingPublishedPreviewOrOwnRowCannotOpenAddStatusInstead() {

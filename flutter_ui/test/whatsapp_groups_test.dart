@@ -7,6 +7,48 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.sanaa.agent/core');
   testWidgets(
+    'destination and delivery holds are visible without calling them delivered',
+    (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method != 'whatsappGroupSettings')
+              throw StateError('No publication during status display');
+            return [
+              {
+                'id': 'duplicate',
+                'name': 'Ambiguous group',
+                'promote': true,
+                'promotionsReady': false,
+                'directoryMatchCount': 2,
+                'intervalMinutes': 60,
+              },
+              {
+                'id': 'unknown',
+                'name': 'Unresolved group',
+                'promote': true,
+                'promotionsReady': true,
+                'paused': true,
+                'promotionState': 'DELIVERY_REVIEW',
+                'intervalMinutes': 60,
+              },
+            ];
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('Destination needs review'), findsOneWidget);
+      expect(find.text('No confirmed delivery recorded'), findsWidgets);
+      expect(find.textContaining('0 ready for their schedule'), findsOneWidget);
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(find.text('Delivery unknown · held'), findsOneWidget);
+      expect(find.text('Interval posting enabled'), findsNothing);
+    },
+  );
+  testWidgets(
     'fresh campaign requires acknowledgment and binds the selected group',
     (tester) async {
       final restarts = <Map<dynamic, dynamic>>[];

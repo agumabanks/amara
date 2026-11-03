@@ -972,8 +972,18 @@ class MainActivity : FlutterActivity() {
                 }
                 "whatsappGroupSettings" -> {
                     val requests = runtime.workQueue.groupPromotionRequests()
-                    result.success(runtime.contacts.listAll().filter { it.isGroup }.map {
-                        runtime.groupSettings.row(it) + mapOf("requestStatus" to (requests[it.id] ?: ""))
+                    val groups=runtime.contacts.listAll().filter {it.isGroup}
+                    val destinations=groups.map {co.sanaa.agent.core.work.sources.GroupDestination(it.id,it.displayName)}
+                    result.success(groups.map {
+                        val row=runtime.groupSettings.row(it)
+                        val matches=when(val found=runtime.contacts.resolve(co.sanaa.agent.core.ContactQuery(name=it.displayName,isGroup=true))) {
+                            is co.sanaa.agent.core.Resolution.Unique -> 1
+                            is co.sanaa.agent.core.Resolution.Ambiguous -> found.entries.size
+                            co.sanaa.agent.core.Resolution.NotFound -> 0
+                        }
+                        row + co.sanaa.agent.modules.GroupPromotionReadiness.describe(row,matches,
+                            co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(it.id,it.displayName,destinations)) +
+                            mapOf("requestStatus" to (requests[it.id] ?: ""))
                     })
                 }
                 "updateWhatsappGroup" -> {
