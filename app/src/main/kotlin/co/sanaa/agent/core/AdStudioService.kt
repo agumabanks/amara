@@ -32,18 +32,7 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
             .put("priceUgx",it.priceUgx).put("stock",it.stock ?: JSONObject.NULL)
             .put("fixedPrice",it.priceUgx>0 && (it.raw.optString("offering_type")!="SERVICE" || it.raw.optString("pricing_type")=="fixed"))})
     }
-    fun sample(channel:String,template:String):ByteArray {
-        require(channel in AdStudioPolicy.channels && template in AdStudioPolicy.templates(channel))
-        val ad=AmaraAdSpec("Studio headphones","UGX 50,000",null,"SAMPLE STUDIO",template=template,
-            format=if(channel=="groups")"photo" else "video",aspect=if(channel=="groups")"square" else "portrait",
-            attentionHook="Your playlist. Your space.",motion=if(channel=="groups")null else AmaraMotionPlan(
-                if(template=="typography")"kinetic" else "photo-reveal","Your playlist. Your space.","Over-ear design with copper detailing.","Which colour would you choose?","description",
-                design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}))
-        val offer=template.contains("offer-")
-        val terms=if(offer)AdPromotion("sample",70000,50000,
-            java.time.LocalDate.now(AdPromotion.ZONE).toString(),java.time.LocalDate.now(AdPromotion.ZONE).plusDays(2).toString()) else null
-        return AdStudioPreview.frames(ad.copy(promotion=terms,availability=if(offer)"Catalogue availability" else ""),listOf(AdStudioPreview.samplePhoto())).first()
-    }
+    fun sample(channel:String,template:String) = AdStudioPreview.sample(channel,template)
     suspend fun preview(scope:String,channel:String,template:String,listingId:String):Map<String,Any> {
         val shop=shop(scope);require(channel in AdStudioPolicy.channels && template in AdStudioPolicy.templates(channel))
         val listing=runtime.soko.promotableOfferings().singleOrNull {it.id==listingId && it.raw.optString("shop_scope")==scope && TikTokProductContent.isEligible(it)}

@@ -12,6 +12,21 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class) @Config(sdk=[35]) @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdStudioPreviewTest {
+    @Test fun galleryExamplesShowDistinctSquareAndVerticalCampaigns() {
+        val out=File("build/reports/ad-studio-gallery").apply {mkdirs()}
+        for(channel in listOf("groups","tiktok")) {
+            val images=AdStudioPolicy.templates(channel).map { template ->
+                val sample=AdStudioPreview.sample(channel,template)
+                val bitmap=BitmapFactory.decodeByteArray(sample,0,sample.size)
+                assertEquals(360,bitmap.width)
+                assertEquals(if(channel=="groups")360 else 640,bitmap.height)
+                bitmap.recycle()
+                File(out,"$template.jpg").writeBytes(sample)
+                sample.contentHashCode()
+            }
+            assertEquals(images.size,images.distinct().size)
+        }
+    }
     @Test fun campaignProductRemainsLargeUncroppedAndUncoveredAcrossPhotoAndVideoFrames() {
         val source=android.graphics.Bitmap.createBitmap(400,600,android.graphics.Bitmap.Config.ARGB_8888).apply {eraseColor(android.graphics.Color.BLUE)}
         val bytes=java.io.ByteArrayOutputStream().use {s ->source.compress(android.graphics.Bitmap.CompressFormat.PNG,100,s);s.toByteArray()};source.recycle()

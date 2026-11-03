@@ -2,22 +2,37 @@ package co.sanaa.agent.actions
 
 import android.graphics.*
 import co.sanaa.agent.modules.AmaraAdSpec
+import co.sanaa.agent.modules.AdPromotion
+import co.sanaa.agent.modules.AdStudioPolicy
+import co.sanaa.agent.modules.AmaraMotionPlan
 import java.io.ByteArrayOutputStream
 
 /** The production scene at explicit timestamps; no sharing or publication path. */
 object AdStudioPreview {
-    fun frames(ad:AmaraAdSpec,photos:List<ByteArray>):List<ByteArray> {
+    fun frames(ad:AmaraAdSpec,photos:List<ByteArray>, firstFrameOnly:Boolean=false):List<ByteArray> {
         val bitmaps=photos.take(4).map {requireNotNull(BitmapFactory.decodeByteArray(it,0,it.size))}
         require(bitmaps.isNotEmpty())
         val output=Bitmap.createBitmap(360,if(ad.aspect=="square")360 else 640,Bitmap.Config.ARGB_8888)
         try {
-            val times=if(ad.format=="video")listOf(0f,4f,10f) else listOf(0f)
+            val times=if(ad.format=="video" && !firstFrameOnly)listOf(0f,4f,10f) else listOf(0f)
             val scene=AmaraConversionScene(ad,bitmaps,square=ad.aspect=="square")
             return times.map {seconds ->
                 val canvas=Canvas(output);canvas.scale(.5f,.5f);scene.draw(canvas,seconds)
                 ByteArrayOutputStream().use {stream ->check(output.compress(Bitmap.CompressFormat.JPEG,88,stream));stream.toByteArray()}
             }
         } finally {output.recycle();bitmaps.forEach(Bitmap::recycle)}
+    }
+    fun sample(channel:String,template:String):ByteArray {
+        require(channel in AdStudioPolicy.channels && template in AdStudioPolicy.templates(channel))
+        val ad=AmaraAdSpec("Studio headphones","UGX 50,000",null,"SAMPLE STUDIO",template=template,
+            format=if(channel=="groups")"photo" else "video",aspect=if(channel=="groups")"square" else "portrait",
+            attentionHook="Your playlist. Your space.",motion=if(channel=="groups")null else AmaraMotionPlan(
+                if(template=="typography")"kinetic" else "photo-reveal","Your playlist. Your space.","Over-ear design with copper detailing.","Which colour would you choose?","description",
+                design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}))
+        val offer=template.contains("offer-")
+        val terms=if(offer)AdPromotion("sample",70000,50000,
+            java.time.LocalDate.now(AdPromotion.ZONE).toString(),java.time.LocalDate.now(AdPromotion.ZONE).plusDays(2).toString()) else null
+        return AdStudioPreview.frames(ad.copy(promotion=terms,availability=if(offer)"Catalogue availability" else ""),listOf(samplePhoto()),firstFrameOnly=true).first()
     }
     fun samplePhoto():ByteArray {
         val image=Bitmap.createBitmap(640,640,Bitmap.Config.ARGB_8888)

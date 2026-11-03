@@ -48,7 +48,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val variantType=variant?.let{type(it,24f,20f,62,fg)}
     private val brand=type(ad.brand.uppercase(Locale.ROOT),21f,18f,50,if(dark)green else fg,light=true)
     private val price=type(ad.price,45f,28f,62,fg,heavy=true)
-    private val panelColor=if(dark && ad.whatsapp!=null)green else if(dark)paper else ink
+    private val panelColor=if(dark && ad.whatsapp!=null)green else if(dark)paper else Color.rgb(12,28,31)
     private val panelInk=if(dark)ink else paper
     private val contact=type(ad.whatsapp ?: if(ad.youtubeLinkFree) "Search Soko 24" else "soko24.co →",39f,26f,56,panelInk,heavy=true,available=500)
     private val destination=type(if(!co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink")) ad.brand else if(ad.youtubeLinkFree) ad.brand else if(ad.whatsapp!=null) "Explore ${ad.brand} on soko24.co" else ad.brand,
@@ -198,7 +198,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
             c.translate(0f,30f*(1f-reveal))
             c.rotate(-10f*(1f-reveal),left+80f,signatureTop+30f)
             c.scale(.65f+.35f*reveal,.65f+.35f*reveal,left+80f,signatureTop+30f)
-            fill(green);c.drawRoundRect(RectF(left,signatureTop,left+159f,signatureTop+59f),14f,14f,p)
+            fill(Color.rgb(65,185,153));c.drawRoundRect(RectF(left,signatureTop,left+159f,signatureTop+59f),14f,14f,p)
             draw(c,type("soko24",36f,36f,48,ink,heavy=true),signatureTop+9f,left+17f)
             c.restore()
             c.save();c.translate(32f*(1f-reveal),0f)
