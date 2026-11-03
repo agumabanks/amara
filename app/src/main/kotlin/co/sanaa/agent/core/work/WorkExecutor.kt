@@ -1167,7 +1167,7 @@ class WorkExecutor(
             ad = co.sanaa.agent.modules.AmaraCreativeDirector.forChannel(
                 co.sanaa.agent.modules.AmaraAdSpec.from(listing, publicWhatsApp = runtime.config.publicAdWhatsApp, businessName = shop.name, headline = prepared.headline),
                 listing, co.sanaa.agent.modules.AmaraCreativeDirector.Channel.STATUS, item.dedupeKey.hashCode())
-            co.sanaa.agent.core.AdStudioSettings(context).prepare(shop.scope,"status",item.dedupeKey,listing,ad!!,caption).let {
+            co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shop.scope,"status",item.dedupeKey,listing,ad!!,caption,runtime.soko).let {
                 ad=it.ad;caption=it.caption
             }
             val bound = org.json.JSONObject(item.payload.toString()).put("message", caption)
@@ -1197,7 +1197,7 @@ class WorkExecutor(
             inputs = mapOf("mediaUri" to media.first.toString(), "mimeType" to (if (ad.format == "photo") "image/jpeg" else "video/mp4"),
                 "caption" to caption, "shop_scope" to shop.scope),
             initiator = co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
-            preflight = { co.sanaa.agent.core.AdStudioSettings(context).staleReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload) ?: if (allowed() && runCatching {
+            preflight = { co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) ?: if (allowed() && runCatching {
                     co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope == shop.scope
                 }.getOrDefault(false)) null else "Status permission or Terminal shop changed" },
             act = { actions.transacted { postWhatsAppMediaStatus(media.first, if (ad.format == "photo") "image/jpeg" else "video/mp4", caption) } },
@@ -1412,7 +1412,7 @@ class WorkExecutor(
             groupAd = co.sanaa.agent.modules.SquareAdRotation(context).choose(
                 co.sanaa.agent.modules.AmaraAdSpec.from(listing,runtime.config.publicAdWhatsApp,shop.name,headline=prepared.headline),
                 shop.scope,item.dedupeKey)
-            co.sanaa.agent.core.AdStudioSettings(context).prepare(shop.scope,"groups",item.dedupeKey,listing,groupAd!!,message).let {
+            co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shop.scope,"groups",item.dedupeKey,listing,groupAd!!,message,runtime.soko).let {
                 groupAd=it.ad;message=it.caption
             }
             runtime.evaluation.record("square_ad_selected",item.dedupeKey,org.json.JSONObject()
@@ -1454,7 +1454,7 @@ class WorkExecutor(
             inputs = mapOf("target" to target, "content" to message, "shop_scope" to shop.scope),
             initiator = co.sanaa.agent.core.Initiator.INTERNAL_RUNTIME,
             preflight = { if (!allowed()) "Group permission was revoked" else
-                co.sanaa.agent.core.AdStudioSettings(context).staleReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload) },
+                co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) },
             act = { actions.transacted {
                 sendWhatsAppAttachment(target, media.first, "image/jpeg", message, ::allowed).also { photoBlocker=actions.lastWhatsAppPhotoBlocker }
             } },
@@ -1787,7 +1787,7 @@ class WorkExecutor(
                 FailureClass.PRECONDITION_GONE, "Selected product needs a valid title, photo URL and shopping slug; nothing published", false,
             ))
         if(!bound) {
-            val studio=co.sanaa.agent.core.AdStudioSettings(context).prepare(shopScope,"tiktok",item.dedupeKey,listing,productContent.ad,productContent.caption)
+            val studio=co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shopScope,"tiktok",item.dedupeKey,listing,productContent.ad,productContent.caption,runtime.soko)
             if(studio.ad.studio!=null)productContent=productContent.copy(ad=studio.ad,caption=studio.caption,fingerprint=co.sanaa.agent.core.ContentHashing.hash(productContent.fingerprint+studio.ad.toJson().toString()+studio.caption))
         } else item.payload.optJSONObject("ad")?.optJSONObject("studio")?.let {
             productContent=productContent.copy(ad=co.sanaa.agent.modules.AmaraAdSpec.fromJson(item.payload.getJSONObject("ad")),
@@ -1872,7 +1872,7 @@ class WorkExecutor(
             target = item.payload.getString("posting_account"),
             content = "$caption\nmedia-sha256:$mediaDigest",
             initiator = co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
-            preflight = { co.sanaa.agent.core.AdStudioSettings(context).staleReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload) },
+            preflight = { co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) },
             act = {
                 actions.transacted {
                     postScheduledTikTok(productContent.imageUrl,caption,item.dedupeKey) { runtime.dailyPosting.permit(item,dispatch=true)==null &&

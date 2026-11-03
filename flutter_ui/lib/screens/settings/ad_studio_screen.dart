@@ -155,6 +155,179 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     }
   }
 
+  Future<void> _editPromotion([String? productId]) async {
+    if (_catalogue == null) await _loadCatalogue();
+    if (!mounted || _busy || _catalogue == null) return;
+    final products = _catalogue!.where((r) => r['fixedPrice'] == true).toList();
+    if (products.isEmpty) {
+      setState(
+        () => _error =
+            'A current offering with a fixed catalogue price is needed for a discount.',
+      );
+      return;
+    }
+    if (productId != null && !products.any((r) => r['id'] == productId)) {
+      setState(
+        () => _error =
+            'This promotion product is no longer available with a fixed price. Remove its old promotion or refresh the catalogue.',
+      );
+      return;
+    }
+    final saved = Map<String, dynamic>.from(
+      _options['promotions'] as Map? ?? {},
+    );
+    var selected = products.any((r) => r['id'] == productId)
+        ? productId!
+        : products.first['id'] as String;
+    final previous = saved[selected] as Map?;
+    final old = TextEditingController(
+      text: previous?['originalPrice']?.toString() ?? '',
+    );
+    final start = TextEditingController(
+      text: previous?['startsOn'] as String? ?? '',
+    );
+    final end = TextEditingController(
+      text: previous?['endsOn'] as String? ?? '',
+    );
+    String? error;
+    final route = DialogRoute<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) {
+          final product = products.singleWhere((r) => r['id'] == selected);
+          return AlertDialog(
+            title: const Text('Discount promotion'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Confirm the real original price and promotion dates. The offer price comes from your current catalogue; update it in Soko Terminal first if needed.',
+                    ),
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      initialValue: selected,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Promotion product',
+                      ),
+                      items: products
+                          .map(
+                            (r) => DropdownMenuItem(
+                              value: r['id'] as String,
+                              child: Text(
+                                r['title'] as String,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: productId != null
+                          ? null
+                          : (value) => update(() {
+                              selected = value!;
+                              old.clear();
+                              error = null;
+                            }),
+                    ),
+                    const SizedBox(height: 12),
+                    Text('Current offer price: ${product['price']}'),
+                    TextField(
+                      controller: old,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Original price (UGX)',
+                        hintText: 'Before this discount',
+                      ),
+                    ),
+                    TextField(
+                      controller: start,
+                      decoration: const InputDecoration(
+                        labelText: 'Starts on (YYYY-MM-DD)',
+                        helperText: 'All dates use Kampala time.',
+                      ),
+                    ),
+                    TextField(
+                      controller: end,
+                      decoration: const InputDecoration(
+                        labelText: 'Ends on (YYYY-MM-DD)',
+                        helperText: 'Offer ends at the end of this day.',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Saving this confirms these terms for new ads on the selected channel. It does not post an ad or change a catalogue price.',
+                    ),
+                    if (error != null)
+                      Text(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(ctx).colorScheme.error,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final original = int.tryParse(
+                    old.text.replaceAll(',', '').trim(),
+                  );
+                  final offer = product['priceUgx'] as int;
+                  final first = DateTime.tryParse(start.text.trim());
+                  final last = DateTime.tryParse(end.text.trim());
+                  bool exactDate(String text, DateTime? date) =>
+                      date != null &&
+                      RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text) &&
+                      date.toIso8601String().substring(0, 10) == text;
+                  if (original == null ||
+                      original <= offer ||
+                      original > 1000000000000 ||
+                      !exactDate(start.text.trim(), first) ||
+                      !exactDate(end.text.trim(), last) ||
+                      last!.isBefore(first!) ||
+                      last.difference(first).inDays > 366) {
+                    update(
+                      () => error =
+                          'Use an original price above the offer price and valid start/end dates within one year.',
+                    );
+                    return;
+                  }
+                  Navigator.pop(ctx, <String, dynamic>{
+                    'listingId': selected,
+                    'originalPrice': original,
+                    'offerPrice': offer,
+                    'startsOn': start.text.trim(),
+                    'endsOn': end.text.trim(),
+                  });
+                },
+                child: const Text('Confirm terms'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    final result = await Navigator.of(context, rootNavigator: true).push(route);
+    await route.completed;
+    old.dispose();
+    start.dispose();
+    end.dispose();
+    if (result != null && mounted) {
+      saved[result['listingId'] as String] = result;
+      _change('promotions', saved);
+    }
+  }
+
   String _name(String value) => value
       .replaceFirst('square-', '')
       .split('-')
@@ -283,6 +456,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     ],
   );
   Widget _details() => ListView(
+    key: const ValueKey('ad-studio-details'),
     padding: const EdgeInsets.all(16),
     children: [
       _note(
@@ -314,6 +488,14 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
           'Location hashtags',
           'Include location tags from the business catalogue.',
         ),
+        'showAvailability': (
+          'Availability',
+          'Use the catalogue stock count when known; otherwise ask the customer to confirm.',
+        ),
+        'showDelivery': (
+          'Delivery details',
+          'Include delivery coverage and conditions from this business’s Soko Terminal settings.',
+        ),
       }.entries)
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -322,6 +504,66 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
           value: _options[entry.key] == true,
           onChanged: _busy ? null : (v) => _change(entry.key, v),
         ),
+      const SizedBox(height: 12),
+      _note(
+        'Delivery areas and charges come from this business’s Soko Terminal delivery settings. Amara uses the configured coverage and asks for a location pin when the charge depends on the address.',
+      ),
+      if (_channel == 'status') ...[
+        const Text('Status artwork format'),
+        Wrap(
+          spacing: 8,
+          children: ['automatic', 'photo', 'video']
+              .map(
+                (v) => ChoiceChip(
+                  label: Text(_name(v)),
+                  selected: (_options['mediaFormat'] ?? 'automatic') == v,
+                  onSelected: _busy ? null : (_) => _change('mediaFormat', v),
+                ),
+              )
+              .toList(),
+        ),
+      ],
+      const Divider(),
+      Text(
+        'Discount promotions',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      const Text(
+        'Savings and dates appear only for confirmed offers during their promotion window. Hiding prices also hides discount amounts and percentages. Select Offer Ribbon or Offer Spotlight in Templates for the new treatments.',
+      ),
+      for (final entry in Map<String, dynamic>.from(
+        _options['promotions'] as Map? ?? {},
+      ).entries)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            _catalogue?.where((r) => r['id'] == entry.key).firstOrNull?['title']
+                    as String? ??
+                'Product ${entry.key}',
+          ),
+          subtitle: Text(
+            '${(entry.value as Map)['startsOn']} – ${(entry.value as Map)['endsOn']}',
+          ),
+          onTap: _busy ? null : () => _editPromotion(entry.key),
+          trailing: IconButton(
+            tooltip: 'Remove promotion',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: _busy
+                ? null
+                : () {
+                    final next = Map<String, dynamic>.from(
+                      _options['promotions'] as Map,
+                    );
+                    next.remove(entry.key);
+                    _change('promotions', next);
+                  },
+          ),
+        ),
+      OutlinedButton.icon(
+        onPressed: _busy || _loadingCatalogue ? null : _editPromotion,
+        icon: const Icon(Icons.local_offer_outlined),
+        label: const Text('Add discount promotion'),
+      ),
       const Divider(),
       const Text('Artwork theme'),
       const SizedBox(height: 10),
@@ -422,6 +664,18 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       ],
       if (_preview != null) ...[
         const SizedBox(height: 18),
+        if (_preview!['promotionState'] == 'scheduled')
+          _note(
+            'This discount has not started yet. Preview shows the regular catalogue ad.',
+          ),
+        if (_preview!['promotionState'] == 'ended')
+          _note(
+            'This discount has ended. Preview shows the regular catalogue ad.',
+          ),
+        if (_preview!['promotionState'] == 'active')
+          _note(
+            'Active discount · the dates and savings are included when prices are visible.',
+          ),
         Text(
           '${_preview!['listing']}',
           style: Theme.of(context).textTheme.titleMedium,

@@ -8,13 +8,14 @@ import org.json.JSONObject
 object AdStudioPolicy {
     val channels=linkedMapOf("groups" to "WhatsApp groups","status" to "WhatsApp Status","tiktok" to "TikTok","youtube" to "YouTube Shorts")
     val portraitTemplates=listOf("editorial","showcase","poster","gallery","typography")
-    fun templates(channel:String)=if(channel=="groups")SquareAdRotation.DESIGNS else portraitTemplates
-    val optionalFields=listOf("showPrice","showPhone","showLink","showDescription","showHook","showLocation")
-    fun defaults(channel:String)=JSONObject().put("enabled",true).put("templates",JSONArray(templates(channel)))
-        .put("theme","automatic").also { row -> optionalFields.forEach { row.put(it,true) } }
+    fun templates(channel:String)=if(channel=="groups")SquareAdRotation.DESIGNS+listOf("square-offer-ribbon","square-offer-spotlight") else portraitTemplates+listOf("offer-ribbon","offer-spotlight")
+    val optionalFields=listOf("showPrice","showPhone","showLink","showDescription","showHook","showLocation","showAvailability","showDelivery")
+    fun defaults(channel:String)=JSONObject().put("enabled",true).put("templates",JSONArray(if(channel=="groups")SquareAdRotation.DESIGNS else portraitTemplates))
+        .put("theme","automatic").put("mediaFormat","automatic").put("promotions",JSONObject())
+        .also { row -> optionalFields.forEach { row.put(it,true) } }
     fun validate(channel:String,input:JSONObject):JSONObject {
         require(channel in channels) {"Unknown ad channel"}
-        require(input.keys().asSequence().all {it in optionalFields+listOf("enabled","templates","theme")}) {"Unknown ad option"}
+        require(input.keys().asSequence().all {it in optionalFields+listOf("enabled","templates","theme","mediaFormat","promotions")}) {"Unknown ad option"}
         val result=defaults(channel)
         (optionalFields+"enabled").forEach {key ->
             if(input.has(key)) {require(input.get(key) is Boolean) {"Invalid $key"};result.put(key,input.getBoolean(key))}
@@ -27,13 +28,24 @@ object AdStudioPolicy {
         }
         require(!result.getBoolean("enabled") || result.getJSONArray("templates").length()>0) {"Enable at least one template or pause this channel"}
         val theme=input.optString("theme","automatic");require(theme in setOf("automatic","light","dark"));result.put("theme",theme)
+        val format=input.optString("mediaFormat","automatic")
+        require(format=="automatic" || channel=="status" && format in setOf("photo","video")) {"Choose a supported media format"}
+        result.put("mediaFormat",format)
+        val promotions=if(input.has("promotions"))input.getJSONObject("promotions") else JSONObject()
+        require(promotions.length()<=128) {"Keep at most 128 promotion products per channel"}
+        val checked=JSONObject()
+        promotions.keys().forEach {id ->
+            val terms=AdPromotion.fromJson(promotions.getJSONObject(id));require(terms.listingId==id) {"Promotion product does not match"}
+            checked.put(id,terms.toJson())
+        }
+        result.put("promotions",checked)
         require(result.getBoolean("showPhone") || result.getBoolean("showLink")) {"Keep a phone or shopping link so customers can respond"}
         return result
     }
     fun visible(ad:AmaraAdSpec,key:String)=ad.studio?.optBoolean(key,true) ?: true
     private val money=Regex("(?i)(?:from\\s+)?(?:UGX|USH|UShs?|USD|KES|TZS|EUR|GBP|[$€£])\\s*[0-9][0-9, .]*(?:/\\s*[A-Za-z]+)?")
     fun withoutPrices(text:String)=text.replace(money,"").replace(Regex("[ \\t]{2,}")," ").trim().trim('—','-',' ')
-    fun apply(ad:AmaraAdSpec,listing:SokoListing,channel:String,scope:String,revision:Long,options:JSONObject,template:String):AmaraAdSpec {
+    fun apply(ad:AmaraAdSpec,listing:SokoListing,channel:String,scope:String,revision:Long,options:JSONObject,template:String,now:Long=System.currentTimeMillis()):AmaraAdSpec {
         require(scope.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")) && revision>=0)
         val row=validate(channel,options)
         check(row.getBoolean("enabled")) {"Ad Studio has paused ${channels[channel]}"}
@@ -49,20 +61,45 @@ object AdStudioPolicy {
             detailSource=if(!row.getBoolean("showPrice") && m.detailSource=="price")"description" else m.detailSource,
             design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}) }
         val metadata=JSONObject(row.toString()).put("scope",scope).put("channel",channel).put("revision",revision)
+        // A bound creative carries only this product's terms, never the whole campaign.
+        metadata.remove("promotions")
+        val promotion=AdPromotion.configured(row,listing,now)
+        val format=if(channel=="status" && row.getString("mediaFormat")!="automatic")row.getString("mediaFormat") else ad.format
         return ad.copy(headline=clean(ad.headline).ifBlank {clean(listing.title).take(80)},
             price=if(row.getBoolean("showPrice"))ad.price else "",whatsapp=phone,
             attentionHook=if(row.getBoolean("showHook"))clean(ad.attentionHook) else "",
             template=template,background=when(row.getString("theme")){"dark"->1;"light"->0;else->ad.background},
-            motion=brief,studio=metadata).also {require(it.headline.isNotBlank() && it.brand.isNotBlank()) {"Business and offering names are required"}}
+            motion=if(format=="photo")null else brief,format=format,studio=metadata,
+            promotion=promotion,
+            availability=if(row.getBoolean("showAvailability")) when {
+                listing.stock!=null && listing.stock>0 -> "${listing.stock} available"
+                else -> "Ask about availability"
+            } else "",
+            deliveryAreas=if(row.getBoolean("showDelivery"))ad.deliveryAreas else "",
+            deliveryTerms=if(row.getBoolean("showDelivery")) {
+                if(row.getBoolean("showPrice"))ad.deliveryTerms else ad.deliveryTerms.takeIf(String::isNotBlank)?.let {"Fee confirmed at checkout."}.orEmpty()
+            } else "")
+            .also {require(it.headline.isNotBlank() && it.brand.isNotBlank()) {"Business and offering names are required"}}
     }
     fun caption(ad:AmaraAdSpec,listing:SokoListing,channel:String):String = buildString {
         if(visible(ad,"showHook"))ad.attentionHook.takeIf(String::isNotBlank)?.let {appendLine(it);appendLine()}
         appendLine(listing.title.let {if(visible(ad,"showPrice"))it else withoutPrices(it)}.take(100))
-        if(visible(ad,"showPrice"))appendLine(ad.price)
+        if(visible(ad,"showPrice")) {
+            if(ad.promotion!=null) {
+                appendLine("Was ${AdPromotion.money(ad.promotion.originalPrice)} · Now ${ad.price}")
+                appendLine("Save ${AdPromotion.money(ad.promotion.savings)}"+if(ad.promotion.percent>0)" (${ad.promotion.percent}% off)" else "")
+            } else appendLine(ad.price)
+        }
+        ad.promotion?.let {appendLine("Promotion: ${it.dates()} (Kampala time)")}
+        ad.availability.takeIf(String::isNotBlank)?.let {appendLine(it)}
         if(visible(ad,"showDescription"))OfferingEvidence.fact(listing,90).let {
             if(visible(ad,"showPrice"))it else withoutPrices(it)
         }.takeIf(String::isNotBlank)?.let {appendLine(it)}
         appendLine();appendLine(ad.brand)
+        if(visible(ad,"showDelivery")) {
+            ad.deliveryAreas.takeIf(String::isNotBlank)?.let {appendLine("Delivery areas: $it")}
+            ad.deliveryTerms.takeIf(String::isNotBlank)?.let {appendLine("Delivery: $it")}
+        }
         appendLine(AttentionAdCopy.question(listing).let {if(visible(ad,"showPrice"))it else withoutPrices(it)})
         ad.whatsapp?.let {appendLine("WhatsApp: $it")}
         if(visible(ad,"showLink"))TikTokProductContent.shoppingUrl(listing)?.let {appendLine(it)}

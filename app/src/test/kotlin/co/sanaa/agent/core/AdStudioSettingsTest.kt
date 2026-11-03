@@ -52,4 +52,24 @@ class AdStudioSettingsTest {
         s.save("7:8",0,channels)
         assertThrows(AdStudioSettings.Paused::class.java) {s.prepare("7:8","groups","b",item(),ad,"original")}
     }
+    @Test fun upgradingOldSettingsAddsDeliveryAndPromotionControlsWithoutEnablingNewTemplates() {
+        val s=store();val channels=s.read("7:8").getJSONObject("channels")
+        val group=channels.getJSONObject("groups");group.put("showPrice",false)
+        for(key in listOf("showAvailability","showDelivery","promotions","mediaFormat"))group.remove(key)
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("ad_studio",Context.MODE_PRIVATE).edit().putString("settings:7:8",JSONObject().put("revision",3).put("channels",channels).toString()).commit()
+        val upgraded=s.read("7:8");val row=upgraded.getJSONObject("channels").getJSONObject("groups")
+        assertEquals(3L,upgraded.getLong("revision"));assertFalse(row.getBoolean("showPrice"));assertTrue(row.getBoolean("showDelivery"))
+        assertEquals(0,row.getJSONObject("promotions").length())
+        assertFalse(row.getJSONArray("templates").toString().contains("offer-"))
+        assertEquals(4L,s.save("7:8",3,upgraded.getJSONObject("channels")).getLong("revision"))
+    }
+    @Test fun expiredPromotionOrWrongBoundProductIsHeldWithoutChangingThePayload() {
+        val s=store();val ad=AmaraAdSpec.from(item()).copy(promotion=AdPromotion("17",150000,120000,"2020-01-01","2020-01-02"))
+        val payload=JSONObject().put("shop_scope","7:8").put("listing_id","17").put("ad",ad.toJson())
+        val original=payload.toString();assertNotNull(s.staleReason(payload));assertEquals(original,payload.toString())
+        val day=java.time.LocalDate.now(AdPromotion.ZONE)
+        payload.put("ad",ad.copy(promotion=AdPromotion("17",150000,120000,day.toString(),day.plusDays(1).toString())).toJson())
+        assertNull(s.staleReason(payload));payload.put("listing_id","18");assertNotNull(s.staleReason(payload))
+    }
 }

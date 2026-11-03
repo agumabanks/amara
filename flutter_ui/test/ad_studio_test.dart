@@ -193,4 +193,84 @@ void main() {
       findsOneWidget,
     );
   });
+  testWidgets(
+    'promotion editor saves confirmed terms without posting and uses Terminal delivery',
+    (tester) async {
+      Map? saved;
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            if (call.method == 'adStudio') return jsonEncode(snapshot());
+            if (call.method == 'adStudioSample') return pixel;
+            if (call.method == 'adStudioCatalogue')
+              return jsonEncode([
+                {
+                  'id': '17',
+                  'title': 'Sample product',
+                  'price': 'UGX 4,900',
+                  'priceUgx': 4900,
+                  'fixedPrice': true,
+                },
+              ]);
+            if (call.method == 'saveAdStudio') {
+              saved = call.arguments as Map;
+              return jsonEncode({
+                'revision': 1,
+                'channels': saved!['channels'],
+              });
+            }
+            fail('Unexpected publication or bridge call: ${call.method}');
+          });
+      await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ad details'));
+      await tester.pumpAndSettle();
+      final details = find
+          .descendant(
+            of: find.byKey(const ValueKey('ad-studio-details')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.textContaining('Soko Terminal delivery settings'),
+        250,
+        scrollable: details,
+      );
+      expect(
+        find.textContaining('Soko Terminal delivery settings'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(TextFormField, 'Delivery areas'),
+        findsNothing,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Add discount promotion'),
+        250,
+        scrollable: details,
+      );
+      await tester.tap(find.text('Add discount promotion'));
+      await tester.pumpAndSettle();
+      expect(find.text('Current offer price: UGX 4,900'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).at(0), '8500');
+      await tester.enterText(find.byType(TextField).at(1), '2026-11-03');
+      await tester.enterText(find.byType(TextField).at(2), '2026-11-05');
+      await tester.tap(find.text('Confirm terms'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unsaved'), findsOneWidget);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final group = (saved!['channels'] as Map)['groups'] as Map;
+      expect((group['promotions'] as Map)['17'], {
+        'listingId': '17',
+        'originalPrice': 8500,
+        'offerPrice': 4900,
+        'startsOn': '2026-11-03',
+        'endsOn': '2026-11-05',
+      });
+      expect(group.containsKey('deliveryAreas'), false);
+      expect(calls.where((c) => c == 'saveAdStudio').length, 1);
+    },
+  );
 }

@@ -34,4 +34,24 @@ class AdStudioPreviewTest {
         assertEquals(3,frames.size);assertFalse(frames[0].contentEquals(frames[1]))
         frames.forEach {val b=BitmapFactory.decodeByteArray(it,0,it.size);assertEquals(360,b.width);assertEquals(640,b.height);b.recycle()}
     }
+    @Test fun offerTreatmentsRenderPhotosAndMotionAndHiddenPricesChangePixels() {
+        val out=File("build/reports/ad-studio-promo-review").apply {mkdirs()}
+        val day=java.time.LocalDate.now(AdPromotion.ZONE)
+        val promo=AdPromotion("sample",8500,4900,day.toString(),day.plusDays(2).toString())
+        val photo=AdStudioPreview.samplePhoto()
+        for(square in listOf(true,false))for(style in listOf("offer-ribbon","offer-spotlight"))for(dark in listOf(false,true)) {
+            val ad=AmaraAdSpec("Your product / 1 kg","UGX 4,900 / kg","+256700000000","SAMPLE BUSINESS",
+                template=if(square)"square-$style" else style,format=if(square)"photo" else "video",aspect=if(square)"square" else "portrait",
+                background=if(dark)1 else 0,motion=if(square)null else AmaraMotionPlan("photo-reveal","A closer look.","Catalogue product.","How may we help?","description"),
+                promotion=promo,availability="8 available")
+            val frames=AdStudioPreview.frames(ad,listOf(photo));assertEquals(if(square)1 else 3,frames.size)
+            val hidden=AdStudioPreview.frames(ad.copy(price="",studio=org.json.JSONObject().put("showPrice",false)),listOf(photo))
+            assertFalse(frames[0].contentEquals(hidden[0]))
+            frames.forEachIndexed {i,bytes ->
+                val b=BitmapFactory.decodeByteArray(bytes,0,bytes.size);assertEquals(360,b.width);assertEquals(if(square)360 else 640,b.height);b.recycle()
+                out.resolve("${if(square)"photo" else "video"}-$style-${if(dark)"dark" else "light"}-$i.jpg").writeBytes(bytes)
+            }
+            if(!square)assertFalse(frames[0].contentEquals(frames[1]))
+        }
+    }
 }

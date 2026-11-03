@@ -27,7 +27,9 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
     }
     suspend fun catalogue(scope:String):JSONArray {
         shop(scope);val rows=runtime.soko.promotableOfferings().filter {it.raw.optString("shop_scope")==scope && TikTokProductContent.isEligible(it)}
-        shop(scope);return JSONArray(rows.map {JSONObject().put("id",it.id).put("title",it.title).put("price",AmaraAdSpec.price(it))})
+        shop(scope);return JSONArray(rows.map {JSONObject().put("id",it.id).put("title",it.title).put("price",AmaraAdSpec.price(it))
+            .put("priceUgx",it.priceUgx).put("stock",it.stock ?: JSONObject.NULL)
+            .put("fixedPrice",it.priceUgx>0 && (it.raw.optString("offering_type")!="SERVICE" || it.raw.optString("pricing_type")=="fixed"))})
     }
     fun sample(channel:String,template:String):ByteArray {
         require(channel in AdStudioPolicy.channels && template in AdStudioPolicy.templates(channel))
@@ -36,7 +38,10 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
             attentionHook="Make a strong first impression.",motion=if(channel=="groups")null else AmaraMotionPlan(
                 if(template=="typography")"kinetic" else "photo-reveal","Make a strong first impression.","Catalogue details appear here.","How may we help?","description",
                 design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}))
-        return AdStudioPreview.frames(ad,listOf(AdStudioPreview.samplePhoto())).first()
+        val offer=template.contains("offer-")
+        val terms=if(offer)AdPromotion("sample",70000,50000,
+            java.time.LocalDate.now(AdPromotion.ZONE).toString(),java.time.LocalDate.now(AdPromotion.ZONE).plusDays(2).toString()) else null
+        return AdStudioPreview.frames(ad.copy(promotion=terms,availability=if(offer)"Catalogue availability" else ""),listOf(AdStudioPreview.samplePhoto())).first()
     }
     suspend fun preview(scope:String,channel:String,template:String,listingId:String):Map<String,Any> {
         val shop=shop(scope);require(channel in AdStudioPolicy.channels && template in AdStudioPolicy.templates(channel))
@@ -45,7 +50,10 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         val settings=AdStudioSettings(context).read(scope);val options=settings.getJSONObject("channels").getJSONObject(channel)
         // A disabled design may be reviewed without enabling it or scheduling an ad.
         val draft=JSONObject(options.toString()).put("enabled",true).put("templates",JSONArray(listOf(template)))
-        val base=AmaraAdSpec.from(listing,runtime.config.publicAdWhatsApp,shop.name)
+        val delivery=AdStudioSettings(context).deliveryFor(scope,channel,runtime.soko)
+        val base=AmaraAdSpec.from(listing,runtime.config.publicAdWhatsApp,shop.name).let {ad ->
+            if(delivery==null)ad else ad.copy(deliveryAreas=delivery.areas,deliveryTerms=delivery.terms)
+        }
         val art=AmaraCreativeDirector.forChannel(base,listing,if(channel=="groups")AmaraCreativeDirector.Channel.WHATSAPP_GROUP
             else if(channel=="status")AmaraCreativeDirector.Channel.STATUS else AmaraCreativeDirector.Channel.TIKTOK,0)
         val ad=AdStudioPolicy.apply(art,listing,channel,scope,settings.getLong("revision"),draft,template)
@@ -54,6 +62,7 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         shop(scope);check(AdStudioSettings(context).read(scope).getLong("revision")==settings.getLong("revision")) {"Settings changed; regenerate the preview"}
         return mapOf("frames" to AdStudioPreview.frames(ad,photos),"caption" to AdStudioPolicy.caption(ad,listing,channel),
             "format" to ad.format,"template" to template,"listing" to listing.title,"sendAttempted" to false,
+            "promotionState" to (options.optJSONObject("promotions")?.optJSONObject(listing.id)?.let {AdPromotion.fromJson(it).state()} ?: "none"),
             "seconds" to if(ad.format=="video")listOf(0,4,10) else listOf(0))
     }
     fun thumbnail(scope:String,id:String):ByteArray {

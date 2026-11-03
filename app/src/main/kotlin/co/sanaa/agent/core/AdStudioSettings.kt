@@ -12,8 +12,13 @@ class AdStudioSettings(context:Context) {
     private val prefs=context.applicationContext.getSharedPreferences("ad_studio",Context.MODE_PRIVATE)
     fun read(scope:String):JSONObject=synchronized(lock) {
         require(scope.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")))
-        prefs.getString("settings:$scope",null)?.let(::JSONObject) ?: JSONObject().put("revision",0)
-            .put("channels",JSONObject().also {row -> AdStudioPolicy.channels.keys.forEach {row.put(it,AdStudioPolicy.defaults(it))}})
+        val saved=prefs.getString("settings:$scope",null)?.let(::JSONObject)
+        JSONObject().put("revision",saved?.getLong("revision") ?: 0)
+            .put("channels",JSONObject().also {row -> AdStudioPolicy.channels.keys.forEach {channel ->
+                val options=AdStudioPolicy.defaults(channel)
+                saved?.getJSONObject("channels")?.optJSONObject(channel)?.let {old ->old.keys().forEach {key ->options.put(key,old.get(key))}}
+                row.put(channel,options)
+            }})
     }
     fun save(scope:String,expectedRevision:Long,channels:JSONObject):JSONObject=synchronized(lock) {
         val old=read(scope);check(old.getLong("revision")==expectedRevision) {"Settings changed elsewhere; reload before saving"}
@@ -24,6 +29,26 @@ class AdStudioSettings(context:Context) {
         value
     }
     data class Prepared(val ad:AmaraAdSpec,val caption:String)
+    suspend fun deliveryFor(scope:String,channel:String,soko:co.sanaa.agent.api.SokoApiClient):co.sanaa.agent.modules.AdDelivery? {
+        if(!read(scope).getJSONObject("channels").getJSONObject(channel).optBoolean("showDelivery",true))return null
+        return try {kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+            co.sanaa.agent.modules.AdDelivery.fromProfile(soko.commerceProfile(),scope)
+        }} catch(cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
+        catch(_:Exception) {null}
+    }
+    suspend fun prepareCurrent(scope:String,channel:String,key:String,listing:SokoListing,ad:AmaraAdSpec,caption:String,
+        soko:co.sanaa.agent.api.SokoApiClient):Prepared {
+        val delivery=deliveryFor(scope,channel,soko)
+        val base=if(delivery==null)ad else ad.copy(deliveryAreas=delivery.areas,deliveryTerms=delivery.terms)
+        val result=prepare(scope,channel,key,listing,base,caption)
+        if(delivery==null)return result
+        val metadata=JSONObject(result.ad.studio?.toString() ?: "{}").put("delivery_fingerprint",delivery.fingerprint)
+        val art=result.ad.copy(studio=metadata)
+        val text=if(result.ad.studio==null)
+            caption.trim()+"\nDelivery areas: ${delivery.areas}\nDelivery: ${delivery.terms}"
+            else result.caption
+        return Prepared(art,text)
+    }
     fun prepare(scope:String,channel:String,key:String,listing:SokoListing,ad:AmaraAdSpec,caption:String):Prepared=synchronized(lock) {
         val settings=read(scope)
         if(settings.getLong("revision")==0L)return@synchronized Prepared(ad,caption)
@@ -47,12 +72,52 @@ class AdStudioSettings(context:Context) {
     }
     fun staleReason(payload:JSONObject):String? {
         val ad=payload.optJSONObject("ad") ?: return null
+        ad.optJSONObject("promotion")?.let {row ->
+            val terms=runCatching {co.sanaa.agent.modules.AdPromotion.fromJson(row)}.getOrNull()
+                ?: return "Promotion terms are invalid; review before publication"
+            if(terms.listingId!=payload.optString("listing_id") || !terms.active())
+                return "Promotion dates ended or offering changed; prepare a current ad before publication"
+        }
         val scope=payload.optString("shop_scope").ifBlank {payload.optString("posting_shop")}
         if(!scope.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")))return null
         val revision=read(scope).getLong("revision")
         return if(revision>0 && ad.optJSONObject("studio")?.optLong("revision",-1)!=revision)
             "Ad Studio settings changed; this saved ad needs fresh preparation before publication" else null
     }
+    /** Recheck only facts actually claimed by this creative at the existing dispatch boundary. */
+    suspend fun publicationReason(payload:JSONObject,soko:co.sanaa.agent.api.SokoApiClient):String? {
+        staleReason(payload)?.let {return it}
+        val ad=payload.optJSONObject("ad") ?: return null
+        val fingerprint=ad.optJSONObject("studio")?.optString("delivery_fingerprint").orEmpty()
+        if(fingerprint.isNotBlank()) {
+            val scope=payload.optString("shop_scope").ifBlank {payload.optString("posting_shop")}
+            val current=try {kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                co.sanaa.agent.modules.AdDelivery.fromProfile(soko.commerceProfile(),scope)
+            }} catch(cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
+            catch(_:Exception) {null}
+            if(current?.fingerprint!=fingerprint)return "Terminal delivery settings changed or could not be checked; prepare a current ad"
+        }
+        val row=ad.optJSONObject("promotion") ?: return null
+        val terms=runCatching {co.sanaa.agent.modules.AdPromotion.fromJson(row)}.getOrNull()
+            ?: return "Promotion terms are invalid"
+        val scope=payload.optString("shop_scope").ifBlank {payload.optString("posting_shop")}
+        val listing=try {soko.promotableOfferings().singleOrNull {it.id==terms.listingId && it.raw.optString("shop_scope")==scope}}
+        catch(cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
+        catch(_:Exception) {return "Current promotion price and availability could not be checked; no publication attempted"}
+            ?: return "Promotion offering is no longer available in this business"
+        return promotionCatalogueReason(ad,listing) ?: staleReason(payload)
+    }
     class Paused(message:String):IllegalStateException(message)
-    companion object {private val lock=Any()}
+    companion object {
+        private val lock=Any()
+        fun promotionCatalogueReason(ad:JSONObject,listing:SokoListing):String? {
+            val terms=ad.optJSONObject("promotion")?.let(co.sanaa.agent.modules.AdPromotion::fromJson) ?: return null
+            if(terms.listingId!=listing.id || terms.offerPrice!=listing.priceUgx || listing.stock!=null && listing.stock<=0)
+                return "Promotion price or availability changed; prepare a new creative"
+            val availability=ad.optString("availability")
+            if(availability.isNotBlank() && availability!="Ask about availability" && availability!="${listing.stock} available")
+                return "Catalogue stock changed since this promotion was prepared"
+            return null
+        }
+    }
 }
