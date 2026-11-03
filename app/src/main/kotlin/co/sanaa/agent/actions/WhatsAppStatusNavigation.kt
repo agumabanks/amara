@@ -23,8 +23,9 @@ internal object WhatsAppStatusNavigation {
         val nodes = frame.nodes.filter(frame::usable)
         val row = nodes.singleOrNull { it.id == "com.whatsapp:id/status_tile_layout" &&
             it.description == "My statuses" && it.clickable } ?: return null
-        val label = nodes.singleOrNull { frame.inside(it,row) && it.id == "com.whatsapp:id/contact_name" &&
+        val label = nodes.singleOrNull { it.id == "com.whatsapp:id/contact_name" &&
             it.text == "My status" && !it.editable } ?: return null
+        if(!frame.inside(label,row))return null
         if (nodes.count { frame.inside(it, row) && it.id == "com.whatsapp:id/status_preview" } != 1) return null
         val x = label.bounds.left + (label.bounds.right - label.bounds.left) / 2
         val y = label.bounds.top + (label.bounds.bottom - label.bounds.top) / 2
