@@ -499,7 +499,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         tikTokPostingMinutes = { tikTokPostingMinutes() },
         publishingRetryMinutes = { if(activityCycle.enabled) businessCycleIntervalMinutes.toInt() else config.tikTokPostIntervalMinutes.toInt() },
     )
-    private val ownerPresenceMonitor = OwnerPresenceMonitor(context) { actions.snapshot().packageName }
+    private val ownerPresenceMonitor = OwnerPresenceMonitor(context) { actions.foregroundPackageName() }
     private val phoneTimeBudgeter = PhoneTimeBudgeter(context,
         tikTokRemainingSeconds = { safetyGovernor.tikTokPostingSecondsRemaining() },
         publishingRemainingSeconds = { safetyGovernor.publishingSecondsRemaining(it) },

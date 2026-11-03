@@ -257,6 +257,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
     override fun isExactWhatsAppTarget(target: String): Boolean = isExactWhatsAppConversation(target)
 
+    /** Presence/navigation checks need the foreground identity, not every child
+     * node in a large catalogue or conversation. System-window selection and
+     * protected owner authentication remain authoritative in foregroundRoot. */
+    internal fun foregroundPackageName():String = foregroundRoot()?.packageName?.toString().orEmpty()
+
     override fun snapshot(): WhatsAppScreenSnapshot {
         val observationStarted=android.os.SystemClock.elapsedRealtime()
         if(ownerCredentialSurface())return WhatsAppScreenSnapshot("",listOf("Owner authentication is protected"),"owner-authentication-protected")

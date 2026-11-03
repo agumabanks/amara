@@ -226,7 +226,7 @@ class AmaraWorkLoop(
                     // fresh account/session checks and per-module work discovery.
                     co.sanaa.agent.core.DeviceActivityMonitor.beginAutomation()
                     val returned = try { ReturnToAmara.recover(ownerActive={ownerMonitor.isOwnerActive()},
-                        currentPackage={co.sanaa.agent.actions.AccessibilityActions(executor.context).snapshot().packageName}, agentPackage=executor.context.packageName,
+                        currentPackage={co.sanaa.agent.actions.AccessibilityActions(executor.context).foregroundPackageName()}, agentPackage=executor.context.packageName,
                         launch={val launch=executor.context.packageManager.getLaunchIntentForPackage(executor.context.packageName)
                             if(launch==null) false else { executor.context.startActivity(launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));true }},
                         refresh={co.sanaa.agent.services.AccessibilityAgentService.instance?.refreshScreenObservation()},
@@ -668,7 +668,7 @@ class AmaraWorkLoop(
                 safelyReport { withTimeoutOrNull(8_000L) { executionBoundary {
                     val actions=co.sanaa.agent.actions.AccessibilityActions(executor.context)
                     val returned=ReturnToAmara.recover(ownerActive={ownerMonitor.isOwnerActive()},
-                        currentPackage={actions.snapshot().packageName},agentPackage=executor.context.packageName,
+                        currentPackage={actions.foregroundPackageName()},agentPackage=executor.context.packageName,
                         launch={
                             val intent=executor.context.packageManager.getLaunchIntentForPackage(executor.context.packageName)
                             if(intent==null) false else {
