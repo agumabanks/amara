@@ -8,9 +8,10 @@ import kotlin.math.min
 
 /** A square chat card: one full catalogue photograph, price, and a prominent enquiry route. */
 internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: Bitmap) {
-    private val ink=Color.rgb(12,28,31)
-    private val paper=Color.rgb(246,248,242)
-    private val green=Color.rgb(65,185,153)
+    private val palette=AdTemplatePalette.forTemplate(ad.template)
+    private val ink=palette.ink
+    private val paper=palette.paper
+    private val green=palette.accent
     private val theme=Math.floorMod(ad.background,3)
     private val dark=theme==1
     private val foreground=if(dark)paper else ink
@@ -32,8 +33,21 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         val centered=design=="studio"
         c.drawColor(if(dark)ink else paper)
         if(design=="calm") {
-            p.color=if(dark)Color.rgb(20,52,49) else Color.rgb(218,239,228)
+            p.color=if(dark)Color.argb(32,255,255,255) else palette.tint
             c.drawCircle(715f,70f,230f,p)
+        }
+        if(split) {
+            p.color=if(dark) Color.argb(28,255,255,255) else palette.tint
+            val band=Path().apply {
+                moveTo(520f,0f); lineTo(720f,0f); lineTo(720f,720f); lineTo(240f,720f); close()
+            }
+            c.drawPath(band,p)
+        }
+        if(centered || design=="framed") {
+            p.color=if(dark) green else ink
+            p.strokeWidth=2f
+            c.drawLine(left,64f,left+48f,64f,p)
+            c.drawLine(right-48f,64f,right,64f,p)
         }
         val brand=ad.brand.uppercase(Locale.ROOT)
         p.typeface=Typeface.create("sans-serif",Typeface.NORMAL);p.textSize=20f
@@ -103,7 +117,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         if(ad.whatsapp!=null && co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink")) {
             p.typeface=Typeface.create("sans-serif",Typeface.NORMAL);p.textSize=18f
             val url="soko24.co"
-            text(c,url,right-22f-p.measureText(url),615f,18f,if(quiet && dark)green else Color.rgb(26,83,70))
+            text(c,url,right-22f-p.measureText(url),615f,18f,panelInk)
         }
         text(c,ad.whatsapp ?: "soko24.co →",left+22f,656f,35f,panelInk,true,580f)
     }

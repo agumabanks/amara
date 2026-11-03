@@ -1670,7 +1670,8 @@ class WorkExecutor(
         if(mayObserve()) {
             stage("active_profile_observation")
             val surface=co.sanaa.agent.actions.TikTokSocialSurface(actions)
-            val first=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
+            val mayPreserveDraft = runtime.memory.findSideEffectTransaction(item.dedupeKey) == null
+            val first=surface.profile(allowDraftRecovery=mayPreserveDraft)?.optString("handle").orEmpty()
             kotlinx.coroutines.delay(300)
             val second=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
             if(TikTokActiveProfilePolicy.sameProfile(first,second) && mayObserve() &&

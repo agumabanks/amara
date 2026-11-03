@@ -18,7 +18,7 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
     private val spotlight=ad.template.contains("spotlight")
     private val ink=if(dark)Color.rgb(247,246,238) else Color.rgb(16,31,32)
     private val paper=if(dark)Color.rgb(11,27,29) else Color.rgb(250,247,239)
-    private val accent=if(spotlight)Color.rgb(255,198,96) else Color.rgb(131,235,180)
+    private val accent=AdTemplatePalette.forTemplate(if(spotlight) "offer-spotlight" else "offer-ribbon").accent
     private val accentInk=Color.rgb(12,37,31)
     private val muted=if(dark)Color.rgb(179,200,193) else Color.rgb(72,96,87)
     private val terms=ad.promotion

@@ -380,7 +380,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         onChanged: _busy ? null : (v) => _change('enabled', v),
       ),
       _note(
-        'Choose the artwork Amara may rotate through. These are sample layouts; use Preview to see your own offering.',
+        'Choose the layouts Amara can rotate. The headphones are a sample. Tap a design to preview it with your own product.',
       ),
       GridView.builder(
         shrinkWrap: true,
@@ -394,6 +394,10 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         itemCount: _templates.length,
         itemBuilder: (_, index) {
           final template = _templates[index];
+          void previewTemplate() {
+            setState(() { _previewTemplate = template; _preview = null; });
+            DefaultTabController.of(tabContext).animateTo(2);
+          }
           final selected = _enabled.contains(template);
           final key = '$_channel:$template';
           return Card(
@@ -410,12 +414,14 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
             child: Column(
               children: [
                 Expanded(
-                  child: _image(
+                  child: InkWell(
+                    onTap: _busy ? null : previewTemplate,
+                    child: _image(
                     _samples.putIfAbsent(
                       key,
                       () => AgentChannel.adStudioSample(_channel, template),
                     ),
-                  ),
+                  )),
                 ),
                 CheckboxListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8),
@@ -435,15 +441,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                         },
                 ),
                 TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () {
-                          setState(() {
-                            _previewTemplate = template;
-                            _preview = null;
-                          });
-                          DefaultTabController.of(tabContext).animateTo(2);
-                        },
+                  onPressed: _busy ? null : previewTemplate,
                   child: const Text('Preview offering'),
                 ),
               ],

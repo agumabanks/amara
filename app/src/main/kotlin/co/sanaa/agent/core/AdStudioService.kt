@@ -34,10 +34,10 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
     }
     fun sample(channel:String,template:String):ByteArray {
         require(channel in AdStudioPolicy.channels && template in AdStudioPolicy.templates(channel))
-        val ad=AmaraAdSpec("Your offering","UGX 50,000","+256700000000","SAMPLE BUSINESS",template=template,
+        val ad=AmaraAdSpec("Studio headphones","UGX 50,000",null,"SAMPLE STUDIO",template=template,
             format=if(channel=="groups")"photo" else "video",aspect=if(channel=="groups")"square" else "portrait",
-            attentionHook="Make a strong first impression.",motion=if(channel=="groups")null else AmaraMotionPlan(
-                if(template=="typography")"kinetic" else "photo-reveal","Make a strong first impression.","Catalogue details appear here.","How may we help?","description",
+            attentionHook="Your playlist. Your space.",motion=if(channel=="groups")null else AmaraMotionPlan(
+                if(template=="typography")"kinetic" else "photo-reveal","Your playlist. Your space.","Over-ear design with copper detailing.","Which colour would you choose?","description",
                 design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}))
         val offer=template.contains("offer-")
         val terms=if(offer)AdPromotion("sample",70000,50000,

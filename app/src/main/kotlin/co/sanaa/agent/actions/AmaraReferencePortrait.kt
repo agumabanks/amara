@@ -14,9 +14,10 @@ import kotlin.math.sin
 /** September art direction: restrained supporting type, a framed photograph and a clear sales panel.
  * Drawn in the same 720×1280 coordinate system as the production video encoder. */
 internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val photos:List<Bitmap>) {
-    private val ink=Color.rgb(12,28,31)
-    private val paper=Color.rgb(246,248,243)
-    private val green=Color.rgb(65,185,153)
+    private val palette=AdTemplatePalette.forTemplate(ad.template)
+    private val ink=palette.ink
+    private val paper=palette.paper
+    private val green=palette.accent
     private val dark=ad.background.mod(3)==1
     private val fg=if(dark)paper else ink
     private val bg=if(dark)ink else paper
@@ -78,11 +79,21 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private fun mix(a:Float,b:Float,t:Float)=a+(b-a)*t
     private fun background(c:Canvas,t:Float) {
         c.drawColor(bg)
-        fill(if(dark)Color.rgb(20,52,49) else Color.rgb(221,240,231))
+        fill(if(dark) Color.argb(36,255,255,255) else palette.tint, if(dark) 28 else 255)
         val drift=if(video)22f*sin(t*.55f)*(1f-ease((t-9f)/1f)) else 0f
         when(treatment) {
             "showcase"->{c.drawCircle(656f,146f+drift,245f,p);c.drawRoundRect(RectF(-235f,250f,322f,982f),270f,270f,p)}
-            "poster"->{c.drawCircle(637f,72f+drift,190f,p);c.drawCircle(36f,570f,323f,p)}
+            "poster"->{
+                val sash=Path().apply {
+                    moveTo(510f+drift,0f); lineTo(720f,0f); lineTo(720f,1280f)
+                    lineTo(100f+drift,1280f); close()
+                }
+                c.drawPath(sash,p)
+            }
+            "editorial"->{
+                c.drawRect(0f,0f,18f,1280f,p)
+                c.drawRect(left,105f,right,108f,p)
+            }
             else->c.drawCircle(655f,143f+drift,235f,p)
         }
         if(design=="orbit") {

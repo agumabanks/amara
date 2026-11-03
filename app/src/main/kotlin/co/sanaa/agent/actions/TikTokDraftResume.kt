@@ -12,6 +12,7 @@ internal object TikTokDraftResume {
         val layouts = listOf(
             Triple("umo", "v9g", "umk"),
             Triple("uk0", "v6l", "ujw"),
+            Triple("uka", "v6p", "uk7"),
         )
         val matches = layouts.mapNotNull { (title, save, edit) ->
             if (nodes.count { it.id=="$pkg:id/$title" && it.text=="Continue editing this post?" }!=1 ||

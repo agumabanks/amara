@@ -486,12 +486,15 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             r to control
         }
         val (r,control)=candidates.singleOrNull() ?: return false
-        if(!OwnerPower(service.applicationContext).isOn() || !r.refresh()) return false
+        if(!OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive() || !r.refresh()) return false
         val live=TikTokDraftResume.save(actions.tikTokSoundFrame(r)) ?: return false
         if(live.path!=control.path || live.bounds!=control.bounds || live.windowId!=control.windowId) return false
         val node=r.findAccessibilityNodeInfosByViewId(live.id).singleOrNull {
             it.isVisibleToUser && it.isEnabled && it.isClickable && it.text?.toString()=="Save draft"
         } ?: return false
+        if (!node.refresh() || node.windowId != live.windowId ||
+            Rect().also(node::getBoundsInScreen) != Rect(live.bounds.left,live.bounds.top,live.bounds.right,live.bounds.bottom) ||
+            !OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive()) return false
         val saved=node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         recordProfileTransition("resume_prompt_saved_as_draft",saved)
         if(saved) { delay(600); refreshProfileTree() }

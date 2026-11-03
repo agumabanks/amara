@@ -23,6 +23,10 @@ class TikTokDraftResume300Test {
     @Test fun oldObservedLayoutStillWorks() {
         assertEquals("$pkg:id/v9g",TikTokDraftResume.save(frame("umo","v9g","umk"))?.id)
     }
+    @Test fun oppoResumePromptBindsOnlyItsMatchingSaveButton() {
+        assertEquals("$pkg:id/v6p", TikTokDraftResume.save(frame("uka","v6p","uk7"))?.id)
+        assertNull(TikTokDraftResume.save(frame("uka","v6l","uk7")))
+    }
     @Test fun resourceBundlesCannotMixOrCompete() {
         assertNull(TikTokDraftResume.save(frame("umo","v6l","umk")))
         assertNull(TikTokDraftResume.save(frame("uk0","v9g","ujw")))
