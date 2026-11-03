@@ -12,6 +12,32 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class) @Config(sdk=[35]) @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdStudioPreviewTest {
+    @Test fun campaignProductRemainsLargeUncroppedAndUncoveredAcrossPhotoAndVideoFrames() {
+        val source=android.graphics.Bitmap.createBitmap(400,600,android.graphics.Bitmap.Config.ARGB_8888).apply {eraseColor(android.graphics.Color.BLUE)}
+        val bytes=java.io.ByteArrayOutputStream().use {s ->source.compress(android.graphics.Bitmap.CompressFormat.PNG,100,s);s.toByteArray()};source.recycle()
+        val day=java.time.LocalDate.now(AdPromotion.ZONE)
+        for(square in listOf(true,false))for(style in listOf("offer-ribbon","offer-spotlight")) {
+            val ad=AmaraAdSpec("Thermal Mini Printer","UGX 160,000",null,"Sample shop",template=style,
+                aspect=if(square)"square" else "portrait",format=if(square)"photo" else "video",
+                promotion=AdPromotion("sample",200000,160000,day.toString(),day.plusDays(1).toString()))
+            val stage=AmaraPromotionScene(ad,listOf(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size)),square).productStage()
+            assertTrue(stage.height()>=if(square)340f else 530f)
+            for(frame in AdStudioPreview.frames(ad,listOf(bytes))) {
+                val b=BitmapFactory.decodeByteArray(frame,0,frame.size)
+                var l=b.width;var r=-1;var t=b.height;var bottom=-1
+                for(y in 0 until b.height)for(x in 0 until b.width) {
+                    val c=b.getPixel(x,y)
+                    if(android.graphics.Color.blue(c)>220 && android.graphics.Color.red(c)<35 && android.graphics.Color.green(c)<35) {
+                        l=minOf(l,x);r=maxOf(r,x);t=minOf(t,y);bottom=maxOf(bottom,y)
+                    }
+                }
+                assertTrue("Product should dominate its stage",bottom-t>=if(square)150 else 245)
+                assertEquals("Product proportions must remain intact",400.0/600,(r-l).toDouble()/(bottom-t),.035)
+                assertTrue(t>=stage.top/2 && bottom<stage.bottom/2+1)
+                b.recycle()
+            }
+        }
+    }
     @Test fun campaignReviewUsesTheProductionRendererWithOptionalLocalCataloguePhotography() {
         val path=System.getenv("AMARA_REVIEW_PHOTO")?.let(::File)?.takeIf {it.isFile}
         val photo=path?.readBytes() ?: AdStudioPreview.samplePhoto()

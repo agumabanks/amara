@@ -27,6 +27,7 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
     private val layouts=mutableMapOf<String,StaticLayout>()
     private val left=if(square)32f else 48f
     private val right=if(square)688f else 612f
+    internal fun productStage():RectF = if(square)RectF(left,190f,right,532f) else RectF(left,386f,right,924f)
     private fun fill(color:Int,alpha:Int=255) {p.color=color;p.alpha=alpha;p.shader=null;p.style=Paint.Style.FILL;p.strokeWidth=1f}
     private fun text(c:Canvas,value:String,x:Float,y:Float,width:Int,height:Int,max:Float,min:Float,color:Int=ink,heavy:Boolean=true) {
         if(value.isBlank())return
@@ -51,9 +52,9 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
         }
         val index=if(ad.format=="video")(t/4f).toInt().mod(photos.size) else 0
         val crop=crops[index];val source=photos[index]
-        val area=RectF(box).apply{inset(10f,10f)}
+        val area=RectF(box).apply{inset(6f,6f)}
         // Full product is retained; motion never crops a specification or product edge.
-        val zoom=if(ad.format=="video").965f+.025f*(.5f+.5f*sin(t*.8f)) else .99f
+        val zoom=if(ad.format=="video").985f+.01f*(.5f+.5f*sin(t*.8f)) else 1f
         val scale=min(area.width()/crop.width(),area.height()/crop.height())*zoom
         val w=crop.width()*scale;val h=crop.height()*scale
         panel(c,box,Color.WHITE,if(spotlight)32f else 16f)
@@ -101,32 +102,25 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
         text(c,ad.brand.uppercase(java.util.Locale.ROOT),left+18,if(square)24f else 100f,(right-left-18).toInt(),44,if(square)25f else 29f,18f)
         val dates=terms?.dates() ?: "THE CATALOGUE EDIT"
         text(c,dates,left,if(square)72f else 159f,(right-left).toInt(),40,if(square)23f else 27f,18f,muted,false)
-        val titleWidth=if(square && !spotlight && terms!=null && showPrice)458 else (right-left).toInt()
-        text(c,ad.headline,left,if(square)123f else 224f,titleWidth,if(square)108 else 183,if(square)59f else 88f,if(square)29f else 36f)
-        if(square && !spotlight) {
-            val box=RectF(left,254f,453f,523f);photo(c,box,t);badge(c,600f,178f,79f,t)
-            oldPrice(c,478f,289f,210f)
-            if(showPrice)text(c,ad.price,478f,310f,210,171,58f,27f,ink)
-            if(terms!=null && showPrice)text(c,"SAVE ${AdPromotion.money(terms.savings)}",left,549f,650,35,27f,19f,ink)
-            text(c,ad.availability,left,585f,650,28,20f,17f,muted,false)
-            response(c,620f,78f)
-        } else if(square) {
-            photo(c,RectF(left,252f,right,483f),t);badge(c,600f,290f,72f,t)
-            oldPrice(c,left,514f,350f)
-            if(showPrice)text(c,ad.price,left,531f,440,66,53f,27f)
+        val titleWidth=if(terms!=null && showPrice)if(square)482 else 418 else (right-left).toInt()
+        text(c,ad.headline,left,if(square)111f else 216f,titleWidth,if(square)72 else 140,if(square)50f else 72f,if(square)24f else 30f)
+        if(square) {
+            photo(c,productStage(),t);badge(c,622f,124f,53f,t)
+            oldPrice(c,left,558f,440f)
+            if(showPrice)text(c,ad.price,left,571f,if(terms!=null)470 else 656,52,50f,24f)
             if(terms!=null && showPrice) {
-                panel(c,RectF(495f,510f,right,585f),accent,16f)
-                text(c,"SAVE",511f,520f,156,24,18f,17f,accentInk,false)
-                text(c,AdPromotion.money(terms.savings),511f,547f,156,32,24f,18f,accentInk)
+                panel(c,RectF(526f,549f,right,621f),accent,if(spotlight)16f else 4f)
+                text(c,"SAVE",540f,557f,134,22,17f,16f,accentInk,false)
+                text(c,AdPromotion.money(terms.savings),540f,583f,134,29,23f,17f,accentInk)
             }
-            text(c,ad.availability,left,594f,650,26,18f,17f,muted,false);response(c,625f,73f)
+            text(c,ad.availability,left,624f,650,24,18f,16f,muted,false);response(c,650f,66f)
         } else {
-            photo(c,RectF(left,439f,right,811f),t);badge(c,right-67,442f,77f,t)
-            oldPrice(c,left,850f,right-left)
-            if(showPrice)text(c,ad.price,left,873f,(right-left).toInt(),102,77f,34f)
-            if(terms!=null && showPrice)text(c,"SAVE ${AdPromotion.money(terms.savings)}",left,979f,(right-left).toInt(),40,30f,23f,ink)
-            response(c,1046f,106f)
-            text(c,ad.availability,left,1174f,(right-left).toInt(),34,22f,18f,muted,false)
+            photo(c,productStage(),t);badge(c,right-59,305f,61f,t)
+            oldPrice(c,left,963f,right-left)
+            if(showPrice)text(c,ad.price,left,983f,(right-left).toInt(),77,66f,30f)
+            if(terms!=null && showPrice)text(c,"SAVE ${AdPromotion.money(terms.savings)}",left,1060f,(right-left).toInt(),34,27f,20f,ink)
+            response(c,1110f,100f)
+            text(c,ad.availability,left,1226f,(right-left).toInt(),30,20f,17f,muted,false)
         }
     }
 }
