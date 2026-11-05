@@ -17,7 +17,10 @@ void main() {
     });
     await tester.pumpWidget(const MaterialApp(home:SettingsScreen()));
     await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Publishing'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Ad Studio 360'),250);
+    await Scrollable.ensureVisible(tester.element(find.text('Ad Studio 360')), alignment: 0.4);
     expect(find.text('Paused for artwork review'),findsOneWidget);
     await tester.tap(find.text('Ad Studio 360'));await tester.pumpAndSettle();
     expect(find.byTooltip('Refresh studio'), findsOneWidget);

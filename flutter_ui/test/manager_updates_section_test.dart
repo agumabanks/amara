@@ -47,6 +47,10 @@ void main() {
       await tester.scrollUntilVisible(find.text('WhatsApp Autopilot'), 300);
       await tester.tap(find.text('WhatsApp Autopilot'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Manager reports'), 180);
+      await tester.ensureVisible(find.text('Manager reports'));
+      await tester.tap(find.text('Manager reports'));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('Saved manager updates'), 300);
       expect(find.text('1 saved updates'), findsOneWidget);
       details.completeError(PlatformException(code: 'UNRELATED_DETAILS'));

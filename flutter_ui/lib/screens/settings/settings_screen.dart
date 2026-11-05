@@ -32,6 +32,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _detailsFailed = false;
   int _managerRefreshGeneration = 0;
   DateTime? _lastDetailsAt;
+  String _category = 'All';
+  bool _shows(String category) => _category == 'All' || _category == category;
+
   bool _checkingUpdate = false;
   Map<String, dynamic> _update = const {};
   Timer? _refreshTimer;
@@ -569,7 +572,18 @@ class _SettingsScreenState extends State<SettingsScreen>
           : ListView(
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
               children: [
-                // Background activity reads must not move the controls under a tap.
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final category in const ['All', 'WhatsApp', 'Publishing', 'Business & system'])
+                      ChoiceChip(
+                        label: Text(category),
+                        selected: _category == category,
+                        onSelected: (_) => setState(() => _category = category),
+                      ),
+                  ],
+                ),
+                if (_shows('Business & system'))
                 SizedBox(
                   height: 112 * MediaQuery.textScalerOf(context).scale(1),
                   child: _detailsRefreshing
@@ -581,7 +595,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                         )
                       : const ListTile(title: Text('Activity refresh finished')),
                 ),
+                if (_shows('Publishing'))
                 _buildSectionHeader('Posting plan'),
+                if (_shows('Publishing'))
                 Card(
                   child: Column(
                     children: [
@@ -614,7 +630,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ],
                   ),
                 ),
+                if (_shows('Business & system'))
                 _buildSectionHeader('Device & business'),
+                if (_shows('Business & system'))
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -669,6 +687,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ),
                 ),
+                if (_shows('Business & system'))
                 _SettingsPanel(
                   title: const Text('Soko Access'),
                   icon: Icons.storefront_outlined,
@@ -804,6 +823,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 24),
                   ],
                 ),
+                if (_shows('Publishing'))
                 _SettingsPanel(
                   icon: Icons.image_outlined,
                   description: _settings['adPublishingHold'] == true
@@ -834,6 +854,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ],
                 ),
+                if (_shows('Publishing'))
                 _SettingsPanel(
                   title: const Text('TikTok'),
                   icon: Icons.play_circle_outline,
@@ -927,6 +948,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 24),
                   ],
                 ),
+                if (_shows('Publishing'))
                 _SettingsPanel(
                   title: const Text('Instagram'),
                   icon: Icons.photo_camera_outlined,
@@ -986,6 +1008,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ],
                 ),
+                if (_shows('Publishing'))
                 _SettingsPanel(
                   title: const Text('YouTube Shorts'),
                   icon: Icons.smart_display_outlined,
@@ -1243,6 +1266,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     _moduleStats('YouTube'),
                   ],
                 ),
+                if (_shows('Business & system'))
                 _SettingsPanel(
                   title: const Text('Module activity and statistics'),
                   icon: Icons.insights_outlined,
@@ -1261,42 +1285,18 @@ class _SettingsScreenState extends State<SettingsScreen>
                       _moduleStats(module),
                   ],
                 ),
+                if (_shows('WhatsApp'))
                 _SettingsPanel(
+                  key: ValueKey('whatsapp-$_category'),
+                  initiallyExpanded: _category == 'WhatsApp',
                   title: const Text('WhatsApp Autopilot'),
                   icon: Icons.chat_bubble_outline,
                   description: 'Customers, groups & follow-ups',
                   children: [
-                    const WhatsAppReplyHealthSection(),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.speed_outlined),
-                      title: const Text('WhatsApp reply AI'),
-                      subtitle: const Text('Dedicated credentials, model and connection health'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WhatsAppAiScreen())),
-                    ),
                     _buildToggleRow(
                       'Autopilot',
                       _settings['whatsAppEnabled'] == true,
                       (v) => _updateSetting('whatsAppEnabled', v),
-                    ),
-                    const Text(
-                      'Replies and follow-ups for approved contacts.',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                        height: 1.4,
-                      ),
-                    ),
-                    _buildToggleRow(
-                      'Customer replies',
-                      _settings['whatsAppInboundEnabled'] == true,
-                      (v) => _updateSetting('whatsAppInboundEnabled', v),
-                    ),
-                    _buildToggleRow(
-                      'Follow-ups',
-                      _settings['whatsAppFollowUpsEnabled'] == true,
-                      (v) => _updateSetting('whatsAppFollowUpsEnabled', v),
                     ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -1317,147 +1317,195 @@ class _SettingsScreenState extends State<SettingsScreen>
                       _settings['whatsAppGroupsEnabled'] == true,
                       (v) => _updateSetting('whatsAppGroupsEnabled', v),
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.support_agent),
-                      title: const Text('Manager WhatsApp'),
-                      subtitle: Text(
-                        (_settings['managerWhatsApp'] as String?)?.isNotEmpty ==
-                                true
-                            ? _settings['managerWhatsApp'] as String
-                            : 'Inquiries and order updates',
-                      ),
-                      onTap: () => _setPublicAdWhatsApp(manager: true),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Manager summary'),
-                      trailing: DropdownButton<String>(
-                        value:
-                            (_settings['managerReportCadence'] as String?) ??
-                            'daily',
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'daily',
-                            child: Text('Daily'),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.forum_outlined),
+                      title: const Text('Customer replies and contacts'),
+                      children: [
+                        _buildToggleRow(
+                          'Customer replies',
+                          _settings['whatsAppInboundEnabled'] == true,
+                          (v) => _updateSetting('whatsAppInboundEnabled', v),
+                        ),
+                        _buildToggleRow(
+                          'Follow-ups',
+                          _settings['whatsAppFollowUpsEnabled'] == true,
+                          (v) => _updateSetting('whatsAppFollowUpsEnabled', v),
+                        ),
+                        _buildToggleRow(
+                          '24/7 inbound cover',
+                          _settings['whatsAppAlwaysOn'] == true,
+                          (v) => _updateSetting('whatsAppAlwaysOn', v),
+                        ),
+                        _buildReplyDelayRow(),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.contacts,
+                            color: Color(0xFF50E3C2),
                           ),
-                          DropdownMenuItem(
-                            value: 'weekly',
-                            child: Text('Weekly'),
-                          ),
-                          DropdownMenuItem(value: 'off', child: Text('Off')),
-                        ],
-                        onChanged: (value) {
-                          if (value != null)
-                            _updateSetting('managerReportCadence', value);
-                        },
-                      ),
-                      subtitle: const Text(
-                        'Decisions may arrive sooner; repeated updates are combined.',
-                      ),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Summary hour'),
-                      subtitle: const Text('Phone local time'),
-                      trailing: DropdownButton<int>(
-                        value:
-                            (_settings['managerReportHour'] as num?)?.toInt() ??
-                            18,
-                        items: List.generate(
-                          24,
-                          (hour) => DropdownMenuItem(
-                            value: hour,
-                            child: Text(
-                              '${hour.toString().padLeft(2, '0')}:00',
+                          title: const Text('Contact control'),
+                          subtitle: const Text('Manage contact permissions.'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const ContactPermissionsScreen(),
                             ),
                           ),
                         ),
-                        onChanged: (value) {
-                          if (value != null)
-                            _updateSetting('managerReportHour', value);
-                        },
-                      ),
+                        const ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('Client follow-through'),
+                          subtitle: Text(
+                            'Review unanswered business leads after 4 hours. Owner replies stop Amara. Follow-ups respect quiet hours and contact permissions; unresolved leads stay visible for review.',
+                          ),
+                        ),
+                      ],
                     ),
-                    if (_settings['managerReportCadence'] == 'weekly')
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Summary day'),
-                        trailing: DropdownButton<int>(
-                          value:
-                              (_settings['managerReportDay'] as num?)
-                                  ?.toInt() ??
-                              5,
-                          items: List.generate(
-                            7,
-                            (i) => DropdownMenuItem(
-                              value: i + 1,
-                              child: Text(
-                                const [
-                                  'Monday',
-                                  'Tuesday',
-                                  'Wednesday',
-                                  'Thursday',
-                                  'Friday',
-                                  'Saturday',
-                                  'Sunday',
-                                ][i],
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.photo_outlined),
+                      title: const Text('Status posts'),
+                      children: [
+                        _buildToggleRow(
+                          'Share WhatsApp status',
+                          _settings['whatsAppStatusEnabled'] == true,
+                          (v) => _updateSetting('whatsAppStatusEnabled', v),
+                        ),
+                        _buildIntervalRow(
+                          'Status interval',
+                          _settings['whatsAppStatusIntervalMinutes'] ?? 120,
+                          [30, 60, 120, 240, 1440],
+                          (v) => _updateSetting('whatsAppStatusIntervalMinutes', v),
+                        ),
+                      ],
+                    ),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.summarize_outlined),
+                      title: const Text('Manager reports'),
+                      children: [
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.support_agent),
+                          title: const Text('Manager WhatsApp'),
+                          subtitle: Text(
+                            (_settings['managerWhatsApp'] as String?)?.isNotEmpty ==
+                                    true
+                                ? _settings['managerWhatsApp'] as String
+                                : 'Inquiries and order updates',
+                          ),
+                          onTap: () => _setPublicAdWhatsApp(manager: true),
+                        ),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Manager summary'),
+                          trailing: DropdownButton<String>(
+                            value:
+                                (_settings['managerReportCadence'] as String?) ??
+                                'daily',
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'daily',
+                                child: Text('Daily'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'weekly',
+                                child: Text('Weekly'),
+                              ),
+                              DropdownMenuItem(value: 'off', child: Text('Off')),
+                            ],
+                            onChanged: (value) {
+                              if (value != null)
+                                _updateSetting('managerReportCadence', value);
+                            },
+                          ),
+                          subtitle: const Text(
+                            'Decisions may arrive sooner; repeated updates are combined.',
+                          ),
+                        ),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Summary hour'),
+                          subtitle: const Text('Phone local time'),
+                          trailing: DropdownButton<int>(
+                            value:
+                                (_settings['managerReportHour'] as num?)?.toInt() ??
+                                18,
+                            items: List.generate(
+                              24,
+                              (hour) => DropdownMenuItem(
+                                value: hour,
+                                child: Text(
+                                  '${hour.toString().padLeft(2, '0')}:00',
+                                ),
                               ),
                             ),
+                            onChanged: (value) {
+                              if (value != null)
+                                _updateSetting('managerReportHour', value);
+                            },
                           ),
-                          onChanged: (value) {
-                            if (value != null)
-                              _updateSetting('managerReportDay', value);
-                          },
                         ),
-                      ),
-                    ManagerUpdatesSection(
-                      active: widget.active,
-                      scopeHint: _settings['managerUpdatesScope'] as String?,
-                      refreshGeneration: _managerRefreshGeneration,
-                    ),
-                    _buildToggleRow(
-                      '24/7 inbound cover',
-                      _settings['whatsAppAlwaysOn'] == true,
-                      (v) => _updateSetting('whatsAppAlwaysOn', v),
-                    ),
-                    _buildToggleRow(
-                      'Share WhatsApp status',
-                      _settings['whatsAppStatusEnabled'] == true,
-                      (v) => _updateSetting('whatsAppStatusEnabled', v),
-                    ),
-                    _buildIntervalRow(
-                      'Status interval',
-                      _settings['whatsAppStatusIntervalMinutes'] ?? 120,
-                      [30, 60, 120, 240, 1440],
-                      (v) => _updateSetting('whatsAppStatusIntervalMinutes', v),
-                    ),
-                    const ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('Client follow-through'),
-                      subtitle: Text(
-                        'Review unanswered business leads after 4 hours. Owner replies stop Amara. Follow-ups respect quiet hours and contact permissions; unresolved leads stay visible for review.',
-                      ),
-                    ),
-                    _buildReplyDelayRow(),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(
-                        Icons.contacts,
-                        color: Color(0xFF50E3C2),
-                      ),
-                      title: const Text('Contact control'),
-                      subtitle: const Text('Manage contact permissions.'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ContactPermissionsScreen(),
+                        if (_settings['managerReportCadence'] == 'weekly')
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Summary day'),
+                            trailing: DropdownButton<int>(
+                              value:
+                                  (_settings['managerReportDay'] as num?)
+                                      ?.toInt() ??
+                                  5,
+                              items: List.generate(
+                                7,
+                                (i) => DropdownMenuItem(
+                                  value: i + 1,
+                                  child: Text(
+                                    const [
+                                      'Monday',
+                                      'Tuesday',
+                                      'Wednesday',
+                                      'Thursday',
+                                      'Friday',
+                                      'Saturday',
+                                      'Sunday',
+                                    ][i],
+                                  ),
+                                ),
+                              ),
+                              onChanged: (value) {
+                                if (value != null)
+                                  _updateSetting('managerReportDay', value);
+                              },
+                            ),
+                          ),
+                        ManagerUpdatesSection(
+                          active: widget.active,
+                          scopeHint: _settings['managerUpdatesScope'] as String?,
+                          refreshGeneration: _managerRefreshGeneration,
                         ),
-                      ),
+                      ],
+                    ),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.monitor_heart_outlined),
+                      title: const Text('Reply health and AI'),
+                      children: [
+                        const WhatsAppReplyHealthSection(),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.speed_outlined),
+                          title: const Text('WhatsApp reply AI'),
+                          subtitle: const Text('Dedicated credentials, model and connection health'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const WhatsAppAiScreen())),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 24),
                   ],
                 ),
+                if (_shows('Business & system'))
                 _SettingsPanel(
                   title: const Text('Memory & Recovery'),
                   icon: Icons.cloud_outlined,
@@ -1492,6 +1540,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 24),
                   ],
                 ),
+                if (_shows('Business & system'))
                 _SettingsPanel(
                   title: const Text('Market Intelligence'),
                   icon: Icons.travel_explore_outlined,
@@ -1539,6 +1588,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 24),
                   ],
                 ),
+                if (_shows('Business & system'))
                 _SettingsPanel(
                   title: const Text('General'),
                   icon: Icons.tune_outlined,
@@ -1588,6 +1638,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                   ],
                 ),
+                if (_shows('Business & system'))
                 _SettingsPanel(
                   title: const Text('App updates'),
                   icon: Icons.system_update_alt,
@@ -1855,11 +1906,14 @@ class _SettingsScreenState extends State<SettingsScreen>
 
 class _SettingsPanel extends StatelessWidget {
   const _SettingsPanel({
+    super.key,
     required this.title,
     required this.icon,
     required this.description,
     required this.children,
+    this.initiallyExpanded = false,
   });
+  final bool initiallyExpanded;
   final Widget title;
   final IconData icon;
   final String description;
@@ -1872,6 +1926,7 @@ class _SettingsPanel extends StatelessWidget {
       margin: const EdgeInsets.only(top: 10),
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
+        initiallyExpanded: initiallyExpanded,
         tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
         shape: const Border(),

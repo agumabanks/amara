@@ -166,6 +166,8 @@ void main() {
           'General',
         ]) {
           await tester.scrollUntilVisible(find.text(panel), 180);
+          await Scrollable.ensureVisible(tester.element(find.text(panel)), alignment: 0.25);
+          await tester.pumpAndSettle();
           await tester.tap(find.text(panel));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: panel);
@@ -176,9 +178,22 @@ void main() {
             continue;
           }
           if (panel == 'WhatsApp Autopilot') await capture('whatsapp');
+          await Scrollable.ensureVisible(tester.element(find.text(panel)), alignment: 0.25);
+          await tester.pumpAndSettle();
           await tester.tap(find.text(panel));
           await tester.pumpAndSettle();
         }
+        await tester.scrollUntilVisible(find.text('WhatsApp'), -300);
+        await Scrollable.ensureVisible(tester.element(find.text('WhatsApp').first), alignment: 0.2);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('WhatsApp').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Soko Access'), findsNothing);
+        expect(find.text('Customer replies and contacts'), findsOneWidget);
+        await Scrollable.ensureVisible(tester.element(find.text('WhatsApp Autopilot')), alignment: 0.1);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await capture('whatsapp-focused');
         expect(
           writes,
           isEmpty,

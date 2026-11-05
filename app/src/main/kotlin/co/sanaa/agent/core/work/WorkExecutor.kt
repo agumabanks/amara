@@ -1278,9 +1278,10 @@ class WorkExecutor(
         // Legacy receipts lack a stable destination binding: conservatively hold matching names.
         // Do not resolve them from a matching old caption; that does not identify this attempt.
         val campaign = co.sanaa.agent.core.OwnerGroupCampaignRestart(context).latest(groupId)
-        val campaignScope = try { recoverTerminalShop().scope }
+        val reviewShop = try { recoverTerminalShop() }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { "" }
+            catch (_: Exception) { null }
+        val campaignScope = reviewShop?.scope.orEmpty()
         val previousEffects = runtime.memory.groupRecoveryCandidates(groupEntry.aliases + target)
         val campaignWorkAt = if (campaign != null && campaign.requestKey == item.dedupeKey) maxOf(item.createdAt, campaign.at) else item.createdAt
         if (campaign != null && campaignWorkAt < campaign.at && !item.payload.optBoolean("read_only"))
@@ -1288,7 +1289,7 @@ class WorkExecutor(
         fun reconciled(effect: co.sanaa.agent.core.SideEffectTransaction): Boolean {
             val payload=runtime.workQueue.readableDatabase.rawQuery("SELECT payload FROM work_items WHERE dedupe_key=?",arrayOf(effect.idempotencyKey))
                 .use{if(it.moveToFirst()) org.json.JSONObject(it.getString(0)) else null} ?: return false
-            if(payload.optString("group_id")!=groupId || payload.optString("shop_scope")!=campaignScope) return false
+            if(campaignScope.isBlank() || payload.optString("group_id")!=groupId || payload.optString("shop_scope")!=campaignScope) return false
             return runtime.groupReconciliation.provesDelivered(effect,groupId,campaignScope,payload.optString("message"))
         }
         val unresolvedDispatch = previousEffects.any {
@@ -1314,8 +1315,8 @@ class WorkExecutor(
             // Inspect first; a verified occurrence resumes a NEW future schedule,
             // never its original work key or creative.
             val catalogueReady = if (canResumeFuture) try {
-                recoverTerminalShop()
-                runtime.soko.promotableOfferings().isNotEmpty()
+                reviewShop != null && runtime.soko.promotableOfferings().isNotEmpty() &&
+                    runtime.currentShopScope() == campaignScope
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -1356,6 +1357,8 @@ class WorkExecutor(
             return WorkResult(item, WorkStatus.SKIPPED,
                 outcomeFacts = listOf("Recovery check retired; it cannot become a promotion"))
         }
+        val shop = reviewShop ?: return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
+            FailureClass.APP_STATE, "Terminal shop verification unavailable after bounded recovery; no group send attempted", false))
         if (!actions.openWhatsAppGroup(groupId, target)) return WorkResult(item, WorkStatus.FAILED,
             failure = FailureInfo(FailureClass.UI_MISMATCH, "Exact group conversation unavailable before send: ${actions.lastWhatsAppNavigationFailure}; no send attempted", true))
         val readable = actions.verifyGroupReadable(groupId, target)
@@ -1364,12 +1367,6 @@ class WorkExecutor(
                 if (readable is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly)
                     "Group posting restricted: only admins can post; no send attempted"
                 else "Group identity could not be verified before send; no send attempted", false))
-        val shop = try { recoverTerminalShop() }
-        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (_: Exception) {
-            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.APP_STATE,
-                "Terminal shop verification unavailable after bounded recovery; no group send attempted", false))
-        }
         val rotationAudience = co.sanaa.agent.core.growth.GrowthStore.groupAudience(shop.scope, groupId)
         if (item.payload.optString("message").isNotBlank() && item.payload.optString("shop_scope") != shop.scope) {
             if (runtime.memory.allSideEffectTransactions().any { it.idempotencyKey == item.dedupeKey })
@@ -1460,7 +1457,8 @@ class WorkExecutor(
             idempotencyKey = item.dedupeKey, target = target, content = "$message\nphoto-sha256:${media.second}",
             inputs = mapOf("target" to target, "content" to message, "shop_scope" to shop.scope),
             initiator = co.sanaa.agent.core.Initiator.INTERNAL_RUNTIME,
-            preflight = { if (!allowed()) "Group permission was revoked" else
+            preflight = { if (!allowed()) "Group permission was revoked"
+                else if (runtime.currentShopScope() != shop.scope) "Verified shop changed during group preparation" else
                 co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) },
             act = { actions.transacted {
                 sendWhatsAppAttachment(target, media.first, "image/jpeg", message, ::allowed).also { photoBlocker=actions.lastWhatsAppPhotoBlocker }

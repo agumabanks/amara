@@ -13,6 +13,12 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
   bool loading = true;
   String? error;
   String filter = 'All';
+  String query = '';
+  bool get publishingPaused => groups.any((g) => g['publicationPaused'] == true);
+  bool get automationOff => groups.any((g) => g['automationEnabled'] == false);
+  bool matchesFilter(Map<String, dynamic> g) =>
+      (g['name'] as String? ?? '').toLowerCase().contains(query.trim().toLowerCase()) &&
+      (filter == 'All' || (filter == 'Allowed' ? g['promote'] == true : attention(g)));
   bool submitting = false;
 
   bool attention(Map<String, dynamic> g) =>
@@ -26,6 +32,8 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     if (g['promotionState'] == 'DELIVERY_REVIEW')
       return 'Delivery unknown · held';
     if (g['paused'] == true) return 'Promotions held';
+    if (publishingPaused) return 'Waiting for ad publishing to resume';
+    if (automationOff) return 'Group automation is off';
     return 'Interval posting enabled';
   }
 
@@ -305,7 +313,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('WhatsApp groups'),
-      actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh))],
+      actions: [IconButton(tooltip: 'Refresh groups', onPressed: load, icon: const Icon(Icons.refresh))],
     ),
     body: loading
         ? const Center(child: CircularProgressIndicator())
@@ -319,11 +327,16 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                   '${groups.where(attention).length} need attention',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
-                const Text(
-                  'Each group follows its saved interval. Confirmed delivery and blocked work are shown separately.',
-                ),
+                if (publishingPaused || automationOff)
+                  Card(child: ListTile(
+                    leading: const Icon(Icons.pause_circle_outline),
+                    title: Text(publishingPaused ? 'Ad publishing is paused' : 'Group automation is off'),
+                    subtitle: Text(publishingPaused
+                        ? 'Review the artwork in Ad Studio 360 before resuming promotions.'
+                        : 'Check Autopilot and Group replies & ads in WhatsApp settings.'),
+                  )),
                 const SizedBox(height: 8),
-                Text(
+                if (!publishingPaused && !automationOff) Text(
                   '${groups.where((g) => g['promote'] == true && !attention(g)).length} ready for their schedule · ${groups.where((g) => g['promotionState'] == 'DELIVERY_REVIEW').length} await delivery review',
                 ),
                 const SizedBox(height: 12),
@@ -333,7 +346,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                   children: [
                     FilledButton.icon(
                       onPressed:
-                          submitting || !groups.any((g) => g['promote'] == true)
+                          submitting || publishingPaused || automationOff || !groups.any((g) => g['promote'] == true)
                           ? null
                           : () => postAllowed(reset: false),
                       icon: const Icon(Icons.send_outlined),
@@ -341,7 +354,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                     ),
                     OutlinedButton(
                       onPressed:
-                          submitting || !groups.any((g) => g['promote'] == true)
+                          submitting || publishingPaused || automationOff || !groups.any((g) => g['promote'] == true)
                           ? null
                           : () => postAllowed(reset: true),
                       child: const Text('Reset and post now'),
@@ -349,6 +362,11 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
+                TextField(
+                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Find a group'),
+                  onChanged: (value) => setState(() => query = value),
+                ),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -373,14 +391,9 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                       'No groups yet. Receive a group notification or add one in Contacts.',
                     ),
                   ),
-                ...groups
-                    .where(
-                      (g) =>
-                          filter == 'All' ||
-                          (filter == 'Allowed'
-                              ? g['promote'] == true
-                              : attention(g)),
-                    )
+                if (groups.isNotEmpty && !groups.any(matchesFilter))
+                  const ListTile(title: Text('No matching groups'), subtitle: Text('Change the group name or filter.')),
+                ...groups.where(matchesFilter)
                     .map((g) {
                       final id = g['id'] as String;
                       final interval =
@@ -505,7 +518,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                     ),
                                     TextButton(
                                       onPressed:
-                                          g['promote'] == true &&
+                                          !publishingPaused && !automationOff && g['promote'] == true &&
                                               g['promotionsReady'] != false
                                           ? () => startFreshCampaign(g)
                                           : null,

@@ -24,6 +24,10 @@ void main() {
     expect(find.text('WhatsApp Autopilot').hitTestable(),findsOneWidget);
     await tester.tap(find.text('WhatsApp Autopilot'));
     await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Customer replies and contacts'), 180);
+      await tester.ensureVisible(find.text('Customer replies and contacts'));
+      await tester.tap(find.text('Customer replies and contacts'));
+      await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Reply wait'));
     expect(find.text('30 sec'), findsOneWidget);
     await tester.ensureVisible(find.text('30 sec'));

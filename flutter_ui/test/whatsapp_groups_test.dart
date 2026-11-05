@@ -6,6 +6,32 @@ import 'package:sanaa_agent_ui/screens/settings/whatsapp_groups_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.sanaa.agent/core');
+  testWidgets('paused publishing shows the reason, disables bulk sends and supports group search', (tester) async {
+    const channel = MethodChannel('com.sanaa.agent/core');
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      if (call.method == 'whatsappGroupSettings') {
+        return ['First group', 'Second group'].map((name) => {
+          'id': name, 'name': name, 'promote': true, 'promotionsReady': true,
+          'publicationPaused': true, 'intervalMinutes': 60,
+        }).toList();
+      }
+      fail('Unexpected write: ${call.method}');
+    });
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Ad publishing is paused'), findsOneWidget);
+    final button = tester.widget<FilledButton>(find.ancestor(of: find.text('Post to allowed groups'), matching: find.byWidgetPredicate((widget) => widget is FilledButton)).first);
+    expect(button.onPressed, isNull);
+    await tester.enterText(find.widgetWithText(TextField, 'Find a group'), 'second');
+    await tester.pumpAndSettle();
+    expect(find.text('First group'), findsNothing);
+    await tester.ensureVisible(find.text('Second group'));
+    expect(find.text('Second group'), findsOneWidget);
+    expect(calls, ['whatsappGroupSettings']);
+  });
   testWidgets(
     'destination and delivery holds are visible without calling them delivered',
     (tester) async {

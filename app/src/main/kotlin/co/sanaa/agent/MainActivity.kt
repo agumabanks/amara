@@ -971,6 +971,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "whatsappGroupSettings" -> {
+                    val publicationPaused = co.sanaa.agent.core.CreativeQualityHold(applicationContext).active
                     val requests = runtime.workQueue.groupPromotionRequests()
                     val groups=runtime.contacts.listAll().filter {it.isGroup}
                     val destinations=groups.map {co.sanaa.agent.core.work.sources.GroupDestination(it.id,it.displayName)}
@@ -983,7 +984,8 @@ class MainActivity : FlutterActivity() {
                         }
                         row + co.sanaa.agent.modules.GroupPromotionReadiness.describe(row,matches,
                             co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(it.id,it.displayName,destinations)) +
-                            mapOf("requestStatus" to (requests[it.id] ?: ""))
+                            mapOf("requestStatus" to (requests[it.id] ?: ""), "publicationPaused" to publicationPaused,
+                                "automationEnabled" to (runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled))
                     })
                 }
                 "updateWhatsappGroup" -> {

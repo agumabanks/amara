@@ -124,6 +124,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('WhatsApp Autopilot'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Reply health and AI'), 180);
+      await Scrollable.ensureVisible(tester.element(find.text('Reply health and AI')), alignment: 0.4);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reply health and AI'));
+      await tester.pumpAndSettle();
       expect(find.text('Replies verified: 2'), findsOneWidget);
       expect(find.text('Need review: 1'), findsOneWidget);
       history.complete({
