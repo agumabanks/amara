@@ -23,6 +23,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   Map<String, dynamic>? _lastReceipt;
   Map<String, dynamic>? _operationalHealth;
   bool _busy = false;
+  bool _runtimeActive = false;
+  bool _detailsVisible = false;
+  bool _readingHealth = false;
   bool _showScrollButton = false;
   bool _typing = false;
   late final Future<void> _historyReady;
@@ -51,11 +54,15 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _restoreOperationalHealth() async {
+    if (_readingHealth) return;
+    _readingHealth = true;
     try {
       final value = await AgentChannel.operationalHealth();
       if (mounted) setState(() => _operationalHealth = value);
     } on PlatformException {
-      // Status polling must not prevent the owner from using chat.
+      // The next refresh will retry.
+    } finally {
+      _readingHealth = false;
     }
   }
 
@@ -158,6 +165,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           : 'idle';
       setState(() {
         _phase = phase;
+        _runtimeActive = value['active'] == true;
         _phaseDetail =
             value['detail']?.toString() ?? 'Ready for the next thing';
         _status = switch (phase) {
@@ -300,7 +308,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _stop() async {
-    if (!_busy) return;
+    if (!_busy && !_runtimeActive) return;
     await AgentChannel.stopCurrentTask();
     if (mounted) {
       setState(() {
@@ -499,7 +507,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       toolbarHeight: 72,
       backgroundColor: const Color(0xFF080A0A),
       titleSpacing: 4,
-      title: Row(
+      title: InkWell(
+        onTap: () => setState(() => _detailsVisible = !_detailsVisible),
+        child: Row(
         children: [
           const _AmaraAvatar(size: 42),
           const SizedBox(width: 12),
@@ -529,19 +539,22 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           ),
         ],
       ),
+      ),
       actions: [
         IconButton(
           tooltip: 'Stop current task',
-          onPressed: _busy ? _stop : null,
+          onPressed: _busy || _runtimeActive ? _stop : null,
           icon: Icon(
             Icons.stop_circle_outlined,
-            color: _busy ? const Color(0xFFFF9B68) : Colors.white24,
+            color: _busy || _runtimeActive ? const Color(0xFFFF9B68) : Colors.white24,
           ),
         ),
       ],
     ),
     body: Column(
       children: [
+        if (_detailsVisible && !_busy)
+          ListTile(title: Text(_phaseDetail)),
         if (_busy)
           _ProcessRail(phase: _phase, detail: _phaseDetail, onStop: _stop),
         if (_operationalHealth != null)

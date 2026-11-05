@@ -1,3 +1,4 @@
+import 'task_labels.dart';
 import '../../widgets/task_swipe.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
@@ -320,7 +321,7 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
                                               ?.isNotEmpty ==
                                           true
                                       ? item['conversation'] as String
-                                      : _pretty(item['kind']),
+                                      : taskLabel(item['kind']) ?? _pretty(item['kind']),
                                 ),
                                 subtitle: Text(_dateTime(item['reviewAt'])),
                                 childrenPadding: const EdgeInsets.fromLTRB(
@@ -544,7 +545,7 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
         child: ExpansionTile(
           leading: const Icon(Icons.pending_actions, color: Color(0xFF50E3C2)),
           title: Text(
-            _pretty(item['kind']),
+            taskLabel(item['kind']) ?? _pretty(item['kind']),
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           subtitle: Text(

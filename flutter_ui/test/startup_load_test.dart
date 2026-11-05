@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanaa_agent_ui/main.dart';
-import 'package:sanaa_agent_ui/screens/chat/chat_tab.dart';
+import 'package:sanaa_agent_ui/screens/chat/chat_screen.dart';
 import 'package:sanaa_agent_ui/screens/market/market_screen.dart';
 void main() {
  TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,7 +16,7 @@ void main() {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await tester.pumpWidget(MaterialApp(theme:ThemeData.dark(),home:const AppShell()));
   await tester.pump(const Duration(milliseconds:150));
-  expect(find.byType(ChatTab,skipOffstage:false),findsNothing);
+  expect(find.byType(ChatScreen,skipOffstage:false),findsNothing);
   expect(find.byType(MarketScreen,skipOffstage:false),findsNothing);
   expect(calls.where((x)=>x.method=='chatHistory'),isEmpty);
   expect(calls.where((x)=>x.method=='marketDashboard').every((x)=>(x.arguments as Map)['summaryOnly']==true),isTrue);

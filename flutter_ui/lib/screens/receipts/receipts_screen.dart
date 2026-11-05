@@ -1,3 +1,4 @@
+import '../work/task_labels.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -20,14 +21,6 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
     'completed': 'Finished on this phone',
     'cancelled': 'Cancelled',
     'expired': 'Time ran out',
-  };
-  static const tasks = {
-    'reply_whatsapp': 'WhatsApp reply',
-    'send_whatsapp': 'WhatsApp message',
-    'notify_owner_whatsapp': 'Message to your manager',
-    'post_youtube_short': 'YouTube Short',
-    'post_tiktok': 'TikTok video',
-    'post_tiktok_story': 'TikTok story',
   };
   static const explanations = {
     'verified':
@@ -245,7 +238,7 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              tasks[_text(row, 'capability')] ?? 'Other recorded work',
+              taskLabel(_text(row, 'capability')) ?? 'Other recorded work',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),

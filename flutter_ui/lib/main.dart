@@ -4,7 +4,7 @@ import 'screens/home/home_screen.dart';
 import 'screens/work/work_screen.dart';
 import 'screens/market/market_screen.dart';
 import 'screens/settings/settings_screen.dart';
-import 'screens/chat/chat_tab.dart';
+import 'screens/chat/chat_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
 import 'bridge/agent_channel.dart';
 
@@ -115,7 +115,7 @@ class AppShellState extends State<AppShell> {
     HomeScreen(active: _index == 0),
     WorkScreen(active: _index == 1),
     MarketScreen(active: _index == 2),
-    ChatTab(active: _index == 3),
+    ChatScreen(active: _index == 3),
     SettingsScreen(active: _index == 4),
   ];
 

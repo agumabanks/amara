@@ -47,7 +47,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       _error = null;
     });
     try {
-      final data = await AgentChannel.adStudio(includeLibrary: false);
+      final data = await AgentChannel.adStudio(includeLibrary: false).timeout(const Duration(seconds: 12));
       if (!mounted) return;
       setState(() {
         _data = data;
@@ -63,7 +63,16 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         _generation++;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = _message(e));
+      if (mounted) setState(() {
+        _data = null;
+        _settings = {};
+        _catalogue = null;
+        _preview = null;
+        _libraryRequest = null;
+        _thumbnails.clear();
+        _generation++;
+        _error = _message(e);
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -367,6 +376,29 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       ),
     ),
   );
+  Widget _sampleGallery() {
+    const samples = ['square-offer-spotlight', 'square-offer-ribbon'];
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _note(_error ?? 'Open Soko Terminal to verify your business.'),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(onPressed: _load, child: const Text('Retry')),
+        ),
+        const SizedBox(height: 18),
+        Text('Template samples', style: Theme.of(context).textTheme.titleLarge),
+        const Text('Browse sample artwork. Connect your shop to use your own products.'),
+        for (final template in samples)
+          Card(child: Column(children: [
+            ListTile(title: Text(_name(template))),
+            _image(_samples.putIfAbsent('groups:$template',
+              () => AgentChannel.adStudioSample('groups', template)), height: 220),
+          ])),
+      ],
+    );
+  }
+
   Widget _templateGallery(BuildContext tabContext) => ListView(
     padding: const EdgeInsets.all(16),
     children: [
@@ -883,26 +915,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
             ],
           ),
           body: _data == null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: _busy
-                        ? const CircularProgressIndicator()
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _error ??
-                                    'Open Soko Terminal to verify your business, then retry.',
-                              ),
-                              TextButton(
-                                onPressed: _load,
-                                child: const Text('Retry'),
-                              ),
-                            ],
-                          ),
-                  ),
-                )
+              ? (_busy ? const Center(child: CircularProgressIndicator()) : _sampleGallery())
               : Column(
                   children: [
                     Padding(

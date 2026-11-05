@@ -1,3 +1,4 @@
+import 'task_labels.dart';
 import 'package:flutter/material.dart';
 import '../../bridge/agent_channel.dart';
 
@@ -11,6 +12,7 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
   Map<String, dynamic> dashboard = const {};
   Map<String, dynamic> mission = const {};
   bool loading = true;
+  bool failed = false;
 
   Map<String, dynamic> map(dynamic value) =>
       value is Map ? Map<String, dynamic>.from(value) : const {};
@@ -25,18 +27,20 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
   }
 
   Future<void> refresh() async {
-    setState(() => loading = true);
+    setState(() {loading = true; failed = false;});
     try {
       final values = await Future.wait([
         AgentChannel.autonomousDashboard(),
         AgentChannel.missionControl(),
-      ]);
+      ]).timeout(const Duration(seconds: 12));
       if (mounted) {
         setState(() {
           dashboard = values[0];
           mission = values[1];
         });
       }
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -96,7 +100,7 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
         appBar: AppBar(
           title: const Text('Jobs and analysis'),
           actions: [
-            IconButton(onPressed: refresh, icon: const Icon(Icons.refresh)),
+            IconButton(tooltip: 'Refresh jobs', onPressed: loading ? null : refresh, icon: const Icon(Icons.refresh)),
           ],
           bottom: const TabBar(
             isScrollable: true,
@@ -110,7 +114,12 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
         ),
         body: loading
             ? const Center(child: CircularProgressIndicator())
-            : TabBarView(
+            : failed
+                ? Center(child: ListTile(
+                    title: const Text('Couldn’t load jobs and analysis'),
+                    trailing: TextButton(onPressed: refresh, child: const Text('Retry')),
+                  ))
+                : TabBarView(
                 children: [
                   ListView(
                     padding: const EdgeInsets.all(12),
@@ -188,7 +197,7 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
                                   ? Icons.play_arrow
                                   : Icons.schedule,
                             ),
-                            title: Text('${job['kind']}'.replaceAll('_', ' ')),
+                            title: Text(taskLabel(job['kind']) ?? '${job['kind']}'.replaceAll('_', ' ')),
                             subtitle: Text(
                               '${job['domain']} · attempt ${job['attempt']} · ${job['risk']} risk',
                             ),

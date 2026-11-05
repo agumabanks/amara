@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -72,6 +73,9 @@ void main() {
                   'observed': 0,
                   'latencySamples': 0,
                 };
+              }
+              if (call.method == 'adStudioSample') {
+                return base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==');
               }
               if (call.method == 'adStudio') {
                 throw PlatformException(code: 'SHOP_OFFLINE', message: 'Terminal is offline');
@@ -173,6 +177,8 @@ void main() {
           expect(tester.takeException(), isNull, reason: panel);
           if (panel == 'Ad Studio 360') {
             expect(find.byTooltip('Refresh studio'), findsOneWidget);
+            expect(find.text('Template samples'), findsOneWidget);
+            expect(find.text('Save'), findsNothing);
             await tester.pageBack();
             await tester.pumpAndSettle();
             continue;
