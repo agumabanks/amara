@@ -26,6 +26,20 @@ class MaintenanceAuthorizationTest {
             context.getSharedPreferences(it,0).edit().clear().commit()
         }
     }
+    @Test fun groupRecoveryReadsAllBlockingStatesAndCountsAliasesOnlyOnce() {
+        AmaraMemory(context).use { memory ->
+            listOf(SideEffectState.CLAIMED, SideEffectState.ACTING, SideEffectState.VERIFICATION_PENDING,
+                SideEffectState.UNCERTAIN, SideEffectState.VERIFIED).forEach { state ->
+                memory.upsertSideEffectTransaction(old.copy(idempotencyKey=state.name, state=state))
+            }
+            memory.upsertSideEffectTransaction(old.copy(idempotencyKey="other", target="Other group"))
+            memory.upsertSideEffectTransaction(old.copy(idempotencyKey="renamed", target="Original name"))
+            val found=memory.groupRecoveryCandidates(listOf(old.target, old.target, "Original name"))
+            assertEquals(5,found.size)
+            assertEquals(setOf("CLAIMED","ACTING","VERIFICATION_PENDING","UNCERTAIN","renamed"),
+                found.map { it.idempotencyKey }.toSet())
+        }
+    }
     private fun legacyArchive() {
         context.getSharedPreferences("owner_backlog_archive",0).edit()
             .putString(OwnerBacklogArchive.fingerprint(old),

@@ -148,17 +148,18 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
             val groupIdHash = co.sanaa.agent.core.ContentHashing.hash(entry.id)
             val lastTx = settings["lastWorkKey"]?.toString()?.takeIf { it.isNotBlank() }
                 ?.let(runtime.memory::findSideEffectTransaction)?.takeIf {
-                    it.target == entry.displayName && it.capability == co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP
+                    it.target in (entry.aliases + entry.displayName) && it.capability == co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP
                 }
-            val unresolvedCount = (entry.aliases + entry.displayName)
-                .sumOf { runtime.memory.unresolvedGroupEffectCount(it) }
+            val candidates = runtime.memory.groupRecoveryCandidates(entry.aliases + entry.displayName)
+            val unresolvedCount = candidates.size
             val directoryMatches = when (val resolved = runtime.contacts.resolve(
                 co.sanaa.agent.core.ContactQuery(name = entry.displayName, isGroup = true))) {
                 is co.sanaa.agent.core.Resolution.Unique -> 1
                 is co.sanaa.agent.core.Resolution.Ambiguous -> resolved.entries.size
                 co.sanaa.agent.core.Resolution.NotFound -> 0
             }
-            val reconCount = if (lastTx != null) reconciliation.recordsForEffect(lastTx.idempotencyKey).size else 0
+            val reconCount = (candidates.map { it.idempotencyKey } + listOfNotNull(lastTx?.idempotencyKey))
+                .distinct().sumOf { reconciliation.recordsForEffect(it).size }
             co.sanaa.agent.core.GroupDiagnosticExport.GroupDiagnosticRecord(
                 groupIdHash = groupIdHash,
                 shopScopeHash = null, // Legacy settings do not establish a shop binding.
@@ -174,7 +175,7 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
                 lastSuccess = settings["lastPromotionAt"] as? Long,
                 nextDue = settings["nextPromotionAt"] as? Long,
                 nextRecovery = settings["nextRecoveryAt"] as? Long,
-                lastWorkKeyHash = settings["lastWorkKey"]?.toString()?.let { co.sanaa.agent.core.ContentHashing.hash(it) },
+                lastWorkKeyHash = settings["lastWorkKey"]?.toString()?.takeIf(String::isNotBlank)?.let { co.sanaa.agent.core.ContentHashing.hash(it) },
                 lastEffectIdHash = lastTx?.idempotencyKey?.let { co.sanaa.agent.core.ContentHashing.hash(it) },
                 persistedState = settings["paused"]?.let { if (it as Boolean) "PAUSED" else "ACTIVE" } ?: "UNKNOWN",
                 dispatchState = settings["lastDispatchState"]?.toString() ?: "UNKNOWN",
@@ -205,6 +206,7 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
             androidVersion = android.os.Build.VERSION.RELEASE
         )
         val exportJson = export.buildExport(groupRecords, metadata, mapOf("local" to readiness))
+            .put("adPublishingPaused", co.sanaa.agent.core.CreativeQualityHold(context).active)
             .put("totalGroupCount", groups.size)
             .put("truncated", groups.size > groupRecords.size)
         runtime.evaluation.record("group_diagnostics_export", fields = exportJson)

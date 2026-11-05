@@ -1281,11 +1281,7 @@ class WorkExecutor(
         val campaignScope = try { recoverTerminalShop().scope }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { "" }
-        val previousEffects = runtime.memory.allSideEffectTransactions().filter {
-            it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in (groupEntry.aliases + target) &&
-                it.state in setOf(co.sanaa.agent.core.SideEffectState.CLAIMED, co.sanaa.agent.core.SideEffectState.ACTING, co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING,
-                    co.sanaa.agent.core.SideEffectState.UNCERTAIN)
-        }
+        val previousEffects = runtime.memory.groupRecoveryCandidates(groupEntry.aliases + target)
         val campaignWorkAt = if (campaign != null && campaign.requestKey == item.dedupeKey) maxOf(item.createdAt, campaign.at) else item.createdAt
         if (campaign != null && campaignWorkAt < campaign.at && !item.payload.optBoolean("read_only"))
             return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf("Old campaign retired by owner; original delivery remains unknown"))

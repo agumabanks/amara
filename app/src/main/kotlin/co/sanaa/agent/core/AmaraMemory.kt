@@ -1602,6 +1602,19 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
 
     /** Full transaction listing remains available for audit/certification. */
     @Synchronized
+    /** Include pre-dispatch claims and historical receipts. Only the group executor
+     * can decide whether its scoped reconciliation or campaign authorization applies. */
+    fun groupRecoveryCandidates(targets: Collection<String>): List<SideEffectTransaction> {
+        val names = targets.distinct()
+        if (names.isEmpty()) return emptyList()
+        return names.chunked(200).flatMap { batch ->
+            val slots = batch.joinToString(",") { "?" }
+            querySideEffectTransactions(
+                "capability=? AND state IN ('CLAIMED','ACTING','VERIFICATION_PENDING','UNCERTAIN') AND target IN ($slots)",
+                (listOf(CapabilityIds.BROADCAST_GROUP_WHATSAPP) + batch).toTypedArray())
+        }
+    }
+
     fun allSideEffectTransactions(): List<SideEffectTransaction> = querySideEffectTransactions(null, null)
 
     private fun querySideEffectTransactions(selection: String?, args: Array<String>?): List<SideEffectTransaction> = readableDatabase.query(
