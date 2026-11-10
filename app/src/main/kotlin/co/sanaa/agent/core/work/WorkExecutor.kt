@@ -1794,7 +1794,7 @@ class WorkExecutor(
             ))
         if(!bound) {
             val studio=co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shopScope,"tiktok",item.dedupeKey,listing,productContent.ad,productContent.caption,runtime.soko)
-            if(studio.ad.studio!=null)productContent=productContent.copy(ad=studio.ad,caption=studio.caption,fingerprint=co.sanaa.agent.core.ContentHashing.hash(productContent.fingerprint+studio.ad.toJson().toString()+studio.caption))
+            productContent=productContent.withStudio(studio.ad,studio.caption)
         } else item.payload.optJSONObject("ad")?.optJSONObject("studio")?.let {
             productContent=productContent.copy(ad=co.sanaa.agent.modules.AmaraAdSpec.fromJson(item.payload.getJSONObject("ad")),
                 caption=item.payload.getString("caption"),fingerprint=item.payload.getString("product_fingerprint"))
@@ -1956,8 +1956,8 @@ class WorkExecutor(
             item.payload.optJSONObject("ad")?.optString("headline")?.takeIf(String::isNotBlank),
             creativeVariant = if (item.payload.has("creative_variant")) item.payload.getInt("creative_variant") else null,
             motionVersion = item.payload.optJSONObject("ad")?.optJSONObject("motion")?.getString("version")
-                ?: co.sanaa.agent.modules.AmaraMotionPlan.LEGACY_VERSION) }
-        if(content == null || content.fingerprint != item.payload.optString("product_fingerprint"))
+                ?: co.sanaa.agent.modules.AmaraMotionPlan.LEGACY_VERSION) }?.matchingBound(item.payload)
+        if(content == null)
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Story catalogue details changed or are unavailable",false))
         val shopScope = item.payload.optString("shop_scope")
         val sourceKey = item.payload.optString("source_post_key")

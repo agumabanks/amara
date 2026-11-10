@@ -34,6 +34,40 @@ class TikTokProductContentTest {
         assertTrue(TikTokProductContent.from(service)!!.caption.endsWith("#NasserRoad #Kampala"))
     }
 
+    @Test fun studioStoryRechecksCatalogueBeforeReusingTheVerifiedFeedCreative() {
+        val base = TikTokProductContent.from(listing(), creativeVariant = 42)!!
+        val studioAd = AdStudioPolicy.apply(base.ad, listing(), "tiktok", "1:2", 1,
+            AdStudioPolicy.defaults("tiktok"), "poster")
+        val feed = base.withStudio(studioAd, AdStudioPolicy.caption(studioAd, listing(), "tiktok"))
+        val payload = JSONObject().put("ad", feed.ad.toJson()).put("caption", feed.caption)
+            .put("product_fingerprint", feed.fingerprint)
+        assertNotEquals(base.fingerprint, feed.fingerprint)
+        fun restore(row: SokoListing, bound: JSONObject): TikTokProductContent? {
+            val saved = bound.getJSONObject("ad")
+            return TikTokProductContent.from(row, headline = saved.getString("headline"), creativeVariant = 42,
+                motionVersion = saved.getJSONObject("motion").getString("version"))!!.matchingBound(bound)
+        }
+        val restored = restore(listing(), payload)!!
+        assertEquals(feed.fingerprint, restored.fingerprint)
+        assertEquals(feed.caption, restored.caption)
+        assertEquals(feed.ad.toJson().toString(), restored.ad.toJson().toString())
+        for (changed in listOf(listing().copy(priceUgx = 42), listing().copy(title = "Different item"),
+            listing().copy(description = "Changed fabric"), listing().copy(imageUrl = "https://soko24.co/other.jpg"))) {
+            assertNull(restore(changed, payload))
+        }
+        assertNull(base.matchingBound(JSONObject(payload.toString()).put("caption", "Different offer")))
+        val alteredAd = JSONObject(payload.toString()).also { it.getJSONObject("ad").put("headline", "Different offering") }
+        assertNull(base.matchingBound(alteredAd))
+        assertNull(base.matchingBound(JSONObject(payload.toString()).put("caption", "")))
+    }
+
+    @Test fun legacyStoryBindingStillRejectsChangedCatalogueContent() {
+        val base = TikTokProductContent.from(listing())!!
+        val payload = JSONObject().put("product_fingerprint", base.fingerprint)
+        assertEquals(base, base.matchingBound(payload))
+        assertNull(TikTokProductContent.from(listing().copy(priceUgx = 42))!!.matchingBound(payload))
+    }
+
     private fun listing() = SokoListing("7", "Office chair", "Blue fabric", 120000, "Furniture", 1, 0, 2,
         "https://soko24.co/uploads/chair.jpg", JSONObject().put("slug", "office-chair-7"))
 

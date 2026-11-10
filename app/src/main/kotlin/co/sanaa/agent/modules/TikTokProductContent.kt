@@ -5,6 +5,22 @@ import java.net.URI
 
 /** One catalogue row supplies all public content. Never reuse a free-standing caption. */
 data class TikTokProductContent(val imageUrl: String, val shoppingUrl: String, val caption: String, val fingerprint: String, val ad: AmaraAdSpec) {
+    /** Keep the original catalogue binding when studio artwork and copy are applied. */
+    fun withStudio(studioAd: AmaraAdSpec, studioCaption: String): TikTokProductContent =
+        if (studioAd.studio == null) this else copy(ad = studioAd, caption = studioCaption,
+            fingerprint = co.sanaa.agent.core.ContentHashing.hash(fingerprint + studioAd.toJson().toString() + studioCaption))
+
+    /** Recompute the feed's binding before reusing its saved creative for a Story. */
+    fun matchingBound(payload: org.json.JSONObject): TikTokProductContent? {
+        val saved = payload.optJSONObject("ad")
+        val candidate = if (saved?.optJSONObject("studio") != null) {
+            val caption = payload.optString("caption")
+            if (caption.isBlank()) return null
+            withStudio(AmaraAdSpec.fromJson(saved), caption)
+        } else this
+        return candidate.takeIf { it.fingerprint == payload.optString("product_fingerprint") }
+    }
+
     companion object {
         fun hashtags(ad: AmaraAdSpec,address:String):List<String> {
             fun tag(value:String)=value.split(Regex("[^\\p{L}\\p{N}]+"))
