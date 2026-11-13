@@ -54,6 +54,8 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
         if(selectedHandle.isNotBlank() && !profile.optString("handle").equals(selectedHandle,true))
             return JSONObject().put("blocked","TikTok community account differs from the selected posting account")
         store.metrics(profile.put("shop_scope", shopScope))
+        fun otherCreator(creator:String)=!TikTokProfileIdentity.isOwnCreator(creator,
+            profile.optString("display_name"),profile.optString("handle"))
         // At most one read-only reconciliation, no more than once per claim per six hours.
         (if (afterPost) null else store.nextReconciliation(shopScope = shopScope, accountHandle = profile.optString("handle")))?.let { claim ->
             val reconciliation = IncomingReplyRead.await(45_000L,{runtime.workQueue.hasReadyIncomingReply()}) {
@@ -96,7 +98,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             if (priorityReady()) return JSONObject().put("interaction_outcome", "YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle", 0)
             query = queries[Math.floorMod(step + offset, queries.size)]
             val discoveryStarted = android.os.SystemClock.elapsedRealtime()
-            val discoveryResult=when(val read=IncomingReplyRead.await(45_000L,{runtime.workQueue.hasReadyIncomingReply()}) {surface.discover(query)}) {
+            val discoveryResult=when(val read=IncomingReplyRead.await(45_000L,{runtime.workQueue.hasReadyIncomingReply()}) {surface.discover(query,::otherCreator)}) {
                 is IncomingReplyRead.Result.Ready -> read.value
                 IncomingReplyRead.Result.Yielded -> return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle",0)
                 IncomingReplyRead.Result.TimedOut -> null
@@ -143,7 +145,14 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
                 observed++
                 runtime.evaluation.record("tiktok_community_stage", post.key, JSONObject().put("stage", "post_read"))
                 store.observe(post.key,post.creator,post.json().put("discovery_query",query).put("shop_scope", shopScope).put("account_handle",profile.optString("handle")))
-                if(!TikTokProfileIdentity.isOwnCreator(post.creator, profile.optString("display_name"), profile.optString("handle")) && store.eligible(post.key,post.creator) && store.needsReview(post.key) && TikTokSocialPolicy.safeContext(post.caption)) {
+                val other=otherCreator(post.creator)
+                val eligible=store.eligible(post.key,post.creator)
+                val needsReview=store.needsReview(post.key)
+                val safe=TikTokSocialPolicy.safeContext(post.caption)
+                runtime.evaluation.record("tiktok_community_candidate_check",post.key,JSONObject()
+                    .put("other_creator",other).put("eligible",eligible).put("needs_review",needsReview)
+                    .put("safe_context",safe).put("publication_attempted",false))
+                if(other && eligible && needsReview && safe) {
                     var decision: JSONObject? = null
                     var decisionSource = "model"
                     if(modelAvailable) {
@@ -246,7 +255,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             query = queries[Math.floorMod(step + index + 1, queries.size)]
             val navigationBudget = minOf(50_000L, budget.remaining(android.os.SystemClock.elapsedRealtime()) - 5_000L)
             if (navigationBudget <= 0L) { outcome=TikTokCommunityObservation.budgetOutcome(modelDecisions,modelFailureKind); break }
-            if (kotlinx.coroutines.withTimeoutOrNull(navigationBudget) { surface.discover(query) } != true) {
+            if (kotlinx.coroutines.withTimeoutOrNull(navigationBudget) { surface.discover(query,::otherCreator) } != true) {
                 if(outcome=="NO_RELEVANT_POST") outcome="DISCOVERY_STALLED"
                 break
             }

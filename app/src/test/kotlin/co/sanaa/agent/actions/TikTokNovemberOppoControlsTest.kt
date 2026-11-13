@@ -63,6 +63,19 @@ class TikTokNovemberOppoControlsTest {
         val foreign=f.copy(packageName="other.app")
         assertNull(TikTokOwnStorySurface.nextPoint(foreign))
     }
+    @Test fun communitySearchPassesOwnResultsAndSelectsAnotherBoundCreator() {
+        val raw=frame("oppo-search-results");val query="synthetic catalogue"
+        val second=raw.nodes.last {it.id.endsWith("/bir")}
+        val f=raw.copy(nodes=raw.nodes.map {if(it==second)it.copy(text="syntheticothercreator") else it})
+        val first=TikTokSearchResultCard.select(f,query)!!
+        val other=TikTokSearchResultCard.select(f,query) {it!=first.creator}!!
+        assertNotEquals(first.creator,other.creator);assertNotEquals(first.control.path,other.control.path)
+        assertNull(TikTokSearchResultCard.select(f,query) {false})
+        assertNull(TikTokSearchResultCard.select(f,"changed query") {true})
+        val creator=f.nodes.single {it.id.endsWith("/bir") && f.inside(it,other.control)}
+        assertNull(TikTokSearchResultCard.select(f.copy(nodes=f.nodes-creator),query) {it!=first.creator})
+        assertNull(TikTokSearchResultCard.select(frame("oppo-search-results-clipped"),query) {true})
+    }
     @Test fun currentSearchBindsEachCompleteCardToItsOwnCaptionAndCreator() {
         val f=frame("oppo-search-results")
         val query="synthetic catalogue"

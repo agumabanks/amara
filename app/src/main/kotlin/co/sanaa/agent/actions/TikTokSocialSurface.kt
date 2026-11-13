@@ -838,7 +838,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return submitted
     }
 
-    suspend fun discover(query: String): Boolean {
+    suspend fun discover(query: String,acceptCreator:((String)->Boolean)?=null): Boolean {
         if(!search(query)) return false
         var resultScrolls=0
         for(attempt in 0 until 12) {
@@ -851,15 +851,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 val initial=root() ?: return false
                 val originalWindow=initial.windowId
                 val captured=actions.tikTokSoundFrame(initial) ?: return false
-                val complete=cards.mapNotNull { candidate ->
-                    TikTokSearchResultCard.control(captured,query,candidate.text?.toString().orEmpty())?.let {candidate to it}
-                }.firstOrNull()
-                val candidate=complete?.first ?: cards.first()
+                val selected=TikTokSearchResultCard.select(captured,query,acceptCreator ?: {true})
+                val candidate=selected?.let {proof -> cards.singleOrNull {it.text?.toString()==proof.caption}} ?: cards.first()
                 val caption=candidate.text?.toString().orEmpty()
-                val control=complete?.second
+                val control=selected?.control
                 // Captured 47 results use an expandable caption inside the video cell.
                 // Bind that cell; a caption tap can leave us in the search grid.
-                if(captured.nodes.any{it.id in setOf("$PACKAGE:id/hvg","$PACKAGE:id/hy0")} && control==null) {
+                if((acceptCreator!=null || captured.nodes.any{it.id in setOf("$PACKAGE:id/hvg","$PACKAGE:id/hy0")}) && control==null) {
                     if(resultScrolls>=2 || !scrollPublicSearchResults(query))return false
                     resultScrolls++
                     delay(500)

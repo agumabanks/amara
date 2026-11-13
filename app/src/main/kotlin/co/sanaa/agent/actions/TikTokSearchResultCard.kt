@@ -2,6 +2,20 @@ package co.sanaa.agent.actions
 
 /** Open the captured result's video card, rather than its expandable caption. */
 internal object TikTokSearchResultCard {
+    data class Candidate(val control:TikTokSoundSelection.Node,val caption:String,val creator:String)
+
+    fun select(frame:TikTokSoundSelection.Frame?,query:String,acceptCreator:(String)->Boolean={true}):Candidate? {
+        if(frame==null)return null
+        for(caption in frame.nodes.filter {frame.usable(it) && it.id=="${frame.packageName}:id/desc" && it.text.length>=20}) {
+            val row=control(frame,query,caption.text) ?: continue
+            val creatorId=if(row.id.endsWith("/vqi"))"bgj" else "bir"
+            val creator=frame.nodes.singleOrNull {frame.usable(it) && frame.inside(it,row) &&
+                it.id=="${frame.packageName}:id/$creatorId" && it.text.isNotBlank()}?.text ?: continue
+            if(acceptCreator(creator))return Candidate(row,caption.text,creator)
+        }
+        return null
+    }
+
     fun control(frame: TikTokSoundSelection.Frame?, query: String, caption: String): TikTokSoundSelection.Node? {
         if(frame?.packageName!=TikTokSoundSelection.PACKAGE || query.isBlank() || caption.length<20) return null
         val nodes=frame.nodes.filter(frame::usable)

@@ -22,12 +22,17 @@ class SocialSurfaceReadWorker(context:Context,parameters:WorkerParameters):Corou
                 val surface=TikTokSocialSurface(runtime.actions)
                 val profile=surface.profile()
                 val home=profile!=null && surface.home()
-                val discovered=home && query.isNotBlank() && surface.discover(query)
+                val discovered=home && query.isNotBlank() && surface.discover(query) {creator ->
+                    !co.sanaa.agent.core.social.TikTokProfileIdentity.isOwnCreator(creator,
+                        profile?.optString("display_name").orEmpty(),profile?.optString("handle").orEmpty())
+                }
                 var post=if(home && (query.isBlank() || discovered))surface.readPost() else null
                 if(query.isNotBlank())runtime.evaluation.record("social_search_read",fields=JSONObject()
                     .put("query_hash",ContentHashing.hash(query)).put("discovered",discovered)
                     .put("post_readable",post!=null).put("publication_attempted",false))
                 val initiallyReadable=post!=null
+                val otherCreator=post?.let {!co.sanaa.agent.core.social.TikTokProfileIdentity.isOwnCreator(it.creator,
+                    profile?.optString("display_name").orEmpty(),profile?.optString("handle").orEmpty())} ?: false
                 var seek=false;var advanced=false;var attempted=false
                 if(home && post==null && inputData.getBoolean("advance",false)) {
                     seek=surface.skipUnreadableFeedPost()
@@ -42,6 +47,7 @@ class SocialSurfaceReadWorker(context:Context,parameters:WorkerParameters):Corou
                 JSONObject().put("profile_readable",profile!=null).put("home_readable",home)
                     .put("post_readable",post!=null).put("advance_attempted",attempted).put("post_advanced",advanced)
                     .put("initial_post_readable",initiallyReadable).put("unreadable_seek_completed",seek)
+                    .put("other_creator",otherCreator)
                     .put("readable_after_seek",afterSeek).put("completed",true).put("publication_attempted",false)
             }
         } ?: JSONObject().put("completed",false).put("reason","bounded_diagnostic_timeout").put("publication_attempted",false)

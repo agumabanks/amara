@@ -11,6 +11,16 @@ of a completed public interaction. Build 385 moves this read-only certification 
 bounded WorkManager work. Public comments still need normal account, relevance,
 claim, target, composer, verification and suppression checks.
 
+Normal build-384 runtime subsequently opened discovery and read one post (30.4s
+navigation, 44s total preparation), confirming the new navigation path. That cycle
+still stalled without a decision. Community discovery now selects a complete bound
+result from another creator before opening it, passing over own-account cards and
+using the same bounded read scroll when none is available. Reconciliation retains
+its original unfiltered read path. Candidate telemetry distinguishes own creator,
+eligibility, prior review and unsafe context without exporting post text. This does
+not promise an engagement on an irrelevant, reserved, unsafe or previously declined
+post, and does not relax the existing comment caps or verification rules.
+
 The owner subsequently requested learning from existing/new messages, owner voice,
 less client confusion and a Cards/phone fleet feedback loop. This change implements
 retrieval and adaptive Groq prompting, not LLM weight training. Details and limitations
