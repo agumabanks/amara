@@ -11,6 +11,7 @@ import 'publication_evidence_card.dart';
 import 'package:flutter/material.dart';
 import '../../bridge/agent_channel.dart';
 import '../../widgets/whatsapp_reply_health_card.dart';
+import '../../widgets/youtube_policy_review_tile.dart';
 import '../commercial/commercial_screen.dart';
 import '../contacts/contact_permissions_screen.dart';
 
@@ -1140,6 +1141,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                           ));
                         }
                       },
+                    ),
+                    YouTubePolicyReviewTile(
+                      channel: _settings['youtubeChannel'] as String? ?? '',
+                      onReviewed: () => _loadSettings(),
                     ),
                     _buildSliderRow(
                       'Daily Shorts cap',

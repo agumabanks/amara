@@ -775,7 +775,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             if(result.item.kind==co.sanaa.agent.core.work.WorkKind.WA_BROADCAST && result.item.payload.optString("group_target").isNotBlank()) {
                 contacts.byId(result.item.payload.optString("group_id"))
                     ?.takeIf { it.isGroup && it.displayName == result.item.payload.optString("group_target") }?.let {
-                    if(result.status!=co.sanaa.agent.core.work.WorkStatus.SKIPPED) groupSettings.outcome(it,result.status.name,result.failure?.summary.orEmpty(), result.item.dedupeKey,
+                    groupSettings.recordWorkOutcome(it, result,
                         memory.findSideEffectTransaction(result.item.dedupeKey)?.state?.name ?: "NOT_STARTED")
                 }
             }

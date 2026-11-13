@@ -2959,7 +2959,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if (!before.sameWindow(fresh) || TikTokOwnStorySurface.openPoint(fresh,account)!=point ||
                 !co.sanaa.agent.core.OwnerPower(context).isOn() || !tapByPosition(point.first,point.second)) return@withTimeoutOrNull null
             val ocr = LocalScreenText(this@AccessibilityActions)
-            repeat(60) {
+            var advances = 0
+            repeat(60) { observation ->
                 val frame = observeTikTokSound()
                 if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
                     (frame!=null && frame.packageName!=TikTokSoundSelection.PACKAGE)) return@withTimeoutOrNull null
@@ -2970,6 +2971,23 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         TikTokOwnStorySurface.matches(after,text,headline,price,brand,account,observedAccount,accountAt,started,System.currentTimeMillis()))
                         return@withTimeoutOrNull co.sanaa.agent.core.VerificationEvidence(true,0.95,frame.packageName,
                             "matching_artwork_on_fresh_own_account_story",System.currentTimeMillis())
+                    // The avatar opens the oldest retained Story. Read a bounded
+                    // number of subsequent own items without publishing or retrying.
+                    if (observation % 4 == 0 && advances < 8 &&
+                        System.currentTimeMillis()-accountAt in 0..60_000) {
+                        val point = TikTokOwnStorySurface.nextPoint(after)
+                        val live = observeTikTokSound()
+                        if (point != null && live != null && after.sameWindow(live) &&
+                            TikTokOwnStorySurface.nextPoint(live)==point &&
+                            co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                            !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) {
+                            val accepted=tapByPosition(point.first,point.second)
+                            advances++
+                            co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_own_story_read_next",
+                                fields=org.json.JSONObject().put("read_attempt",advances)
+                                    .put("tap_accepted",accepted).put("publication_attempted",false))
+                        }
+                    }
                 }
                 delay(500)
             }

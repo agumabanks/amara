@@ -1166,6 +1166,15 @@ class WorkExecutor(
                 select = { candidates -> runtime.growthStore.selectForAudience(candidates, audience) },
                 headline = { candidate -> co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey) },
                 rejected = { candidate -> recordHeadlineRejection(runtime, item, audience, candidate) },
+                mediaReady = { candidate ->
+                    val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
+                    photo != null && co.sanaa.agent.modules.AdOfferingPreparation.photoReady {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            actions.normalizedPhotoBytes(photo.imageUrl, timeoutSeconds = 5L)
+                        }
+                    }
+                },
+                mediaRejected = { candidate -> runtime.growthStore.recordMediaRejection(item.dedupeKey, audience, candidate) },
             )
                 ?: return WorkResult(item, WorkStatus.SKIPPED,
                     failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No eligible shop photo with an accepted Status headline; no send attempted", false))
@@ -1400,10 +1409,15 @@ class WorkExecutor(
                 rejected = { candidate -> recordHeadlineRejection(runtime, item, rotationAudience, candidate) },
                 mediaReady = { candidate ->
                     val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
-                    photo != null && actions.prepareBoundWhatsAppPhoto(photo.imageUrl,
-                        "group-media-check:${item.dedupeKey}:${candidate.id}", null) != null
+                    photo != null && co.sanaa.agent.modules.AdOfferingPreparation.photoReady {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            actions.normalizedPhotoBytes(photo.imageUrl, timeoutSeconds = 5L)
+                        }
+                    }
                 },
-                mediaRejected = { candidate -> runtime.evaluation.record("group_photo_candidate_rejected", item.dedupeKey,
+                mediaRejected = { candidate ->
+                    runtime.growthStore.recordMediaRejection(item.dedupeKey, rotationAudience, candidate)
+                    runtime.evaluation.record("group_photo_candidate_rejected", item.dedupeKey,
                     org.json.JSONObject().put("listing_id", candidate.id).put("dispatch_started", false)) },
             ) ?: return WorkResult(item, WorkStatus.ESCALATED,
                 failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No verified offering with usable photo and acceptable headline matches this group's topics; no send attempted", false))

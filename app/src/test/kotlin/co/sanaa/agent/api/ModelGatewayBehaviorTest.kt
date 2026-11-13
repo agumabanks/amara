@@ -35,6 +35,20 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ModelGatewayBehaviorTest {
+    @Test fun headlineUsesOnlyCatalogueInputAndASmallCompletionBudget() = runBlocking {
+        enqueueAll(groqContent("{\"headline\":\"Self-Inking Stamp\"}"))
+        val groq=client()
+        groq.setRuntimeContextProvider { "PRIVATE_DEVICE_GUIDANCE_MUST_NOT_ENTER_AD_COPY" }
+        val result=groq.completeJson("Catalogue title: Self-Inking Stamp", ModelSchema("ad_headline",
+            mapOf("headline" to FieldType.STRING)), "synthetic-headline")
+        assertEquals("Self-Inking Stamp",result.getString("headline"))
+        val raw=server.takeRequest().body.readUtf8()
+        val request=JSONObject(raw)
+        assertEquals(256,request.getInt("max_completion_tokens"))
+        assertTrue(raw.length<2000)
+        assertFalse(raw.contains("PRIVATE_DEVICE_GUIDANCE"))
+        assertTrue(request.getJSONArray("messages").getJSONObject(1).getString("content").contains("Self-Inking Stamp"))
+    }
 
     private lateinit var context: Context
     private lateinit var config: SecureConfig
@@ -526,6 +540,50 @@ class ModelGatewayBehaviorTest {
         assertEquals(2, server.requestCount)
         assertEquals(120_000L, groq.replyCredentialWaitMs())
         assertTrue(sleeps.isEmpty())
+    }
+
+    @Test fun exhaustionStatusObservesAllFallbacksAndClearsWhenAKeyCanBeRetried() = runBlocking {
+        config.groqApiKey = "synthetic-primary"
+        config.groqApiKey2 = "synthetic-fallback"
+        config.groqApiKeys = "synthetic-primary"
+        val groq = client()
+        assertEquals(false, groq.rateLimitStatus()["allRateLimited"])
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120").setBody("{}"))
+        enqueueAll(groqContent("fallback ready"))
+        assertEquals("fallback ready", groq.complete("synthetic"))
+        assertEquals(false, groq.rateLimitStatus()["allRateLimited"])
+        assertEquals(1, groq.rateLimitStatus()["rateLimitedKeyCount"])
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "300").setBody("{}"))
+        expectFailure { groq.completeJson("synthetic", null, "exhaustion", deferRateLimited = true) }
+        val status = groq.rateLimitStatus()
+        assertEquals(true, status["allRateLimited"])
+        assertEquals(2, status["configuredKeyCount"])
+        assertEquals(2, status["rateLimitedKeyCount"])
+        assertEquals(120_000L, status["retryAfterMs"])
+        assertFalse(status.toString().contains("synthetic-primary"))
+        assertFalse(status.toString().contains("synthetic-fallback"))
+        repeat(3) { assertEquals(status, groq.rateLimitStatus()) }
+        assertEquals(3, server.requestCount)
+        fakeNow += 120_000L
+        assertEquals(false, groq.rateLimitStatus()["allRateLimited"])
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun exhaustionStatusIncludesDedicatedReplyCapacityAndRestoredWaits() = runBlocking {
+        config.groqApiKey = "synthetic-marketing"
+        config.groqApiKey2 = ""
+        config.groqApiKeys = ""
+        WhatsAppAiRouting(config).save("dedicated", "", emptyList(), "synthetic_dedicated_reply_key")
+        val groq = client()
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120").setBody("{}"))
+        expectFailure { groq.completeJson("synthetic", null, "marketing", deferRateLimited = true) }
+        assertEquals(false, groq.rateLimitStatus()["allRateLimited"])
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "300").setBody("{}"))
+        expectFailure { groq.completeJson("synthetic", ModelSchema("sales_reply", mapOf("reply" to FieldType.STRING)),
+            "reply", deferRateLimited = true) }
+        assertEquals(true, groq.rateLimitStatus()["allRateLimited"])
+        assertEquals(groq.rateLimitStatus(), client().rateLimitStatus())
+        assertEquals(2, server.requestCount)
     }
 
     @Test fun marketingBreakerCannotBlockAHealthyCustomerReply() = runBlocking {

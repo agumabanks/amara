@@ -69,6 +69,10 @@ class AgentHealthMonitor(
         val screenLimit = ((governor["screenLimitMinutes"] as? Number)?.toInt() ?: 90) * 60
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
         val backendStatus = backendReadiness.snapshot()
+        val groqRateLimit = groq.rateLimitStatus()
+        val publishingPaused = co.sanaa.agent.core.CreativeQualityHold(context).active
+        val youtubePolicyState = if (co.sanaa.agent.core.shorts.ShortsSettings(context).enabled)
+            co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state().name else "DISABLED"
         val blockers = buildList {
             progress.filter { it["status"] in setOf("STALLED", "NEEDS_OWNER", "CLOCK_CHANGED") }.forEach {
                 add("${it["channel"]}${it["destination"]?.toString()?.takeIf(String::isNotBlank)?.let { name -> " ($name)" }.orEmpty()}: ${if (it["status"] == "CLOCK_CHANGED") "device clock changed; progress timing needs review" else
@@ -79,6 +83,11 @@ class AgentHealthMonitor(
                 add(backendStatus["detail"].toString())
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) add("Amara is off by owner request; work is held until turned on")
             if (!groq.hasConfiguredKey()) add("No Groq credential is configured; model work is unavailable")
+            if (publishingPaused) add(co.sanaa.agent.core.CreativeQualityHold.REASON)
+            if (youtubePolicyState in setOf("UNKNOWN", "DETECTED"))
+                add("YouTube: owner review of the configured channel's upload restrictions is required in Settings; old parked uploads remain held")
+            if (groqRateLimit["allRateLimited"] == true)
+                add("All configured Groq keys are rate-limited; work that needs AI is waiting for a retry")
             addAll(scheduleBlockers())
             val config = co.sanaa.agent.core.SecureConfig(context)
             val instagram=co.sanaa.agent.core.instagram.InstagramSettings(context)
@@ -127,6 +136,9 @@ class AgentHealthMonitor(
             "healthy" to blockers.isEmpty(), "blockers" to blockers, "network" to network.state.name,
             "transport" to network.transportType, "batteryPercent" to batteryPercent, "batteryPaused" to batteryPaused,
             "charging" to charging,
+            "groqRateLimit" to groqRateLimit,
+            "adPublishingPaused" to publishingPaused,
+            "youtubePolicyState" to youtubePolicyState,
             "accessibilityBound" to accessibility.isAvailable(), "serviceRunning" to isServiceRunning(),
             "ownerAlert" to mapOf("attemptedAt" to healthPrefs.getLong("last_owner_alert_at", 0L),
                 "status" to (healthPrefs.getString("last_owner_alert_key", null)?.let { memory?.findSideEffectTransaction(it)?.state?.name }

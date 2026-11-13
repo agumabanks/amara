@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CancellationException
 
 class AgentNotificationListenerService : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -50,7 +51,15 @@ class AgentNotificationListenerService : NotificationListenerService() {
             return
         }
         if (sbn?.packageName != "com.whatsapp") return
-        captureWhatsApp(sbn)
+        scope.launch {
+            try { co.sanaa.agent.core.NotificationIntake.persist { captureWhatsApp(sbn) } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                // Still-active notifications are recovered by the coverage sweep.
+                // Never terminate the listener or invent a delivered disposition.
+                Log.e(TAG, "WhatsApp intake deferred: ${error.javaClass.simpleName}")
+            }
+        }
     }
 
     private fun captureWhatsApp(sbn: StatusBarNotification) {
@@ -100,7 +109,7 @@ class AgentNotificationListenerService : NotificationListenerService() {
         if(now-lastCoverageSweep<60_000L)return
         lastCoverageSweep=now
         runCatching {activeNotifications}.getOrNull().orEmpty().filter {it.packageName=="com.whatsapp"}
-            .forEach(::captureWhatsApp)
+            .forEach(::onNotificationPosted)
     }
 
     /** Rebuild only WhatsApp-owned routes; never send or enqueue a reply here. */

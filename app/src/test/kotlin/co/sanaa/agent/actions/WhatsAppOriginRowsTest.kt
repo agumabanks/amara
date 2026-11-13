@@ -2,6 +2,11 @@ package co.sanaa.agent.actions
 import org.junit.Assert.*
 import org.junit.Test
 class WhatsAppOriginRowsTest {
+ @org.junit.Test fun unicodeMessageSpacingMatchesWithoutLosingWordsOrNumbers() {
+  org.junit.Assert.assertTrue(WhatsAppOriginText.matches("Price\u00a0UGX\u202f65,000", "Price UGX 65,000"))
+  org.junit.Assert.assertFalse(WhatsAppOriginText.matches("Price\u00a0UGX 650,000", "Price UGX 65,000"))
+  org.junit.Assert.assertFalse(WhatsAppOriginText.matches("Price UGX 65,000 extra", "Price UGX 65,000"))
+ }
  @Test fun capturedOppoBodyFieldsExcludeQuotedTextAndControls() {
   val doc=javaClass.getResourceAsStream("/whatsapp/oppo/origin-body-fields.xml")!!.use {
    javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)

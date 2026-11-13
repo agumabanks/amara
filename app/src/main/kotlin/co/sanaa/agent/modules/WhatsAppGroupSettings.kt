@@ -207,6 +207,21 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         if(success) data.put("lastSuccess",now()).put("recoveryBackoffIndex",0).remove("lastRecoveryCheck")
         check(prefs.edit().putString(entry.id,data.toString()).commit())
     }
+
+    /** A recovery check observes the original delivery; it is not another promotion.
+     * Its failure must not replace the original receipt or restart its cadence. */
+    fun recordWorkOutcome(entry: DirectoryEntry, result: co.sanaa.agent.core.work.WorkResult,
+        dispatchState: String): Boolean {
+        val item = result.item
+        if (item.kind != co.sanaa.agent.core.work.WorkKind.WA_BROADCAST ||
+            item.payload.optString("group_id") != entry.id ||
+            item.payload.optString("group_target") != entry.displayName ||
+            item.payload.optBoolean("read_only") || item.payload.optBoolean("recovery_check") ||
+            item.payload.optBoolean("schedule_reassessment") || result.yieldedBeforeDispatch ||
+            result.noExternalAction || result.status == co.sanaa.agent.core.work.WorkStatus.SKIPPED) return false
+        outcome(entry, result.status.name, result.failure?.summary.orEmpty(), item.dedupeKey, dispatchState)
+        return true
+    }
     private fun readableReason(reason:String): String = when {
         reason.contains("recipient_unavailable") -> "WhatsApp returned no matching recipient. Check the saved group name, membership and whether you can post there."
         reason.contains("recipient_not_unique") -> "A single exact recipient could not be selected. Check similarly named groups and the saved group name."

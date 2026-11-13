@@ -11,7 +11,8 @@ internal object TikTokOwnStorySurface {
         if (frame?.packageName != PKG) return false
         val nodes = usable(frame)
         return nodes.none { it.editable || it.text.trim() in setOf("Next", "Post", "Your Story", "Add sound") } &&
-            nodes.count { it.id == "$PKG:id/tv_viewer_count" && it.text.trim() == "Viewers" } == 1 &&
+            nodes.count { it.id == "$PKG:id/tv_viewer_count" &&
+                (it.text.trim() == "Viewers" || Regex("[0-9][0-9,.]* viewers?",RegexOption.IGNORE_CASE).matches(it.text.trim())) } == 1 &&
             nodes.count { it.id == "$PKG:id/tv_post_time" && it.text.isNotBlank() } == 1 &&
             nodes.count { it.id == "$PKG:id/title" && it.text.isNotBlank() } == 1
     }
@@ -20,10 +21,13 @@ internal object TikTokOwnStorySurface {
         if (frame?.packageName != PKG || !account.matches(Regex("@[A-Za-z0-9._-]{2,100}"))) return null
         val nodes = usable(frame)
         if (nodes.any { it.editable }) return null
-        if (nodes.count { it.id in setOf("$PKG:id/oms", "$PKG:id/opj") && it.selected } != 1 ||
+        val selectedProfile = TikTokAdaptiveNavigation.target(frame,TikTokAdaptiveNavigation.Role.PROFILE)?.selected == true ||
+            nodes.count { it.id in TikTokProfileTab.OBSERVED_IDS && it.selected &&
+                it.text.ifBlank { it.description }.trim() == "Profile" } == 1
+        if (!selectedProfile ||
             nodes.count { it.text.trim().equals(account, true) } != 1 ||
             nodes.none { it.text.trim() == "Business Suite" || it.description == "Edit profile" }) return null
-        val photo = nodes.singleOrNull { it.id in setOf("$PKG:id/bni", "$PKG:id/bnr") && it.description == "Profile photo" } ?: return null
+        val photo = nodes.singleOrNull { it.id in setOf("$PKG:id/bni", "$PKG:id/bnr", "$PKG:id/bpn") && it.description == "Profile photo" } ?: return null
         val create = nodes.singleOrNull { it.description == "Create a Story" } ?: return null
         if (!photo.bounds.contains(create.bounds)) return null
         if (nodes.none { it.description in setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true") &&
@@ -31,6 +35,19 @@ internal object TikTokOwnStorySurface {
         val point = photo.bounds.left + (photo.bounds.right-photo.bounds.left)/8 to
             photo.bounds.top + (photo.bounds.bottom-photo.bounds.top)*2/3
         if (!photo.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second)) return null
+        return point
+    }
+    /** Read the next already-published own Story through its observed media panel.
+     * Opening the avatar starts at the oldest item, not necessarily this dispatch. */
+    fun nextPoint(frame: TikTokSoundSelection.Frame?): Pair<Int,Int>? {
+        if (!isOwnViewer(frame)) return null
+        val nodes=usable(frame!!)
+        val media=nodes.singleOrNull { it.id=="$PKG:id/long_press_layout" &&
+            it.className=="android.view.View" && it.clickable &&
+            it.bounds.right-it.bounds.left>=300 && it.bounds.bottom-it.bounds.top>=500 } ?: return null
+        val point=media.bounds.left+(media.bounds.right-media.bounds.left)*5/6 to
+            media.bounds.top+(media.bounds.bottom-media.bounds.top)/2
+        if(nodes.any { it.path!=media.path && frame.inside(it,media) && it.clickable && it.bounds.contains(point.first,point.second) }) return null
         return point
     }
     fun matches(frame: TikTokSoundSelection.Frame?, artworkText: List<String>, headline: String, price: String,

@@ -10,6 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CancellationException
 
 open class AccessibilityAgentService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -57,7 +59,8 @@ open class AccessibilityAgentService : AccessibilityService() {
         interrupted = false
         try {
             DeviceActivityMonitor.observe(event.eventType, eventUptimeMillis = event.eventTime,
-                editableTextChange = event.source?.let { it.isEditable && it.isFocused } == true)
+                editableTextChange = event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+                    event.source?.let { it.isEditable && it.isFocused } == true)
             if (event.packageName?.toString() == "com.zhiliaoapp.musically" &&
                 event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
                 val text = event.text.joinToString("\n")
@@ -73,16 +76,21 @@ open class AccessibilityAgentService : AccessibilityService() {
                 co.sanaa.agent.modules.WhatsAppAccessibilityIntake.read(it,now)
             }.orEmpty()
             if (owned.isNotEmpty()) {
-                owned.forEach { inbound ->
-                    co.sanaa.agent.core.WhatsAppIntakeStore(applicationContext).use {
-                        it.received(inbound,"accessibility-shortcut:${inbound.conversationIdentity}",now)
-                    }
-                    scope.launch {
+                scope.launch {
+                  try {
+                    owned.forEach { inbound ->
+                        co.sanaa.agent.core.NotificationIntake.persist {
+                            co.sanaa.agent.core.WhatsAppIntakeStore(applicationContext).use {
+                                it.received(inbound,"accessibility-shortcut:${inbound.conversationIdentity}",now)
+                            }
+                        }
                         val runtime=AgentRuntime.get(applicationContext).awaitReady()
                         runtime.evaluation.record("whatsapp_structured_accessibility_intake",fields=org.json.JSONObject()
                             .put("shared_notification_identity",true).put("send_attempted",false))
                         co.sanaa.agent.core.work.InboundWorkProposer.offerWhatsApp(runtime,inbound,observedAt=now)
                     }
+                  } catch (cancelled: CancellationException) { throw cancelled }
+                  catch (error: Exception) { android.util.Log.e("SanaaA11y", "Structured intake deferred: ${error.javaClass.simpleName}") }
                 }
                 return
             }
@@ -96,9 +104,15 @@ open class AccessibilityAgentService : AccessibilityService() {
             if (AgentNotificationListenerService.instance == null) {
                 val inbound = (WhatsAppNotificationParser.parseAccessibility(text) ?: return)
                     .copy(messageTimestamp = now, conversationIdentity = "wa-a11y:${event.eventTime}")
-                co.sanaa.agent.core.WhatsAppIntakeStore(applicationContext).use { intake ->
-                    val id = intake.received(inbound, "accessibility:${event.eventTime}", now)
-                    intake.disposition(id, "NEEDS_REVIEW", "notification_listener_unavailable_no_exact_route")
+                val originalEventTime = event.eventTime
+                scope.launch {
+                  try { co.sanaa.agent.core.NotificationIntake.persist {
+                    co.sanaa.agent.core.WhatsAppIntakeStore(applicationContext).use { intake ->
+                        val id = intake.received(inbound, "accessibility:$originalEventTime", now)
+                        intake.disposition(id, "NEEDS_REVIEW", "notification_listener_unavailable_no_exact_route")
+                    }
+                  } } catch (cancelled: CancellationException) { throw cancelled }
+                  catch (error: Exception) { android.util.Log.e("SanaaA11y", "Unrouted intake deferred: ${error.javaClass.simpleName}") }
                 }
             }
         } catch (e: Exception) {
@@ -113,6 +127,7 @@ open class AccessibilityAgentService : AccessibilityService() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        scope.cancel()
         super.onDestroy()
         android.util.Log.w("SanaaA11y", "Accessibility service destroyed; waiting for Android to reconnect")
     }

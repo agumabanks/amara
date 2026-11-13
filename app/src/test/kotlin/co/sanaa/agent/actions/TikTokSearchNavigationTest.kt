@@ -7,6 +7,19 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class TikTokSearchNavigationTest {
+    @Test fun november13OppoSearchRetainsQueryAndUsesItsBoundUnlabelledBack() {
+        val f=frame("/tiktok/20261113/oppo-search-header.xml")
+        val q=field(f)
+        val back=TikTokSearchNavigation.back(f,listOf(q))!!
+        assertTrue(back.id.endsWith("/btn"))
+        assertTrue(TikTokSearchNavigation.queryInput(f,listOf(q)) != null)
+        assertTrue(TikTokSearchNavigation.publicSearch(f))
+        assertFalse(TikTokSearchNavigation.publicSearch(f.copy(nodes=f.nodes.map {
+            if(it.path==back.path)it.copy(parent="other-panel") else it })))
+        assertFalse(TikTokSearchNavigation.publicSearch(f.copy(nodes=f.nodes+
+            f.nodes.single { it.editable }.copy(path="draft",id="caption",text="Unsent draft"))))
+        assertFalse(TikTokSearchNavigation.publicSearch(f.copy(nodes=f.nodes.filterNot { it.path==back.path })))
+    }
     @Test fun oppo4763SearchCannotMasqueradeAsADraftAndHasAnExactHeaderBack() {
         val f=frame("/tiktok/20261101/oppo-search-header.xml")
         assertTrue(TikTokSearchNavigation.publicSearch(f))

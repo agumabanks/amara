@@ -4,6 +4,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GroqCredentialPoolTest {
+    @Test fun exhaustionRequiresEveryDistinctKeyToHaveAnObservedRateLimit() {
+        var now = 1_000L
+        val pool = GroqCredentialPool { now }
+        val keys = listOf("one", "two", "two")
+        assertFalse(pool.rateLimitStatus(emptyList()).allRateLimited)
+        pool.rateLimited("one", 120_000L)
+        assertEquals(2, pool.rateLimitStatus(keys).configuredKeyCount)
+        assertEquals(1, pool.rateLimitStatus(keys).rateLimitedKeyCount)
+        assertFalse(pool.rateLimitStatus(keys).allRateLimited)
+        pool.rateLimited("two", 300_000L)
+        assertTrue(pool.rateLimitStatus(keys).allRateLimited)
+        assertEquals(120_000L, pool.rateLimitStatus(keys).retryAfterMs)
+        now += 120_000L
+        assertFalse(pool.rateLimitStatus(keys).allRateLimited)
+        assertEquals(listOf("one"), pool.ordered(keys))
+    }
+
+    @Test fun rejectedAndRemovedKeysAreNotReportedAsAllRateLimitedAndObservationDoesNotPruneWaits() {
+        val pool = GroqCredentialPool { 1_000L }
+        pool.rateLimited("one", 120_000L)
+        pool.rateLimited("two", 300_000L)
+        assertTrue(pool.rateLimitStatus(listOf("one")).allRateLimited)
+        assertEquals(300_000L, pool.rateLimitStatus(listOf("two")).retryAfterMs)
+        pool.unauthorized("two")
+        assertFalse(pool.rateLimitStatus(listOf("one", "two")).allRateLimited)
+        assertTrue(pool.rateLimitStatus(listOf("one")).allRateLimited)
+        pool.succeeded("two")
+        assertFalse(pool.rateLimitStatus(listOf("one", "two")).allRateLimited)
+        assertFalse(pool.rateLimitStatus(listOf("new-key")).allRateLimited)
+        assertTrue(pool.rateLimitStatus(listOf("one")).allRateLimited)
+    }
+
     @Test fun shortExplicitProviderWaitIsPreservedAndUnknownWaitUsesTheConservativeDefault() {
         var now=1000L
         val pool=GroqCredentialPool {now}

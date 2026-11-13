@@ -237,6 +237,26 @@ class MainActivity : FlutterActivity() {
                             "Review the current public business facts and configured model before granting draft-processing consent.",null) }
                     }
                 }
+                "reviewYouTubePolicy" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        require(call.argument<Boolean>("noRestrictionsConfirmed") == true)
+                        val store = co.sanaa.agent.core.shorts.YouTubePolicyStore(applicationContext)
+                        val request = store.reviewRequest()
+                        require(call.argument<String>("channel").equals(request.businessId, true)) { "YouTube channel changed; review again" }
+                        withContext(Dispatchers.Main) {
+                            val flow = ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization = it }
+                            flow.request(request, "Confirm you checked ${request.businessId} and it has no current upload restrictions. Allow future scheduled work for 24 hours. Old parked uploads will not be replayed.", result) {
+                                store.recordOwnerReview(co.sanaa.agent.core.owner.OwnerActionChallenge.Outcome.Authorized(request))
+                                runCatching { runtime.workBlockers.clear("youtube-policy", "Owner authenticated a review of the configured channel; old parked work is retained") }
+                                runCatching { co.sanaa.agent.core.shorts.ShortsSettings(applicationContext).status("Owner policy review recorded for 24 hours; future eligible work can resume. Old parked uploads remain held.") }
+                                runCatching { runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("youtube_owner_review", "")) }
+                                mapOf("reviewRecorded" to true, "parkedJobsReleased" to false)
+                            }
+                        }
+                    } catch (_: Exception) {
+                        withContext(Dispatchers.Main) { result.error("POLICY_REVIEW_UNAVAILABLE", "Select the channel and confirm you checked its current upload restrictions. YouTube remains held.", null) }
+                    }
+                }
                 "viewYouTubePolicyEvidence" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val evidence=co.sanaa.agent.core.shorts.YouTubePolicyStore(applicationContext).evidence()

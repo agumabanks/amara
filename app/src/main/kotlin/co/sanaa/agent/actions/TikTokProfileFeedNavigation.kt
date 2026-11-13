@@ -11,7 +11,9 @@ internal object TikTokProfileFeedNavigation {
         // 47.1.4 OPPO capture: one anonymous empty field and a shared bottom tab bar.
         Layout(listOf("oph" to "Home","opg" to "Friends","opd" to "Create","opi" to "Inbox","opj" to "Profile"),"g8g","pq8",true),
         // 47.6.3 OPPO: complete public video controls but no accessible avatar.
-        Layout(listOf("onv" to "Home","onu" to "Friends","onr" to "Create","onw" to "Inbox","onx" to "Profile"),"g9r","pog",true,false)
+        Layout(listOf("onv" to "Home","onu" to "Friends","onr" to "Create","onw" to "Inbox","onx" to "Profile"),"g9r","pog",true,false),
+        // 47.7.3 OPPO, 13 November: retain the complete observed feed bundle.
+        Layout(listOf("opf" to "Home","ope" to "Friends","opb" to "Create","opg" to "Inbox","oph" to "Profile"),"g_d","pq1",true)
     )
     fun canLeave(frame:TikTokSoundSelection.Frame?, fields:List<Field>):Boolean {
         if(frame?.packageName!=TikTokSoundSelection.PACKAGE || frame.windowId<0 || fields.isEmpty()) return false

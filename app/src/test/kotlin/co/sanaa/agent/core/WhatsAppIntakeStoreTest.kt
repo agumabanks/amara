@@ -14,6 +14,40 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class) @Config(sdk=[28])
 class WhatsAppIntakeStoreTest {
+    @Test fun overlappingReadersAndWritersSharePoolAndClosingOneCannotCloseAnother() {
+        val first = store()
+        val second = WhatsAppIntakeStore(ApplicationProvider.getApplicationContext<Context>())
+        try {
+            assertSame(first.writableDatabase, second.writableDatabase)
+            val id = first.received(incoming(), "overlap", 1000)
+            first.close()
+            first.close()
+            second.disposition(id, "ANSWERED", "owner_replied", 2000)
+            assertEquals("ANSWERED", second.state(id))
+        } finally { first.close(); second.close() }
+        WhatsAppIntakeStore(ApplicationProvider.getApplicationContext<Context>()).use {
+            assertEquals(0, it.needsAttention())
+        }
+    }
+
+    @Test fun concurrentNotificationAndDiagnosticOpensKeepEveryOriginalReceipt() {
+        val anchor = store()
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val tasks = (1..40).map { index -> executor.submit<String> {
+                WhatsAppIntakeStore(ApplicationProvider.getApplicationContext<Context>()).use { intake ->
+                    val id = intake.received(incoming(index.toLong()), "notice-$index", index.toLong())
+                    intake.needsAttention()
+                    id
+                }
+            } }
+            val ids = tasks.map { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+            assertEquals(40, ids.distinct().size)
+            assertEquals(40, anchor.needsAttention())
+            ids.forEach { assertEquals("RECEIVED", anchor.state(it)) }
+        } finally { executor.shutdownNow(); anchor.close() }
+    }
+
     private fun store(): WhatsAppIntakeStore {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("amara_whatsapp_intake.db")

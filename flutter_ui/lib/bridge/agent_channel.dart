@@ -106,6 +106,15 @@ class AgentChannel {
     }
   }
 
+  static Future<void> reviewYouTubePolicy(String channel) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'reviewYouTubePolicy', {'channel': channel, 'noRestrictionsConfirmed': true},
+    );
+    if (result?['reviewRecorded'] != true || result?['parkedJobsReleased'] != false) {
+      throw StateError('YouTube policy review was not recorded');
+    }
+  }
+
   static Future<Map<String, dynamic>> reviewBusinessFacts(
     String businessId,
     int revision,

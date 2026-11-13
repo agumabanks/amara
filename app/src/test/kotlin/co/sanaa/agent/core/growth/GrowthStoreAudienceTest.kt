@@ -15,6 +15,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GrowthStoreAudienceTest {
+    @Test fun failedPhotosRemainLocalToEachPublicationAudienceAndDoNotCreateUncertainDeliveries() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("amara_growth.db")
+        val listing = SokoListing("bad", "Office chair", "", 120000, "Furniture", 1, 0, 2,
+            "https://example.com/chair.jpg", JSONObject().put("slug", "chair"))
+        val audiences = listOf("youtube:708:128", "wa-status:708:128", GrowthStore.groupAudience("708:128", "synthetic-group"))
+        audiences.forEachIndexed { index, audience ->
+            GrowthStore(context).use { it.recordMediaRejection("synthetic-$index", audience, listing) }
+        }
+        GrowthStore(context).use { store ->
+            for (audience in audiences) {
+                assertEquals("good", store.selectForAudience(listOf(listing, listing.copy(id = "good")), audience)?.id)
+                assertTrue(store.verifiedHistory(audience).isEmpty())
+                assertTrue(store.unresolvedListingIds(audience).isEmpty())
+                assertEquals("bad", store.selectForAudience(listOf(listing.copy(imageUrl = "https://example.com/repaired.jpg")), audience)?.id)
+            }
+            assertEquals("bad", store.selectForAudience(listOf(listing), "youtube:254:24")?.id)
+        }
+    }
+
     @Test fun verifiedCoverageAndUncertainHoldsSurviveRestartWithoutCrossingAudiences() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("amara_growth.db")

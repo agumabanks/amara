@@ -8,13 +8,39 @@ import org.json.JSONObject
 
 /** Notification receipt is separate from admission and delivery. Unscoped intake
  * never grants a shop identity, send permission, or historical replay authority. */
-class WhatsAppIntakeStore(context: Context) :
-    SQLiteOpenHelper(context, "amara_whatsapp_intake.db", null, 1), java.io.Closeable {
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE intake(id TEXT PRIMARY KEY, notification_key TEXT NOT NULL, first_seen INTEGER NOT NULL, message_at INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT NOT NULL, updated_at INTEGER NOT NULL)")
-        db.execSQL("CREATE INDEX intake_state ON intake(state,first_seen)")
+class WhatsAppIntakeStore(context: Context) : java.io.Closeable {
+    // Independent SQLiteOpenHelpers race when Android configures journal_mode.
+    // Every live facade leases the same helper/pool, including diagnostic readers.
+    private val path = context.getDatabasePath("amara_whatsapp_intake.db").absolutePath
+    private val entry = synchronized(helpers) {
+        helpers.getOrPut(path) { Entry(Helper(context.applicationContext)) }.also { it.references++ }
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    @Volatile private var closed = false
+    val writableDatabase: SQLiteDatabase get() {
+        check(!closed) { "Intake store is closed" }
+        return entry.helper.writableDatabase
+    }
+    val readableDatabase: SQLiteDatabase get() {
+        check(!closed) { "Intake store is closed" }
+        return entry.helper.readableDatabase
+    }
+    override fun close() = synchronized(helpers) {
+        if (!closed) {
+            closed = true
+            if (--entry.references == 0) {
+                try { entry.helper.close() } finally { helpers.remove(path) }
+            }
+        }
+    }
+    private class Entry(val helper: Helper, var references: Int = 0)
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "amara_whatsapp_intake.db", null, 1) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE intake(id TEXT PRIMARY KEY, notification_key TEXT NOT NULL, first_seen INTEGER NOT NULL, message_at INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX intake_state ON intake(state,first_seen)")
+        }
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    }
+    private companion object { val helpers = mutableMapOf<String, Entry>() }
 
     /** Screen recovery already has a governed work identity. Retain its original
      * clocks for attention monitoring without copying customer message content. */

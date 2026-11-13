@@ -47,6 +47,20 @@ internal class GroqCredentialPool(restored: Map<String, Long> = emptyMap(),
     @Synchronized fun allRejected(configured: List<String>): Boolean =
         configured.isNotEmpty() && configured.all { it in rejected }
 
+    data class RateLimitStatus(val configuredKeyCount: Int, val rateLimitedKeyCount: Int, val retryAfterMs: Long) {
+        val allRateLimited: Boolean get() = configuredKeyCount > 0 && configuredKeyCount == rateLimitedKeyCount
+    }
+
+    /** Observation only: never rotates, prunes, probes, or exports a credential. */
+    @Synchronized fun rateLimitStatus(configured: List<String>): RateLimitStatus {
+        val keys = configured.distinct()
+        val now = clock()
+        val waits = keys.filterNot { it in rejected }.mapNotNull { key ->
+            coolingUntil[alias(key)]?.takeIf { it > now }?.let { it - now }
+        }
+        return RateLimitStatus(keys.size, waits.size, waits.minOrNull() ?: 0L)
+    }
+
     @Synchronized fun rateLimited(key: String, retryAfterMs: Long?) {
         val wait = retryAfterMs?.takeIf {it>0}?.coerceIn(1_000L,MAX_COOLDOWN_MS) ?: DEFAULT_COOLDOWN_MS
         val now = clock()

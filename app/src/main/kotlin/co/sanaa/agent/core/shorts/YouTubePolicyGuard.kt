@@ -17,15 +17,20 @@ internal class YouTubePolicyStore(private val context: Context, private val code
     fun state(now: Long = System.currentTimeMillis()): State = runCatching {
         when {
             emergencyHold.get() || prefs.getBoolean("latched", false) -> State.DETECTED
-            prefs.getLong("owner_review_until", 0) > now -> State.OWNER_REVIEWED
+            prefs.getLong("owner_review_at", 0) in 1..now &&
+                prefs.getLong("owner_review_until", 0) > now &&
+                prefs.getLong("owner_review_until", 0) - prefs.getLong("owner_review_at", 0) == REVIEW_VALIDITY_MS &&
+                ShortsMediaPolicy.validHandle(ShortsSettings(context).channel) &&
+                prefs.getString("owner_review_channel", "").equals(ShortsSettings(context).channel, true) -> State.OWNER_REVIEWED
             else -> State.UNKNOWN
         }
     }.getOrDefault(State.UNKNOWN)
 
-    /** Hold is persisted before optional evidence work. No release API in this increment. */
+    /** Hold is persisted before optional evidence work. A new notice invalidates any pending review. */
     fun latch(text: String): Boolean = synchronized(lock) {
         emergencyHold.set(true)
-        val stored = prefs.edit().putBoolean("latched", true).putLong("detected_at", System.currentTimeMillis()).commit()
+        val stored = prefs.edit().putBoolean("latched", true).putLong("detected_at", System.currentTimeMillis())
+            .putLong("policy_revision", Math.addExact(prefs.getLong("policy_revision", 0), 1)).commit()
         if (!prefs.contains("notice")) {
             val chars = text.toCharArray()
             try {
@@ -37,10 +42,37 @@ internal class YouTubePolicyStore(private val context: Context, private val code
         }
         stored
     }
-    fun retainScreenshot(path: String?, failure: String?) {
+    fun retainScreenshot(path: String?, failure: String?): Unit = synchronized(lock) {
         prefs.edit().putString("screenshot", path).putString("screenshot_failure", failure).commit()
     }
     fun needsScreenshot(): Boolean = !prefs.contains("screenshot") && !prefs.contains("screenshot_failure")
+
+    /** Bound to the current channel and captured evidence before native device authentication. */
+    fun reviewRequest(): co.sanaa.agent.core.owner.OwnerActionChallenge.Request = synchronized(lock) {
+        val channel = ShortsSettings(context).channel
+        require(ShortsMediaPolicy.validHandle(channel)) { "Choose the YouTube channel before reviewing its policy status" }
+        co.sanaa.agent.core.owner.OwnerActionChallenge.Request(
+            co.sanaa.agent.core.owner.OwnerActionChallenge.Purpose.RELEASE_YOUTUBE_POLICY, channel.lowercase(java.util.Locale.ROOT), 1,
+            co.sanaa.agent.core.ContentHashing.hash(JSONObject().put("channel", channel)
+                .put("evidence", evidence().fingerprint).put("revision", prefs.getLong("policy_revision", 0))
+                .put("latched", prefs.getBoolean("latched", false)).put("emergency", emergencyHold.get())
+                .put("reviewed_at", prefs.getLong("owner_review_at", 0))
+                .put("reviewed_until", prefs.getLong("owner_review_until", 0)).toString()))
+    }
+
+    /** Called only after explicit owner confirmation and native screen-lock authentication.
+     * Retains evidence and every parked job/receipt; only future work can become eligible. */
+    fun recordOwnerReview(authorization: co.sanaa.agent.core.owner.OwnerActionChallenge.Outcome,
+        now: Long = System.currentTimeMillis()) = synchronized(lock) {
+        val accepted = authorization as? co.sanaa.agent.core.owner.OwnerActionChallenge.Outcome.Authorized
+            ?: error("OWNER_AUTH_NOT_GRANTED")
+        check(accepted.request == reviewRequest()) { "Policy evidence or channel changed; review again" }
+        require(now > 0 && now <= Long.MAX_VALUE - REVIEW_VALIDITY_MS)
+        check(prefs.edit().putBoolean("latched", false).putLong("owner_review_at", now)
+            .putLong("owner_review_until", now + REVIEW_VALIDITY_MS)
+            .putString("owner_review_channel", accepted.request.businessId).commit())
+        emergencyHold.set(false)
+    }
     class Evidence(val text:String?,val detectedAt:Long,val screenshot:String?,val screenshotFailure:String?,val evidenceUnavailable:Boolean,val screenshotHash:String?) {
         val fingerprint:String get()=co.sanaa.agent.core.ContentHashing.hash(JSONObject()
             .put("text",text ?: JSONObject.NULL).put("at",detectedAt).put("screenshot",screenshot ?: JSONObject.NULL)
@@ -63,6 +95,7 @@ internal class YouTubePolicyStore(private val context: Context, private val code
         Evidence(text,prefs.getLong("detected_at",0),path,prefs.getString("screenshot_failure",null),unavailable,hash)
     }
     companion object {
+        const val REVIEW_VALIDITY_MS = 24 * 60 * 60_000L
         private val lock = Any()
         private val volatileHold = AtomicBoolean(false)
     }

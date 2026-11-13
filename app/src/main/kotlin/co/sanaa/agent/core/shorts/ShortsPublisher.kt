@@ -91,7 +91,9 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
                         content!=null && actions.catalogueAdPhotosReady(content.imageUrl,content.ad)
                     } catch (_: co.sanaa.agent.modules.AdHeadlineUnavailable) { true }
                 },
-                mediaRejected={ candidate -> runtime.evaluation.record("youtube_photo_candidate_rejected",item.dedupeKey,
+                mediaRejected={ candidate ->
+                    runtime.growthStore.recordMediaRejection(item.dedupeKey, "youtube:$scope", candidate)
+                    runtime.evaluation.record("youtube_photo_candidate_rejected",item.dedupeKey,
                     org.json.JSONObject().put("listing_id",candidate.id).put("dispatch_started",false)) })
                 ?: return held("No eligible catalogue offering; no upload dispatched")
             originalListingId=prepared.listing.id

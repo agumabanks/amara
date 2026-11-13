@@ -127,7 +127,9 @@ class AgentService : Service() {
                     identityUnavailable = true
                 }
             } else {
-                if (identityUnavailable) blockers.clear("device:terminal_shop", "Current signed Terminal shop verified")
+                // The alert is durable; this process-local flag resets after an
+                // app crash. A fresh signed proof also clears a prior process's alert.
+                blockers.clear("device:terminal_shop", "Current signed Terminal shop verified")
                 identityUnavailable = false
                 if (identity.scope != seenScope) {
                     seenScope = identity.scope

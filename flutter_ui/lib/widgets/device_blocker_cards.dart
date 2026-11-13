@@ -20,9 +20,41 @@ class DeviceBlockerCards extends StatelessWidget {
     final offline = network == 'OFFLINE';
     final limited = network == 'LIMITED';
     final charging = health['charging'] == true;
+    final groq = health['groqRateLimit'];
+    final keyCount = groq is Map
+        ? (groq['configuredKeyCount'] as num?)?.toInt() ?? 0
+        : 0;
+    final retryMs = groq is Map
+        ? (groq['retryAfterMs'] as num?)?.toInt() ?? 0
+        : 0;
+    final allRateLimited =
+        groq is Map &&
+        groq['allRateLimited'] == true &&
+        keyCount > 0 &&
+        groq['rateLimitedKeyCount'] == keyCount &&
+        retryMs > 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (health['youtubePolicyState'] == 'UNKNOWN' ||
+            health['youtubePolicyState'] == 'DETECTED')
+          _notice(
+            key: const ValueKey('youtube-policy-blocker'),
+            icon: Icons.verified_user_outlined,
+            title: 'YouTube needs an owner review',
+            badge: 'YouTube work waiting',
+            detail:
+                'Check the selected channel for current upload restrictions in YouTube or YouTube Studio. Then open Settings → YouTube → Review YouTube upload eligibility. Other publication channels remain independent.',
+          ),
+        if (health['adPublishingPaused'] == true)
+          _notice(
+            key: const ValueKey('artwork-review-blocker'),
+            icon: Icons.pause_circle_outline_rounded,
+            title: 'My ad publishing is paused',
+            badge: 'Artwork review needed',
+            detail:
+                'Ads are waiting for artwork review. Open Settings → Ad Studio 360 and turn off Pause ad publishing after reviewing the artwork. Customer replies remain available.',
+          ),
         if (offline || limited)
           _notice(
             key: const ValueKey('internet-blocker'),
@@ -49,8 +81,27 @@ class DeviceBlockerCards extends StatelessWidget {
                 ? 'Charging now. Work is paused and resumes automatically above 15%.'
                 : 'Work is paused. Plug this phone into a charger. I resume automatically above 15%.',
           ),
+        if (allRateLimited)
+          _notice(
+            key: const ValueKey('groq-rate-limit-blocker'),
+            icon: Icons.hourglass_top_rounded,
+            title: 'All my Groq keys are rate-limited',
+            badge: 'AI work waiting',
+            detail:
+                'All $keyCount configured ${keyCount == 1 ? 'key has' : 'keys have'} reached a Groq rate limit. '
+                'Work that needs AI is waiting. '
+                'A key can be retried in about ${_retryWait(retryMs)}. '
+                'I will retry through the normal work schedule; checking again refreshes this status.',
+          ),
       ],
     );
+  }
+
+  String _retryWait(int milliseconds) {
+    final seconds = (milliseconds / 1000).ceil();
+    if (seconds < 60) return '$seconds ${seconds == 1 ? 'second' : 'seconds'}';
+    final minutes = (seconds / 60).ceil();
+    return '$minutes ${minutes == 1 ? 'minute' : 'minutes'}';
   }
 
   Widget _notice({

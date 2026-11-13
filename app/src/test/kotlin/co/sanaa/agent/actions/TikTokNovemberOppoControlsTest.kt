@@ -1,0 +1,63 @@
+package co.sanaa.agent.actions
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.w3c.dom.Element
+import javax.xml.parsers.DocumentBuilderFactory
+
+class TikTokNovemberOppoControlsTest {
+    private fun frame(name:String):TikTokSoundSelection.Frame {
+        val doc=javaClass.getResourceAsStream("/tiktok/20261113/$name.xml")!!.use {
+            DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
+        }
+        val rows=doc.getElementsByTagName("node")
+        val nodes=(0 until rows.length).map { i ->
+            val n=rows.item(i) as Element
+            val b=n.getAttribute("bounds").split(',').map(String::toInt)
+            TikTokSoundSelection.Node(n.getAttribute("path"),n.getAttribute("parent").takeIf(String::isNotBlank),
+                n.getAttribute("package"),1,n.getAttribute("id"),n.getAttribute("class"),n.getAttribute("text"),
+                n.getAttribute("description"),TikTokSoundSelection.Bounds(b[0],b[1],b[2],b[3]),
+                clickable=n.getAttribute("clickable")=="true",selected=n.getAttribute("selected")=="true",
+                editable=n.getAttribute("editable")=="true")
+        }
+        return TikTokSoundSelection.Frame(TikTokSoundSelection.PACKAGE,1,TikTokSoundSelection.Bounds(0,0,720,1600),nodes)
+    }
+    @Test fun currentFeedBundleAllowsOnlyAnEmptyUnfocusedAnonymousField() {
+        val raw=frame("oppo-feed")
+        val empty=TikTokSoundSelection.Node("empty",null,raw.packageName,1,"","android.widget.EditText","","",
+            TikTokSoundSelection.Bounds(10,1300,500,1350),editable=true)
+        val f=raw.copy(nodes=raw.nodes+empty)
+        val field=TikTokProfileFeedNavigation.Field("","","",false,f.packageName,1,empty.bounds)
+        assertTrue(TikTokProfileFeedNavigation.canLeave(f,listOf(field)))
+        assertTrue(TikTokSocialControls.globalSearch("${f.packageName}:id/kax","Search"))
+        assertFalse(TikTokSocialControls.globalSearch("${f.packageName}:id/kax","Search sounds"))
+        assertTrue("hy0" in TikTokSocialControls.ids("hu0"))
+        assertTrue("btn" in TikTokSocialControls.ids("bs5"))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(f,listOf(field.copy(text="Unsent draft"))))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(f,listOf(field.copy(focused=true))))
+        for(id in listOf("opf","ope","opb","opg","oph","g_d","pq1","user_avatar"))
+            assertFalse(TikTokProfileFeedNavigation.canLeave(f.copy(nodes=f.nodes.filterNot { it.id.endsWith("/"+id) }),listOf(field)))
+    }
+    @Test fun currentOwnProfileHasExactAccountAndAStoryPhotoOutsideTheCreateControl() {
+        val f=frame("oppo-profile")
+        assertNotNull(TikTokAdaptiveNavigation.ownerHandle(f))
+        val point=TikTokOwnStorySurface.openPoint(f,"@syntheticshop")!!
+        assertFalse(f.nodes.single { it.description=="Create a Story" }.bounds.contains(point.first,point.second))
+        assertNull(TikTokOwnStorySurface.openPoint(f,"@other"))
+        assertNull(TikTokOwnStorySurface.openPoint(f.copy(nodes=f.nodes.map {
+            if(it.description=="Profile")it.copy(selected=false) else it }),"@syntheticshop"))
+    }
+    @Test fun viewerCountAndReadingNextCannotCertifyAnOldOrUnmatchedStory() {
+        val f=frame("oppo-story")
+        assertTrue(TikTokOwnStorySurface.isOwnViewer(f))
+        val next=TikTokOwnStorySurface.nextPoint(f)!!
+        assertTrue(next.second in 400..1200)
+        assertFalse(TikTokOwnStorySurface.matches(f,listOf("Stamp","UGX 65,000","Synthetic"),
+            "Stamp","UGX 65,000","Synthetic","@syntheticshop","@syntheticshop",1000,1000,2000))
+        assertNull(TikTokOwnStorySurface.nextPoint(f.copy(nodes=f.nodes.filterNot { it.id.endsWith("/tv_viewer_count") })))
+        val draft=f.nodes.first().copy(path="draft",editable=true,text="Unsent draft")
+        assertNull(TikTokOwnStorySurface.nextPoint(f.copy(nodes=f.nodes+draft)))
+        val foreign=f.copy(packageName="other.app")
+        assertNull(TikTokOwnStorySurface.nextPoint(foreign))
+    }
+}

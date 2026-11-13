@@ -56,7 +56,7 @@ internal object WhatsAppTargetMatching {
 internal object WhatsAppOriginText {
     private fun clean(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
         .replace(Regex("[\\p{Cf}]"), "")
-        .replace(Regex("\\s+"), " ")
+        .replace(Regex("[\\s\\p{Z}]+"), " ")
         .trim()
 
     fun matches(observed: String, requested: String): Boolean {
