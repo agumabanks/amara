@@ -273,9 +273,10 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
         }
         data class Evidence(val id:String,val at:Long,val line:String)
         val base="SELECT event_id,speaker,direction,message_text,original_at FROM chat_events " +
-            "WHERE chat_key = ? AND original_at < ? AND ($likeClause) "
-        fun read(extra:String,order:String,limit:Int=4):List<Evidence> = readableDatabase.rawQuery(
-            base+extra+" ORDER BY original_at $order,event_id $order LIMIT $limit",args.toTypedArray()).use { cursor ->
+            "WHERE chat_key = ? AND original_at < ? "
+        fun read(extra:String,order:String,limit:Int=4,matchKeywords:Boolean=true):List<Evidence> = readableDatabase.rawQuery(
+            base+(if(matchKeywords)"AND ($likeClause) " else "")+extra+" ORDER BY original_at $order,event_id $order LIMIT $limit",
+            (if(matchKeywords)args else args.take(2)).toTypedArray()).use { cursor ->
             buildList { while(cursor.moveToNext()) add(Evidence(cursor.getString(0),cursor.getLong(4),
                 "${cursor.getString(1)} (${cursor.getString(2)}, ${cursor.getLong(4)}): ${cursor.getString(3)}")) }
         }
@@ -286,6 +287,7 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
             "OR lower(message_text) LIKE '%cancel%' OR lower(message_text) LIKE '%no longer%')"
         val prioritized=(if(keywords.isEmpty()) read("","DESC",8)
             else read(correction,"DESC")+read("","DESC")+read("","ASC",12)).distinctBy {it.id}
+            .ifEmpty {read("","DESC",8,matchKeywords=false)}
         val heading="EARLIER EVIDENCE (with original message times):\n"
         var remaining=budgetChars-heading.length
         val selected=mutableListOf<Evidence>()
@@ -568,6 +570,7 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
             "this", "that", "with", "have", "have", "will", "your", "from", "they", "been",
             "were", "what", "when", "would", "could", "should", "there", "their", "about",
             "which", "please", "thanks", "hello", "okay", "want", "need", "know", "like",
+            "yes", "yeah", "yep", "sure", "one", "the", "how", "much", "you", "and", "for", "can", "not",
         )
 
         /** Stable event identity: the same logical message always hashes to the same key. */
