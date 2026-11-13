@@ -15,6 +15,18 @@ import kotlinx.coroutines.CancellationException
 class AgentNotificationListenerService : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private fun launchIntake(block: suspend () -> Unit) {
+        scope.launch {
+            try { block() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                // Persisted intake and active notification identities remain for
+                // governed recovery. An admission failure cannot crash the process.
+                Log.e(TAG, "Notification intake deferred: ${error.javaClass.simpleName}")
+            }
+        }
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
@@ -31,13 +43,13 @@ class AgentNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn != null && sbn.packageName in co.sanaa.agent.modules.TikTokCommentNotifications.packages) {
-            scope.launch {
+            launchIntake {
                 val runtime=AgentRuntime.get(applicationContext).awaitReady()
-                if(!runtime.config.tikTokCommentsEnabled) return@launch
+                if(!runtime.config.tikTokCommentsEnabled) return@launchIntake
                 val shopScope=runCatching { runtime.currentShopScope() }.getOrDefault("")
                 val accountHandle=runtime.dailyPosting.tikTokHandle()
                 val inbox=co.sanaa.agent.modules.TikTokCommentInbox(applicationContext)
-                val id=try { co.sanaa.agent.modules.TikTokCommentNotifications.capture(sbn,inbox,shopScope,accountHandle) } finally { inbox.close() } ?: return@launch
+                val id=try { co.sanaa.agent.modules.TikTokCommentNotifications.capture(sbn,inbox,shopScope,accountHandle) } finally { inbox.close() } ?: return@launchIntake
                 runtime.workQueue.offer(co.sanaa.agent.core.work.WorkItem(
                     dedupeKey="tiktok-notification:$id", domain=co.sanaa.agent.core.work.Domain.TIKTOK,
                     kind=co.sanaa.agent.core.work.WorkKind.TIKTOK_COMMENT_REPLY,
@@ -51,14 +63,8 @@ class AgentNotificationListenerService : NotificationListenerService() {
             return
         }
         if (sbn?.packageName != "com.whatsapp") return
-        scope.launch {
-            try { co.sanaa.agent.core.NotificationIntake.persist { captureWhatsApp(sbn) } }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) {
-                // Still-active notifications are recovered by the coverage sweep.
-                // Never terminate the listener or invent a delivered disposition.
-                Log.e(TAG, "WhatsApp intake deferred: ${error.javaClass.simpleName}")
-            }
+        launchIntake {
+            co.sanaa.agent.core.NotificationIntake.persist { captureWhatsApp(sbn) }
         }
     }
 
@@ -95,9 +101,11 @@ class AgentNotificationListenerService : NotificationListenerService() {
             }
         }
         Log.i(TAG, "WhatsApp inbound received group=${inbound.isGroup}")
-        scope.launch {
+        launchIntake {
             val runtime = AgentRuntime.get(applicationContext).awaitReady()
-            co.sanaa.agent.core.work.InboundWorkProposer.offerWhatsApp(runtime, inbound, observedAt = now)
+            co.sanaa.agent.core.NotificationIntake.persist {
+                co.sanaa.agent.core.work.InboundWorkProposer.offerWhatsApp(runtime, inbound, observedAt = now)
+            }
             Log.i(TAG, "WhatsApp inbound proposed to the governed work queue; ingestion_ms=${System.currentTimeMillis() - now}")
         }
     }
