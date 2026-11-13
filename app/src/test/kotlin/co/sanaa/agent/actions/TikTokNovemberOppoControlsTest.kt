@@ -20,7 +20,10 @@ class TikTokNovemberOppoControlsTest {
                 clickable=n.getAttribute("clickable")=="true",selected=n.getAttribute("selected")=="true",
                 editable=n.getAttribute("editable")=="true")
         }
-        return TikTokSoundSelection.Frame(TikTokSoundSelection.PACKAGE,1,TikTokSoundSelection.Bounds(0,0,720,1600),nodes)
+        val viewport=doc.documentElement.getAttribute("bounds").takeIf(String::isNotBlank)?.split(',')?.map(String::toInt)
+        val bounds=if(viewport==null)TikTokSoundSelection.Bounds(0,0,720,1600)
+            else TikTokSoundSelection.Bounds(viewport[0],viewport[1],viewport[2],viewport[3])
+        return TikTokSoundSelection.Frame(TikTokSoundSelection.PACKAGE,1,bounds,nodes)
     }
     @Test fun currentFeedBundleAllowsOnlyAnEmptyUnfocusedAnonymousField() {
         val raw=frame("oppo-feed")
@@ -82,5 +85,39 @@ class TikTokNovemberOppoControlsTest {
         assertNotNull(TikTokSearchResultCard.scroll(clipped,query))
         for(caption in clipped.nodes.filter {it.id.endsWith("/desc") && clipped.usable(it)})
             assertNull(TikTokSearchResultCard.control(clipped,query,caption.text))
+    }
+    @Test fun expandedPhotoRequiresACompleteCaptionAndAnActuallyEmptyFooter() {
+        val f=frame("oppo-expanded-photo")
+        val proof=TikTokPublicPhotoReader.read(f,true)!!
+        assertEquals("syntheticcreator",proof.creator)
+        assertTrue(proof.caption.startsWith("Complete synthetic"))
+        assertTrue(proof.back!!.id.endsWith("/btw"))
+        assertNull(TikTokPublicPhotoReader.read(f,false))
+        for(change in listOf<(TikTokSoundSelection.Node)->TikTokSoundSelection.Node>(
+            {it.copy(text="Owner's unsent comment")},{it.copy(id="caption")},{it.copy(windowId=2)}))
+            assertNull(TikTokPublicPhotoReader.read(f.copy(nodes=f.nodes.map {if(it.editable)change(it) else it}),true))
+        assertNull(TikTokPublicPhotoReader.read(f.copy(nodes=f.nodes.map {
+            if(it.id.endsWith("/ssx"))it.copy(text="Incomplete caption…more") else it}),true))
+        assertNull(TikTokPublicPhotoReader.read(f.copy(packageName="other.app"),true))
+        val disabled=f.copy(nodes=f.nodes.map {it.copy(clickable=false,enabled=false)})
+        assertEquals(proof.creator,TikTokPublicPhotoReader.read(disabled,true)!!.creator)
+        assertNull(TikTokPublicPhotoReader.read(disabled,true)!!.back)
+    }
+    @Test fun separatePhotoComposerRequiresTheExactStagedResponseAndItsWholeNativeFooter() {
+        val original=frame("oppo-comment-composer")
+        val response="Synthetic public response"
+        assertNull(TikTokPhotoCommentComposer.send(original,response))
+        val f=original.copy(nodes=original.nodes.map {if(it.editable)it.copy(text=response) else it})
+        val send=TikTokPhotoCommentComposer.send(f,response)!!
+        assertTrue(send.id.endsWith("/d32"))
+        assertNull(TikTokPhotoCommentComposer.send(f,"Different response"))
+        for(id in listOf("m5h","ly5","mp7","el7","wq4","i2u"))
+            assertNull(TikTokPhotoCommentComposer.send(f.copy(nodes=f.nodes.filterNot {it.id.endsWith("/"+id)}),response))
+        assertNull(TikTokPhotoCommentComposer.send(f.copy(nodes=f.nodes+send.copy(path="duplicate")),response))
+        assertNull(TikTokPhotoCommentComposer.send(f.copy(nodes=f.nodes.map {
+            if(it.path==send.path)it.copy(parent="unrelated") else it}),response))
+        assertNull(TikTokPhotoCommentComposer.send(f.copy(packageName="other.app"),response))
+        assertNull(TikTokPhotoCommentComposer.send(f.copy(nodes=f.nodes+
+            f.nodes.single {it.editable}.copy(path="extra-editor",id="caption")),response))
     }
 }

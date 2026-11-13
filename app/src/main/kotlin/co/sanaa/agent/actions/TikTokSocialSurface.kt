@@ -283,15 +283,18 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
     private fun leaveObservedPublicVideo():Boolean {
-        fun placeholder(r:AccessibilityNodeInfo)=listOf("ejs","eko","snj").flatMap {
+        fun placeholder(r:AccessibilityNodeInfo)=listOf("ejs","eko","snj","ss6").flatMap {
             r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }.filter { it.isVisibleToUser }
             .singleOrNull()?.let { it.isShowingHintText && it.hintText?.toString()=="Add comment..." } == true
         val beforeRoot=root() ?: return false
         val before=actions.tikTokSoundFrame(beforeRoot) ?: return false
-        val back=TikTokPublicVideoReturn.back(before,placeholder(beforeRoot)) ?: return false
+        val back=TikTokPublicVideoReturn.back(before,placeholder(beforeRoot))
+            ?: TikTokPublicPhotoReader.read(before,placeholder(beforeRoot))?.back ?: return false
         val liveRoot=root() ?: return false
         val live=actions.tikTokSoundFrame(liveRoot) ?: return false
-        if(!before.sameWindow(live) || TikTokPublicVideoReturn.back(live,placeholder(liveRoot))!=back) return false
+        val liveBack=TikTokPublicVideoReturn.back(live,placeholder(liveRoot))
+            ?: TikTokPublicPhotoReader.read(live,placeholder(liveRoot))?.back
+        if(!before.sameWindow(live) || liveBack!=back) return false
         val target=liveRoot.findAccessibilityNodeInfosByViewId(back.id).singleOrNull { it.isVisibleToUser } ?: return false
         if(!target.refresh() || target.windowId!=back.windowId || !target.isEnabled || !target.isClickable ||
             Rect().also(target::getBoundsInScreen)!=Rect(back.bounds.left,back.bounds.top,back.bounds.right,back.bounds.bottom) ||
@@ -909,12 +912,21 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
     private fun expandedReader(): Post? {
         val r=root() ?: return null
+        if(r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ss6").any {it.isVisibleToUser}) {
+            val content=photoReader(r) ?: return null
+            return Post(content.creator,content.caption,content.comments)
+        }
         val editorPresent=TikTokCommentSheetReturn.EDITOR_IDS.any { id ->
             r.findAccessibilityNodeInfosByViewId(id).any { it.isVisibleToUser }
         }
         val evidence=TikTokExpandedReaderEvidence.readWhenPresent(editorPresent,
             frame={actions.tikTokSoundFrame(r)},placeholderShown={emptyCommentPlaceholder(r)}) ?: return null
         return Post(evidence.creator,evidence.caption,evidence.comments)
+    }
+    private fun photoReader(r:AccessibilityNodeInfo):TikTokPublicPhotoReader.Proof? {
+        val placeholder=r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ss6").singleOrNull {it.isVisibleToUser}
+            ?.let {it.isShowingHintText && it.hintText?.toString()=="Add comment..."} == true
+        return TikTokPublicPhotoReader.read(actions.tikTokSoundFrame(r),placeholder)
     }
     suspend fun readPost(): Post? {
         if(nodes("hu0").isNotEmpty()) return null
@@ -1038,12 +1050,21 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             return false
         }
         if(!samePost(post)) return held("post_identity_changed_or_unreadable")
+        val originalPhotoWindow=root()?.takeIf {photoReader(it)?.let {p -> p.creator==post.creator && p.caption==post.caption}==true}?.windowId
+        fun photoStillBound():Boolean {
+            if(originalPhotoWindow==null)return false
+            return AccessibilityAgentService.instance?.windows.orEmpty().any {window ->
+                val r=window.root ?: return@any false
+                r.windowId==originalPhotoWindow && r.refresh() && photoReader(r)?.let {
+                    it.creator==post.creator && it.caption==post.caption } == true
+            }
+        }
         if(text("f15").any { ContentHashing.normalize(it)==ContentHashing.normalize(response) }) return held("matching_comment_already_visible")
         val entry=commentEntry() ?: return held("comment_entry_unavailable_or_ambiguous")
         if(!tap(entry)) return held("comment_entry_tap_failed")
         var editor: AccessibilityNodeInfo? = null
         for(wait in 0 until 12) {
-            editor=nodes("eg4").singleOrNull()?.takeIf { it.isEditable }
+            editor=nodes("eg4").singleOrNull { it.isEditable && it.isEnabled && it.isClickable }
             if(editor != null) break
             delay(250)
         }
@@ -1051,13 +1072,14 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         if (!tap(boundEditor)) return held("comment_editor_focus_failed")
         delay(250)
         // Focusing opens a new composer subtree. Rebind its live editor before staging text.
-        fun liveEditor() = nodes("eg4").singleOrNull()?.takeIf {
+        fun liveEditor() = nodes("eg4").singleOrNull { it.isEditable && it.isEnabled && it.isClickable }?.takeIf {
             it.refresh() && it.isEditable && it.isEnabled &&
                 it.text?.toString().orEmpty() in setOf("", "Add comment...", response)
         }
         val value = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) }
         val staged = TikTokReadOnlyTransition.await(
-            owned = { liveEditor()!=null }, ready = { liveEditor()?.text?.toString()==response },
+            owned = { liveEditor()!=null && (originalPhotoWindow==null || photoStillBound()) },
+            ready = { liveEditor()?.text?.toString()==response },
             semantic = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
             gesture = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
             settle = { delay(250) })
@@ -1065,8 +1087,23 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         // The TPS comment sheet intentionally hides the underlying feed nodes.
         // It is still bound to the exact post proven immediately before opening;
         // require the unique sheet/editor transition and exact staged text.
-        val sheetBound = samePost(post) || nodes("comment_header").size == 1
-        if(!sheetBound || nodes("eg4").singleOrNull()?.text?.toString()!=response) return held("comment_sheet_or_staged_text_not_bound")
+        val sheetBound = if(originalPhotoWindow!=null) photoStillBound() else samePost(post) || nodes("comment_header").size == 1
+        if(!sheetBound || liveEditor()?.text?.toString()!=response) return held("comment_sheet_or_staged_text_not_bound")
+        if(originalPhotoWindow!=null) {
+            val before=root()?.let(actions::tikTokSoundFrame) ?: return held("comment_composer_unavailable")
+            val send=TikTokPhotoCommentComposer.send(before,response) ?: return held("comment_composer_not_bound")
+            val live=root() ?: return held("comment_composer_unavailable")
+            val fresh=actions.tikTokSoundFrame(live) ?: return held("comment_composer_unavailable")
+            if(!before.sameWindow(fresh) || TikTokPhotoCommentComposer.send(fresh,response)!=send || !photoStillBound() ||
+                !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn() ||
+                DeviceActivityMonitor.isUserLikelyActive())return held("comment_post_or_composer_changed")
+            val target=live.findAccessibilityNodeInfosByViewId(send.id).singleOrNull {it.isVisibleToUser && it.isEnabled && it.isClickable}
+                ?: return held("comment_send_control_unavailable_or_ambiguous")
+            if(!target.refresh() || target.windowId!=send.windowId ||
+                Rect().also(target::getBoundsInScreen)!=Rect(send.bounds.left,send.bounds.top,send.bounds.right,send.bounds.bottom))
+                return held("comment_send_control_changed")
+            return tap(target)
+        }
         val send=nodes("cz_").singleOrNull()?.takeIf { it.isEnabled } ?: return held("comment_send_control_unavailable_or_ambiguous")
         return tap(send)
     }
@@ -1103,6 +1140,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     suspend fun verify(post: Post,response: String,ownName: String,ownHandle: String = ""): VerificationEvidence {
         repeat(12) {
             if(root()==null) return VerificationEvidence.impossible("TikTok foreground lost",PACKAGE)
+            root()?.takeIf {it.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ss6").any {n -> n.isVisibleToUser}}?.let {r ->
+                val current=photoReader(r)
+                if(current==null || current.creator!=post.creator || current.caption!=post.caption)
+                    return VerificationEvidence.impossible("TikTok photo post identity changed or unreadable",PACKAGE)
+            }
             val commentSurface = nodes("eg4").isNotEmpty() || nodes("comment_header").isNotEmpty()
             if(!commentSurface) {
                 val reopened=readPost()

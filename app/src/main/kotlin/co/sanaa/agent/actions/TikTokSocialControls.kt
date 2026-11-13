@@ -10,12 +10,12 @@ internal object TikTokSocialControls {
         // OPPO expanded post/header observed on 30 September 2026.
         // Keep comments in f15 separate from the actual caption control.
         "efv" to listOf("eir", "ej4", "ejj"),
-        "f15" to listOf("f41", "f4d", "f4t", "f62"),
+        "f15" to listOf("f41", "f4d", "f4t", "f62", "f6n"),
         "ywb" to listOf("z55", "z9p"),
-        "l8h" to listOf("lcl", "lej", "v_touch_area"),
-        "eg4" to listOf("ej0", "ejc", "ejs", "ekm"),
+        "l8h" to listOf("lcl", "lej", "v_touch_area", "srw"),
+        "eg4" to listOf("ej0", "ejc", "ejs", "ekm", "ss6", "el7"),
         "cz_" to listOf("d1h", "d1m", "d1q"),
-        "ekn" to listOf("enj", "enw", "eob", "ep7"),
+        "ekn" to listOf("enj", "enw", "eob", "ep7", "eog", "eps"),
         "comment_header" to listOf("wk7", "wla"),
         "oeg" to listOf("ok0"),
         // Full text-post viewer observed on OPPO, 19 October. Read-only fields.
