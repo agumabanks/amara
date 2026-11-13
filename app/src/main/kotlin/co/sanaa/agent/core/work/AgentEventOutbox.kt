@@ -13,17 +13,22 @@ import java.util.UUID
 /** Durable, bounded, privacy-filtered work evidence. No messages or raw prompts enter this database. */
 class AgentEventOutbox(private val context: Context,
     private val signedShop: () -> TerminalShopIdentity = { TerminalShopIdentity.readFresh(context) },
-) : SQLiteOpenHelper(context, DATABASE_NAME, null, 2), java.io.Closeable {
+) : SQLiteOpenHelper(context, DATABASE_NAME, null, 3), java.io.Closeable {
     private val binding = context.getSharedPreferences("amara_event_binding", Context.MODE_PRIVATE)
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'PENDING', rejection TEXT, local_scope TEXT)")
         db.execSQL("CREATE INDEX events_pending ON events(state, sequence)")
+        createLearningDedupe(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE events ADD COLUMN local_scope TEXT")
+        if (oldVersion < 3) createLearningDedupe(db)
     }
+
+    private fun createLearningDedupe(db: SQLiteDatabase) = db.execSQL(
+        "CREATE TABLE conversation_signal_seen (event_id TEXT PRIMARY KEY, observed_at INTEGER NOT NULL)")
 
     @Synchronized fun bindShop(scope: String, revision: Long) {
         require(revision > 0)
@@ -181,6 +186,42 @@ class AgentEventOutbox(private val context: Context,
 
     @Synchronized fun pendingCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM events WHERE state='PENDING'", null)
         .use { c -> c.moveToFirst(); c.getInt(0) }
+
+    /** Coded message observations only; no text, contact IDs, embeddings or style samples. */
+    @Synchronized fun enqueueConversationSignal(scope: String, workKey: String, signal: String, originalAt:Long=System.currentTimeMillis()): Boolean {
+        if(signal !in setOf("explicit_correction","identity_question") || workKey.isBlank())return false
+        if(originalAt !in (System.currentTimeMillis()-86400000)..System.currentTimeMillis())return false
+        val shop=runCatching {signedShop()}.getOrNull() ?: return false
+        if(shop.scope!=scope)return false
+        val revision=binding.getLong("revision",0).takeIf {binding.getString("scope",null)==scope} ?: 0
+        val salt=binding.getString("id_salt",null) ?: UUID.randomUUID().toString().also {
+            check(binding.edit().putString("id_salt",it).commit())
+        }
+        val installation=binding.getString("installation_id",null) ?: UUID.randomUUID().toString().also {
+            check(binding.edit().putString("installation_id",it).commit())
+        }
+        val id=UUID.nameUUIDFromBytes("$salt:conversation-learning-1:$scope:$workKey:$signal".toByteArray()).toString()
+        val db=writableDatabase
+        if(db.rawQuery("SELECT 1 FROM conversation_signal_seen WHERE event_id=?",arrayOf(id)).use {it.moveToFirst()})return false
+        if(db.rawQuery("SELECT COUNT(*) FROM events",null).use {it.moveToFirst();it.getInt(0)}>=MAX_PENDING)return false
+        val payload=JSONObject().put("schema_version",1).put("event_id",id).put("installation_id",installation)
+            .put("sequence",nextSequence(db)).put("occurred_at",Instant.ofEpochMilli(originalAt).toString()).put("event_type","learning.candidate")
+            .put("binding_revision",revision).put("platform","whatsapp").put("operation","conversation_context")
+            .put("status","prepared").put("reason_code",signal).put("recipe_version","conversation_learning_1")
+            .put("app_build",BuildConfig.VERSION_CODE).put("facts",JSONObject())
+        db.beginTransaction()
+        try {
+            val now=System.currentTimeMillis()
+            db.delete("conversation_signal_seen","observed_at<?",arrayOf((now-90L*86400000).toString()))
+            if(db.rawQuery("SELECT COUNT(*) FROM conversation_signal_seen",null).use {it.moveToFirst();it.getInt(0)}>=50000)return false
+            db.insertOrThrow("events",null,ContentValues().apply {
+                put("event_id",id);put("payload",payload.toString());put("local_scope",scope)
+                put("state",if(revision>0)"PENDING" else "WAITING_SHOP")
+            })
+            db.insertOrThrow("conversation_signal_seen",null,ContentValues().apply {put("event_id",id);put("observed_at",now)})
+            db.setTransactionSuccessful();return true
+        } finally {db.endTransaction()}
+    }
 
     private fun nextSequence(db: SQLiteDatabase): Long = db.rawQuery("SELECT IFNULL((SELECT seq FROM sqlite_sequence WHERE name='events'),0)+1", null)
         .use { c -> c.moveToFirst(); c.getLong(0) }

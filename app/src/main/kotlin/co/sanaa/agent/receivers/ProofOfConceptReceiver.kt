@@ -194,61 +194,13 @@ class ProofOfConceptReceiver internal constructor(
         // keep this available in release certification so profile parsing can be
         // proven without publishing a comment or changing account state.
         if(intent.action == "co.sanaa.agent.action.TEST_SOCIAL_SURFACE_READ") {
-            val pending=goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    // A diagnostic waiting behind real work must finish before
-                    // Android's broadcast ANR deadline; never cancel real work.
-                    val completed=kotlinx.coroutines.withTimeoutOrNull(45_000) {
-                    val runtime=AgentRuntime.get(context).awaitReady()
-                    runtime.workLoop.pauseForInspection(120_000)
-                    var profile: org.json.JSONObject? = null
-                    var home = false
-                    var post: co.sanaa.agent.actions.TikTokSocialSurface.Post? = null
-                    var advanceAttempted = false
-                    var postAdvanced = false
-                    var initiallyReadable = false
-                    var unreadableSeekCompleted = false
-                    var readableAfterSeek = false
-                    runtime.queue.withExclusiveDeviceAction {
-                        val surface=co.sanaa.agent.actions.TikTokSocialSurface(runtime.actions)
-                        profile=surface.profile()
-                        home=if(profile!=null) surface.home() else false
-                        val query=intent.getStringExtra("inspect_query").orEmpty()
-                        val discovered=home && query.isNotBlank() && query.length<=80 && surface.discover(query)
-                        post=if(home && (query.isBlank() || discovered)) surface.readPost() else null
-                        if(query.isNotBlank()) runtime.evaluation.record("social_search_read",fields=org.json.JSONObject()
-                            .put("query_hash",co.sanaa.agent.core.ContentHashing.hash(query))
-                            .put("discovered",discovered).put("post_readable",post!=null)
-                            .put("publication_attempted",false))
-                        initiallyReadable=post!=null
-                        if(home && post==null && intent.getBooleanExtra("inspect_advance",false)) {
-                            unreadableSeekCompleted=surface.skipUnreadableFeedPost()
-                            if(unreadableSeekCompleted) post=surface.readPost()
-                            readableAfterSeek=post!=null
-                        }
-                        if(post!=null && intent.getBooleanExtra("inspect_advance",false)) {
-                            advanceAttempted=true
-                            val before=post!!.key
-                            postAdvanced=surface.next() && surface.readPost()?.key?.let { it!=before } == true
-                        }
-                    }
-                    Log.i(TAG,"Social surface read: profile=${profile?.optString("handle")} home=$home postReadable=${post!=null}")
-                    runtime.evaluation.record("social_surface_read",fields=org.json.JSONObject()
-                        .put("profile_readable",profile!=null).put("home_readable",home).put("post_readable",post!=null)
-                        .put("advance_attempted",advanceAttempted).put("post_advanced",postAdvanced)
-                        .put("initial_post_readable",initiallyReadable)
-                        .put("unreadable_seek_completed",unreadableSeekCompleted)
-                        .put("readable_after_seek",readableAfterSeek))
-                    true
-                    }
-                    if(completed!=true) {
-                        co.sanaa.agent.core.EvaluationJournal(context).record("social_surface_read_deferred",
-                            fields=org.json.JSONObject().put("reason", "bounded_diagnostic_timeout").put("publication_attempted", false))
-                        Log.i(TAG,"Social surface read deferred: bounded diagnostic time budget; no publication attempted")
-                    }
-                } finally { pending.finish() }
-            }
+            val query=intent.getStringExtra("inspect_query").orEmpty()
+            if(query.length>80)return
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("social-surface-read-probe",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.SocialSurfaceReadWorker>()
+                    .setInputData(androidx.work.workDataOf("query" to query,
+                        "advance" to intent.getBooleanExtra("inspect_advance",false))).build())
             return
         }
         if(intent.action=="co.sanaa.agent.action.TEST_INSTAGRAM_ACCOUNT_READ") {

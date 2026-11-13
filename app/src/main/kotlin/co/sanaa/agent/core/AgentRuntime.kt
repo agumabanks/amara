@@ -457,8 +457,16 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
 
     // New modules — HumanConversationEngine, SokoCatalogModule
     val managerConsultations = ManagerConsultations(context)
+    val fleetConversationLearning = co.sanaa.agent.modules.FleetConversationLearning(context)
     val humanConversation = HumanConversationEngine(config, groq, memory, chatStore, actions, sideEffects, reporter, co.sanaa.agent.modules.WhatsAppReplyStore(context), co.sanaa.agent.modules.ConversationKnowledge(context),
         revenueIngestion = revenueIngestion,
+        fleetConversationGuidance = { scope ->
+            if(config.telemetryOptIn && config.configSyncEnabled) fleetConversationLearning.guidance(scope,config.backendUrl) else ""
+        },
+        learningObservation = { scope, key, signals, originalAt ->
+            if(config.telemetryOptIn && config.configSyncEnabled && fleetConversationLearning.mayObserve(originalAt))
+                signals.forEach { backend.eventOutbox.enqueueConversationSignal(scope,key,it,originalAt) }
+        },
         preparationObservation = { key, stage, fields ->
             evaluation.record("reply_preparation", key, fields.put("stage",stage))
         },
@@ -867,6 +875,10 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         if (config.memoryBackupEnabled && System.currentTimeMillis() - config.lastMemoryBackupAt >= 12 * 60 * 60 * 1000L)
             attempt { memoryBackup.backupNow() }
         attempt { backend.syncEvents() }
+        if(config.telemetryOptIn && config.configSyncEnabled) attempt {
+            val scope=TerminalShopIdentity.readFresh(context).scope
+            fleetConversationLearning.accept(scope,config.backendUrl,backend.conversationLearning(scope))
+        }
         attempt { backend.syncHeartbeats() }
     }
 

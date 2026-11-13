@@ -18,6 +18,29 @@ import java.util.concurrent.Executors
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class ChatStoreMemoryTest {
+    @Test fun pronounOnlyRecentTurnsRetainHistoricalAntecedentWithinBudget() {
+        val now=System.currentTimeMillis()
+        withStore {s ->
+            s.storeMessage("1:2:a","Customer","received","I want the blue mug",originalAt=now-10000)
+            s.storeMessage("1:2:a","Amara","sent","The blue mug is 20k",originalAt=now-9000)
+            s.storeMessage("1:2:a","Customer","received","yes",originalAt=now-1000)
+            s.storeMessage("1:2:b","Customer","received","foreign private subject",originalAt=now-9000)
+            val recall=s.recallOlderEvidence("1:2:a",null,s.getRecentTurns("1:2:a",1),budgetChars=400)
+            assertTrue(recall.contains("blue mug"));assertFalse(recall.contains("foreign private"));assertTrue(recall.length<=400)
+        }
+    }
+    @Test fun learningUsesOriginalReceivedEventsOnlyInExactShopAndContact() {
+        val now=System.currentTimeMillis()
+        withStore { s ->
+            s.storeMessage("1:2:owner-a","Owner","received","hello there friend",originalAt=now)
+            s.storeMessage("1:2:owner-a","Amara","sent","assistant style must not train owner",originalAt=now+1)
+            s.storeMessage("2:3:owner-a","Owner","received","foreign shop private text",originalAt=now)
+            s.recordEvent("1:2:owner-a","Owner","received","legacy text",originalAt=now,provenance=ChatStore.PROVENANCE_LEGACY)
+            val rows=s.learningTurns("1:2:owner-a",now+2)
+            assertEquals(1,rows.size);assertEquals("hello there friend",rows.single().text)
+            assertTrue(s.learningTurns("1:2:other",now+2).isEmpty())
+        }
+    }
     private fun store() = ChatStore(ApplicationProvider.getApplicationContext())
     private fun <T> withStore(block: (ChatStore) -> T): T {
         val s = store()

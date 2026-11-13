@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
@@ -92,6 +93,15 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         require(co.sanaa.agent.core.OwnerPower(context).isOn()) { "Amara is off by owner request" }
         require(config.configSyncEnabled) { "Configuration sync is disabled by the owner." }
         return get("status/${config.deviceId}")
+    }
+
+    suspend fun conversationLearning(scope: String): JSONObject {
+        require(config.ownerAllowsWork() && config.configSyncEnabled && config.telemetryOptIn && config.agentToken.isNotBlank())
+        require(scope.matches(Regex("[0-9]+:[0-9]+")))
+        ensureDeviceId()
+        val endpoint=url("learning-insights").toHttpUrl().newBuilder()
+            .addQueryParameter("device_id",config.deviceId).addQueryParameter("shop_scope",scope).build()
+        return request(Request.Builder().url(endpoint).get().authenticated().build())
     }
 
     /** Report only the shop named in Terminal's signed, short-lived assertion. */

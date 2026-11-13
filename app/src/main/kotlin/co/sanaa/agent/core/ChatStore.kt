@@ -211,6 +211,15 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
      * Recent turns of any age — the two-day window does not apply here. This is the
      * recent-turn layer of bounded long-term recall.
      */
+    internal fun learningTurns(chatKey: String, now: Long): List<co.sanaa.agent.modules.ConversationLearningProfile.Turn> =
+        readableDatabase.rawQuery("SELECT event_id,message_text,original_at,provenance,direction FROM chat_events " +
+            "WHERE chat_key=? AND platform='whatsapp' AND direction='received' AND provenance=? " +
+            "AND original_at>=? AND original_at<=? ORDER BY original_at DESC,event_id DESC LIMIT 160",
+            arrayOf(chatKey, PROVENANCE_NOTIFICATION, (now-90L*86_400_000).toString(), now.toString())).use { c ->
+            buildList { while(c.moveToNext()) add(co.sanaa.agent.modules.ConversationLearningProfile.Turn(
+                c.getString(0),c.getString(1),c.getLong(2),c.getString(3),c.getString(4))) }
+        }
+
     fun getRecentTurns(chatKey: String, limit: Int = 12): List<ChatMessage> {
         val cursor = readableDatabase.rawQuery(
             "SELECT speaker, direction, message_text, original_at FROM chat_events WHERE chat_key = ? ORDER BY original_at DESC LIMIT ?",
@@ -255,8 +264,9 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
         // Current questions must not disappear behind an old, wordy summary.
         val keywords = (keywordSet(recent.takeLast(4).asReversed().joinToString(" ") { it.text }).take(8) +
             keywordSet(summary).take(4) + keywordSet(recent.joinToString(" ") { it.text }).take(4)).distinct()
-        if (keywords.isEmpty()) return ""
-        val likeClause = keywords.joinToString(" OR ") { "message_text LIKE ?" }
+        // Pronouns and short acknowledgements may have no searchable topic. Keep a
+        // small adjoining historical window rather than losing the antecedent.
+        val likeClause = if(keywords.isEmpty()) "1=1" else keywords.joinToString(" OR ") { "message_text LIKE ?" }
         val args = buildList {
             add(chatKey); add(recent.first().timestamp.toString())
             keywords.forEach { add("%$it%") }
@@ -274,7 +284,8 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
         val correction=" AND (lower(message_text) LIKE '%correct%' OR lower(message_text) LIKE '%instead%' " +
             "OR lower(message_text) LIKE '%actually%' OR lower(message_text) LIKE '%change%' " +
             "OR lower(message_text) LIKE '%cancel%' OR lower(message_text) LIKE '%no longer%')"
-        val prioritized=(read(correction,"DESC")+read("","DESC")+read("","ASC",12)).distinctBy {it.id}
+        val prioritized=(if(keywords.isEmpty()) read("","DESC",8)
+            else read(correction,"DESC")+read("","DESC")+read("","ASC",12)).distinctBy {it.id}
         val heading="EARLIER EVIDENCE (with original message times):\n"
         var remaining=budgetChars-heading.length
         val selected=mutableListOf<Evidence>()
@@ -292,7 +303,7 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
 
     private fun keywordSet(text: String?): Set<String> {
         val value = text ?: return emptySet()
-        return Regex("[\\p{L}\\p{Nd}]{4,}").findAll(value)
+        return Regex("[\\p{L}\\p{Nd}]{3,}").findAll(value)
             .map { it.value.lowercase() }
             .filter { it !in STOPWORDS }
             .toSet()

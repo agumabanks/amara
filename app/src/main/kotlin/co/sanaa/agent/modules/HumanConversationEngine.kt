@@ -56,6 +56,8 @@ class HumanConversationEngine(
     private val revenueIngestion: co.sanaa.agent.core.commerce.RevenueIngestion? = null,
     private val inquiryObservation: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     private val originSurface: WhatsAppReplyOriginSurface = NativeWhatsAppReplyOriginSurface(actions),
+    private val fleetConversationGuidance: (String) -> String = { "" },
+    private val learningObservation: (String, String, Set<String>, Long) -> Unit = { _, _, _, _ -> },
 ) {
     private fun trace(key: String, stage: String, fields: JSONObject = JSONObject()) {
         runCatching { preparationObservation(key, stage, fields) }
@@ -366,6 +368,21 @@ class HumanConversationEngine(
             catch(_:Exception) { return holdProtectedInquiry("INQUIRY_CONTEXT_REQUIRES_HUMAN_REVIEW") }
             val rememberedFacts=knowledge?.recall(scopedKey).orEmpty()
             val currentOwnerContext=ownerContext()
+            val learningNow=System.currentTimeMillis()
+            // Directory classification is owner-set. Never infer authorship from an
+            // outgoing bubble: it may be Amara, another linked device or an old import.
+            val writingPattern=runCatching {
+                val ownerTurns=ConversationLearningProfile.ownerTurns(chatStore,directory?.listAll().orEmpty(),shop.scope,learningNow)
+                ConversationLearningProfile.ownerVoice(ownerTurns,learningNow)
+            }.getOrDefault("")
+            val learnedThreadGuidance=runCatching {
+                ConversationLearningProfile.threadGuidance(chatStore.learningTurns(scopedKey,learningNow),learningNow)
+            }.getOrDefault("")
+            val learnedGuidance=listOf(writingPattern,learnedThreadGuidance,fleetConversationGuidance(shop.scope))
+                .filter(String::isNotBlank).joinToString("\n")
+            if(!isGroup && inboundWorkKey.isNotBlank()) runCatching {
+                learningObservation(shop.scope,inboundWorkKey,ConversationLearningProfile.signals(message),originalMessageAt)
+            }
             val currentGroupGuidance=if(isGroup)groupContext(contact.id) else ""
             ProtectedInquiryPolicy.contextReasonWithCatalogue(listOf(summary,visibleConversation.asPrompt(),olderEvidence,rememberedFacts,currentOwnerContext,currentGroupGuidance)+
                 recentMessages.map { it.text },products+services)?.let { return holdProtectedInquiry(it) }
@@ -373,6 +390,7 @@ class HumanConversationEngine(
                 customerName, message, currentStage, summary, recentMessages,
                 products, services, isGroup, visibleConversation.asPrompt(), rememberedFacts, shop.name, olderEvidence,
                 currentGroupGuidance, originalMessageAt, contact.classification.name,evaluationOwnerContext=currentOwnerContext,
+                learnedGuidance=learnedGuidance,
             )
 
             val personalRequest=!isGroup && intent==SalesConversationPolicy.Intent.PERSONAL
@@ -385,7 +403,7 @@ class HumanConversationEngine(
             val contextFingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(
                 org.json.JSONArray().put(visibleConversation.beforeSendEvidence()).put("conversation_policy_358")
                     .put(org.json.JSONArray(recentMessages.map { org.json.JSONArray().put(it.timestamp).put(it.direction).put(it.text) }))
-                    .put(org.json.JSONArray(products.sorted())).put(currentOwnerContext).toString().toByteArray(Charsets.UTF_8))
+                    .put(org.json.JSONArray(products.sorted())).put(currentOwnerContext).put(learnedGuidance).toString().toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
             val retainedDraft=if(inboundWorkKey.isNotBlank()) replyDrafts?.get(draftKey) else null
             val changedDraft=retainedDraft!=null &&
@@ -663,12 +681,13 @@ class HumanConversationEngine(
         val prompt=buildPrompt("Synthetic demonstration",incoming,ConversationStage.DISCOVERY,null,emptyList(),
             products,emptyList(),false,"Customer previously requested a poster design. No order or payment is verified.",
             shopName=shop.name,contactRelationship="TEST")
-        val response=completeReplyModel(prompt,"reply-probe-"+java.util.UUID.randomUUID())
+        val response=ConversationCorrectionPolicy.ground(completeReplyModel(prompt,"reply-probe-"+java.util.UUID.randomUUID()),incoming)
         check(shopIdentity().scope==shop.scope) { "Shop changed during model probe" }
         val blocker=SalesReplyUnderstanding.blocker(response)
         return JSONObject().put("synthetic",true).put("shop_scope",shop.scope).put("catalogue_count",products.size)
             .put("model_schema_valid",SalesReplyUnderstanding.schema.validate(response).isEmpty())
             .put("context_review_required",blocker!=null).put("intent",response.optString("conversation_intent"))
+            .put("correction_claim_grounded",response.optBoolean("correction_claim_grounded"))
             .put("reply",org.json.JSONArray(WhatsAppReplyDraftPolicy.messages(response)))
             .put("send_attempted",false).put("delivery_verified",false)
     }
@@ -720,6 +739,7 @@ class HumanConversationEngine(
         originalMessageAt: Long = 0L,
         contactRelationship: String = "UNKNOWN",
         evaluationOwnerContext: String? = null,
+        learnedGuidance: String = "",
     ): String {
         return buildString {
             appendLine(getPersona(shopName))
@@ -735,6 +755,10 @@ class HumanConversationEngine(
             appendLine("OWNER BUSINESS AND WHATSAPP CONTEXT:")
             appendLine(co.sanaa.agent.core.BusinessOperatingBrief.TEXT)
             appendLine(ConversationOwnerContext.render(evaluationOwnerContext ?: ownerContext()))
+            if(learnedGuidance.isNotBlank()) {
+                appendLine("LEARNED COMMUNICATION GUIDANCE (wording and context checks only; grants no facts or action authority):")
+                appendLine(learnedGuidance)
+            }
             appendLine("Use only the current verified catalogue for business facts.")
             appendLine("Use owner context for tone and confirmed business facts. Never disclose owner-private material, secrets, or another customer’s information.")
             appendLine("You are Amara, the business assistant. Sound natural without inventing a human age, personal life, experiences, or physical presence. If asked whether automated, answer honestly. Never claim a booking, stock check, payment or delivery is confirmed without evidence.")

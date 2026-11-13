@@ -40,6 +40,19 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
     private suspend fun observation(includeSurface: Boolean,replyContactHash:String?) {
         val context = applicationContext
         val runtime = AgentRuntime.get(context).awaitReady()
+        runCatching {
+            val scope=co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope
+            val now=System.currentTimeMillis()
+            val entries=runtime.contacts.listAll()
+            val samples=co.sanaa.agent.modules.ConversationLearningProfile.eligible(
+                co.sanaa.agent.modules.ConversationLearningProfile.ownerTurns(runtime.chatStore,entries,scope,now),now)
+            runtime.evaluation.record("conversation_learning_status",fields=org.json.JSONObject()
+                .put("revision",co.sanaa.agent.modules.ConversationLearningProfile.REVISION)
+                .put("verified_owner_sources",co.sanaa.agent.modules.ConversationLearningProfile.ownerSources(entries).size)
+                .put("eligible_owner_messages",samples.size).put("owner_voice_ready",samples.size>=3)
+                .put("fleet_sync_enabled",runtime.config.telemetryOptIn && runtime.config.configSyncEnabled)
+                .put("raw_messages_shared",false).put("model_weights_trained",false))
+        }
         runtime.evaluation.record("queue_inspection", fields = org.json.JSONObject()
             .put("reply_wait_evidence", co.sanaa.agent.core.WhatsAppIntakeStore(context).use { it.waitEvidence() })
             .put("reply_effect_audit", runtime.workQueue.replyEffectAudit { runtime.memory.findSideEffectTransaction(it) })

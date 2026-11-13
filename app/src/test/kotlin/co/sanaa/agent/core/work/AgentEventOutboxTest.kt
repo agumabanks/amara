@@ -12,6 +12,25 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AgentEventOutboxTest {
+    @Test fun conversationSignalsRemainDeduplicatedAfterAcknowledgementAndRestart() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding",0).edit().clear().commit()
+        val shop=TerminalShopIdentity(254,24,"A",Long.MAX_VALUE,"signed")
+        AgentEventOutbox(context) {shop}.use {store ->
+            store.bindShop(shop.scope,1)
+            assertFalse(store.enqueueConversationSignal("319:37","private-key","identity_question"))
+            assertFalse(store.enqueueConversationSignal(shop.scope,"private-key","private text"))
+            assertTrue(store.enqueueConversationSignal(shop.scope,"private-key","identity_question"))
+            val pending=store.pending().single()
+            assertFalse(pending.second.toString().contains("private-key"))
+            store.acknowledge(listOf(pending.first))
+        }
+        AgentEventOutbox(context) {shop}.use {store ->
+            assertFalse(store.enqueueConversationSignal(shop.scope,"private-key","identity_question"))
+            assertTrue(store.pending().isEmpty())
+        }
+    }
     @Test fun unboundEffectsSurviveRestartUntilTheirOriginalShopIsConfirmed() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)

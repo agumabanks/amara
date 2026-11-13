@@ -1,0 +1,36 @@
+package co.sanaa.agent.modules
+
+import android.content.Context
+import co.sanaa.agent.core.ContentHashing
+import org.json.JSONObject
+
+/** Cards can select only compiled context checks, never remotely supplied prompt text. */
+class FleetConversationLearning(context: Context, private val clock: () -> Long = System::currentTimeMillis) {
+    private val prefs=context.getSharedPreferences("fleet_conversation_learning",Context.MODE_PRIVATE)
+    private val introducedAt=prefs.getLong("introduced_at",0).takeIf {it>0} ?: clock().also {
+        check(prefs.edit().putLong("introduced_at",it).commit())
+    }
+    fun mayObserve(originalAt:Long):Boolean = originalAt>=introducedAt && originalAt in (clock()-86400000)..clock()
+    fun accept(scope: String, backend: String, value: JSONObject) {
+        require(scope.isNotBlank() && value.getInt("schema_version")==1 && value.getString("shop_scope")==scope)
+        require(value.getLong("ttl_seconds") in 1..21600)
+        val codes=value.getJSONArray("signals")
+        require(codes.length()<=2)
+        val accepted=(0 until codes.length()).map { codes.getString(it) }.toSet()
+        require(accepted.all { it in setOf("explicit_correction","identity_question") })
+        val row=JSONObject().put("at",clock()).put("ttl",value.getLong("ttl_seconds")*1000)
+            .put("backend",ContentHashing.hash(backend)).put("signals",codes)
+        check(prefs.edit().putString(ContentHashing.hash(scope),row.toString()).commit())
+    }
+    fun guidance(scope: String, backend: String): String = runCatching {
+        val row=JSONObject(prefs.getString(ContentHashing.hash(scope),null) ?: return "")
+        val now=clock();val at=row.getLong("at");val ttl=row.getLong("ttl")
+        if(at !in 1..now || ttl !in 1..21600000 || now-at>=ttl || row.getString("backend")!=ContentHashing.hash(backend)) return ""
+        val codes=row.getJSONArray("signals")
+        if(codes.length()>2)return ""
+        val set=(0 until codes.length()).map {codes.getString(it)}.toSet()
+        if(set.any {it !in setOf("explicit_correction","identity_question")})return ""
+        if(set.isEmpty()) "" else "RECENT CARDS COMMUNICATION OBSERVATIONS (frequency signals, not verified model errors):\n"+
+            ConversationLearningProfile.renderSignals(set,scopedThread=false)
+    }.getOrDefault("")
+}
