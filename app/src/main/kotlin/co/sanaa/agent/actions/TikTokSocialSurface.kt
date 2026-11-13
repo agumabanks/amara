@@ -837,6 +837,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
 
     suspend fun discover(query: String): Boolean {
         if(!search(query)) return false
+        var resultScrolls=0
         for(attempt in 0 until 12) {
             if(!co.sanaa.agent.core.OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn() ||
                 co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())return false
@@ -844,15 +845,23 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             root()?.refresh()
             val cards=nodes("desc").filter { it.refresh() && it.isVisibleToUser && it.text?.toString().orEmpty().length>=20 }
             if(cards.isNotEmpty()) {
-                val candidate=cards.first()
                 val initial=root() ?: return false
                 val originalWindow=initial.windowId
-                val caption=candidate.text?.toString().orEmpty()
                 val captured=actions.tikTokSoundFrame(initial) ?: return false
-                val control=TikTokSearchResultCard.control(captured,query,caption)
+                val complete=cards.mapNotNull { candidate ->
+                    TikTokSearchResultCard.control(captured,query,candidate.text?.toString().orEmpty())?.let {candidate to it}
+                }.firstOrNull()
+                val candidate=complete?.first ?: cards.first()
+                val caption=candidate.text?.toString().orEmpty()
+                val control=complete?.second
                 // Captured 47 results use an expandable caption inside the video cell.
                 // Bind that cell; a caption tap can leave us in the search grid.
-                if(captured.nodes.any{it.id=="$PACKAGE:id/hvg"} && control==null) return false
+                if(captured.nodes.any{it.id in setOf("$PACKAGE:id/hvg","$PACKAGE:id/hy0")} && control==null) {
+                    if(resultScrolls>=2 || !scrollPublicSearchResults(query))return false
+                    resultScrolls++
+                    delay(500)
+                    continue
+                }
                 val bounds=control?.bounds?.let{Rect(it.left,it.top,it.right,it.bottom)} ?: Rect().also(candidate::getBoundsInScreen)
                 fun boundCard(): AccessibilityNodeInfo? {
                     val r=root() ?: return null
@@ -880,6 +889,23 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             delay(500)
         }
         return false
+    }
+    private fun scrollPublicSearchResults(query:String):Boolean {
+        val service=AccessibilityAgentService.instance ?: return false
+        if(!OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive())return false
+        val before=root()?.let(actions::tikTokSoundFrame) ?: return false
+        val target=TikTokSearchResultCard.scroll(before,query) ?: return false
+        val liveRoot=root() ?: return false
+        val live=actions.tikTokSoundFrame(liveRoot) ?: return false
+        if(!before.sameWindow(live) || TikTokSearchResultCard.scroll(live,query)!=target)return false
+        val list=liveRoot.findAccessibilityNodeInfosByViewId(target.id).singleOrNull {it.isVisibleToUser && it.isScrollable} ?: return false
+        if(!list.refresh() || !list.isEnabled || list.windowId!=target.windowId ||
+            Rect().also(list::getBoundsInScreen)!=Rect(target.bounds.left,target.bounds.top,target.bounds.right,target.bounds.bottom) ||
+            !OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive())return false
+        val accepted=list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+        EvaluationJournal(service.applicationContext).record("tiktok_search_results_read_scroll",fields=JSONObject()
+            .put("query_hash",ContentHashing.hash(query)).put("scroll_accepted",accepted).put("publication_attempted",false))
+        return accepted
     }
     private fun expandedReader(): Post? {
         val r=root() ?: return null

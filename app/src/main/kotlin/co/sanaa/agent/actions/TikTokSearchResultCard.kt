@@ -12,17 +12,32 @@ internal object TikTokSearchResultCard {
         var ancestor=frame.parent(text)
         repeat(12) {
             val row=ancestor ?: return null
-            if(row.id=="${frame.packageName}:id/vqi") {
+            val creatorId=when(row.id.substringAfter(":id/")) {
+                "vqi" -> "bgj"
+                "vq3", "vss" -> "bir"
+                else -> null
+            }
+            if(creatorId!=null) {
                 if(!frame.usable(row) || !row.clickable || !row.bounds.contains(text.bounds) ||
                     nodes.count{it.id==row.id && it.bounds==row.bounds}!=1 ||
                     row.bounds.top<=fields.single().bounds.bottom ||
                     nodes.count{frame.inside(it,row) && it.id=="${frame.packageName}:id/desc"}!=1 ||
-                    nodes.count{frame.inside(it,row) && it.id=="${frame.packageName}:id/bgj" && it.text.isNotBlank()}!=1)
+                    nodes.count{frame.inside(it,row) && it.id=="${frame.packageName}:id/$creatorId" && it.text.isNotBlank()}!=1)
                     return null
                 return row
             }
             ancestor=frame.parent(row)
         }
         return null
+    }
+
+    /** Observed 47.7.3 results list; scrolling is reading, never result selection. */
+    fun scroll(frame:TikTokSoundSelection.Frame?,query:String):TikTokSoundSelection.Node? {
+        if(frame?.packageName!=TikTokSoundSelection.PACKAGE || query.isBlank())return null
+        val nodes=frame.nodes.filter(frame::usable)
+        val fields=nodes.filter {it.editable}.map {TikTokSearchNavigation.Field(it.id,it.text,it.description,false,it.packageName,it.windowId,it.bounds)}
+        if(fields.singleOrNull()?.text!=query || !TikTokSearchNavigation.canLeave(frame,fields))return null
+        return nodes.singleOrNull { it.id=="${frame.packageName}:id/nji" && it.className=="android.widget.GridView" &&
+            it.bounds.top>fields.single().bounds.bottom && it.bounds.bottom-it.bounds.top>=400 }
     }
 }

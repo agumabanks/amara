@@ -60,4 +60,27 @@ class TikTokNovemberOppoControlsTest {
         val foreign=f.copy(packageName="other.app")
         assertNull(TikTokOwnStorySurface.nextPoint(foreign))
     }
+    @Test fun currentSearchBindsEachCompleteCardToItsOwnCaptionAndCreator() {
+        val f=frame("oppo-search-results")
+        val query="synthetic catalogue"
+        assertNotNull(TikTokSearchResultCard.scroll(f,query))
+        val captions=f.nodes.filter {it.id.endsWith("/desc") && f.usable(it)}
+        assertEquals(2,captions.size)
+        for(caption in captions) {
+            val control=TikTokSearchResultCard.control(f,query,caption.text)!!
+            assertTrue(control.id.endsWith("/vq3") || control.id.endsWith("/vss"))
+            assertTrue(f.inside(caption,control))
+            assertNull(TikTokSearchResultCard.control(f,"changed query",caption.text))
+            assertNull(TikTokSearchResultCard.control(f.copy(nodes=f.nodes.filterNot {
+                it.id.endsWith("/bir") && f.inside(it,control) }),query,caption.text))
+        }
+        assertNull(TikTokSearchResultCard.scroll(f,"changed query"))
+        assertNull(TikTokSearchResultCard.scroll(f.copy(packageName="other.app"),query))
+        assertNull(TikTokSearchResultCard.scroll(f.copy(nodes=f.nodes+
+            f.nodes.single {it.editable}.copy(path="draft",id="caption",text="Unsent draft")),query))
+        val clipped=frame("oppo-search-results-clipped")
+        assertNotNull(TikTokSearchResultCard.scroll(clipped,query))
+        for(caption in clipped.nodes.filter {it.id.endsWith("/desc") && clipped.usable(it)})
+            assertNull(TikTokSearchResultCard.control(clipped,query,caption.text))
+    }
 }
