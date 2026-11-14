@@ -30,7 +30,8 @@ class TikTokNovemberOppoControlsTest {
         val f=raw.copy(nodes=raw.nodes.map {if(it.editable)it.copy(text="Add comment...") else it})
         assertTrue(TikTokPhotoCommentComposer.canLeaveEmpty(f,true))
         assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(f,false))
-        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(raw,true))
+        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(raw.copy(nodes=raw.nodes.map {
+            if(it.editable)it.copy(text="Unsent owner comment") else it}),true))
         for(id in listOf("/i2u","/wq4","/m5h","/ly5","/mp7"))assertFalse(
             TikTokPhotoCommentComposer.canLeaveEmpty(f.copy(nodes=f.nodes.filterNot {it.id.endsWith(id)}),true))
         assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(f.copy(packageName="other.app"),true))
