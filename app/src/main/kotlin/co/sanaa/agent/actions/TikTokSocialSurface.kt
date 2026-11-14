@@ -259,7 +259,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
     private fun emptyCommentPlaceholder(root: AccessibilityNodeInfo): Boolean =
         TikTokCommentSheetReturn.EDITOR_IDS.flatMap { root.findAccessibilityNodeInfosByViewId(it) }.filter { it.isVisibleToUser }.singleOrNull()?.let {
-            it.isEditable && it.isShowingHintText && it.hintText?.toString() == "Add comment..."
+            it.isEditable && TikTokCommentHint.shown(it.isShowingHintText,it.hintText?.toString(),it.text?.toString())
         } == true
     private fun dismissObservedCommentSheet(): Boolean {
         val initialRoot = root() ?: return false
@@ -288,8 +288,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val r=root() ?: return false
         val editor=r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/el7")
             .singleOrNull {it.isVisibleToUser && it.isEditable && it.isClickable} ?: return false
-        fun placeholder(node:AccessibilityNodeInfo)=node.isShowingHintText &&
-            (node.hintText?.toString() ?: node.text?.toString())=="Add comment..."
+        fun placeholder(node:AccessibilityNodeInfo)=TikTokCommentHint.shown(node.isShowingHintText,
+            node.hintText?.toString(),node.text?.toString())
         if(!permitted())return false
         val before=actions.tikTokSoundFrame(r) ?: return false
         if(!TikTokPhotoCommentComposer.canLeaveEmpty(before,placeholder(editor)))return false
@@ -306,16 +306,15 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     private fun leaveObservedPublicVideo():Boolean {
         fun placeholder(r:AccessibilityNodeInfo)=listOf("ejs","eko","snj","ss6","el7").flatMap {
             r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }.filter { it.isVisibleToUser }
-            .singleOrNull()?.let { it.isShowingHintText &&
-                (it.hintText?.toString() ?: it.text?.toString())=="Add comment..." } == true
+            .singleOrNull()?.let {TikTokCommentHint.shown(it.isShowingHintText,it.hintText?.toString(),it.text?.toString())} == true
         val beforeRoot=root() ?: return false
         val before=actions.tikTokSoundFrame(beforeRoot) ?: return false
         val back=TikTokPublicVideoReturn.back(before,placeholder(beforeRoot))
-            ?: TikTokPublicPhotoReader.read(before,placeholder(beforeRoot))?.back ?: return false
+            ?: photoReader(beforeRoot,frame=before)?.back ?: return false
         val liveRoot=root() ?: return false
         val live=actions.tikTokSoundFrame(liveRoot) ?: return false
         val liveBack=TikTokPublicVideoReturn.back(live,placeholder(liveRoot))
-            ?: TikTokPublicPhotoReader.read(live,placeholder(liveRoot))?.back
+            ?: photoReader(liveRoot,frame=live)?.back
         if(!before.sameWindow(live) || liveBack!=back) return false
         val target=liveRoot.findAccessibilityNodeInfosByViewId(back.id).singleOrNull { it.isVisibleToUser } ?: return false
         if(!target.refresh() || target.windowId!=back.windowId || !target.isEnabled || !target.isClickable ||
@@ -497,6 +496,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                         .put("showing_hint",it.isShowingHintText).put("blank",it.text.isNullOrBlank())
                         .put("standard_comment_hint",(it.hintText?.toString() ?: it.text?.toString())=="Add comment...")
                 }))
+                .put("all_visible_editor_state",org.json.JSONArray(root()?.let(::all).orEmpty()
+                    .filter {it.isVisibleToUser && it.isEditable}.take(4).map {
+                        JSONObject().put("id",it.viewIdResourceName.orEmpty()).put("enabled",it.isEnabled)
+                            .put("showing_hint",it.isShowingHintText).put("blank",it.text.isNullOrBlank())
+                            .put("standard_comment_hint",TikTokCommentHint.shown(it.isShowingHintText,
+                                it.hintText?.toString(),it.text?.toString()))
+                    }))
                 .put("warning", warning.orEmpty()).put("protected", protected.orEmpty()).put("publication_attempted", false))
         }
     }
@@ -999,10 +1005,14 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             frame={actions.tikTokSoundFrame(r)},placeholderShown={emptyCommentPlaceholder(r)}) ?: return null
         return Post(evidence.creator,evidence.caption,evidence.comments)
     }
-    private fun photoReader(r:AccessibilityNodeInfo):TikTokPublicPhotoReader.Proof? {
+    private fun photoReader(r:AccessibilityNodeInfo,allowDisabledMetadata:Boolean=false,
+        frame:TikTokSoundSelection.Frame?=actions.tikTokSoundFrame(r)):TikTokPublicPhotoReader.Proof? {
         val placeholder=r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ss6").singleOrNull {it.isVisibleToUser}
-            ?.let {it.isShowingHintText && it.hintText?.toString()=="Add comment..."} == true
-        return TikTokPublicPhotoReader.read(actions.tikTokSoundFrame(r),placeholder)
+            ?.let {TikTokCommentHint.shown(it.isShowingHintText,it.hintText?.toString(),it.text?.toString())} == true
+        val inactive=all(r).filter {it.isVisibleToUser && it.isEditable && !it.isEnabled}
+        val inactiveEmpty=inactive.isNotEmpty() && inactive.all {it.text.isNullOrBlank() ||
+            TikTokCommentHint.shown(it.isShowingHintText,it.hintText?.toString(),it.text?.toString())}
+        return TikTokPublicPhotoReader.read(frame,placeholder,allowDisabledMetadata,inactiveEmpty)
     }
     suspend fun readPost(): Post? {
         if(nodes("hu0").isNotEmpty()) return null
@@ -1088,12 +1098,18 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
     private fun commentEntry(): AccessibilityNodeInfo? {
         val r = root() ?: return null
+        val photoControl=photoReader(r)?.commentsControl
+        val photoEntries=photoControl?.let {proof -> r.findAccessibilityNodeInfosByViewId(proof.id).filter {
+            it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable && it.windowId==proof.windowId &&
+                it.contentDescription?.toString()=="Comments" &&
+                Rect().also(it::getBoundsInScreen)==Rect(proof.bounds.left,proof.bounds.top,proof.bounds.right,proof.bounds.bottom)
+        }}.orEmpty()
         val specific = (TikTokSocialControls.ids("l8h").filter { it != "v_touch_area" }
             .flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
             .filter { it.isVisibleToUser } + TikTokCommentEntryChoice.OBSERVED_BUTTON_IDS
             .flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
             .filter { it.isVisibleToUser && it.isEnabled && it.isClickable && TikTokCommentEntryChoice.observedCommentButton(
-                it.viewIdResourceName.orEmpty(), it.className?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }).distinct()
+                it.viewIdResourceName.orEmpty(), it.className?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) } + photoEntries).distinct()
         val inline = r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/v_touch_area")
             .filter { it.isVisibleToUser && TikTokCommentEntryChoice.inlineCommentLabel(all(it).map(::label)) }.distinct()
         return when (TikTokCommentEntryChoice.choose(specific.size, inline.size)) {
@@ -1132,7 +1148,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             if(originalPhotoWindow==null)return false
             return AccessibilityAgentService.instance?.windows.orEmpty().any {window ->
                 val r=window.root ?: return@any false
-                r.windowId==originalPhotoWindow && r.refresh() && photoReader(r)?.let {
+                r.windowId==originalPhotoWindow && r.refresh() && photoReader(r,allowDisabledMetadata=true)?.let {
                     it.creator==post.creator && it.caption==post.caption } == true
             }
         }
@@ -1229,15 +1245,12 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     return VerificationEvidence(true,0.9,PACKAGE,"comment_visible",System.currentTimeMillis())
                 // An inline photo footer is not an open comments list. Open the
                 // actual reading control, never the composer again during verification.
-                fun placeholder(root:AccessibilityNodeInfo)=root.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ss6")
-                    .singleOrNull {it.isVisibleToUser}?.let {it.isShowingHintText &&
-                        (it.hintText?.toString() ?: it.text?.toString())=="Add comment..."} == true
                 val before=actions.tikTokSoundFrame(r)
-                val control=TikTokPublicPhotoReader.commentsButton(before,placeholder(r))
+                val control=current.commentsControl
                 val liveRoot=root()
                 val live=liveRoot?.let(actions::tikTokSoundFrame)
                 if(control!=null && before!=null && liveRoot!=null && live!=null && before.sameWindow(live) &&
-                    TikTokPublicPhotoReader.commentsButton(live,placeholder(liveRoot))==control &&
+                    photoReader(liveRoot,frame=live)?.commentsControl==control &&
                     photoReader(liveRoot)?.let {it.creator==post.creator && it.caption==post.caption}==true &&
                     OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return VerificationEvidence.impossible("Accessibility lost",PACKAGE)).isOn() &&
                     !DeviceActivityMonitor.isUserLikelyActive()) {

@@ -4,17 +4,25 @@ package co.sanaa.agent.actions
  * establish reading context; a typed comment is never treated as empty input. */
 internal object TikTokPublicPhotoReader {
     private const val P=TikTokSoundSelection.PACKAGE
-    data class Proof(val creator:String,val caption:String,val comments:List<String>,val back:TikTokSoundSelection.Node?)
+    data class Proof(val creator:String,val caption:String,val comments:List<String>,val back:TikTokSoundSelection.Node?,
+        val commentsControl:TikTokSoundSelection.Node?=null)
     fun commentsButton(frame:TikTokSoundSelection.Frame?,placeholderShown:Boolean):TikTokSoundSelection.Node? {
-        if(read(frame,placeholderShown)==null || frame==null)return null
-        return frame.nodes.filter(frame::usable).singleOrNull {
-            it.id=="$P:id/sry" && it.description=="Comments" && it.clickable}
+        return read(frame,placeholderShown)?.commentsControl
     }
-    fun read(frame:TikTokSoundSelection.Frame?,placeholderShown:Boolean):Proof? {
+    fun read(frame:TikTokSoundSelection.Frame?,placeholderShown:Boolean,allowDisabledMetadata:Boolean=false,
+        inactiveEditorsProvenEmpty:Boolean=false):Proof? {
         if(frame?.packageName!=P || frame.windowId<0)return null
-        // A separate focused composer disables the underlying reader controls.
-        // Read its metadata without granting navigation on a disabled Back.
-        val nodes=frame.nodes.filter {it.visible && it.packageName==P && it.windowId==frame.windowId && frame.bounds.contains(it.bounds)}
+        val observed=frame.nodes.filter {it.visible && it.packageName==P && it.windowId==frame.windowId && frame.bounds.contains(it.bounds)}
+        // Foreground reading uses live enabled controls. A pre-bound original
+        // window may separately supply disabled metadata, never a navigation grant.
+        val enabled=observed.filter {it.enabled}
+        val metadataOnly=enabled.none {it.editable} && allowDisabledMetadata
+        val inactiveEditors=observed.filter {it.editable && !it.enabled}
+        if(!metadataOnly && inactiveEditors.isNotEmpty() &&
+            (!inactiveEditorsProvenEmpty || inactiveEditors.size!=1 || inactiveEditors.any {
+                it.id!="$P:id/el7" || it.className!="android.widget.EditText" ||
+                    !(it.text.isBlank() || it.text=="Add comment...")}))return null
+        val nodes=if(metadataOnly)observed else enabled
         fun one(id:String)=nodes.singleOrNull {it.id=="$P:id/$id"}
         val editor=nodes.singleOrNull {it.editable} ?: return null
         if(editor.id!="$P:id/ss6" || editor.className!="android.widget.EditText" ||
@@ -29,10 +37,11 @@ internal object TikTokPublicPhotoReader {
         if(editor.bounds.top<body.bounds.bottom || share.bounds.top<editor.bounds.top-10 || comments.bounds.right>=share.bounds.left)return null
         val back=one("btw")?.takeIf {it.className=="android.widget.ImageView" && frame.inside(it,header) &&
             it.bounds.right<=creator.bounds.left && header.bounds.contains(it.bounds)} ?: return null
-        val labels=nodes.flatMap {listOf(it.text,it.description)}
+        val labels=observed.flatMap {listOf(it.text,it.description)}
         if(PostingAccountWarning.reason(labels)!=null || co.sanaa.agent.core.ProtectedScreenClassifier.classify(labels)!=null)return null
         return Proof(creator.text.trim(),caption,nodes.filter {it.id=="$P:id/f6n"}.map {it.text.trim()}
-            .filter(String::isNotBlank).take(8),back.takeIf {it.enabled && it.clickable})
+            .filter(String::isNotBlank).take(8),back.takeIf {!metadataOnly && it.enabled && it.clickable},
+            comments.takeIf {!metadataOnly && it.enabled && it.clickable && it.className=="android.widget.ImageView"})
     }
 }
 

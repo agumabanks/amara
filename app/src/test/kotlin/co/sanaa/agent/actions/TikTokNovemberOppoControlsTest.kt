@@ -6,6 +6,33 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class TikTokNovemberOppoControlsTest {
+    @Test fun commentHintFallbackStillRequiresTheSdkHintFlag() {
+        assertTrue(TikTokCommentHint.shown(true,null,"Add comment..."))
+        assertTrue(TikTokCommentHint.shown(true,"Add comment...",null))
+        assertFalse(TikTokCommentHint.shown(false,null,"Add comment..."))
+        assertFalse(TikTokCommentHint.shown(true,"Different hint","Add comment..."))
+        assertFalse(TikTokCommentHint.shown(true,null,"Unsent owner comment"))
+    }
+    @Test fun foregroundPhotoIgnoresInactiveCacheOnlyWithIndependentEmptyEditorProof() {
+        val original=frame("oppo-expanded-photo")
+        val staleEditor=original.nodes.single {it.editable}.copy(id="${original.packageName}:id/el7",
+            path="cached/0",parent="cached",enabled=false,clickable=false)
+        val staleBody=original.nodes.single {it.id.endsWith("/ssx")}.copy(
+            path="cached/body",parent="cached",enabled=false,text="Inactive synthetic caption")
+        val cached=original.copy(nodes=original.nodes+staleEditor+staleBody)
+        assertNull(TikTokPublicPhotoReader.read(cached,true))
+        val proof=TikTokPublicPhotoReader.read(cached,true,inactiveEditorsProvenEmpty=true)!!
+        assertEquals(TikTokPublicPhotoReader.read(original,true)!!.caption,proof.caption)
+        assertTrue(proof.back!!.id.endsWith("/btw"))
+        assertTrue(proof.commentsControl!!.id.endsWith("/sry"))
+        for(editor in listOf(staleEditor.copy(text="Unsent owner comment"),staleEditor.copy(id="caption",text=""),
+            staleEditor.copy(enabled=true)))assertNull(TikTokPublicPhotoReader.read(
+                original.copy(nodes=original.nodes+editor),true,inactiveEditorsProvenEmpty=true))
+        assertNull(TikTokPublicPhotoReader.read(cached.copy(nodes=cached.nodes+staleEditor.copy(path="cached/duplicate")),
+            true,inactiveEditorsProvenEmpty=true))
+        assertNull(TikTokPublicPhotoReader.read(cached.copy(nodes=cached.nodes+staleBody.copy(
+            path="cached/warning",text="Security verification")),true,inactiveEditorsProvenEmpty=true))
+    }
     private fun frame(name:String):TikTokSoundSelection.Frame {
         val doc=javaClass.getResourceAsStream("/tiktok/20261113/$name.xml")!!.use {
             DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
@@ -171,9 +198,15 @@ class TikTokNovemberOppoControlsTest {
             if(it.id.endsWith("/ssx"))it.copy(text="Incomplete caption…more") else it}),true))
         assertNull(TikTokPublicPhotoReader.read(f.copy(packageName="other.app"),true))
         val disabled=f.copy(nodes=f.nodes.map {it.copy(clickable=false,enabled=false)})
-        assertEquals(proof.creator,TikTokPublicPhotoReader.read(disabled,true)!!.creator)
-        assertNull(TikTokPublicPhotoReader.read(disabled,true)!!.back)
+        assertNull(TikTokPublicPhotoReader.read(disabled,true))
+        assertEquals(proof.creator,TikTokPublicPhotoReader.read(disabled,true,allowDisabledMetadata=true)!!.creator)
+        assertNull(TikTokPublicPhotoReader.read(disabled,true,allowDisabledMetadata=true)!!.back)
+        assertNull(TikTokPublicPhotoReader.read(disabled,true,allowDisabledMetadata=true)!!.commentsControl)
         assertNull(TikTokPublicPhotoReader.commentsButton(disabled,true))
+        val disabledEditor=f.copy(nodes=f.nodes.map {if(it.editable)it.copy(enabled=false) else it})
+        val metadata=TikTokPublicPhotoReader.read(disabledEditor,true,allowDisabledMetadata=true)!!
+        assertNull(metadata.back)
+        assertNull(metadata.commentsControl)
     }
     @Test fun separatePhotoComposerRequiresTheExactStagedResponseAndItsWholeNativeFooter() {
         val original=frame("oppo-comment-composer")
