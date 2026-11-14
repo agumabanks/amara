@@ -5,6 +5,11 @@ package co.sanaa.agent.actions
 internal object TikTokPublicPhotoReader {
     private const val P=TikTokSoundSelection.PACKAGE
     data class Proof(val creator:String,val caption:String,val comments:List<String>,val back:TikTokSoundSelection.Node?)
+    fun commentsButton(frame:TikTokSoundSelection.Frame?,placeholderShown:Boolean):TikTokSoundSelection.Node? {
+        if(read(frame,placeholderShown)==null || frame==null)return null
+        return frame.nodes.filter(frame::usable).singleOrNull {
+            it.id=="$P:id/sry" && it.description=="Comments" && it.clickable}
+    }
     fun read(frame:TikTokSoundSelection.Frame?,placeholderShown:Boolean):Proof? {
         if(frame?.packageName!=P || frame.windowId<0)return null
         // A separate focused composer disables the underlying reader controls.
@@ -35,6 +40,22 @@ internal object TikTokPublicPhotoReader {
  * exact footer, while the caller independently rechecks the original post window. */
 internal object TikTokPhotoCommentComposer {
     private const val P=TikTokSoundSelection.PACKAGE
+    /** Only an empty, observed native comment window may be dismissed with Back.
+     * This grants neither a Send control nor permission to discard a typed draft. */
+    fun canLeaveEmpty(frame:TikTokSoundSelection.Frame?,placeholderShown:Boolean):Boolean {
+        if(frame?.packageName!=P || frame.windowId<0)return false
+        val nodes=frame.nodes.filter(frame::usable)
+        val labels=nodes.flatMap {listOf(it.text,it.description)}
+        if(PostingAccountWarning.reason(labels)!=null || co.sanaa.agent.core.ProtectedScreenClassifier.classify(labels)!=null ||
+            labels.any {it.trim().lowercase() in setOf("post","next","discard","save draft")})return false
+        val editor=nodes.singleOrNull {it.editable} ?: return false
+        if(editor.id!="$P:id/el7" || editor.className!="android.widget.EditText" || !editor.clickable ||
+            !(editor.text.isBlank() || editor.text=="Add comment..." && placeholderShown))return false
+        val panel=nodes.singleOrNull {it.id=="$P:id/i2u" && frame.inside(editor,it)} ?: return false
+        val footer=nodes.singleOrNull {it.id=="$P:id/wq4" && frame.inside(it,panel) && it.bounds.top>=editor.bounds.bottom} ?: return false
+        return listOf("m5h" to "Stickers","ly5" to "Mention someone","mp7" to "Microphone").all {(id,label)->
+            nodes.count {it.id=="$P:id/$id" && it.description==label && it.parent==footer.path}==1}
+    }
     fun send(frame:TikTokSoundSelection.Frame?,response:String):TikTokSoundSelection.Node? {
         if(frame?.packageName!=P || response.isBlank())return null
         val nodes=frame.nodes.filter(frame::usable)

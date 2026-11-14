@@ -25,6 +25,33 @@ class TikTokNovemberOppoControlsTest {
             else TikTokSoundSelection.Bounds(viewport[0],viewport[1],viewport[2],viewport[3])
         return TikTokSoundSelection.Frame(TikTokSoundSelection.PACKAGE,1,bounds,nodes)
     }
+    @Test fun nativeCommentWindowReturnRequiresProvenEmptyInputAndExactFooter() {
+        val raw=frame("oppo-comment-composer")
+        val f=raw.copy(nodes=raw.nodes.map {if(it.editable)it.copy(text="Add comment...") else it})
+        assertTrue(TikTokPhotoCommentComposer.canLeaveEmpty(f,true))
+        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(f,false))
+        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(raw,true))
+        for(id in listOf("/i2u","/wq4","/m5h","/ly5","/mp7"))assertFalse(
+            TikTokPhotoCommentComposer.canLeaveEmpty(f.copy(nodes=f.nodes.filterNot {it.id.endsWith(id)}),true))
+        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(f.copy(packageName="other.app"),true))
+        val editor=f.nodes.single {it.editable}
+        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(f.copy(nodes=f.nodes+editor.copy(path="extra")),true))
+        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(frame("oppo-public-video-empty-footer"),true))
+    }
+    @Test fun currentVideoViewerCanReturnOnlyThroughItsOwnEmptyFooterAndHeader() {
+        val f=frame("oppo-public-video-empty-footer")
+        assertEquals("${f.packageName}:id/btm",TikTokPublicVideoReturn.back(f,true)!!.id)
+        assertNull(TikTokPublicVideoReturn.back(f,false))
+        for(id in listOf("/long_press_layout","/tv_search_sug_word","/tv_bar_search"))
+            assertNull(TikTokPublicVideoReturn.back(f.copy(nodes=f.nodes.filterNot {it.id.endsWith(id)}),true))
+        assertNull(TikTokPublicVideoReturn.back(f.copy(nodes=f.nodes.map {
+            if(it.editable)it.copy(text="Unsent owner comment") else it}),true))
+        val editor=f.nodes.single {it.editable}
+        assertNull(TikTokPublicVideoReturn.back(f.copy(nodes=f.nodes+editor.copy(path="extra")),true))
+        assertNull(TikTokPublicVideoReturn.back(f.copy(nodes=f.nodes.map {
+            if(it.id.endsWith("/btm"))it.copy(parent="other",description="Discard") else it}),true))
+        assertNull(TikTokPublicVideoReturn.back(frame("oppo-comment-composer"),true))
+    }
     @Test fun staleHomeSelectionOverCompleteOwnBodyAdmitsRefreshOnly() {
         val f=frame("oppo-stale-home-own-profile")
         assertTrue(TikTokAdaptiveNavigation.inconsistentOwnProfile(f))
@@ -133,6 +160,8 @@ class TikTokNovemberOppoControlsTest {
         assertEquals("syntheticcreator",proof.creator)
         assertTrue(proof.caption.startsWith("Complete synthetic"))
         assertTrue(proof.back!!.id.endsWith("/btw"))
+        assertTrue(TikTokPublicPhotoReader.commentsButton(f,true)!!.id.endsWith("/sry"))
+        assertNull(TikTokPublicPhotoReader.commentsButton(f,false))
         assertNull(TikTokPublicPhotoReader.read(f,false))
         for(change in listOf<(TikTokSoundSelection.Node)->TikTokSoundSelection.Node>(
             {it.copy(text="Owner's unsent comment")},{it.copy(id="caption")},{it.copy(windowId=2)}))
@@ -143,6 +172,7 @@ class TikTokNovemberOppoControlsTest {
         val disabled=f.copy(nodes=f.nodes.map {it.copy(clickable=false,enabled=false)})
         assertEquals(proof.creator,TikTokPublicPhotoReader.read(disabled,true)!!.creator)
         assertNull(TikTokPublicPhotoReader.read(disabled,true)!!.back)
+        assertNull(TikTokPublicPhotoReader.commentsButton(disabled,true))
     }
     @Test fun separatePhotoComposerRequiresTheExactStagedResponseAndItsWholeNativeFooter() {
         val original=frame("oppo-comment-composer")
