@@ -22,8 +22,10 @@ creator/caption and window binding remain required before Send; no Send adapter 
 publication replay is added here.
 
 The same complete active-photo proof now supplies the exact sry Comments control
-to comment entry and verification. It is freshly rebound by window and geometry;
-multiple competing controls still hold. A read-only Comments tap is not a receipt.
+to verification. Comment entry retains the already-supported srw parent container;
+its child icon is not counted again as a competing button. Verification freshly
+rebinds the icon by window and geometry. Multiple independent entry controls still
+hold, and a read-only Comments tap is not a receipt.
 
 Photo placeholder reads consistently handle a missing optional hint property only
 when the authoritative SDK showing-hint flag is true. Boolean diagnostics include

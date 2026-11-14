@@ -1098,18 +1098,12 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
     private fun commentEntry(): AccessibilityNodeInfo? {
         val r = root() ?: return null
-        val photoControl=photoReader(r)?.commentsControl
-        val photoEntries=photoControl?.let {proof -> r.findAccessibilityNodeInfosByViewId(proof.id).filter {
-            it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable && it.windowId==proof.windowId &&
-                it.contentDescription?.toString()=="Comments" &&
-                Rect().also(it::getBoundsInScreen)==Rect(proof.bounds.left,proof.bounds.top,proof.bounds.right,proof.bounds.bottom)
-        }}.orEmpty()
         val specific = (TikTokSocialControls.ids("l8h").filter { it != "v_touch_area" }
             .flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
             .filter { it.isVisibleToUser } + TikTokCommentEntryChoice.OBSERVED_BUTTON_IDS
             .flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
             .filter { it.isVisibleToUser && it.isEnabled && it.isClickable && TikTokCommentEntryChoice.observedCommentButton(
-                it.viewIdResourceName.orEmpty(), it.className?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) } + photoEntries).distinct()
+                it.viewIdResourceName.orEmpty(), it.className?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }).distinct()
         val inline = r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/v_touch_area")
             .filter { it.isVisibleToUser && TikTokCommentEntryChoice.inlineCommentLabel(all(it).map(::label)) }.distinct()
         return when (TikTokCommentEntryChoice.choose(specific.size, inline.size)) {
