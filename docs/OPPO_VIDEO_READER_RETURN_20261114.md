@@ -32,6 +32,14 @@ claiming that a navigation failed without being attempted. Android package queri
 explicitly cover the default HOME intent used by that refresh. Diagnostics export
 only boolean editor/hint state and resource IDs, without adding draft text.
 
+A later normal community run exposed the exact missing comment-entry variant:
+the current video uses `eqn`, an enabled clickable Button with the established
+`Read or add comments. <count> comments` label. The previous selector admitted
+only `eq2`. Both exact IDs now use the same class and anchored semantic checks;
+multiple matching controls still hold. Post identity, transaction authorization,
+staged text and independent delivery verification remain required. The captured
+entry failure made no dispatch, and this selector repair is not a delivery receipt.
+
 The new synthetic fixture preserves only the observed view geometry, structural
 ancestors and standard control labels, with a synthetic query. No real post, creator,
 query, screenshot or private capture is committed. Tests cover placeholder proof,

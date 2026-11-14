@@ -1090,7 +1090,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val r = root() ?: return null
         val specific = (TikTokSocialControls.ids("l8h").filter { it != "v_touch_area" }
             .flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
-            .filter { it.isVisibleToUser } + r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/eq2")
+            .filter { it.isVisibleToUser } + TikTokCommentEntryChoice.OBSERVED_BUTTON_IDS
+            .flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
             .filter { it.isVisibleToUser && it.isEnabled && it.isClickable && TikTokCommentEntryChoice.observedCommentButton(
                 it.viewIdResourceName.orEmpty(), it.className?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }).distinct()
         val inline = r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/v_touch_area")

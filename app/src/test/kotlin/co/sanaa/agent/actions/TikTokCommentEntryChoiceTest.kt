@@ -12,6 +12,15 @@ class TikTokCommentEntryChoiceTest {
     @Test fun specificCommentAndInlinePromptDoNotCreateFalseAmbiguity() {
         assertEquals(TikTokCommentEntryChoice.Choice.SPECIFIC,TikTokCommentEntryChoice.choose(1,1))
     }
+    @Test fun novemberVideoCommentButtonKeepsExactRoleAndLabelChecks() {
+        val id="${TikTokSoundSelection.PACKAGE}:id/eqn"
+        assertTrue(TikTokCommentEntryChoice.observedCommentButton(id,"android.widget.Button","Read or add comments. 22 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id,"android.widget.Button","Share. 22 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id,"android.widget.ImageView","Read or add comments. 22 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton("other:id/eqn","android.widget.Button","Read or add comments. 22 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton("${TikTokSoundSelection.PACKAGE}:id/unknown","android.widget.Button","Read or add comments. 22 comments"))
+        assertTrue("eqn" in TikTokCommentEntryChoice.OBSERVED_BUTTON_IDS)
+    }
     @Test fun multipleSpecificControlsNeverChooseByPosition() {
         assertEquals(TikTokCommentEntryChoice.Choice.NONE,TikTokCommentEntryChoice.choose(2,1))
     }
