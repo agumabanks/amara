@@ -25,6 +25,34 @@ class TikTokNovemberOppoControlsTest {
             else TikTokSoundSelection.Bounds(viewport[0],viewport[1],viewport[2],viewport[3])
         return TikTokSoundSelection.Frame(TikTokSoundSelection.PACKAGE,1,bounds,nodes)
     }
+    @Test fun staleHomeSelectionOverCompleteOwnBodyAdmitsRefreshOnly() {
+        val f=frame("oppo-stale-home-own-profile")
+        assertTrue(TikTokAdaptiveNavigation.inconsistentOwnProfile(f))
+        // The original identity reader MUST still reject this contradictory tree.
+        assertNull(TikTokAdaptiveNavigation.ownerHandle(f))
+        val selected=f.copy(nodes=f.nodes.map {when {
+            it.id.endsWith("/opf")->it.copy(selected=false)
+            it.id.endsWith("/oph")->it.copy(selected=true)
+            else->it
+        }})
+        assertFalse(TikTokAdaptiveNavigation.inconsistentOwnProfile(selected))
+    }
+    @Test fun incompleteForeignDraftOrWarningTreesCannotRefreshTheWindow() {
+        val f=frame("oppo-stale-home-own-profile")
+        for(label in listOf("Private videos","Profile menu","Business Suite","Followers","Videos"))
+            assertFalse(TikTokAdaptiveNavigation.inconsistentOwnProfile(f.copy(nodes=f.nodes.filterNot {
+                it.text.ifBlank {it.description}.trim()==label})))
+        for(id in listOf("/t92","/tbv","/oph"))assertFalse(TikTokAdaptiveNavigation.inconsistentOwnProfile(
+            f.copy(nodes=f.nodes.filterNot {it.id.endsWith(id)})))
+        assertFalse(TikTokAdaptiveNavigation.inconsistentOwnProfile(f.copy(packageName="other.app")))
+        val handle=f.nodes.single {it.id.endsWith("/t92")}
+        assertFalse(TikTokAdaptiveNavigation.inconsistentOwnProfile(f.copy(nodes=f.nodes+handle.copy(path="duplicate"))))
+        for(label in listOf("Send","Post","Discard","Log in"))assertFalse(TikTokAdaptiveNavigation.inconsistentOwnProfile(
+            f.copy(nodes=f.nodes+handle.copy(path="unsafe",text=label))))
+        assertFalse(TikTokAdaptiveNavigation.inconsistentOwnProfile(f.copy(nodes=f.nodes+
+            handle.copy(path="draft",editable=true,text="Unsent draft"))))
+        assertFalse(TikTokAdaptiveNavigation.inconsistentOwnProfile(frame("oppo-feed")))
+    }
     @Test fun currentFeedBundleAllowsOnlyAnEmptyUnfocusedAnonymousField() {
         val raw=frame("oppo-feed")
         val empty=TikTokSoundSelection.Node("empty",null,raw.packageName,1,"","android.widget.EditText","","",

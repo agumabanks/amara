@@ -507,7 +507,40 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return saved
     }
 
-    suspend fun profile(allowDraftRecovery: Boolean = true): JSONObject? {
+    suspend fun profile(allowDraftRecovery: Boolean = true): JSONObject? =
+        readOwnProfile(allowDraftRecovery,allowWindowRefresh=true)
+
+    /** Keep selected-tab/header account proof intact. An inconsistent tree may
+     * leave the public profile once, then must pass the original proof anew. */
+    private suspend fun refreshInconsistentProfileWindow():Boolean? {
+        val service=AccessibilityAgentService.instance ?: return null
+        val before=root()?.let(actions::tikTokSoundFrame) ?: return null
+        if(!TikTokAdaptiveNavigation.inconsistentOwnProfile(before))return null
+        fun permitted()=OwnerPower(service.applicationContext).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
+        if(!permitted())return false
+        val launcher=service.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_HOME),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName?.takeUnless {it in setOf("android",PACKAGE)} ?: return false
+        refreshProfileTree()
+        val live=root()?.let(actions::tikTokSoundFrame) ?: return false
+        if(!before.sameWindow(live) || !TikTokAdaptiveNavigation.inconsistentOwnProfile(live) || !permitted())return false
+        val home=actions.globalHome()
+        recordProfileTransition("inconsistent_profile_home",home)
+        if(!home)return false
+        var away=false
+        for(attempt in 0 until 12) {
+            if(!permitted())return false
+            service.refreshScreenObservation()
+            if(actions.foregroundRoot()?.packageName?.toString()==launcher) {away=true;break}
+            delay(150)
+        }
+        if(!away || !permitted())return false
+        val reopened=actions.openTikTok() && actions.waitForForegroundPackage(PACKAGE)!=null
+        recordProfileTransition("inconsistent_profile_reopened",reopened)
+        return reopened && permitted()
+    }
+
+    private suspend fun readOwnProfile(allowDraftRecovery:Boolean,allowWindowRefresh:Boolean):JSONObject? {
         val launched = actions.openTikTok()
         recordProfileTransition("launch", launched)
         if (!launched) return null
@@ -601,6 +634,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             display=nodes("profile_name")
                 .map(::label).filter(String::isNotBlank).distinct().singleOrNull()
             if(handle != null) break
+            if(allowWindowRefresh && wait in setOf(0,4,8)) {
+                when(refreshInconsistentProfileWindow()) {
+                    true -> return readOwnProfile(allowDraftRecovery,allowWindowRefresh=false)
+                    false -> return null
+                    null -> Unit
+                }
+            }
             if (wait in setOf(0, 4, 8) && headerScrollAttempts < 3 && revealOwnProfileHeader()) {
                 headerScrollAttempts++
                 delay(600)
