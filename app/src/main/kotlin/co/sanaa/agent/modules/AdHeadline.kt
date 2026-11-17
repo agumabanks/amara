@@ -8,7 +8,9 @@ object AdHeadline {
         "solar water pump", "water pump", "company stamp", "logo design", "graphic design", "web design", "website design",
         "banner printing", "flyer printing", "poster printing", "receipt books", "invoice books",
         // Exact offering nouns from repeated rejected Sanaa Media catalogue items.
-        "stamp ink refill", "product labels",
+        "stamp ink refill", "product labels", "number stamps", "fabric stamps",
+        "social media management", "mobile app development", "business email setup", "outdoor billboard design",
+        "ui/ux design", "menu design", "certificate design", "chef coats",
         "t-shirt printing", "office chair", "face masks", "company flag", "event badges", "name tags",
         // Grounded footwear identities observed in the signed catalogue. Match
         // complete source phrases; never invent an adjective or drop smart/model distinctions.

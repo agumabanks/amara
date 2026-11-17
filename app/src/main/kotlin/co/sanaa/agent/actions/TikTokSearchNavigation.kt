@@ -90,7 +90,17 @@ internal object TikTokSearchNavigation {
                 return "search_47_header_unbound"
         }
         val headerBottom=frame.bounds.top+(frame.bounds.bottom-frame.bounds.top)/4
-        if(search.bounds.bottom>headerBottom || back.bounds.bottom>headerBottom || back.bounds.right>search.bounds.left ||
+        // Current OPPO 47.7.3 exposes a nine-pixel overlap between the Back
+        // hit rectangle and the Search field. Their centres and shared header
+        // remain separate. Admit only this bounded observed pair, not a body
+        // editor or an arbitrary overlapping control.
+        val overlap=back.bounds.right-search.bounds.left
+        val observedHeaderOverlap=search.id=="${frame.packageName}:id/hy0" &&
+            back.id=="${frame.packageName}:id/btn" &&
+            overlap in 1..((frame.bounds.right-frame.bounds.left)/50) &&
+            (back.bounds.left+back.bounds.right)/2<search.bounds.left &&
+            back.bounds.right<(search.bounds.left+search.bounds.right)/2
+        if(search.bounds.bottom>headerBottom || back.bounds.bottom>headerBottom || (overlap>0 && !observedHeaderOverlap) ||
             back.bounds.top>=search.bounds.bottom || back.bounds.bottom<=search.bounds.top) return "search_header_mismatch"
         if(button!=null) {
             if(button.bounds.bottom>headerBottom || search.bounds.right>button.bounds.left ||

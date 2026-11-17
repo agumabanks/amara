@@ -1049,7 +1049,6 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         // PendingIntent opened a new window. Refresh observation, never identity.
         AccessibilityAgentService.instance?.refreshScreenObservation()
         var expandedAfterRoute=false
-        var movedToLatest=false
         repeat(60) { attempt ->
             if(isVerifiedWhatsAppOrigin(label,inbound,expandCollapsed=!expandedAfterRoute)) {
                 val root = AccessibilityAgentService.instance?.rootInActiveWindow
@@ -1066,32 +1065,35 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 AccessibilityAgentService.instance?.rootInActiveWindow?.refresh()
             }
             // A notification can reopen the exact chat at an older scroll position.
-            // Read toward the latest messages once, and still require exact full
+            // Read at most three viewports, and still require exact full
             // inbound text before proceeding. Never scroll a different conversation.
-            if(attempt==30 && !movedToLatest && !expandedAfterRoute && isExactWhatsAppConversation(label)) {
+            if(attempt in setOf(30,40,50) && !expandedAfterRoute) {
                 // A notification can reopen a much older position. Use only the
                 // exact, freshly rechecked WhatsApp jump control; the next loop
                 // still has to prove the original incoming row and thread.
-                movedToLatest=jumpToLatestWhatsAppOrigin(label)
-                val root=AccessibilityAgentService.instance?.rootInActiveWindow
-                val panels=root?.takeIf { it.packageName?.toString()=="com.whatsapp" }
-                    ?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/message_text")
-                    ?.filter { it.isVisibleToUser }?.mapNotNull { row ->
-                        var parent=row.parent
-                        while(parent!=null && !parent.isScrollable) parent=parent.parent
-                        parent
-                    }?.distinct().orEmpty()
-                // Some WhatsApp builds expose the list before individual message nodes.
-                // Use only the unique visible list in this already-proven routed chat.
-                val exactList=root?.takeIf { it.packageName?.toString()=="com.whatsapp" }
-                    ?.findAccessibilityNodeInfosByViewId("android:id/list")
-                    ?.filter { it.isVisibleToUser && it.isScrollable }?.singleOrNull()
-                if(!movedToLatest && co.sanaa.agent.core.OwnerPower(context).isOn() &&
-                    !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() && isExactWhatsAppConversation(label))
-                    movedToLatest=(panels.singleOrNull() ?: exactList)
-                        ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)==true
+                val movedToLatest=WhatsAppOriginRecovery.seek(attempt,expandedAfterRoute,
+                    permitted={co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                        !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()},
+                    exact={isExactWhatsAppConversation(label)},
+                    jump={jumpToLatestWhatsAppOrigin(label)},scroll={
+                        val root=AccessibilityAgentService.instance?.rootInActiveWindow
+                        val panels=root?.takeIf { it.packageName?.toString()=="com.whatsapp" }
+                            ?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/message_text")
+                            ?.filter { it.isVisibleToUser }?.mapNotNull { row ->
+                                var parent=row.parent
+                                while(parent!=null && !parent.isScrollable) parent=parent.parent
+                                parent
+                            }?.distinct().orEmpty()
+                        // Use only the unique list in this freshly proven routed chat.
+                        val exactList=root?.takeIf { it.packageName?.toString()=="com.whatsapp" }
+                            ?.findAccessibilityNodeInfosByViewId("android:id/list")
+                            ?.filter { it.isVisibleToUser && it.isScrollable }?.singleOrNull()
+                        (panels.singleOrNull() ?: exactList)
+                            ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)==true
+                })
                 co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_origin_latest_read",identity,
-                    org.json.JSONObject().put("scroll_acknowledged",movedToLatest).put("dispatch_attempted",false))
+                    org.json.JSONObject().put("scroll_acknowledged",movedToLatest).put("read_attempt",attempt)
+                        .put("dispatch_attempted",false))
             }
             delay(200)
         }
@@ -1353,12 +1355,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             delay(300)
             if (!fillWhatsAppSearch(searchQuery)) return failed("revalidate search after keyboard")
         }
-        var opened = false
-        for (attempt in 0 until 20) {
-            if (ensureExactWhatsAppConversation(contact)) return true
-            if (clickSearchResult(contact)) { opened = true; break }
-            delay(250)
-        }
+        val queries=if(searchChats)WhatsAppTargetMatching.searchQueries(contact) else listOf(searchQuery)
+        val opened=WhatsAppExactSearch.open(queries,
+            foreground={snapshot().packageName=="com.whatsapp" && co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()},
+            enter={fillWhatsAppSearch(it)},
+            exact={query -> ensureExactWhatsAppConversation(contact) || clickSearchResult(contact,query)},
+            settle={delay(250)})
         if (!opened) return failed("open exact contact result")
         repeat(12) {
             if (ensureExactWhatsAppConversation(contact)) return true
@@ -2232,7 +2235,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return dismissed
     }
 
-    private fun clickSearchResult(label: String): Boolean {
+    private fun clickSearchResult(label: String, query: String = WhatsAppTargetMatching.searchQuery(label)): Boolean {
         groupChatProof = null
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         // Android's literal substring search misses phone numbers formatted with spaces.
@@ -2251,7 +2254,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val editors = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_input")
                 .filter { it.isVisibleToUser }
             if (!WhatsAppSearchScope.accepts(root.packageName.toString(), root.windowId,
-                    WhatsAppTargetMatching.searchQuery(label),
+                    query,
                     resultPanels.map { WhatsAppSearchScope.Panel(it.windowId, it.isVisibleToUser, contained(it)) },
                     editors.map { WhatsAppSearchScope.Editor(it.windowId, it.isVisibleToUser, it.isEnabled,
                         it.isEditable, contained(it), it.text?.toString()) },

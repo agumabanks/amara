@@ -31,8 +31,9 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
             check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
                 "Shop verification refresh must run in background"
             }
-            val response = context.contentResolver.call(Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara"),
-                "refresh_identity", null, null)
+            val response = TerminalProviderAccess.read(context, Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara")) {
+                it.call("refresh_identity", null, null)
+            }
             check(response?.getBoolean("refreshed") == true) { "Terminal shop verification could not refresh; open Terminal to restore its session." }
             val refreshed = read(context)
             check(hasRemainingLifetime(refreshed,minimumRemainingSeconds)) { "Terminal shop identity refresh did not provide a fresh proof." }
@@ -63,9 +64,11 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
             }
         }
         fun read(context: Context): TerminalShopIdentity {
-            val assertion = context.contentResolver.query(
-                Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara/identity"), arrayOf("assertion"), null, null, null
-            )?.use { c -> if(c.moveToFirst()) c.getString(0) else null }.orEmpty()
+            val uri = Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara/identity")
+            val assertion = TerminalProviderAccess.read(context, uri) { client ->
+                client.query(uri, arrayOf("assertion"), null, null, null)
+                    ?.use { c -> if(c.moveToFirst()) c.getString(0) else null }.orEmpty()
+            }
             check(assertion.isNotBlank()) { "Open Soko Terminal to verify the logged-in shop before business automation." }
             return verify(assertion, context.assets.open("soko-identity-public.pem").bufferedReader().use { it.readText() })
         }
