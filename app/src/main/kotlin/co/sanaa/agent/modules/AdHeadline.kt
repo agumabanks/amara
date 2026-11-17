@@ -8,29 +8,31 @@ object AdHeadline {
         "solar water pump", "water pump", "company stamp", "logo design", "graphic design", "web design", "website design",
         "banner printing", "flyer printing", "poster printing", "receipt books", "invoice books",
         // Exact offering nouns from repeated rejected Sanaa Media catalogue items.
-        "stamp ink refill", "product labels", "number stamps", "fabric stamps",
-        "social media management", "mobile app development", "business email setup", "outdoor billboard design",
-        "ui/ux design", "menu design", "certificate design", "chef coats",
+        "stamp ink refill", "product labels",
         "t-shirt printing", "office chair", "face masks", "company flag", "event badges", "name tags",
         // Grounded footwear identities observed in the signed catalogue. Match
         // complete source phrases; never invent an adjective or drop smart/model distinctions.
         "suede comfort clogs", "leather beach sandals", "leather sneakers", "low-top sneakers", "canvas sneakers",
         "hiking shoes", "climbing shoes", "dress shoes", "formal shoes", "leather shoes", "canvas shoes",
         "martin boots", "ankle boot", "calm mule", "calm slide", "foam rnr", "nike dunk low")
+    private val serviceProductNames = listOf("number stamps", "fabric stamps", "social media management",
+        "mobile app development", "business email setup", "outdoor billboard design", "ui/ux design",
+        "menu design", "certificate design", "branded chef coats", "chef coats")
     private fun words(value: String) = Regex("[\\p{L}\\p{N}]+(?:-[\\p{L}\\p{N}]+)*")
         .findAll(value.lowercase()).map { it.value }.toList()
-    private fun product(title: String) = productNames.firstOrNull { phrase ->
+    private fun product(title: String, includeServices: Boolean = true) =
+        (productNames + if (includeServices) serviceProductNames else emptyList()).firstOrNull { phrase ->
         Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(phrase)}(?![\\p{L}\\p{N}])").containsMatchIn(title)
     }
     private val distinctions = listOf("smart", "nfc", "digital", "wireless", "rechargeable")
     /** Only for explicitly replaying an older creative brief, never new headline planning. */
-    fun historicalFallback(title:String):String = try { fallback(title) } catch (_:AdHeadlineUnavailable) {
+    fun historicalFallback(title:String):String = try { fallback(title,product(title,includeServices=false)) } catch (_:AdHeadlineUnavailable) {
         title.replace(Regex("\\s+")," ").trim().takeIf { it.length in 3..140 && words(it).size in 1..18 }
             ?: throw AdHeadlineUnavailable()
     }
-    fun fallback(title: String): String {
+    fun fallback(title: String): String = fallback(title,product(title))
+    private fun fallback(title: String, noun: String?): String {
         val tokens = words(title)
-        val noun = product(title)
         val chosen = if (noun != null) {
             val modifier = distinctions.firstOrNull { it in tokens && it !in words(noun) }
             if (modifier != null && words(noun).size == 2) "$modifier $noun" else noun
