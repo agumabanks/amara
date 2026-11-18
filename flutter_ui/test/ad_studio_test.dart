@@ -154,6 +154,12 @@ void main() {
       await tester.drag(find.text('Generate preview'), const Offset(0, -500));
       await tester.pumpAndSettle();
       expect(find.text('Office chair\nExample Shop'), findsOneWidget);
+      await tester.tap(find.text('Enlarge photo'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsNothing);
       expect(calls.where((c) => c == 'adStudioPreview').length, 1);
       expect(calls, isNot(contains('saveAdStudio')));
     },

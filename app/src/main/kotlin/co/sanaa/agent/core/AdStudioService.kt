@@ -50,7 +50,7 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         val photos=(listOf(listing.imageUrl!!)+ad.gallery).distinct().take(if(ad.format=="video")3 else 1)
             .map {runtime.actions.normalizedPhotoBytes(it,8)}
         shop(scope);check(AdStudioSettings(context).read(scope).getLong("revision")==settings.getLong("revision")) {"Settings changed; regenerate the preview"}
-        return mapOf("frames" to AdStudioPreview.frames(ad,photos),"caption" to AdStudioPolicy.caption(ad,listing,channel),
+        return mapOf("frames" to AdStudioPreview.frames(ad,photos,detailed=true),"caption" to AdStudioPolicy.caption(ad,listing,channel),
             "format" to ad.format,"template" to template,"listing" to listing.title,"sendAttempted" to false,
             "promotionState" to (options.optJSONObject("promotions")?.optJSONObject(listing.id)?.let {AdPromotion.fromJson(it).state()} ?: "none"),
             "seconds" to if(ad.format=="video")listOf(0,4,10) else listOf(0))

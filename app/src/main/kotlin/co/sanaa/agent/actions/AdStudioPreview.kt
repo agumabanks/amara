@@ -9,15 +9,17 @@ import java.io.ByteArrayOutputStream
 
 /** The production scene at explicit timestamps; no sharing or publication path. */
 object AdStudioPreview {
-    fun frames(ad:AmaraAdSpec,photos:List<ByteArray>, firstFrameOnly:Boolean=false):List<ByteArray> {
+    fun frames(ad:AmaraAdSpec,photos:List<ByteArray>, firstFrameOnly:Boolean=false, detailed:Boolean=false):List<ByteArray> {
         val bitmaps=photos.take(4).map {requireNotNull(BitmapFactory.decodeByteArray(it,0,it.size))}
         require(bitmaps.isNotEmpty())
-        val output=Bitmap.createBitmap(360,if(ad.aspect=="square")360 else 640,Bitmap.Config.ARGB_8888)
+        val width=if(detailed) 720 else 360
+        val height=if(ad.aspect=="square") width else width*16/9
+        val output=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
         try {
             val times=if(ad.format=="video" && !firstFrameOnly)listOf(0f,4f,10f) else listOf(0f)
             val scene=AmaraConversionScene(ad,bitmaps,square=ad.aspect=="square")
             return times.map {seconds ->
-                val canvas=Canvas(output);canvas.scale(.5f,.5f);scene.draw(canvas,seconds)
+                val canvas=Canvas(output);canvas.scale(width/720f,width/720f);scene.draw(canvas,seconds)
                 ByteArrayOutputStream().use {stream ->check(output.compress(Bitmap.CompressFormat.JPEG,88,stream));stream.toByteArray()}
             }
         } finally {output.recycle();bitmaps.forEach(Bitmap::recycle)}

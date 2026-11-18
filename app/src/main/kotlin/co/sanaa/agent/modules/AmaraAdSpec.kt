@@ -11,7 +11,7 @@ data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: St
         .put("aspect", aspect).put("background", background).put("format", format).put("gallery", org.json.JSONArray(gallery)).put("template", template).put("price", price).put("whatsapp", whatsapp ?: "").put("brand", brand).also { if(stampWording.isNotBlank()) it.put("stamp_wording", stampWording); motion?.let { plan -> it.put("motion", plan.toJson()) }; if(catalogueTitle.isNotBlank()) it.put("catalogue_title",catalogueTitle); if(youtubeLinkFree) it.put("youtube_link_free",true); if(attentionHook.isNotBlank()) it.put("attention_hook",attentionHook); studio?.let {brief -> it.put("studio",JSONObject(brief.toString()))}; promotion?.let {terms -> it.put("promotion",terms.toJson())}; if(availability.isNotBlank()) it.put("availability",availability); if(deliveryAreas.isNotBlank()) it.put("delivery_areas",deliveryAreas); if(deliveryTerms.isNotBlank()) it.put("delivery_terms",deliveryTerms) }
 
     companion object {
-        const val VERSION = "amara-creative-v17"
+        const val VERSION = "amara-creative-v18"
         fun phone(raw: String): String? {
             if (!raw.trim().matches(Regex("\\+?[0-9 ()-]+"))) return null
             val digits = raw.filter(Char::isDigit)

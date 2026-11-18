@@ -84,6 +84,39 @@ class AdStudioPreviewTest {
             out.resolve("$design.jpg").writeBytes(frame);out.resolve("$design-no-price.jpg").writeBytes(hidden)
         }
     }
+    @Test fun editorialCardKeepsTheOfferOnOneLineAndGalleryUsesTheDetailBeat() {
+        val source = System.getenv("AMARA_REVIEW_PHOTO")?.let(::File)?.readBytes()
+            ?: AdStudioPreview.samplePhoto()
+        val title = "Delivery Note Books"
+        val hook = AttentionAdCopy.hook(title)
+        val ad = AmaraAdSpec(title, "From UGX 80,000", "+256700000000", "Sample studio",
+            template="square-editorial", format="photo", aspect="square", attentionHook=hook)
+        val frame = AdStudioPreview.frames(ad,listOf(source)).single()
+        val bitmap = BitmapFactory.decodeByteArray(frame,0,frame.size)
+        // At chat size the title is above the product and spans the old column boundary.
+        val titleInk = (32 until 71).any { y -> (164 until 290).any { x ->
+            android.graphics.Color.red(bitmap.getPixel(x,y)) < 100
+        } }
+        assertTrue("Product name uses the full-width heading",titleInk)
+        bitmap.recycle()
+        val video = ad.copy(template="gallery", format="video", aspect="portrait",
+            motion=AmaraMotionPlan("editorial-cuts",hook,"Keep track of goods delivered.",
+                "Ask about your order.","description",design="gallery"))
+        val frames = AdStudioPreview.frames(video,listOf(source))
+        val changed = AdStudioPreview.frames(video.copy(motion=video.motion!!.copy(detail="Delivery records.")),listOf(source))
+        assertTrue(frames.first().contentEquals(changed.first()))
+        assertFalse(frames[1].contentEquals(changed[1]))
+        assertTrue(frames.last().contentEquals(changed.last()))
+        val out = File("build/reports/ad-studio-review").apply { mkdirs() }
+        val detail=AdStudioPreview.frames(ad,listOf(source),detailed=true).single()
+        val enlarged=BitmapFactory.decodeByteArray(detail,0,detail.size)
+        assertEquals(720,enlarged.width)
+        enlarged.recycle()
+        out.resolve("delivery-note-photo.jpg").writeBytes(detail)
+        frames.forEachIndexed { i, bytes -> out.resolve("delivery-note-video-$i.jpg").writeBytes(bytes) }
+    }
+
+
     @Test fun videoPreviewRendersOpeningOfferingAndClosingInsteadOfAPhotoPlaceholder() {
         val motion=AmaraMotionPlan("photo-reveal","Make a strong first impression.","Blue fabric.","How may we help?","description")
         val ad=AmaraAdSpec("Office chair","UGX 120,000",null,"SAMPLE BUSINESS",motion=motion,attentionHook=motion.hook)

@@ -56,6 +56,10 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val question=type(ad.motion?.takeIf{it.detailSource=="description"}?.detail
         ?: ad.motion?.question ?: if(ad.offeringType=="SERVICE")"Tell us what you need." else "Let’s talk about your order.",
         48f,28f,210,fg,light=true)
+    private val galleryDetail = ad.motion?.takeIf {
+        video && imageAllowed && it.design=="gallery" && it.detailSource=="description" &&
+            co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showDescription")
+    }?.let { type(it.detail,27f,18f,95,fg) }
     private fun type(value:String,max:Float,min:Float,height:Int,color:Int,heavy:Boolean=false,
         light:Boolean=false,available:Int=width,maxLines:Int=Int.MAX_VALUE):StaticLayout {
         val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -108,26 +112,14 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     }
     private fun picture(c:Canvas,box:RectF,t:Float,closing:Float) {
         val entrance=if(video)ease(t/.85f) else 1f
-        val float=if(video)sin(t*.9f)*(1f-closing) else 0f
-        val angle=(when(treatment){"editorial"->-1.3f;"poster"->-1.6f;else->0f}+
-            (if(video) 3f*(1f-entrance)+1.1f*float else 0f))*(1f-closing)
         c.save()
-        c.translate(if(design=="split")18f*(1f-entrance) else 0f,22f*(1f-entrance)+7f*float)
-        val stageScale=.92f+.08f*entrance
-        c.scale(stageScale,stageScale,box.centerX(),box.centerY())
-        c.rotate(angle,box.centerX(),box.centerY())
-        fill(ink,if(dark)45 else 22)
-        c.drawRoundRect(RectF(box).apply{offset(0f,9f)},25f,25f,p)
-        if(design=="split") {
-            fill(green,100);c.drawRoundRect(RectF(box).apply{offset(7f,4f)},25f,25f,p)
-        }
-        fill(Color.WHITE);c.drawRoundRect(box,25f,25f,p)
-        val area=RectF(box).apply{inset(if(treatment=="showcase")20f else 28f,24f)}
+        if (video) c.translate(0f,10f*(1f-entrance))
+        val area=RectF(box).apply { inset(4f,4f) }
         val index=if(!video || photos.size==1)0 else (t.coerceIn(0f,8.99f)/(9f/photos.size)).toInt().coerceAtMost(photos.lastIndex)
         fun photo(i:Int,alpha:Int) {
             val crop=crops[i]
             val scale=min(area.width()/crop.width(),area.height()/crop.height())*
-                if(video) (.92f+.065f*(.5f+.5f*sin(t*.8f))*(1f-closing)+.065f*closing) else 1f
+                if(video) .97f+.03f*maxOf(closing,ease(t/8f)) else 1f
             val w=crop.width()*scale;val h=crop.height()*scale
             fill(Color.WHITE,alpha)
             c.drawBitmap(photos[i],crop,RectF(area.centerX()-w/2,area.centerY()-h/2,
@@ -136,9 +128,9 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         // Crossfade genuine gallery images in place; the frame, headline and CTA remain stable.
         val local=if(photos.size>1)t-index*(9f/photos.size) else 1f
         if(video && index>0 && local<.35f) {
-            photo(index-1,255)
-            fill(Color.WHITE,(255*ease(local/.35f)).toInt());c.drawRect(area,p)
-            photo(index,(255*ease(local/.35f)).toInt())
+            val blend=(255*ease(local/.35f)).toInt()
+            photo(index-1,255-blend)
+            photo(index,blend)
         } else photo(index,255)
         p.alpha=255;c.restore()
     }
@@ -186,8 +178,12 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         }
         if(closing<.99f) {
             c.saveLayerAlpha(null,(255*(1-closing)).toInt())
-            draw(c,destination,1100f)
-            fill(green);c.drawRoundRect(RectF(left,1165f,left+55f,1169f),2f,2f,p)
+            if (galleryDetail!=null && t in 2.5f..8.5f) {
+                draw(c,galleryDetail,1090f)
+            } else {
+                draw(c,destination,1100f)
+                fill(green);c.drawRoundRect(RectF(left,1165f,left+55f,1169f),2f,2f,p)
+            }
             c.restore()
         }
         if(closing>0f) {

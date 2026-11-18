@@ -728,12 +728,22 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
               child: Column(
                 children: [
                   Expanded(
-                    child: Image.memory(
-                      (_preview!['frames'] as List)[i] as Uint8List,
-                      fit: BoxFit.contain,
+                    child: InkWell(
+                      onTap: () => _inspectFrame(i),
+                      child: Image.memory(
+                        (_preview!['frames'] as List)[i] as Uint8List,
+                        fit: BoxFit.contain,
+                        semanticLabel: 'Enlarge artwork',
+                      ),
                     ),
                   ),
-                  Text('${(_preview!['seconds'] as List)[i]}s'),
+                  TextButton.icon(
+                    onPressed: () => _inspectFrame(i),
+                    icon: const Icon(Icons.zoom_in),
+                    label: Text(_preview!['format'] == 'video'
+                        ? '${(_preview!['seconds'] as List)[i]}s · Enlarge'
+                        : 'Enlarge photo'),
+                  ),
                 ],
               ),
             ),
@@ -746,6 +756,27 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       ],
     ],
   );
+  void _inspectFrame(int index) {
+    final preview = _preview!;
+    final bytes = (preview['frames'] as List)[index] as Uint8List;
+    showDialog<void>(
+      context: context,
+      builder: (context) => Dialog.fullscreen(
+        child: Scaffold(
+          appBar: AppBar(
+            leading: const CloseButton(),
+            title: Text(preview['listing'] as String),
+          ),
+          body: InteractiveViewer(
+            maxScale: 5,
+            child: Center(child: Image.memory(bytes, fit: BoxFit.contain,
+                width: double.infinity, height: double.infinity)),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _library() {
     if (_data!['library'] == null) {
       return FutureBuilder<Map<String, dynamic>>(

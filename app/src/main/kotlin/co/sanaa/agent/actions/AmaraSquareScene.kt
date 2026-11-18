@@ -29,7 +29,8 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
     }
     fun draw(c:Canvas) {
         val design=ad.template.takeIf { it in co.sanaa.agent.modules.SquareAdRotation.DESIGNS }?.removePrefix("square-") ?: "calm"
-        val split=design=="split" || design=="editorial"
+        val editorial=design=="editorial"
+        val split=design=="split"
         val centered=design=="studio"
         c.drawColor(if(dark)ink else paper)
         if(design=="calm") {
@@ -57,12 +58,12 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
             p.color=green;p.strokeWidth=2f
             c.drawLine(left,65f,right,65f,p)
         }
-        val attention=ad.attentionHook.takeIf { it.isNotBlank() }?.let {
-            AdTextLayout.headline(it,width,76,32f,24f,foreground,
-                if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL)
+        val attention=ad.attentionHook.takeIf { !editorial && it.isNotBlank() }?.let {
+            AdTextLayout.headline(it,width,76,28f,22f,foreground,
+                if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL,bold=false)
         }
         attention?.let { AdTextLayout.draw(c,it,left,80f) }
-        val contentTop=if(attention==null)80f else 80f+attention.height+18f
+        val contentTop=if(editorial)64f else if(attention==null)80f else 80f+attention.height+18f
         val titleWidth=if(split) 244 else width
         val titleX=when(design){"split"->428f;else->left}
         val titleY=if(split)maxOf(144f,contentTop) else contentTop
@@ -72,27 +73,24 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         AdTextLayout.draw(c,title,titleX,titleY)
         val box=when(design) {
             "split"->RectF(left,maxOf(115f,contentTop),398f,506f)
-            "editorial"->RectF(322f,maxOf(115f,contentTop),right,506f)
+            "editorial"->RectF(left,contentTop+title.height+18f,458f,565f)
             "studio"->RectF(145f,contentTop+title.height+18f,575f,506f)
             "framed"->RectF(72f,contentTop+title.height+24f,648f,490f)
             else->RectF(left,contentTop+title.height+18f,right,506f)
         }
         if(!CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank { ad.headline },ad.gallery)) {
             val crop=CataloguePhotoBounds.content(photo)
-            val area=RectF(box).apply { inset(16f,16f) }
+            val area=RectF(box).apply { if (!editorial) inset(16f,16f) }
             val scale=min(area.width()/crop.width(),area.height()/crop.height())
             val w=crop.width()*scale;val h=crop.height()*scale
-            if(design=="calm") {
-                p.color=Color.argb(if(dark)45 else 20,0,0,0)
-                c.drawRoundRect(RectF(box).apply { offset(0f,7f) },23f,23f,p)
-            }
+            val fitted=RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2)
+            val backing=RectF(fitted).apply { inset(-6f,-6f) }
             p.color=Color.WHITE
-            val radius=if(design=="framed")8f else 23f
-            c.drawRoundRect(box,radius,radius,p)
-            c.drawBitmap(photo,crop,RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2),p)
+            if (design=="framed") c.drawRoundRect(backing,8f,8f,p)
+            c.drawBitmap(photo,crop,fitted,p)
             if(design=="framed") {
                 p.style=Paint.Style.STROKE;p.strokeWidth=1f;p.color=green
-                c.drawRoundRect(box,radius,radius,p);p.style=Paint.Style.FILL
+                c.drawRoundRect(backing,8f,8f,p);p.style=Paint.Style.FILL
             }
         } else {
             val note=AdTextLayout.headline("Ask for matching examples",box.width().toInt()-32,120,25f,20f,foreground)
@@ -100,7 +98,18 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         }
         val priceX=if(design=="split")428f else left
         val priceY=if(split) maxOf(440f,titleY+title.height+36f) else 551f
-        if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice")) text(c,ad.price,priceX,priceY,if(split)32f else 42f,foreground,true,if(split)244f else 624f)
+        if (editorial) {
+            val columnLeft=482f
+            val columnWidth=(right-columnLeft).toInt()
+            val price=if (co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice"))
+                AdTextLayout.headline(ad.price,columnWidth,130,35f,21f,foreground) else null
+            val hook=ad.attentionHook.takeIf(String::isNotBlank)?.let {
+                AdTextLayout.headline(it,columnWidth,140,23f,18f,foreground,bold=false)
+            }
+            val columnTop=box.centerY()-((price?.height ?: 0)+(hook?.height ?: 0))/2f
+            price?.let { AdTextLayout.draw(c,it,columnLeft,columnTop) }
+            hook?.let { AdTextLayout.draw(c,it,columnLeft,columnTop+(price?.height ?: 0)+12f) }
+        } else if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice")) text(c,ad.price,priceX,priceY,if(split)32f else 42f,foreground,true,if(split)244f else 624f)
         val panel=RectF(left,585f,right,681f)
         val quiet=design=="framed" || design=="editorial"
         if(quiet) {
