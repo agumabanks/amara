@@ -117,6 +117,27 @@ class AdStudioPreviewTest {
     }
 
 
+    @Test fun calmPrinterPhotoSharesThePaperAndUsesTheFullRightColumn() {
+        val photo = System.getenv("AMARA_PRINTER_PHOTO")?.let(::File)?.readBytes()
+            ?: AdStudioPreview.samplePhoto()
+        val ad = AmaraAdSpec("Thermal Mini Printer","UGX 160,000 / pc","+256700000000",
+            "Sample Studio",template="square-calm",format="photo",aspect="square",
+            attentionHook="What will you make yours?")
+        val bytes = AdStudioPreview.frames(ad,listOf(photo),detailed=true).single()
+        val image = BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+        val paper = image.getPixel(5,250)
+        assertTrue(android.graphics.Color.red(paper)>=248 && android.graphics.Color.blue(paper)>=248)
+        val occupiedRows = (150 until 565).count { y ->
+            (265 until 670 step 3).any { x -> android.graphics.Color.red(image.getPixel(x,y))<150 }
+        }
+        assertTrue("Product has at least 300 visible rows",occupiedRows>300)
+        image.recycle()
+        File("build/reports/ad-studio-review/printer-calm.jpg").apply {
+            parentFile!!.mkdirs()
+            writeBytes(bytes)
+        }
+    }
+
     @Test fun videoPreviewRendersOpeningOfferingAndClosingInsteadOfAPhotoPlaceholder() {
         val motion=AmaraMotionPlan("photo-reveal","Make a strong first impression.","Blue fabric.","How may we help?","description")
         val ad=AmaraAdSpec("Office chair","UGX 120,000",null,"SAMPLE BUSINESS",motion=motion,attentionHook=motion.hook)

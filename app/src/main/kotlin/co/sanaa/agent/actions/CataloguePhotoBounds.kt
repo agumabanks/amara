@@ -5,6 +5,21 @@ import android.graphics.Rect
 
 /** Removes only a uniform white/transparent outer margin. Every nonblank pixel is retained. */
 internal object CataloguePhotoBounds {
+    /** Sample the source edge, before trimming, so a studio backdrop can continue into the layout. */
+    fun whiteBackdrop(bitmap: Bitmap): Boolean {
+        val right = bitmap.width - 1
+        val bottom = bitmap.height - 1
+        fun white(x: Int, y: Int): Boolean {
+            val pixel = bitmap.getPixel(x, y)
+            return Color.alpha(pixel) > 248 && minOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) >= 248
+        }
+        return (0..16).all { step ->
+            val x = right * step / 16
+            val y = bottom * step / 16
+            white(x, 0) && white(x, bottom) && white(0, y) && white(right, y)
+        }
+    }
+
     fun content(bitmap:Bitmap):Rect {
         val w=bitmap.width;val h=bitmap.height;val full=Rect(0,0,w,h)
         if(w.toLong()*h>4_000_000L) return full

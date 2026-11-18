@@ -23,6 +23,7 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
     private val muted=if(dark)Color.rgb(179,200,193) else Color.rgb(72,96,87)
     private val terms=ad.promotion
     private val showPrice=AdStudioPolicy.visible(ad,"showPrice")
+    private val whiteBackdrops=photos.map(CataloguePhotoBounds::whiteBackdrop)
     private val crops=photos.map(CataloguePhotoBounds::content)
     private val layouts=mutableMapOf<String,StaticLayout>()
     private val left=if(square)32f else 48f
@@ -57,9 +58,9 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
         val zoom=if(ad.format=="video").985f+.01f*(.5f+.5f*sin(t*.8f)) else 1f
         val scale=min(area.width()/crop.width(),area.height()/crop.height())*zoom
         val w=crop.width()*scale;val h=crop.height()*scale
-        panel(c,box,Color.WHITE,if(spotlight)32f else 16f)
-        c.save();c.clipPath(Path().apply{addRoundRect(box,if(spotlight)32f else 16f,if(spotlight)32f else 16f,Path.Direction.CW)})
-        fill(Color.WHITE);c.drawBitmap(source,crop,RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2),p);c.restore()
+        if (whiteBackdrops[index]) panel(c,box,Color.WHITE,if(spotlight)32f else 16f)
+
+        fill(Color.WHITE);c.drawBitmap(source,crop,RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2),p)
     }
     private fun badge(c:Canvas,cx:Float,cy:Float,radius:Float,t:Float) {
         if(terms==null || !showPrice || terms.percent<=0)return

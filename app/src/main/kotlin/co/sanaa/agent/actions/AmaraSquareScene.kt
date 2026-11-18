@@ -10,7 +10,8 @@ import kotlin.math.min
 internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: Bitmap) {
     private val palette=AdTemplatePalette.forTemplate(ad.template)
     private val ink=palette.ink
-    private val paper=palette.paper
+    private val whitePhoto=CataloguePhotoBounds.whiteBackdrop(photo)
+    private val paper=if(whitePhoto) Color.WHITE else palette.paper
     private val green=palette.accent
     private val theme=Math.floorMod(ad.background,3)
     private val dark=theme==1
@@ -30,10 +31,12 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
     fun draw(c:Canvas) {
         val design=ad.template.takeIf { it in co.sanaa.agent.modules.SquareAdRotation.DESIGNS }?.removePrefix("square-") ?: "calm"
         val editorial=design=="editorial"
+        val calm=design=="calm"
+        val sideDetails=editorial || calm
         val split=design=="split"
         val centered=design=="studio"
         c.drawColor(if(dark)ink else paper)
-        if(design=="calm") {
+        if(calm && !whitePhoto) {
             p.color=if(dark)Color.argb(32,255,255,255) else palette.tint
             c.drawCircle(715f,70f,230f,p)
         }
@@ -58,12 +61,12 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
             p.color=green;p.strokeWidth=2f
             c.drawLine(left,65f,right,65f,p)
         }
-        val attention=ad.attentionHook.takeIf { !editorial && it.isNotBlank() }?.let {
+        val attention=ad.attentionHook.takeIf { !sideDetails && it.isNotBlank() }?.let {
             AdTextLayout.headline(it,width,76,28f,22f,foreground,
                 if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL,bold=false)
         }
         attention?.let { AdTextLayout.draw(c,it,left,80f) }
-        val contentTop=if(editorial)64f else if(attention==null)80f else 80f+attention.height+18f
+        val contentTop=if(sideDetails)64f else if(attention==null)80f else 80f+attention.height+18f
         val titleWidth=if(split) 244 else width
         val titleX=when(design){"split"->428f;else->left}
         val titleY=if(split)maxOf(144f,contentTop) else contentTop
@@ -73,6 +76,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         AdTextLayout.draw(c,title,titleX,titleY)
         val box=when(design) {
             "split"->RectF(left,maxOf(115f,contentTop),398f,506f)
+            "calm"->RectF(262f,contentTop+title.height+12f,right,565f)
             "editorial"->RectF(left,contentTop+title.height+18f,458f,565f)
             "studio"->RectF(145f,contentTop+title.height+18f,575f,506f)
             "framed"->RectF(72f,contentTop+title.height+24f,648f,490f)
@@ -80,12 +84,13 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         }
         if(!CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank { ad.headline },ad.gallery)) {
             val crop=CataloguePhotoBounds.content(photo)
-            val area=RectF(box).apply { if (!editorial) inset(16f,16f) }
+            val area=RectF(box).apply { if (!sideDetails) inset(6f,6f) }
             val scale=min(area.width()/crop.width(),area.height()/crop.height())
             val w=crop.width()*scale;val h=crop.height()*scale
             val fitted=RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2)
             val backing=RectF(fitted).apply { inset(-6f,-6f) }
             p.color=Color.WHITE
+            if (whitePhoto && (dark || split)) c.drawRoundRect(box,12f,12f,p)
             if (design=="framed") c.drawRoundRect(backing,8f,8f,p)
             c.drawBitmap(photo,crop,fitted,p)
             if(design=="framed") {
@@ -98,9 +103,9 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         }
         val priceX=if(design=="split")428f else left
         val priceY=if(split) maxOf(440f,titleY+title.height+36f) else 551f
-        if (editorial) {
-            val columnLeft=482f
-            val columnWidth=(right-columnLeft).toInt()
+        if (sideDetails) {
+            val columnLeft=if(calm) left else 482f
+            val columnWidth=190
             val price=if (co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice"))
                 AdTextLayout.headline(ad.price,columnWidth,130,35f,21f,foreground) else null
             val hook=ad.attentionHook.takeIf(String::isNotBlank)?.let {

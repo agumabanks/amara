@@ -20,7 +20,8 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val green=palette.accent
     private val dark=ad.background.mod(3)==1
     private val fg=if(dark)paper else ink
-    private val bg=if(dark)ink else paper
+    private val whiteGallery=photos.isNotEmpty() && photos.all(CataloguePhotoBounds::whiteBackdrop)
+    private val bg=if(dark)ink else if(whiteGallery)Color.WHITE else paper
     private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val left=54f
     private val right=598f
@@ -115,6 +116,10 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         c.save()
         if (video) c.translate(0f,10f*(1f-entrance))
         val area=RectF(box).apply { inset(4f,4f) }
+        if (whiteGallery) {
+            fill(Color.WHITE)
+            c.drawRoundRect(box,16f,16f,p)
+        }
         val index=if(!video || photos.size==1)0 else (t.coerceIn(0f,8.99f)/(9f/photos.size)).toInt().coerceAtMost(photos.lastIndex)
         fun photo(i:Int,alpha:Int) {
             val crop=crops[i]
