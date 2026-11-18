@@ -831,9 +831,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ? 'Paused for artwork review'
                       : 'Templates, previews and saved artwork',
                   title: InkWell(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const AdStudioScreen()),
-                    ),
+                    onTap: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const AdStudioScreen()),
+                      );
+                      if (mounted) await _loadSettings();
+                    },
                     child: const Padding(
                       padding: EdgeInsets.symmetric(vertical: 8),
                       child: Text('Ad Studio 360'),

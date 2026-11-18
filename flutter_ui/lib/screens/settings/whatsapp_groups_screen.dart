@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'ad_studio_screen.dart';
 
 class WhatsAppGroupsScreen extends StatefulWidget {
   const WhatsAppGroupsScreen({super.key});
@@ -331,6 +332,13 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                   Card(child: ListTile(
                     leading: const Icon(Icons.pause_circle_outline),
                     title: Text(publishingPaused ? 'Ad publishing is paused' : 'Group automation is off'),
+                    trailing: publishingPaused ? const Icon(Icons.chevron_right) : null,
+                    onTap: publishingPaused ? () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute(builder: (_) => const AdStudioScreen()),
+                      );
+                      if (mounted) await load();
+                    } : null,
                     subtitle: Text(publishingPaused
                         ? 'Review the artwork in Ad Studio 360 before resuming promotions.'
                         : 'Check Autopilot and Group replies & ads in WhatsApp settings.'),

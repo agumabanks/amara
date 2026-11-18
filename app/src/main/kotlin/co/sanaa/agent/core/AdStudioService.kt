@@ -32,7 +32,6 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
             .put("priceUgx",it.priceUgx).put("stock",it.stock ?: JSONObject.NULL)
             .put("fixedPrice",it.priceUgx>0 && (it.raw.optString("offering_type")!="SERVICE" || it.raw.optString("pricing_type")=="fixed"))})
     }
-    fun sample(channel:String,template:String) = AdStudioPreview.sample(channel,template)
     suspend fun preview(scope:String,channel:String,template:String,listingId:String):Map<String,Any> {
         val shop=shop(scope);require(channel in AdStudioPolicy.channels && template in AdStudioPolicy.templates(channel))
         val listing=runtime.soko.promotableOfferings().singleOrNull {it.id==listingId && it.raw.optString("shop_scope")==scope && TikTokProductContent.isEligible(it)}

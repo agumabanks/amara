@@ -14,6 +14,8 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   Map<String, dynamic> _settings = {};
   String _channel = 'groups';
   String? _error, _listing, _previewTemplate;
+  bool? _publishingPaused;
+  bool _savingPublishing = false;
   bool _dirty = false, _busy = false, _loadingCatalogue = false;
   List<Map<String, dynamic>>? _catalogue;
   Map<String, dynamic>? _preview;
@@ -36,6 +38,47 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   void initState() {
     super.initState();
     _load();
+    _loadPublishingPause();
+  }
+
+  Future<void> _loadPublishingPause() async {
+    try {
+      final paused = await AgentChannel.adPublishingPaused();
+      if (mounted) setState(() => _publishingPaused = paused);
+    } catch (_) {
+      if (mounted) setState(() => _publishingPaused = null);
+    }
+  }
+
+  Future<void> _resumePublishing() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Resume scheduled ads?'),
+        content: const Text(
+          'This lifts the artwork review pause for all enabled ad channels. '
+          'Each channel still follows its own permissions and schedule.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Resume ads')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _savingPublishing = true);
+    try {
+      if (!await AgentChannel.setAmaraSetting('adPublishingHold', false)) {
+        throw StateError('Setting was rejected');
+      }
+      await _loadPublishingPause();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not resume publishing. Try again.')),
+      );
+    } finally {
+      if (mounted) setState(() => _savingPublishing = false);
+    }
   }
 
   String _message(Object e) => e is PlatformException
@@ -381,10 +424,12 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        _note(_error ?? 'Open Soko Terminal to verify your business.'),
+        if (_busy) const LinearProgressIndicator(),
+        _note(_busy ? 'Checking your Soko Terminal business…'
+            : _error ?? 'Open Soko Terminal to verify your business.'),
         Align(
           alignment: Alignment.centerLeft,
-          child: OutlinedButton(onPressed: _load, child: const Text('Retry')),
+          child: OutlinedButton(onPressed: _busy ? null : _load, child: const Text('Retry')),
         ),
         const SizedBox(height: 18),
         Text('Template samples', style: Theme.of(context).textTheme.titleLarge),
@@ -939,14 +984,28 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 )
               else
                 IconButton(
-                  onPressed: _busy ? null : _load,
+                  onPressed: _busy ? null : () {
+                    _load();
+                    _loadPublishingPause();
+                  },
                   icon: const Icon(Icons.refresh),
                   tooltip: 'Refresh studio',
                 ),
             ],
           ),
-          body: _data == null
-              ? (_busy ? const Center(child: CircularProgressIndicator()) : _sampleGallery())
+          body: Column(children: [
+            if (_publishingPaused == true)
+              ListTile(
+                leading: const Icon(Icons.pause_circle_outline),
+                title: const Text('Ad publishing paused for artwork review'),
+                trailing: TextButton(
+                  onPressed: _savingPublishing ? null : _resumePublishing,
+                  child: const Text('Resume…'),
+                ),
+              ),
+            Expanded(child: _data == null
+              ? _sampleGallery()
+
               : Column(
                   children: [
                     Padding(
@@ -1016,7 +1075,8 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                       ),
                     ),
                   ],
-                ),
+                )),
+          ]),
         ),
       ),
     ),

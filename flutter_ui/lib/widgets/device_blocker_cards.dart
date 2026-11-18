@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../screens/settings/ad_studio_screen.dart';
 
 /// Uses observed device blockers; missing status is never treated as offline.
 class DeviceBlockerCards extends StatelessWidget {
@@ -52,6 +53,12 @@ class DeviceBlockerCards extends StatelessWidget {
             icon: Icons.pause_circle_outline_rounded,
             title: 'My ad publishing is paused',
             badge: 'Artwork review needed',
+            openStudio: () async {
+              await Navigator.of(context).push<void>(
+                MaterialPageRoute(builder: (_) => const AdStudioScreen()),
+              );
+              if (context.mounted) onRetry();
+            },
             detail:
                 'Ads are waiting for artwork review. Open Settings → Ad Studio 360 and turn off Pause ad publishing after reviewing the artwork. Customer replies remain available.',
           ),
@@ -110,6 +117,7 @@ class DeviceBlockerCards extends StatelessWidget {
     required String title,
     required String detail,
     required String badge,
+    VoidCallback? openStudio,
   }) {
     const accent = Color(0xFFFFC06A);
     return Semantics(
@@ -169,6 +177,8 @@ class DeviceBlockerCards extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 14),
+            if (openStudio != null)
+              FilledButton(onPressed: openStudio, child: const Text('Open Ad Studio 360')),
             OutlinedButton.icon(
               onPressed: onRetry,
               style: OutlinedButton.styleFrom(

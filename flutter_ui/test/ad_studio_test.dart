@@ -55,12 +55,44 @@ void main() {
         .setMockMethodCallHandler(channel, null),
   );
 
+  testWidgets('paused publishing can be reviewed when the business is unavailable', (tester) async {
+    var paused = true;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'adPublishingPaused':
+          return paused;
+        case 'adStudio':
+          throw PlatformException(code: 'SHOP', message: 'Open Soko Terminal');
+        case 'adStudioSample':
+          return pixel;
+        case 'setAmaraSetting':
+          expect(call.arguments, {'key': 'adPublishingHold', 'value': false});
+          paused = false;
+          return true;
+      }
+      fail('Unexpected method ${call.method}');
+    });
+    await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Soko Terminal'), findsOneWidget);
+    expect(find.text('Template samples'), findsOneWidget);
+    await tester.tap(find.text('Resume…'));
+    await tester.pumpAndSettle();
+    expect(paused, isTrue);
+    await tester.tap(find.text('Resume ads'));
+    await tester.pumpAndSettle();
+    expect(paused, isFalse);
+    expect(find.text('Ad publishing paused for artwork review'), findsNothing);
+  });
+
   testWidgets('price choice saves only the selected business and channel', (
     tester,
   ) async {
     Map? saved;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'adPublishingPaused') return false;
           if (call.method == 'adStudio') return jsonEncode(snapshot());
           if (call.method == 'adStudioSample') return pixel;
           if (call.method == 'saveAdStudio') {
@@ -89,7 +121,8 @@ void main() {
     (tester) async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'adStudio') return jsonEncode(snapshot());
+            if (call.method == 'adPublishingPaused') return false;
+          if (call.method == 'adStudio') return jsonEncode(snapshot());
             if (call.method == 'adStudioSample') return pixel;
             if (call.method == 'saveAdStudio')
               throw PlatformException(
@@ -125,7 +158,8 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             calls.add(call.method);
-            if (call.method == 'adStudio') return jsonEncode(snapshot());
+            if (call.method == 'adPublishingPaused') return false;
+          if (call.method == 'adStudio') return jsonEncode(snapshot());
             if (call.method == 'adStudioSample') return pixel;
             if (call.method == 'adStudioCatalogue')
               return jsonEncode([
@@ -169,6 +203,7 @@ void main() {
   ) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'adPublishingPaused') return false;
           if (call.method == 'adStudio')
             return jsonEncode(
               snapshot(
@@ -207,7 +242,8 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             calls.add(call.method);
-            if (call.method == 'adStudio') return jsonEncode(snapshot());
+            if (call.method == 'adPublishingPaused') return false;
+          if (call.method == 'adStudio') return jsonEncode(snapshot());
             if (call.method == 'adStudioSample') return pixel;
             if (call.method == 'adStudioCatalogue')
               return jsonEncode([

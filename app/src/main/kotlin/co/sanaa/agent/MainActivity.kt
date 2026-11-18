@@ -1184,8 +1184,15 @@ class MainActivity : FlutterActivity() {
                         }
                     } catch(e:Exception) {withContext(Dispatchers.Main) {result.error("ARTWORK_VIEW_UNAVAILABLE","No compatible viewer is available, or this artwork is no longer stored",null)}}
                 }
+                "adPublishingPaused" -> result.success(co.sanaa.agent.core.CreativeQualityHold(applicationContext).active)
                 "adStudio", "saveAdStudio", "adStudioCatalogue", "adStudioPreview", "adStudioSample", "adStudioThumbnail" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
+                        if (call.method == "adStudioSample") {
+                            val sample = co.sanaa.agent.actions.AdStudioPreview.sample(
+                                call.argument<String>("channel").orEmpty(), call.argument<String>("template").orEmpty())
+                            withContext(Dispatchers.Main) { result.success(sample) }
+                            return@launch
+                        }
                         val studio=co.sanaa.agent.core.AdStudioService(applicationContext,runtime.awaitReady())
                         val scope=call.argument<String>("scope").orEmpty()
                         val value:Any=when(call.method) {
@@ -1195,7 +1202,6 @@ class MainActivity : FlutterActivity() {
                             "adStudioCatalogue"->studio.catalogue(scope).toString()
                             "adStudioPreview"->studio.preview(scope,call.argument<String>("channel").orEmpty(),
                                 call.argument<String>("template").orEmpty(),call.argument<String>("listingId").orEmpty())
-                            "adStudioSample"->studio.sample(call.argument<String>("channel").orEmpty(),call.argument<String>("template").orEmpty())
                             else->studio.thumbnail(scope,call.argument<String>("id").orEmpty())
                         }
                         withContext(Dispatchers.Main) { result.success(value) }
