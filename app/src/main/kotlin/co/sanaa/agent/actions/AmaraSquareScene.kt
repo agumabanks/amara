@@ -29,7 +29,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         c.drawText(value,x,y,p)
     }
     fun draw(c:Canvas) {
-        val design=ad.template.takeIf { it in co.sanaa.agent.modules.SquareAdRotation.DESIGNS }?.removePrefix("square-") ?: "calm"
+        val design=ad.template.takeIf { it in co.sanaa.agent.modules.SquareAdRotation.DESIGNS }?.removePrefix("square-") ?: "classic"
         val editorial=design=="editorial"
         val calm=design=="calm"
         val sideDetails=editorial || calm
