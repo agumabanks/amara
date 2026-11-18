@@ -37,6 +37,8 @@ object AttentionAdCopy {
                 listOf("Your next customer is looking.","Give your business a place to be found.")
             "annual report" in text || "report design" in text ->
                 listOf("Your year's work deserves a story.","Let people see the work behind the numbers.")
+            has("thermal") && has("printer") ->
+                listOf("What would you print on the go?", "What needs printing today?")
             "delivery note" in text ->
                 listOf("Record each handover.", "Keep track of goods delivered.")
             has("receipt","receipts","invoice","invoices") ->

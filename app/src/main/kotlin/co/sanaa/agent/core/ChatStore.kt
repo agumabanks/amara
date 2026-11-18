@@ -286,7 +286,7 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
             "OR lower(message_text) LIKE '%actually%' OR lower(message_text) LIKE '%change%' " +
             "OR lower(message_text) LIKE '%cancel%' OR lower(message_text) LIKE '%no longer%')"
         val prioritized=(if(keywords.isEmpty()) read("","DESC",8)
-            else read(correction,"DESC")+read("","DESC")+read("","ASC",12)).distinctBy {it.id}
+            else read(correction,"DESC")+read(correction,"DESC",2,matchKeywords=false)+read("","DESC")+read("","ASC",12)).distinctBy {it.id}
             .ifEmpty {read("","DESC",8,matchKeywords=false)}
         val heading="EARLIER EVIDENCE (with original message times):\n"
         var remaining=budgetChars-heading.length
