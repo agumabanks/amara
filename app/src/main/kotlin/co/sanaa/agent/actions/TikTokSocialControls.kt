@@ -25,5 +25,6 @@ internal object TikTokSocialControls {
     fun ids(id: String): List<String> = listOf(id) + aliases[id].orEmpty()
     fun globalSearch(id: String, label: String): Boolean =
         id.startsWith("${TikTokSoundSelection.PACKAGE}:id/") && id.substringAfter(":id/") in ids("global_search") &&
-            (label.equals("Search",true) || (id.endsWith(":id/k_8") || id.endsWith(":id/kap")) && label.isBlank())
+            (label.equals("Search", true) ||
+                (id.substringAfter(":id/") in setOf("k_8", "kap", "kax") && label.isBlank()))
 }

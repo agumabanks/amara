@@ -853,8 +853,21 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         if(profileNavigationHeld(visible())) return false
         // The feed also has a contextual Search label near the caption. Use the
         // observed global search control, never the first matching label.
-        val globalSearch=nodes("global_search").singleOrNull { it.isClickable && it.isEnabled &&
-            TikTokSocialControls.globalSearch(it.viewIdResourceName.orEmpty(),label(it)) }
+        val searchRoot = root() ?: return false
+        val viewport = Rect().also(searchRoot::getBoundsInScreen)
+        val globalSearch = nodes("global_search").singleOrNull { node ->
+            if (!node.refresh() || node.windowId != searchRoot.windowId || !node.isVisibleToUser ||
+                !node.isClickable || !node.isEnabled ||
+                !TikTokSocialControls.globalSearch(node.viewIdResourceName.orEmpty(), label(node))) {
+                false
+            } else if (node.viewIdResourceName == "$PACKAGE:id/kax" && label(node).isBlank()) {
+                val bounds = Rect().also(node::getBoundsInScreen)
+                node.className?.toString() == "android.widget.ImageView" &&
+                    !bounds.isEmpty && viewport.contains(bounds) &&
+                    bounds.left >= viewport.left + viewport.width() * 3 / 4 &&
+                    bounds.bottom <= viewport.top + viewport.height() / 6
+            } else true
+        }
         if (globalSearch != null) {
             if (!tap(globalSearch)) return false
         } else if (!tapAdaptive(TikTokAdaptiveNavigation.Role.SEARCH)) return false
