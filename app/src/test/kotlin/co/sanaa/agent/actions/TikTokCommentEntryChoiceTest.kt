@@ -21,6 +21,17 @@ class TikTokCommentEntryChoiceTest {
         assertFalse(TikTokCommentEntryChoice.observedCommentButton("${TikTokSoundSelection.PACKAGE}:id/unknown","android.widget.Button","Read or add comments. 22 comments"))
         assertTrue("eqn" in TikTokCommentEntryChoice.OBSERVED_BUTTON_IDS)
     }
+    @Test fun observedButtonAcceptsSingularCompactAndUncountedCommentLabels() {
+        val id = "${TikTokSoundSelection.PACKAGE}:id/eqn"
+        for (label in listOf("Read or add comments. 1 comment", "Read or add comments. 1.2K comments",
+            "Read or add comments. 1 234 comments.", "Read or add comments. No comments", "Read or add comments.")) {
+            assertTrue(label, TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", label))
+        }
+        for (label in listOf("Comments", "Read or add comments. Share", "Read or add comments. 8 likes")) {
+            assertFalse(label, TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", label))
+        }
+    }
+
     @Test fun multipleSpecificControlsNeverChooseByPosition() {
         assertEquals(TikTokCommentEntryChoice.Choice.NONE,TikTokCommentEntryChoice.choose(2,1))
     }
