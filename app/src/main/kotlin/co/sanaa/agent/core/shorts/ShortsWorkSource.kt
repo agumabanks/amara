@@ -11,7 +11,12 @@ class ShortsWorkSource(private val context: Context) : WorkSource {
             propose(snapshot) else emptyList()
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
         val settings = ShortsSettings(context)
-        if (!settings.enabled || !snapshot.networkAvailable) return emptyList()
+        val blockers = WorkBlockers(context)
+        if (!settings.enabled) {
+            blockers.reconcileYouTubeAlerts(enabled = false, reviewed = false, priorUploadHeld = false)
+            return emptyList()
+        }
+        if (!snapshot.networkAvailable) return emptyList()
         // Exact receipt reconciliation uses public evidence and does not upload.
         // Keep it available while the owner review pauses new uploads.
         if (java.io.File(context.filesDir, "youtube-shared-claims").listFiles().orEmpty().any { file ->
@@ -22,11 +27,16 @@ class ShortsWorkSource(private val context: Context) : WorkSource {
         if (!snapshot.canSendExternal) return emptyList()
         val policy = YouTubePolicyGuard(context).observe(co.sanaa.agent.core.AgentRuntime.get(context).actions)
         if(policy != YouTubePolicyStore.State.OWNER_REVIEWED) {
-            val reason=if(policy==YouTubePolicyStore.State.DETECTED) "POLICY_STATE_DETECTED" else "POLICY_STATE_UNKNOWN"
+            val detected = policy == YouTubePolicyStore.State.DETECTED
+            val reason = if (detected) "POLICY_STATE_DETECTED" else "POLICY_STATE_UNKNOWN"
             WorkQueue(context).use { it.parkYouTubePolicy(reason) }
             settings.status("$reason: Owner policy review required; existing jobs remain parked")
-            runCatching { WorkBlockers(context).flag("youtube-policy", "YouTube policy review", reason,
-                ownerAction=true,action="Owner review is required. Parked jobs are never automatically replayed.",failureClass="POLICY_BLOCKED") }
+            val channel = settings.channel.ifBlank { "the destination channel" }
+            val message = if (detected) "YouTube reported an upload restriction for $channel."
+                else "Upload eligibility for $channel needs an owner review."
+            blockers.flag("youtube-policy", "YouTube upload eligibility", message, ownerAction = true,
+                action = "Check the channel in YouTube Studio, then use Amara Settings → YouTube Shorts → Review YouTube upload eligibility.",
+                failureClass = "POLICY_BLOCKED", repeatAlert = false)
             return emptyList()
         }
         if (!ShortsMediaPolicy.validHandle(settings.channel) || !settings.audioCleared) {

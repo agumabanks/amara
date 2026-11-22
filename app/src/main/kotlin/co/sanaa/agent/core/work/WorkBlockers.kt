@@ -43,13 +43,14 @@ class WorkBlockers(private val context: Context) {
     @Synchronized fun flag(key: String, task: String, reason: String, ownerAction: Boolean = false,
                            action: String = "Amara will retry when eligible. If this persists, inspect the affected app.",
                            global: Boolean = false, managerReport: Boolean = false, now: Long = System.currentTimeMillis(),
-                           failureClass: String = "") {
+                           failureClass: String = "", repeatAlert: Boolean = true) {
         val old = JSONObject(prefs.getString(key, "{}")!!)
         val category = classifyCategory(reason)
         val alertInterval = categoryAlertIntervals[category] ?: (30 * 60_000L)
         // WG-04: Alert on first observation, then throttle by category
         val alert = old.optLong("lastAlert") == 0L || old.optString("category") != category.name ||
-            old.optBoolean("ownerAction") != ownerAction || now - old.optLong("lastAlert") >= alertInterval
+            old.optBoolean("ownerAction") != ownerAction || if (repeatAlert) now - old.optLong("lastAlert") >= alertInterval
+            else old.optString("reason") != Redactor.redact(reason).take(600) || old.optString("action") != action
         val row = JSONObject().put("task", task).put("reason", Redactor.redact(reason).take(600))
             .put("managerReport", managerReport || old.optBoolean("managerReport")).put("ownerAction", ownerAction).put("action", action).put("global", global)
             .put("category", category.name)
@@ -97,6 +98,19 @@ class WorkBlockers(private val context: Context) {
         val help = ownerHelp(reason)
         flag("wait:${scope(item)}", label(item.kind), reason, help != null,
             help ?: "Waiting for the stated condition or retry time. Other eligible work can continue.")
+    }
+
+    fun reconcileYouTubeAlerts(enabled: Boolean, reviewed: Boolean, priorUploadHeld: Boolean) {
+        if (!enabled || reviewed) clear("youtube-policy", "Current YouTube settings no longer need this policy alert")
+        if (!enabled) clear("youtube-rate-cap", "YouTube Shorts is switched off")
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith("failure:YOUTUBE_SHORT_PUBLISH:") && !key.startsWith("wait:YOUTUBE_SHORT_PUBLISH:")) continue
+            val reason = runCatching { JSONObject(value.toString()).optString("reason") }.getOrDefault("")
+            if (!enabled || reviewed && reason in setOf("POLICY_STATE_UNKNOWN", "POLICY_STATE_DETECTED") ||
+                (!priorUploadHeld && reason.startsWith("A previous YouTube upload on this channel is unconfirmed."))) {
+                clear(key, "YouTube settings and receipt evidence were rechecked; upload history was preserved")
+            }
+        }
     }
 
     fun clearDisabledWhatsApp() {

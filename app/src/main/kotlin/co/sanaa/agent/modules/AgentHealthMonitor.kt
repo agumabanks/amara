@@ -71,8 +71,22 @@ class AgentHealthMonitor(
         val backendStatus = backendReadiness.snapshot()
         val groqRateLimit = groq.rateLimitStatus()
         val publishingPaused = co.sanaa.agent.core.CreativeQualityHold(context).active
-        val youtubePolicyState = if (co.sanaa.agent.core.shorts.ShortsSettings(context).enabled)
+        val youtube = co.sanaa.agent.core.shorts.ShortsSettings(context)
+        val youtubePolicyState = if (youtube.enabled)
             co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state().name else "DISABLED"
+        val youtubeReceiptHeld = youtube.enabled && memory?.let { ledger ->
+            val claims = java.io.File(context.filesDir, "youtube-shared-claims").listFiles().orEmpty()
+                .mapNotNull { runCatching { org.json.JSONObject(it.readText()) }.getOrNull() }
+            co.sanaa.agent.core.shorts.YouTubeReceiptReconciliation(context).use { receipts ->
+                co.sanaa.agent.core.shorts.YouTubeIsolationPolicy.channelHeld(
+                    ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_YOUTUBE_SHORT),
+                    youtube.channel, claims, receipts::contains,
+                )
+            }
+        } == true
+        co.sanaa.agent.core.work.WorkBlockers(context).reconcileYouTubeAlerts(
+            youtube.enabled, youtubePolicyState == "OWNER_REVIEWED", youtubeReceiptHeld || memory == null,
+        )
         val blockers = buildList {
             progress.filter { it["status"] in setOf("STALLED", "NEEDS_OWNER", "CLOCK_CHANGED") }.forEach {
                 add("${it["channel"]}${it["destination"]?.toString()?.takeIf(String::isNotBlank)?.let { name -> " ($name)" }.orEmpty()}: ${if (it["status"] == "CLOCK_CHANGED") "device clock changed; progress timing needs review" else
@@ -99,12 +113,18 @@ class AgentHealthMonitor(
                     add("WhatsApp Status: an earlier publication is uncertain. Inspect My Status and match the saved caption; keep its receipt held until resolved.")
                 if (config.tikTokStoriesEnabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_TIKTOK_STORY).any { !co.sanaa.agent.core.OwnerBacklogArchive(context).contains(it) })
                     add("TikTok Stories: an earlier Story was tapped but not confirmed. Inspect the selected account's Story or archive and match the content before another attempt.")
-                if (co.sanaa.agent.core.shorts.ShortsSettings(context).enabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_YOUTUBE_SHORT).any { !co.sanaa.agent.core.OwnerBacklogArchive(context).contains(it) })
-                    add("YouTube: earlier uploads remain uncertain. Inspect the configured channel's content list and match each saved upload; do not reupload them.")
             }
+            if (youtubeReceiptHeld)
+                add("YouTube: an earlier upload on ${youtube.channel} still needs verification. Check the channel's content list before another upload.")
             (loop["blockers"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.forEach { issue ->
                 val reason = issue["reason"]?.toString().orEmpty()
-                if (reason.isNotBlank() && issue["managerReport"] != true) add("${issue["task"] ?: "Work"}: $reason")
+                val id = issue["id"]?.toString().orEmpty()
+                val duplicatedYouTubeAlert = id == "youtube-policy" ||
+                    id.startsWith("failure:YOUTUBE_SHORT_PUBLISH:") &&
+                    (reason in setOf("POLICY_STATE_UNKNOWN", "POLICY_STATE_DETECTED") ||
+                        reason.startsWith("A previous YouTube upload on this channel is unconfirmed."))
+                if (!duplicatedYouTubeAlert && reason.isNotBlank() && issue["managerReport"] != true)
+                    add("${issue["task"] ?: "Work"}: $reason")
             }
             val permissions = co.sanaa.agent.permissions.SelfHealingPermissionManager(context)
             for (check in listOf(permissions.diagnoseOverlay(), permissions.diagnoseBattery(),
