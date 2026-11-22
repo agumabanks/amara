@@ -16,7 +16,12 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         try {
         val settings=ShortsSettings(context)
         val source=item.payload.optString("source_post_key")
+        val prepareOnly = item.payload.optBoolean("prepare_only")
         fun held(reason: String): WorkResult {
+            if (prepareOnly) {
+                settings.preparationStatus(reason)
+                return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf(reason))
+            }
             settings.status(reason)
             ShortsQueue(context).use { it.update(source,"HELD",reason) }
             return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,reason,false))
@@ -26,6 +31,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         if (policy != YouTubePolicyStore.State.OWNER_REVIEWED) {
             val reason = if (policy == YouTubePolicyStore.State.DETECTED) "POLICY_STATE_DETECTED" else "POLICY_STATE_UNKNOWN"
             WorkQueue(context).use { it.parkYouTubePolicy(reason) }
+            if (prepareOnly) return held("Review YouTube upload eligibility before checking preparation")
             settings.status("$reason: Owner policy review required; parked jobs will not be retried")
             return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
         }
@@ -33,26 +39,14 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         val channel=item.payload.optString("youtube_channel")
         val visibility=settings.visibility
         val madeForKids=settings.madeForKids
-        val prepareOnly = item.payload.optBoolean("prepare_only")
         if(channel!=settings.channel || !ShortsMediaPolicy.validHandle(channel) || (!prepareOnly && !settings.audioCleared))
             return held("Channel or soundtrack permission is not ready")
         val runtime=AgentRuntime.get(context)
         // Legacy uncertainty and active effects retain the channel hold. A V2
         // finished uncertainty remains protected by exact work/media/content on
         // the coordinator; it cannot be retried under a fresh source key.
-        val claimRows=java.io.File(context.filesDir,"youtube-shared-claims").listFiles().orEmpty()
-            .mapNotNull { runCatching { org.json.JSONObject(it.readText()) }.getOrNull() }
-        if (!prepareOnly) {
-            val channelHeld = YouTubeReceiptReconciliation(context).use { reconciliation ->
-                YouTubeIsolationPolicy.channelHeld(
-                    runtime.memory.unresolvedSideEffectTransactions(CapabilityIds.POST_YOUTUBE_SHORT),
-                    channel,
-                    claimRows,
-                    reconciliation::contains,
-                )
-            }
-            if (channelHeld) return held("A previous YouTube upload on this channel is unconfirmed. Review that upload before publishing another; no new upload dispatched")
-        }
+        if (!prepareOnly && ShortsManagement.hasBlockingReceipt(context, runtime.memory, channel))
+            return held("A previous YouTube upload on this channel is unconfirmed. Review that upload before publishing another; no new upload dispatched")
         val transactions=runtime.memory.allSideEffectTransactions()
         if(!prepareOnly) ShortsMediaPolicy.priorDispatch(source,transactions)?.let { prior ->
             val state=if(prior.state==SideEffectState.VERIFIED) "VERIFIED" else "UNCERTAIN"
@@ -60,7 +54,8 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             settings.status("Previous upload $state; no new upload dispatched")
             return WorkResult(item,WorkStatus.SKIPPED)
         }
-        val original=item.payload.optBoolean("catalogue_cycle") && runtime.activityCycle.enabled && item.dedupeKey.startsWith("youtube-original:")
+        val original = item.payload.optBoolean("catalogue_cycle") &&
+            item.dedupeKey.startsWith("youtube-original:")
         if(!original && runtime.memory.findSideEffectTransaction(source)?.let { it.capability==CapabilityIds.POST_TIKTOK && it.state==SideEffectState.VERIFIED } != true)
             return held("Source TikTok publication is not verified")
         fun rateCapReached():Boolean {
@@ -233,8 +228,9 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         }
         if (prepareOnly) {
             if(!surface.discardPreparation()) return held("Details verified, but the preparation editor still needs to be closed; no upload dispatched")
-            settings.status("Preparation verified for $channel; no upload dispatched")
-            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("YouTube prepared original TikTok video and sound; channel and details checked; no upload dispatched"))
+            val message = "Preparation passed for $channel. No upload was sent."
+            settings.preparationStatus(message)
+            return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf(message))
         }
         if(item.payload.optString("daily_plan").isNotBlank()) {
             val runtime=AgentRuntime.get(context)

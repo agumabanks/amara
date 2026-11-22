@@ -53,7 +53,7 @@ class BusinessActivityCycle(context:Context,private val intervalMinutes:()->Long
     companion object {
         fun lane(item:WorkItem):String? = when(item.kind) {
             WorkKind.TIKTOK_POST_PUBLISH -> "tiktok"
-            WorkKind.YOUTUBE_SHORT_PUBLISH -> "youtube"
+            WorkKind.YOUTUBE_SHORT_PUBLISH -> "youtube".takeUnless { item.payload.optBoolean("prepare_only") }
             WorkKind.TIKTOK_STORY_PUBLISH -> "tiktok_story"
             WorkKind.TIKTOK_COMMENT_REPLY -> if(item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check")) null else "community"
             WorkKind.WA_BROADCAST -> when {

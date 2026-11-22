@@ -4,6 +4,40 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sanaa_agent_ui/screens/settings/settings_screen.dart';
 
 void main() {
+  testWidgets('YouTube keeps eligibility separate from upload delivery', (tester) async {
+    const channel = MethodChannel('com.sanaa.agent/core');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'amaraSettings') {
+        return {
+          'youtubeEnabled': true,
+          'youtubeChannel': '@shop',
+          'youtubePolicyState': 'OWNER_REVIEWED',
+          'youtubeAudioCleared': true,
+          'youtubeManagement': {
+            'appInstalled': true,
+            'uploadHeld': true,
+            'reviewExpiresAt': 1795453200000,
+            'lastVerifiedAt': 0,
+          },
+        };
+      }
+      return null;
+    });
+    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('YouTube Shorts'), 250);
+    await tester.ensureVisible(find.text('YouTube Shorts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('YouTube Shorts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Eligibility reviewed'), findsOneWidget);
+    expect(find.text('No verified upload recorded for this channel'), findsOneWidget);
+    expect(find.text('An earlier upload needs verification'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+    messenger.setMockMethodCallHandler(channel, null);
+  });
+
   testWidgets('work evidence export requires the visible owner opt-in', (
     tester,
   ) async {

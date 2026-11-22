@@ -26,6 +26,9 @@ internal class YouTubePolicyStore(private val context: Context, private val code
         }
     }.getOrDefault(State.UNKNOWN)
 
+    fun reviewExpiresAt(): Long = if (state() == State.OWNER_REVIEWED)
+        prefs.getLong("owner_review_until", 0) else 0
+
     /** Hold is persisted before optional evidence work. A new notice invalidates any pending review. */
     fun latch(text: String): Boolean = synchronized(lock) {
         emergencyHold.set(true)

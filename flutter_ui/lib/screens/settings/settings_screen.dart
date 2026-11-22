@@ -132,6 +132,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       const detailKeys = {
         'publicationEvidence',
         'youtubeQueue',
+        'youtubeManagement',
         'moduleStats',
         'tiktokCommentInbox',
         'sokoPinStored',
@@ -171,6 +172,87 @@ class _SettingsScreenState extends State<SettingsScreen>
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
     }
+  }
+
+  Future<void> _youtubeAction(String method) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final message = await const MethodChannel('com.sanaa.agent/core')
+          .invokeMethod<String>(method);
+      if (!mounted) return;
+      if (message != null) messenger.showSnackBar(SnackBar(content: Text(message)));
+      await _loadSettings();
+      await _loadDetails(force: true);
+    } on PlatformException catch (error) {
+      if (mounted) messenger.showSnackBar(
+        SnackBar(content: Text(error.message ?? 'Could not check YouTube Shorts')),
+      );
+    }
+  }
+
+  Widget _youtubeReadiness() {
+    final data = _settings['youtubeManagement'];
+    final state = data is Map ? data : const <String, dynamic>{};
+    final channel = _settings['youtubeChannel'] as String? ?? '';
+    final expires = (state['reviewExpiresAt'] as num?)?.toInt() ?? 0;
+    final verified = (state['lastVerifiedAt'] as num?)?.toInt() ?? 0;
+    final preparation = state['lastPreparation'] as String? ?? '';
+    String date(int milliseconds) => MaterialLocalizations.of(context)
+        .formatShortDate(DateTime.fromMillisecondsSinceEpoch(milliseconds));
+    final headline = _settings['youtubeEnabled'] != true
+        ? 'Shorts posting is off'
+        : state['appInstalled'] == false
+            ? 'Install YouTube and sign in'
+            : channel.isEmpty
+                ? 'Choose the destination channel'
+                : state['restricted'] == true
+                    ? 'YouTube reported an upload restriction'
+                    : _settings['youtubePolicyState'] != 'OWNER_REVIEWED'
+                        ? 'Upload eligibility needs your review'
+                        : state['uploadHeld'] == true
+                            ? 'An earlier upload needs verification'
+                            : state['artworkPaused'] == true
+                                ? 'Posting is paused for artwork review'
+                                : _settings['youtubeAudioCleared'] != true
+                                    ? 'Confirm soundtrack permission'
+                                    : 'Waiting for the next eligible Short';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: Text(headline),
+          subtitle: const Text(
+            'New Shorts use your shop catalogue. Upload eligibility, preparation and delivery are checked separately.',
+          ),
+          trailing: IconButton(
+            tooltip: 'Refresh YouTube status',
+            icon: const Icon(Icons.refresh),
+            onPressed: () async {
+              await _loadSettings();
+              await _loadDetails(force: true);
+            },
+          ),
+        ),
+        if (expires > 0)
+          ListTile(
+            title: const Text('Eligibility reviewed'),
+            subtitle: Text('Review expires ${date(expires)} at ${TimeOfDay.fromDateTime(DateTime.fromMillisecondsSinceEpoch(expires)).format(context)}.'),
+          ),
+        if (state['uploadHeld'] == true)
+          ListTile(
+            title: const Text('An earlier upload needs verification'),
+            subtitle: Text('Check the content list for $channel in YouTube Studio, or ask Amara to check its saved receipt.'),
+            onTap: () => _youtubeAction('checkYouTubeReceipts'),
+          ),
+        ListTile(
+          title: const Text('Last verified upload on this phone'),
+          subtitle: Text(verified > 0 ? date(verified) : 'No verified upload recorded for this channel'),
+        ),
+        if (preparation.isNotEmpty)
+          ListTile(title: const Text('Last preparation check'), subtitle: Text(preparation)),
+      ],
+    );
   }
 
   Future<void> _setYouTubeChannel() async {
@@ -1059,12 +1141,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         }
                       },
                     ),
-                    const ListTile(
-                      title: Text('Reuse TikTok video and sound'),
-                      subtitle: Text(
-                        'Only verified TikTok ads are eligible. The finished video keeps its soundtrack.',
-                      ),
-                    ),
+                    _youtubeReadiness(),
                     _buildToggleRow(
                       'Our soundtracks are cleared for YouTube',
                       _settings['youtubeAudioCleared'] == true,
@@ -1156,51 +1233,22 @@ class _SettingsScreenState extends State<SettingsScreen>
                       2,
                       (v) => _updateSetting('youtubeDailyCap', v.toInt()),
                     ),
-                    ListTile(
-                      title: const Text('Status'),
-                      subtitle: Text(
-                        _settings['youtubePolicyState'] == 'OWNER_REVIEWED'
-                            ? (_settings['youtubeStatus'] as String? ?? 'Not yet checked')
-                            : _settings['youtubePolicyState'] == 'DETECTED'
-                                ? 'POLICY_STATE_DETECTED: YouTube is held for owner review. Queued jobs remain parked.'
-                                : 'POLICY_STATE_UNKNOWN: Owner policy review is required before YouTube actions.',
-                      ),
-                    ),
-                    ListTile(
-                      title: const Text('Cross-post queue'),
-                      subtitle: Text(
-                        _settings['youtubeQueue'] as String? ?? 'No queued ads',
-                      ),
-                    ),
-                    ListTile(
-                      title: const Text('Recover prepared Shorts'),
-                      subtitle: const Text(
-                        'After correcting the destination, retry held Shorts with saved video and no previous upload. Normal posting limits apply.',
-                      ),
-                      trailing: const Icon(Icons.restore),
-                      onTap: () async {
-                        final messenger = ScaffoldMessenger.of(context);
-                        try {
-                          final message = await const MethodChannel(
-                            'com.sanaa.agent/core',
-                          ).invokeMethod<String>('recoverYouTubePreparation');
-                          if (!mounted) return;
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(message ?? 'Recovery checked'),
-                            ),
-                          );
-                          await _loadSettings();
-                        } catch (e) {
-                          if (!mounted) return;
-                          messenger.showSnackBar(SnackBar(content: Text('$e')));
-                        }
-                      },
+                    ExpansionTile(
+                      title: const Text('Earlier uploads and queue history'),
+                      subtitle: Text(_settings['youtubeQueue'] as String? ?? 'Loading queue history'),
+                      children: [
+                        ListTile(
+                          title: const Text('Check upload receipts again'),
+                          subtitle: const Text('Looks for proof of earlier uploads. It does not upload anything.'),
+                          trailing: const Icon(Icons.manage_search_outlined),
+                          onTap: () => _youtubeAction('checkYouTubeReceipts'),
+                        ),
+                      ],
                     ),
                     ListTile(
                       title: const Text('Check preparation without uploading'),
                       subtitle: const Text(
-                        'Amara prepares the latest verified TikTok ad herself and checks its sound, channel and details.',
+                        'Builds a new Short from the current shop catalogue and checks the YouTube editor without posting.',
                       ),
                       trailing: const Icon(Icons.fact_check_outlined),
                       onTap: () async {

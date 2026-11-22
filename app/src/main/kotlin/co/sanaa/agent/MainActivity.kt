@@ -1078,31 +1078,30 @@ class MainActivity : FlutterActivity() {
                         val settings=co.sanaa.agent.core.shorts.ShortsSettings(applicationContext)
                         check(settings.enabled && co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Enable Amara and YouTube first" }
                         check(co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(settings.channel)) { "Choose a YouTube channel first" }
-                        val verifiedPosts=runtime.memory.allSideEffectTransactions().filter {
-                            it.capability==co.sanaa.agent.core.CapabilityIds.POST_TIKTOK && it.state==co.sanaa.agent.core.SideEffectState.VERIFIED
-                        }.sortedByDescending { it.createdAt }
-                        check(verifiedPosts.isNotEmpty()) { "No verified TikTok source post is available" }
-                        val currentShop=co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext).scope
-                        // Reconciliation can update an older receipt after a newer
-                        // publication. Select retained, verified source metadata;
-                        // export still requires the exact own-profile caption.
-                        val retained=co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { queue ->
-                            queue.latestVerifiedSource(runtime.memory,currentShop) ?: verifiedPosts.firstNotNullOfOrNull { receipt ->
-                                val payload=runtime.workQueue.withMediaCleanupReferences { refs -> refs.firstOrNull { it.key==receipt.idempotencyKey }?.let { org.json.JSONObject(it.payload) } }
-                                payload?.takeIf { it.optString("shop_scope")==currentShop }?.let { receipt.idempotencyKey to it }
-                            }
-                        } ?: error("Verified TikTok posts have no retained source metadata. A new verified ad is required for preparation.")
-                        val (sourceKey,sourcePayload)=retained
-                        val payload=sourcePayload.put("source_post_key",sourceKey)
-                            .put("youtube_channel",settings.channel).put("prepare_only",true).put("owner_always_on",true)
-                        val item=co.sanaa.agent.core.work.WorkItem("youtube-check:${System.currentTimeMillis()}",co.sanaa.agent.core.work.Domain.YOUTUBE,
-                            co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH,payload,220.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=180,
-                            requires=setOf(co.sanaa.agent.core.work.Capability.SCREEN,co.sanaa.agent.core.work.Capability.NETWORK),riskTier=co.sanaa.agent.core.work.RiskTier.LOW)
+                        check(co.sanaa.agent.core.shorts.YouTubePolicyStore(applicationContext).state() ==
+                            co.sanaa.agent.core.shorts.YouTubePolicyStore.State.OWNER_REVIEWED) { "Review upload eligibility first" }
+                        val shop = co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(applicationContext)
+                            ?: error("Open Soko Terminal and select the shop first")
+                        val key = "youtube-original:check:${System.currentTimeMillis()}"
+                        val payload = org.json.JSONObject().put("source_post_key", key).put("catalogue_cycle", true)
+                            .put("shop_scope", shop).put("youtube_channel", settings.channel)
+                            .put("prepare_only", true).put("owner_always_on", true)
+                        val item = co.sanaa.agent.core.work.WorkItem(key, co.sanaa.agent.core.work.Domain.YOUTUBE,
+                            co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH, payload, 220.0,
+                            deadline = System.currentTimeMillis() + 15 * 60_000L, urgencyHalfLifeHours = 1.0,
+                            estimatedScreenSeconds = 180, requires = setOf(
+                                co.sanaa.agent.core.work.Capability.SCREEN, co.sanaa.agent.core.work.Capability.NETWORK),
+                            riskTier = co.sanaa.agent.core.work.RiskTier.LOW)
                         check(runtime.workQueue.offer(item)==co.sanaa.agent.core.work.WorkQueue.OfferResult.ACCEPTED) { "Preparation check could not be queued" }
                         runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("youtube_preparation",""))
-                        "Preparation check queued; Amara will prepare the latest verified TikTok ad without uploading"
+                        settings.preparationStatus("Preparation check queued")
+                        "Preparation check queued. Refresh YouTube Shorts here to see the result."
                     }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
                         { withContext(Dispatchers.Main) { result.error("SHORTS_CHECK",it.message,null) } })
+                }
+                "checkYouTubeReceipts" -> {
+                    co.sanaa.agent.core.shorts.YouTubeProofRecoveryWorker.enqueue(applicationContext)
+                    result.success("Receipt check queued. If Amara finds a matching upload, the hold will update here.")
                 }
                 "setPublicationReportingEnabled" -> {
                     val enabled=call.argument<Boolean>("enabled")
@@ -1227,6 +1226,7 @@ class MainActivity : FlutterActivity() {
                         "managerPendingUpdates" to settings.managerPendingUpdates(),
                         "publicationEvidence" to co.sanaa.agent.core.PublicationReportRead.read(applicationContext,countsOnly=false),
                         "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },
+                        "youtubeManagement" to co.sanaa.agent.core.shorts.ShortsManagement.read(applicationContext, runtime.memory),
                         "moduleStats" to co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { it.dashboard(runtime.memory.allSideEffectTransactions()) },
                         "tiktokCommentInbox" to co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() },
                         "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },

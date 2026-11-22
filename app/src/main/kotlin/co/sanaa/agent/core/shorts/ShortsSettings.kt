@@ -21,6 +21,8 @@ class ShortsSettings(private val context: Context) {
         "youtubeAudioCleared" to audioCleared,
         "youtubeVisibility" to visibility, "youtubeMadeForKids" to madeForKids,
         "youtubeStatus" to (prefs.getString("status", null) ?: "No Shorts prepared yet"))
+    val preparationStatus get() = prefs.getString("preparation_status", "").orEmpty()
+    fun preparationStatus(value: String) { prefs.edit().putString("preparation_status", value.take(500)).apply() }
     fun status(value: String) { prefs.edit().putString("status", value.take(500)).apply() }
     fun set(key: String, value: Any): Boolean {
         val edit = prefs.edit()

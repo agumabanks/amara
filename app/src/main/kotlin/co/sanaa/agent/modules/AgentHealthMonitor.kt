@@ -72,20 +72,18 @@ class AgentHealthMonitor(
         val groqRateLimit = groq.rateLimitStatus()
         val publishingPaused = co.sanaa.agent.core.CreativeQualityHold(context).active
         val youtube = co.sanaa.agent.core.shorts.ShortsSettings(context)
-        val youtubePolicyState = if (youtube.enabled)
-            co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state().name else "DISABLED"
-        val youtubeReceiptHeld = youtube.enabled && memory?.let { ledger ->
-            val claims = java.io.File(context.filesDir, "youtube-shared-claims").listFiles().orEmpty()
-                .mapNotNull { runCatching { org.json.JSONObject(it.readText()) }.getOrNull() }
-            co.sanaa.agent.core.shorts.YouTubeReceiptReconciliation(context).use { receipts ->
-                co.sanaa.agent.core.shorts.YouTubeIsolationPolicy.channelHeld(
-                    ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_YOUTUBE_SHORT),
-                    youtube.channel, claims, receipts::contains,
-                )
-            }
+        val youtubeConfigured = isInstalled("com.google.android.youtube") &&
+            co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(youtube.channel)
+        val youtubePolicyState = when {
+            !youtube.enabled -> "DISABLED"
+            !youtubeConfigured -> "NOT_CONFIGURED"
+            else -> co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state().name
+        }
+        val youtubeReceiptHeld = youtube.enabled && youtubeConfigured && memory?.let {
+            co.sanaa.agent.core.shorts.ShortsManagement.hasBlockingReceipt(context, it, youtube.channel)
         } == true
         co.sanaa.agent.core.work.WorkBlockers(context).reconcileYouTubeAlerts(
-            youtube.enabled, youtubePolicyState == "OWNER_REVIEWED", youtubeReceiptHeld || memory == null,
+            youtube.enabled, youtubePolicyState in setOf("OWNER_REVIEWED", "NOT_CONFIGURED"), youtubeReceiptHeld || memory == null,
         )
         val blockers = buildList {
             progress.filter { it["status"] in setOf("STALLED", "NEEDS_OWNER", "CLOCK_CHANGED") }.forEach {
