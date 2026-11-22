@@ -23,6 +23,13 @@ class YouTubeIsolationPolicyTest {
         assertTrue(YouTubeIsolationPolicy.channelHeld(listOf(tx()),"@shop",emptyList()))
         assertTrue(YouTubeIsolationPolicy.channelHeld(listOf(tx()),"@shop",listOf(row().put("isolation_version",1))))
     }
+    @Test fun exactReconciledReceiptReleasesOnlyItsChannelHold() {
+        val proven = tx()
+        val other = tx().copy(idempotencyKey = "other-work")
+        assertFalse(YouTubeIsolationPolicy.channelHeld(listOf(proven), "@shop", emptyList()) { it == proven })
+        assertTrue(YouTubeIsolationPolicy.channelHeld(listOf(proven, other), "@shop", emptyList()) { it == proven })
+        assertTrue(YouTubeIsolationPolicy.channelHeld(listOf(tx(SideEffectState.ACTING)), "@shop", emptyList()) { true })
+    }
     @Test fun activeOrVerificationPendingCannotBecomeIsolated() {
         for(state in listOf(SideEffectState.ACTING,SideEffectState.VERIFICATION_PENDING))
             assertTrue(YouTubeIsolationPolicy.channelHeld(listOf(tx(state)),"@shop",listOf(row())))

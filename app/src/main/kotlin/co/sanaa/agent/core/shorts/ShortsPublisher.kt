@@ -42,9 +42,16 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         // the coordinator; it cannot be retried under a fresh source key.
         val claimRows=java.io.File(context.filesDir,"youtube-shared-claims").listFiles().orEmpty()
             .mapNotNull { runCatching { org.json.JSONObject(it.readText()) }.getOrNull() }
-        if (!prepareOnly && YouTubeIsolationPolicy.channelHeld(
-                runtime.memory.unresolvedSideEffectTransactions(CapabilityIds.POST_YOUTUBE_SHORT),channel,claimRows)) {
-            return held("A previous YouTube upload on this channel is unconfirmed. Review that upload before publishing another; no new upload dispatched")
+        if (!prepareOnly) {
+            val channelHeld = YouTubeReceiptReconciliation(context).use { reconciliation ->
+                YouTubeIsolationPolicy.channelHeld(
+                    runtime.memory.unresolvedSideEffectTransactions(CapabilityIds.POST_YOUTUBE_SHORT),
+                    channel,
+                    claimRows,
+                    reconciliation::contains,
+                )
+            }
+            if (channelHeld) return held("A previous YouTube upload on this channel is unconfirmed. Review that upload before publishing another; no new upload dispatched")
         }
         val transactions=runtime.memory.allSideEffectTransactions()
         if(!prepareOnly) ShortsMediaPolicy.priorDispatch(source,transactions)?.let { prior ->

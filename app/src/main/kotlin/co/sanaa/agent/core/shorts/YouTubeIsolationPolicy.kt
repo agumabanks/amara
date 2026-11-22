@@ -24,9 +24,15 @@ internal object YouTubeIsolationPolicy {
     fun isolated(tx:SideEffectTransaction,row:JSONObject):Boolean =
         row.optString("state")=="UNCERTAIN" && bindingMatches(tx,row)
 
-    fun channelHeld(transactions:List<SideEffectTransaction>,channel:String,rows:List<JSONObject>):Boolean =
-        transactions.any { tx -> tx.capability==CapabilityIds.POST_YOUTUBE_SHORT && tx.target.trim().equals(channel.trim(),true) &&
-            (tx.state!=SideEffectState.UNCERTAIN || rows.none { isolated(tx,it) }) }
+    fun channelHeld(
+        transactions: List<SideEffectTransaction>,
+        channel: String,
+        rows: List<JSONObject>,
+        hasExactReceipt: (SideEffectTransaction) -> Boolean = { false },
+    ): Boolean = transactions.any { tx ->
+        tx.capability == CapabilityIds.POST_YOUTUBE_SHORT && tx.target.trim().equals(channel.trim(), true) &&
+            (tx.state != SideEffectState.UNCERTAIN || (!hasExactReceipt(tx) && rows.none { isolated(tx, it) }))
+    }
 
     /** Select unresolved journals before limiting, then rotate so old or denied
      * records cannot starve later recovery candidates indefinitely. */

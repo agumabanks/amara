@@ -11,7 +11,15 @@ class ShortsWorkSource(private val context: Context) : WorkSource {
             propose(snapshot) else emptyList()
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
         val settings = ShortsSettings(context)
-        if (!settings.enabled || !snapshot.canSendExternal) return emptyList()
+        if (!settings.enabled || !snapshot.networkAvailable) return emptyList()
+        // Exact receipt reconciliation uses public evidence and does not upload.
+        // Keep it available while the owner review pauses new uploads.
+        if (java.io.File(context.filesDir, "youtube-shared-claims").listFiles().orEmpty().any { file ->
+                runCatching {
+                    org.json.JSONObject(file.readText()).optString("state") !in setOf("VERIFIED", "NOT_DISPATCHED", "DENIED")
+                }.getOrDefault(false)
+            }) YouTubeProofRecoveryWorker.enqueue(context)
+        if (!snapshot.canSendExternal) return emptyList()
         val policy = YouTubePolicyGuard(context).observe(co.sanaa.agent.core.AgentRuntime.get(context).actions)
         if(policy != YouTubePolicyStore.State.OWNER_REVIEWED) {
             val reason=if(policy==YouTubePolicyStore.State.DETECTED) "POLICY_STATE_DETECTED" else "POLICY_STATE_UNKNOWN"
@@ -28,9 +36,6 @@ class ShortsWorkSource(private val context: Context) : WorkSource {
         val prefs = context.getSharedPreferences("youtube_shorts", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
-        if(java.io.File(context.filesDir,"youtube-shared-claims").listFiles().orEmpty().any { file ->
-            runCatching { org.json.JSONObject(file.readText()).optString("state") !in setOf("VERIFIED","NOT_DISPATCHED","DENIED") }.getOrDefault(false)
-        })YouTubeProofRecoveryWorker.enqueue(context)
         val daily=runtime.dailyPosting.mode("youtube")=="daily"
         val receipts = runtime.memory.allSideEffectTransactions()
         val nextAt = ShortsCadence.nextAt(receipts, settings.channel, settings.intervalMinutes, prefs.getLong("next_at", 0))
