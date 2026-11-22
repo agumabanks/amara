@@ -18,6 +18,20 @@ class SettledTikTokOpportunityTest {
    assertFalse(q.isSettledTikTokOpportunity("tiktok-due-missing"))
   }
  }
+ @Test fun onlyAnUnsentPriorityHandoffCanAdvanceWithoutChangingTheReview() {
+  WorkQueue(RuntimeEnvironment.getApplication()).use { queue ->
+   val key = "tiktok-due-1795364000000"
+   val item = WorkItem(key, Domain.TIKTOK, WorkKind.TIKTOK_POST_PUBLISH, org.json.JSONObject(), 1.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 120)
+   queue.offer(item)
+   queue.requireReview(item, "Unconfirmed external effect")
+   assertFalse(queue.canAdvancePastTikTokHandoff(key) { false })
+   queue.requireReview(item, IncomingReplyCheckpoint.REVIEW_REASON)
+   assertFalse(queue.canAdvancePastTikTokHandoff(key) { it == key })
+   assertTrue(queue.canAdvancePastTikTokHandoff(key) { false })
+   assertFalse(queue.isSettledTikTokOpportunity(key))
+   assertTrue(queue.allPending().none { it.dedupeKey == key })
+  }
+ }
  @Test fun unrelatedCompletedWorkCannotSettlePostingAndRestartDoesNotReplay() = kotlinx.coroutines.runBlocking {
   val context=RuntimeEnvironment.getApplication()
   context.getSharedPreferences("tiktok_cadence",android.content.Context.MODE_PRIVATE).edit().clear().commit()

@@ -11,8 +11,8 @@ android {
         applicationId "co.sanaa.agent"
         minSdk 24
         targetSdk 36
-        versionCode 393
-        versionName "0.10.375"
+        versionCode 394
+        versionName "0.10.376"
 
         // Include only ABIs with a Flutter engine; x86 has native code but no
         // libflutter.so in the current Flutter dependency.

@@ -28,11 +28,11 @@ object AdOfferingPreparation {
         val remaining = listings.distinctBy { it.id }.toMutableList()
         var headlineAttempts = 0
         var mediaChecks = 0
-        // Missing media must not spend a model attempt. Keep the existing total
-        // photo-check bound while allowing the next usable title its model turn.
-        val maxMediaChecks = if (pinnedId.isBlank()) 6 else 1
+        // Missing media must not spend a model attempt. If these checks are
+        // exhausted, keep two photo checks for candidates with validated local copy.
+        val initialMediaChecks = if (pinnedId.isBlank()) 6 else 1
         val maxHeadlineAttempts = if (pinnedId.isBlank()) 3 else 1
-        while (remaining.isNotEmpty() && headlineAttempts < maxHeadlineAttempts && mediaChecks < maxMediaChecks) {
+        while (remaining.isNotEmpty() && headlineAttempts < maxHeadlineAttempts && mediaChecks < initialMediaChecks) {
             val listing = if (pinnedId.isNotBlank()) remaining.singleOrNull { it.id == pinnedId }
                 else select(remaining)
             if (listing == null) return null
@@ -58,7 +58,8 @@ object AdOfferingPreparation {
         }
         if (grounded.isEmpty()) return null
         val candidates = grounded.toMutableList()
-        while (candidates.isNotEmpty() && mediaChecks < maxMediaChecks) {
+        val totalMediaChecks = initialMediaChecks + 2
+        while (candidates.isNotEmpty() && mediaChecks < totalMediaChecks) {
             val selected = select(candidates.map { it.listing }) ?: return null
             val prepared = candidates.singleOrNull { it.listing.id == selected.id } ?: return null
             mediaChecks++

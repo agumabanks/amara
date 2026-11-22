@@ -161,6 +161,22 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         readableDatabase.rawQuery("SELECT 1 FROM work_items WHERE dedupe_key=? AND kind='TIKTOK_POST_PUBLISH' AND status IN ('COMPLETED','OWNER_CLOSED')", arrayOf(key))
             .use { it.moveToFirst() }
 
+    /** Let the schedule move past an interrupted preparation whose key has no effect receipt.
+     * Leave the original review row in place so it cannot run again. */
+    @Synchronized
+    internal fun canAdvancePastTikTokHandoff(key: String, hasEffect: (String) -> Boolean): Boolean {
+        if (!key.startsWith("tiktok-due-")) return false
+        val interrupted = readableDatabase.rawQuery(
+            "SELECT payload FROM work_items WHERE dedupe_key=? AND kind='TIKTOK_POST_PUBLISH' AND status='NEEDS_REVIEW'",
+            arrayOf(key),
+        ).use { rows ->
+            rows.moveToFirst() && runCatching {
+                org.json.JSONObject(rows.getString(0)).optString("review_reason") == IncomingReplyCheckpoint.REVIEW_REASON
+            }.getOrDefault(false)
+        }
+        return interrupted && !hasEffect(key)
+    }
+
     /** A settled occurrence remains immutable. This only authorizes a separate
      * read-only schedule check; the executor still requires original receipts. */
     @Synchronized fun settledGroupSchedule(key:String,groupId:String,target:String):Boolean =

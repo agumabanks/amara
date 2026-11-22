@@ -39,8 +39,25 @@ class AdOfferingPreparationTest {
         assertNull(AdOfferingPreparation.choose((1..20).map { listing("$it", "Office Chair") },
             select = { it.firstOrNull() }, headline = { error("Media must be usable first") }, rejected = {},
             mediaReady = { checks++; false }, mediaRejected = { rejected++ }))
-        assertEquals(6, checks)
-        assertEquals(6, rejected)
+        assertEquals(8, checks)
+        assertEquals(8, rejected)
+    }
+
+    @Test fun fourMissingPhotoSetsAndTwoRejectedHeadlinesLeaveRoomForGroundedRecovery() = runBlocking {
+        val unavailable = (1..4).map { listing("no-photo-$it", "Office Chair") }
+        val noHeadline = (1..2).map { listing("no-headline-$it", "Unknown Catalogue Offering") }
+        val recovery = listing("recovery", "Office Chair")
+        val modelCalls = mutableListOf<String>()
+        val result = AdOfferingPreparation.choose(
+            unavailable + noHeadline + recovery,
+            select = { it.firstOrNull() },
+            headline = { modelCalls += it.id; throw AdHeadlineUnavailable() },
+            rejected = {},
+            mediaReady = { !it.id.startsWith("no-photo") },
+        )
+        assertEquals("recovery", result!!.listing.id)
+        assertEquals("Office Chair", result.headline)
+        assertEquals(noHeadline.map { it.id }, modelCalls)
     }
 
     @Test fun providerFailureStillFindsGroundedCopyWithoutFourthModelCall() = runBlocking {

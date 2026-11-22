@@ -628,7 +628,11 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             { config.tikTokTestMode }, { config.tikTokPostIntervalMinutes },
             { config.tikTokAlwaysOn }, { config.tikTokCommentsEnabled },
             { tikTokCadence.dueAt(config.tikTokPostIntervalMinutes) },
-            { key -> workQueue.isSettledTikTokOpportunity(key) },
+            { key ->
+                workQueue.isSettledTikTokOpportunity(key) || workQueue.canAdvancePastTikTokHandoff(key) {
+                    memory.findSideEffectTransaction(it) != null
+                }
+            },
             { key, interval ->
                 tikTokCadence.skipOwnerClosedOpportunity(key, interval)
                 evaluation.record("tiktok_cadence_settled_recovery", key, org.json.JSONObject()

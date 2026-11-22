@@ -2,6 +2,8 @@ package co.sanaa.agent.core.work
 
 /** Explicit preparation checkpoints only. An existing effect forbids a replay. */
 object IncomingReplyCheckpoint {
+    internal const val REVIEW_REASON = "Priority handoff lacked proven pre-dispatch ownership; inspect the existing effect before retry"
+
     private val optionalKinds = setOf(WorkKind.TIKTOK_POST_PUBLISH, WorkKind.TIKTOK_STORY_PUBLISH,
         WorkKind.YOUTUBE_SHORT_PUBLISH, WorkKind.INSTAGRAM_PUBLISH)
     fun promotional(item:WorkItem):Boolean = item.kind in optionalKinds || item.kind==WorkKind.WA_BROADCAST &&

@@ -600,7 +600,7 @@ class AmaraWorkLoop(
                 val memory = co.sanaa.agent.core.AgentRuntime.get(executor.context).memory
                 val released = queue.releaseForIncomingReply(result, { memory.findSideEffectTransaction(it) != null })
                 if (!released) {
-                    queue.requireReview(item, "Priority handoff lacked proven pre-dispatch ownership; inspect the existing effect before retry")
+                    queue.requireReview(item, IncomingReplyCheckpoint.REVIEW_REASON)
                     blockers.flag("priority-handoff:" + co.sanaa.agent.core.ContentHashing.hash(item.dedupeKey),
                         "Preparation handoff", "Work could not safely yield to an incoming inquiry; original occurrence retained for review", true)
                 }
