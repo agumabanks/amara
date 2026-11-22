@@ -338,7 +338,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             val context = AccessibilityAgentService.instance?.applicationContext ?: return null
             if (!before.sameWindow(frame) || liveFields != originalFields || back != originalBack ||
                 !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive() || PostingAccountWarning.reason(frame.nodes.map { it.text + " " + it.description }) != null ||
-                ProtectedScreenClassifier.classify(frame.nodes.map { it.text + " " + it.description }) != null) return null
+                searchProtection(frame) != null) return null
             return frame to back
         }
         val returned = TikTokSearchReturnRecovery.await(
@@ -392,9 +392,25 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         return returned || progress
     }
+    private fun searchProtection(frame: TikTokSoundSelection.Frame): co.sanaa.agent.core.ProtectedScreen? {
+        val nodes = frame.nodes.filter(frame::usable)
+        val protection = ProtectedScreenClassifier.classify(nodes.flatMap { listOf(it.text, it.description) })
+        if (protection?.kind != co.sanaa.agent.core.ProtectedScreenKind.ANDROID_PERMISSION ||
+            !TikTokSearchNavigation.publicSearch(frame)) return protection
+        // Search results can contain both "allow" and "access" in unrelated captions.
+        // A real Android permission window supersedes the TikTok root. Keep native
+        // permission prompts inside TikTok protected when their controls are present.
+        return protection.takeIf {
+            nodes.any { node ->
+                node.className.endsWith("Dialog") || listOf(node.text, node.description).any { label ->
+                    label.trim().lowercase() in setOf("allow", "don't allow", "deny", "only this time", "while using the app")
+                }
+            }
+        }
+    }
+
     private fun profileNavigationHeld(values: List<AccessibilityNodeInfo>): Boolean {
         val warning = PostingAccountWarning.reason(values.map(::label))
-        val protected = ProtectedScreenClassifier.classify(values.map(::label))
         val editable = values.filter {
             it.isEditable && !(it.viewIdResourceName == "$PACKAGE:id/sk0" &&
                 it.text?.toString().orEmpty() in setOf("", "Add comment..."))
@@ -410,6 +426,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         val searchReason = TikTokSearchNavigation.holdReason(frame, searchFields,allowEmptyQuery=true)
         val canLeaveSearch = searchReason == null
+        val protected = if (canLeaveSearch && frame != null) searchProtection(frame)
+            else ProtectedScreenClassifier.classify(values.map(::label))
         if (searchFields.any { TikTokSearchNavigation.isQueryId(it.id) } || canLeaveSearch) {
             AccessibilityAgentService.instance?.applicationContext?.let { context ->
                 EvaluationJournal(context).record("tiktok_search_return_check", fields = JSONObject()
@@ -1160,12 +1178,22 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             delay(250)
         }
         val boundEditor=editor ?: return held("comment_editor_unavailable_or_ambiguous")
+        fun emptyEditor(node: AccessibilityNodeInfo) = node.text.isNullOrBlank() ||
+            TikTokCommentHint.shown(node.isShowingHintText, node.hintText?.toString(), node.text?.toString())
+        if (!boundEditor.refresh() || !emptyEditor(boundEditor)) return held("comment_editor_contains_draft")
+        val sheetWindow = boundEditor.windowId
+        val sheetProvenBeforeTyping = samePost(post) || nodes("comment_header").singleOrNull()?.windowId == sheetWindow
         if (!tap(boundEditor)) return held("comment_editor_focus_failed")
         delay(250)
-        // Focusing opens a new composer subtree. Rebind its live editor before staging text.
-        fun liveEditor() = nodes("eg4").singleOrNull { it.isEditable && it.isEnabled && it.isClickable }?.takeIf {
-            it.refresh() && it.isEditable && it.isEnabled &&
-                it.text?.toString().orEmpty() in setOf("", "Add comment...", response)
+        // Focus can replace the inline editor with a separate native composer.
+        // Use the unique focused editor when both trees are visible during the switch.
+        fun liveEditor(): AccessibilityNodeInfo? {
+            val candidates = nodes("eg4").filter {
+                it.refresh() && it.isVisibleToUser && it.isEditable && it.isEnabled &&
+                    (it.isFocused || it.isClickable)
+            }
+            return (candidates.singleOrNull() ?: candidates.singleOrNull { it.isFocused })
+                ?.takeIf { emptyEditor(it) || it.text?.toString() == response }
         }
         val value = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) }
         val staged = TikTokReadOnlyTransition.await(
@@ -1178,8 +1206,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         // The TPS comment sheet intentionally hides the underlying feed nodes.
         // It is still bound to the exact post proven immediately before opening;
         // require the unique sheet/editor transition and exact staged text.
-        val sheetBound = if(originalPhotoWindow!=null) photoStillBound() else samePost(post) || nodes("comment_header").size == 1
-        if(!sheetBound || liveEditor()?.text?.toString()!=response) return held("comment_sheet_or_staged_text_not_bound")
+        val stagedEditor = liveEditor()
+        val sheetBound = if (originalPhotoWindow != null) photoStillBound()
+            else samePost(post) || (sheetProvenBeforeTyping && stagedEditor?.windowId == sheetWindow) ||
+                nodes("comment_header").singleOrNull()?.windowId == stagedEditor?.windowId && stagedEditor != null
+        if(!sheetBound || stagedEditor?.text?.toString()!=response) return held("comment_sheet_or_staged_text_not_bound")
         if(originalPhotoWindow!=null) {
             val before=root()?.let(actions::tikTokSoundFrame) ?: return held("comment_composer_unavailable")
             val send=TikTokPhotoCommentComposer.send(before,response) ?: return held("comment_composer_not_bound")
