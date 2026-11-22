@@ -89,6 +89,11 @@ class TikTokCadence(private val context: Context) {
     }
 
     companion object {
+        internal fun fixedOpportunityExpiresAt(key: String, intervalMinutes: Long): Long? =
+            key.removePrefix("tiktok-due-").takeIf { key.startsWith("tiktok-due-") }
+                ?.toLongOrNull()?.takeIf { it > 0 }
+                ?.let { due -> due + 4 * randomDelayMillis(intervalMinutes) }
+
         internal fun activityDelayMillis(activeMinutes: Long, outsideMinutes: Long, hour: Int, start: Int, end: Int): Long =
             randomDelayMillis(if(hour in start until end) activeMinutes else maxOf(activeMinutes,outsideMinutes))
         // The configured interval is a promise, not a hidden randomized window.

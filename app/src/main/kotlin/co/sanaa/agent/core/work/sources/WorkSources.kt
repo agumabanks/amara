@@ -205,6 +205,7 @@ class TikTokWorkSource(
                 kind = WorkKind.TIKTOK_POST_PUBLISH,
                 payload = fixedPayload().put("owner_always_on", alwaysOn()),
                 baseValueKes = WorkScorer.defaultBaseValue(WorkKind.TIKTOK_POST_PUBLISH),
+                deadline = TikTokCadence.fixedOpportunityExpiresAt(postKey, intervalMinutes()),
                 urgencyHalfLifeHours = WorkScorer.defaultHalfLife(WorkKind.TIKTOK_POST_PUBLISH),
                 estimatedScreenSeconds = WorkScorer.defaultScreenSeconds(WorkKind.TIKTOK_POST_PUBLISH),
                 requires = setOf(Capability.SCREEN, Capability.NETWORK, Capability.GROQ, Capability.CONSENT_TIER_2),

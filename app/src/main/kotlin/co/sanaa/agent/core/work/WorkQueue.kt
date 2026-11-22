@@ -177,6 +177,47 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         return interrupted && !hasEffect(key)
     }
 
+    /** An expired fixed interval opportunity is never catch-up debt. Keep its row
+     * and bound payload for review. A live claim or unsettled effect requires
+     * its existing recovery path. */
+    @Synchronized
+    internal fun expireFixedTikTokOpportunity(
+        key: String,
+        intervalMinutes: Long,
+        now: Long,
+        hasUnsettledEffect: (String) -> Boolean,
+    ): Boolean {
+        val expiresAt = TikTokCadence.fixedOpportunityExpiresAt(key, intervalMinutes) ?: return false
+        if (now < expiresAt || hasUnsettledEffect(key)) return false
+        val state = readableDatabase.rawQuery(
+            "SELECT kind,status,payload,in_flight_until FROM work_items WHERE dedupe_key=?",
+            arrayOf(key),
+        ).use { rows ->
+            if (!rows.moveToFirst()) return true
+            if (rows.getString(0) != WorkKind.TIKTOK_POST_PUBLISH.name) return false
+            val status = rows.getString(1)
+            if (status == "NEEDS_REVIEW") return true
+            if (status != "PENDING" && (status != "IN_FLIGHT" || rows.isNull(3) || rows.getLong(3) >= now))
+                return false
+            status to rows.getString(2)
+        }
+        val payload = runCatching { org.json.JSONObject(state.second) }.getOrNull() ?: return false
+        payload.put("review_reason", "Fixed TikTok opportunity expired after four posting intervals; no unsettled effect receipt found")
+            .put("review_at", now)
+        val retired = writableDatabase.compileStatement(
+            "UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status=? AND (in_flight_until IS NULL OR in_flight_until<?)",
+        ).use {
+            it.bindString(1, payload.toString())
+            it.bindString(2, key)
+            it.bindString(3, state.first)
+            it.bindLong(4, now)
+            it.executeUpdateDelete() == 1
+        }
+        if (retired) evaluation.record("tiktok_fixed_opportunity_expired", key, org.json.JSONObject()
+            .put("expired_at", expiresAt).put("prior_status", state.first).put("new_dispatch_attempted", false))
+        return retired
+    }
+
     /** A settled occurrence remains immutable. This only authorizes a separate
      * read-only schedule check; the executor still requires original receipts. */
     @Synchronized fun settledGroupSchedule(key:String,groupId:String,target:String):Boolean =
@@ -528,11 +569,12 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                WHERE (status = 'PENDING' OR (status = 'IN_FLIGHT' AND in_flight_until < ?))
                  AND (not_before = 0 OR not_before <= ?)
                  AND (in_flight_until IS NULL OR in_flight_until < ?)
+                 AND (deadline IS NULL OR deadline >= ?)
                  $kindExclude
                  $keyExclude
                ORDER BY CASE WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 THEN 0 WHEN kind='WA_REPLY_INBOUND' THEN 1 WHEN kind IN ('TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 2 WHEN kind = 'WA_FOLLOWUP' THEN 3 ELSE 4 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
                LIMIT 50""",
-            (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString()) + excludeKeys).toTypedArray()
+            (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString(), now.toString()) + excludeKeys).toTypedArray()
         )
 
         val items = mutableListOf<WorkItem>()
@@ -1071,7 +1113,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             }
         }
         val deleted=db.compileStatement(
-            "DELETE FROM work_items WHERE status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED','BLOCKED_POLICY') AND (kind!='WA_REPLY_INBOUND' OR status='COMPLETED') AND (deadline < ? OR created_at < ?) AND (status != 'IN_FLIGHT' OR in_flight_until < ?)",
+            "DELETE FROM work_items WHERE status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED','BLOCKED_POLICY') AND (kind!='WA_REPLY_INBOUND' OR status='COMPLETED') AND ((deadline < ? AND NOT (kind='TIKTOK_POST_PUBLISH' AND dedupe_key GLOB 'tiktok-due-*' AND status!='COMPLETED')) OR created_at < ?) AND (status != 'IN_FLIGHT' OR in_flight_until < ?)",
         ).use { statement ->
             statement.bindLong(1,now);statement.bindLong(2,ttl);statement.bindLong(3,now)
             statement.executeUpdateDelete()

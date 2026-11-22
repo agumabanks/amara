@@ -629,9 +629,12 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             { config.tikTokAlwaysOn }, { config.tikTokCommentsEnabled },
             { tikTokCadence.dueAt(config.tikTokPostIntervalMinutes) },
             { key ->
-                workQueue.isSettledTikTokOpportunity(key) || workQueue.canAdvancePastTikTokHandoff(key) {
-                    memory.findSideEffectTransaction(it) != null
-                }
+                val hasEffect: (String) -> Boolean = { memory.findSideEffectTransaction(it) != null }
+                workQueue.isSettledTikTokOpportunity(key) ||
+                    workQueue.canAdvancePastTikTokHandoff(key, hasEffect) ||
+                    workQueue.expireFixedTikTokOpportunity(
+                        key, config.tikTokPostIntervalMinutes, System.currentTimeMillis(),
+                    ) { memory.findSideEffectTransaction(it)?.state?.terminal == false }
             },
             { key, interval ->
                 tikTokCadence.skipOwnerClosedOpportunity(key, interval)

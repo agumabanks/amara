@@ -1650,6 +1650,12 @@ class WorkExecutor(
         val startTime = System.currentTimeMillis()
         val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
         val config = runtime.config
+        val fixedExpiry = TikTokCadence.fixedOpportunityExpiresAt(item.dedupeKey, config.tikTokPostIntervalMinutes)
+        if (fixedExpiry != null && startTime >= fixedExpiry) {
+            return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
+                FailureClass.PRECONDITION_GONE, "Fixed TikTok opportunity expired; no new post attempted", false,
+            ))
+        }
 
         // Check if TikTok posting is enabled
         if (!config.tikTokTestMode) {
