@@ -634,7 +634,12 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                     workQueue.canAdvancePastTikTokHandoff(key, hasEffect) ||
                     workQueue.expireFixedTikTokOpportunity(
                         key, config.tikTokPostIntervalMinutes, System.currentTimeMillis(),
-                    ) { memory.findSideEffectTransaction(it)?.state?.terminal == false }
+                    ) {
+                        memory.findSideEffectTransaction(it)?.let { receipt ->
+                            receipt.capability != CapabilityIds.POST_TIKTOK ||
+                                (receipt.state.noAutoRetry && receipt.state != SideEffectState.VERIFIED)
+                        } == true
+                    }
             },
             { key, interval ->
                 tikTokCadence.skipOwnerClosedOpportunity(key, interval)

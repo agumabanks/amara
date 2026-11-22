@@ -178,17 +178,17 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
     }
 
     /** An expired fixed interval opportunity is never catch-up debt. Keep its row
-     * and bound payload for review. A live claim or unsettled effect requires
+     * and bound payload for review. A live claim or unconfirmed dispatch requires
      * its existing recovery path. */
     @Synchronized
     internal fun expireFixedTikTokOpportunity(
         key: String,
         intervalMinutes: Long,
         now: Long,
-        hasUnsettledEffect: (String) -> Boolean,
+        hasUnconfirmedDispatch: (String) -> Boolean,
     ): Boolean {
         val expiresAt = TikTokCadence.fixedOpportunityExpiresAt(key, intervalMinutes) ?: return false
-        if (now < expiresAt || hasUnsettledEffect(key)) return false
+        if (now < expiresAt || hasUnconfirmedDispatch(key)) return false
         val state = readableDatabase.rawQuery(
             "SELECT kind,status,payload,in_flight_until FROM work_items WHERE dedupe_key=?",
             arrayOf(key),
@@ -202,7 +202,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             status to rows.getString(2)
         }
         val payload = runCatching { org.json.JSONObject(state.second) }.getOrNull() ?: return false
-        payload.put("review_reason", "Fixed TikTok opportunity expired after four posting intervals; no unsettled effect receipt found")
+        payload.put("review_reason", "Fixed TikTok opportunity expired after four posting intervals; no unconfirmed dispatch found")
             .put("review_at", now)
         val retired = writableDatabase.compileStatement(
             "UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status=? AND (in_flight_until IS NULL OR in_flight_until<?)",
