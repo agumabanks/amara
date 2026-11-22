@@ -98,7 +98,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             if (priorityReady()) return JSONObject().put("interaction_outcome", "YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle", 0)
             query = queries[Math.floorMod(step + offset, queries.size)]
             val discoveryStarted = android.os.SystemClock.elapsedRealtime()
-            val discoveryResult=when(val read=IncomingReplyRead.await(45_000L,{runtime.workQueue.hasReadyIncomingReply()}) {surface.discover(query,::otherCreator)}) {
+            val discoveryResult=when(val read=IncomingReplyRead.await(45_000L,{runtime.workQueue.hasReadyIncomingReply()}) {surface.discover(query, acceptCreator = ::otherCreator)}) {
                 is IncomingReplyRead.Result.Ready -> read.value
                 IncomingReplyRead.Result.Yielded -> return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle",0)
                 IncomingReplyRead.Result.TimedOut -> null
@@ -122,6 +122,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
         var observed=0; var outcome="NO_RELEVANT_POST"; var modelAvailable=true
         var modelFailureKind=""; var modelDecisions=0
         val discovery=co.sanaa.agent.actions.TikTokDiscoveryTracker()
+        val visitedCaptions = mutableSetOf<String>()
         for(index in 0 until 4) {
             if(priorityReady()) { outcome="YIELDED_TO_PRIORITY_WORK";break }
             if(budget.exhausted(android.os.SystemClock.elapsedRealtime())) {
@@ -142,6 +143,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             }
             if(post!=null) {
                 if(!discovery.observe(post.key)) { outcome="DISCOVERY_STALLED";break }
+                visitedCaptions.add(ContentHashing.normalize(post.caption))
                 observed++
                 runtime.evaluation.record("tiktok_community_stage", post.key, JSONObject().put("stage", "post_read"))
                 store.observe(post.key,post.creator,post.json().put("discovery_query",query).put("shop_scope", shopScope).put("account_handle",profile.optString("handle")))
@@ -208,9 +210,13 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
                     if(budget.exhausted(android.os.SystemClock.elapsedRealtime())) {
                         outcome=TikTokCommunityObservation.budgetOutcome(modelDecisions,modelFailureKind,action);break
                     }
+                    if (priorityReady()) {
+                        outcome = "YIELDED_TO_PRIORITY_WORK"
+                        break
+                    }
                     val willComment = !SalesConversationPolicy.placeholder(response) && action=="comment" && decision.optDouble("relevance",0.0)>=0.8 &&
                         TikTokSocialPolicy.validResponse(response,decision.optString("evidence"),post.caption,store.recentResponses()) &&
-                        runtime.config.tikTokSocialEnabled && !upcomingPost()
+                        runtime.config.tikTokSocialEnabled && runtime.config.tikTokCommentsEnabled
                     val reserved = willComment && store.reserve(post.key,post.creator,response)
                     // Store the decision only when it leads to a dispatch or a definitive skip.
                     // A failed reservation must not freeze the post for seven days.
@@ -255,7 +261,9 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             query = queries[Math.floorMod(step + index + 1, queries.size)]
             val navigationBudget = minOf(50_000L, budget.remaining(android.os.SystemClock.elapsedRealtime()) - 5_000L)
             if (navigationBudget <= 0L) { outcome=TikTokCommunityObservation.budgetOutcome(modelDecisions,modelFailureKind); break }
-            if (kotlinx.coroutines.withTimeoutOrNull(navigationBudget) { surface.discover(query,::otherCreator) } != true) {
+            if (kotlinx.coroutines.withTimeoutOrNull(navigationBudget) {
+                    surface.discover(query, visitedCaptions, ::otherCreator)
+                } != true) {
                 if(outcome=="NO_RELEVANT_POST") outcome="DISCOVERY_STALLED"
                 break
             }

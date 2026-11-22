@@ -152,6 +152,8 @@ class TikTokNovemberOppoControlsTest {
         val f=raw.copy(nodes=raw.nodes.map {if(it==second)it.copy(text="syntheticothercreator") else it})
         val first=TikTokSearchResultCard.select(f,query)!!
         val other=TikTokSearchResultCard.select(f,query) {it!=first.creator}!!
+        val fresh = TikTokSearchResultCard.select(f, query, setOf(co.sanaa.agent.core.ContentHashing.normalize(first.caption)))!!
+        assertTrue(fresh.caption != first.caption)
         assertNotEquals(first.creator,other.creator);assertNotEquals(first.control.path,other.control.path)
         assertNull(TikTokSearchResultCard.select(f,query) {false})
         assertNull(TikTokSearchResultCard.select(f,"changed query") {true})

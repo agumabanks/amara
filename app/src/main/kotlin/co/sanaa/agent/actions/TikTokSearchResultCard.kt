@@ -4,9 +4,15 @@ package co.sanaa.agent.actions
 internal object TikTokSearchResultCard {
     data class Candidate(val control:TikTokSoundSelection.Node,val caption:String,val creator:String)
 
-    fun select(frame:TikTokSoundSelection.Frame?,query:String,acceptCreator:(String)->Boolean={true}):Candidate? {
+    fun select(
+        frame: TikTokSoundSelection.Frame?,
+        query: String,
+        visitedCaptions: Set<String> = emptySet(),
+        acceptCreator: (String) -> Boolean = { true },
+    ): Candidate? {
         if(frame==null)return null
         for(caption in frame.nodes.filter {frame.usable(it) && it.id=="${frame.packageName}:id/desc" && it.text.length>=20}) {
+            if (co.sanaa.agent.core.ContentHashing.normalize(caption.text) in visitedCaptions) continue
             val row=control(frame,query,caption.text) ?: continue
             val creatorId=if(row.id.endsWith("/vqi"))"bgj" else "bir"
             val creator=frame.nodes.singleOrNull {frame.usable(it) && frame.inside(it,row) &&

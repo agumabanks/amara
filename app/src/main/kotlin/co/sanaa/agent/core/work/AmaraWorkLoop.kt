@@ -568,9 +568,11 @@ class AmaraWorkLoop(
             if(item.kind!=WorkKind.WA_REPLY_INBOUND && queue.hasReadyIncomingReply(
                     excludeKinds=excludedKinds,excludeKeys=excludedKeys)) continue
             // Execute
-            if (!queue.markInFlight(item.dedupeKey)) continue
+            val timeoutMs = itemTimeoutMs(item.kind)
+            // Keep the claim valid throughout execution and the queue update after it returns.
+            if (!queue.markInFlight(item.dedupeKey, leaseMs = maxOf(300_000L, timeoutMs + 30_000L))) continue
             blockers.admitted(item)
-            val result = kotlinx.coroutines.withTimeoutOrNull(itemTimeoutMs(item.kind)) {
+            val result = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
                 executionBoundary {
                     try {
                         safelyReport { onChosen(item, session.snapshot.currentHour) }
@@ -581,7 +583,7 @@ class AmaraWorkLoop(
                             phase = co.sanaa.agent.core.RuntimePhase.ACT,
                             stepIndex = 0, stepCount = 0, retryCount = item.attempt))
                         if (Capability.SCREEN in item.requires) {
-                            co.sanaa.agent.core.ScreenController.withScreenAwake(executor.context, itemTimeoutMs(item.kind) + 5_000L) {
+                            co.sanaa.agent.core.ScreenController.withScreenAwake(executor.context, timeoutMs + 5_000L) {
                                 executor.execute(item)
                             }
                         } else executor.execute(item)
@@ -591,7 +593,7 @@ class AmaraWorkLoop(
                     }
                 }
             } ?: WorkResult(item, WorkStatus.ESCALATED,
-                screenSecondsUsed = if (Capability.SCREEN in item.requires) (itemTimeoutMs(item.kind) / 1000).toInt() else 0,
+                screenSecondsUsed = if (Capability.SCREEN in item.requires) (timeoutMs / 1000).toInt() else 0,
                 failure = FailureInfo(FailureClass.UNKNOWN,
                     "Task exceeded its time budget; saved for review. Any external effect is unproven and must not be blindly retried.", false))
             if (result.yieldedBeforeDispatch) {

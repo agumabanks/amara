@@ -1583,17 +1583,29 @@ class WorkExecutor(
                 failure=co.sanaa.agent.modules.TikTokNotificationObservation.failure(state,row?.optString("reason").orEmpty()))
         }
         if (runtime.config.tikTokSocialEnabled) {
-            val sourceKey = item.payload.optString("community_post").takeIf(String::isNotBlank)
-                ?: runtime.memory.allSideEffectTransactions().filter {
+            val sourceKey = item.payload.optString("community_post")
+            val publication = if (sourceKey.isNotBlank()) {
+                runtime.memory.findSideEffectTransaction(sourceKey)?.takeIf {
                     it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
-                }.maxByOrNull { it.updatedAt }?.idempotencyKey
-            val publication = item.payload.optJSONObject("community_context")
-                ?: sourceKey?.let { runtime.workQueue.boundPayload(it) }
-            val verified = sourceKey?.let { runtime.memory.findSideEffectTransaction(it) }?.let {
-                it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
-            } == true
-            if (!verified || publication == null) return WorkResult(item, WorkStatus.SKIPPED,
-                outcomeFacts = listOf("Waiting for a verified publication with its offering and account context"))
+                }?.let { item.payload.optJSONObject("community_context") ?: runtime.workQueue.boundPayload(sourceKey) }
+            } else {
+                val shop = runtime.currentShopScope()
+                val handle = runtime.dailyPosting.tikTokHandle()
+                runtime.memory.allSideEffectTransactions().asSequence()
+                    .filter {
+                        shop.isNotBlank() && handle.isNotBlank() && it.target.equals(handle, true) &&
+                            it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
+                    }
+                    .sortedByDescending { it.updatedAt }
+                    .mapNotNull { runtime.workQueue.boundPayload(it.idempotencyKey) }
+                    .firstOrNull { co.sanaa.agent.modules.CommunityTopics.scopeMatches(it, shop, handle) }
+            }
+            if (publication == null) {
+                runtime.evaluation.record("tiktok_community_result", item.dedupeKey, org.json.JSONObject()
+                    .put("interaction_outcome", "MISSING_PUBLICATION_CONTEXT").put("observed", 0))
+                return WorkResult(item, WorkStatus.SKIPPED,
+                    outcomeFacts = listOf("Waiting for a verified publication with its offering and account context"))
+            }
             val result = co.sanaa.agent.modules.TikTokSocialCycle(runtime).run(
                 item.payload.optString("community_post").isNotBlank(), publication,
                 if (item.payload.has("community_step")) item.payload.optInt("community_step") else (item.createdAt / 180_000L).toInt(),
