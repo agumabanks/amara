@@ -38,6 +38,32 @@ class WorkBlockersTest {
         assertEquals(3, store.rows().single()["alertCount"])
     }
 
+    @Test fun youtubePolicyAlertsOnlyRepeatWhenTheRequiredActionChanges() {
+        val store = WorkBlockers(context)
+        val key = "youtube-policy"
+        store.flag(key, "YouTube", "Review @shop", ownerAction = true, now = 1L, repeatAlert = false)
+        store.flag(key, "YouTube", "Review @shop", ownerAction = true, now = 86_400_001L, repeatAlert = false)
+        assertEquals(1, store.rows().single()["alertCount"])
+        store.flag(key, "YouTube", "Review @other", ownerAction = true, now = 86_400_002L, repeatAlert = false)
+        assertEquals(2, store.rows().single()["alertCount"])
+        store.reconcileYouTubeAlerts(enabled = true, reviewed = true, priorUploadHeld = true)
+        assertTrue(store.rows().isEmpty())
+    }
+
+    @Test fun reconciledYouTubeReceiptClearsOnlyTheWarningItProvesResolved() {
+        val store = WorkBlockers(context)
+        val short = item(WorkKind.YOUTUBE_SHORT_PUBLISH)
+        val key = "failure:" + WorkBlockers.scope(short)
+        store.flag(key, "YouTube", "A previous YouTube upload on this channel is unconfirmed.", ownerAction = true)
+        store.flag("youtube-policy", "YouTube", "Upload eligibility needs a review.", ownerAction = true)
+        store.reconcileYouTubeAlerts(enabled = true, reviewed = false, priorUploadHeld = true)
+        assertEquals(2, store.rows().size)
+        store.reconcileYouTubeAlerts(enabled = true, reviewed = false, priorUploadHeld = false)
+        assertEquals("youtube-policy", store.rows().single()["id"])
+        store.reconcileYouTubeAlerts(enabled = false, reviewed = false, priorUploadHeld = false)
+        assertTrue(store.rows().isEmpty())
+    }
+
     @Test fun failureSurvivesRestartAndUnrelatedSuccessUntilItsOwnSuccess() {
         val store = WorkBlockers(context)
         store.outcome(WorkResult(item(), WorkStatus.FAILED, failure = FailureInfo(FailureClass.UI_MISMATCH, "TikTok caption editor missing")))
