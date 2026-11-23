@@ -78,4 +78,13 @@ internal object TikTokPhotoCommentComposer {
             it.parent==footer.path && footer.bounds.contains(it.bounds) &&
             it.bounds.left>=footer.bounds.left+(footer.bounds.right-footer.bounds.left)*3/4}
     }
+
+    fun boundSend(before:TikTokSoundSelection.Frame, after:TikTokSoundSelection.Frame,
+                  response:String):TikTokSoundSelection.Node? {
+        if (!before.sameWindow(after) || !canLeaveEmpty(before, true)) return null
+        val original = before.nodes.singleOrNull { before.usable(it) && it.editable } ?: return null
+        val staged = after.nodes.singleOrNull { after.usable(it) && it.editable } ?: return null
+        if (original.id != staged.id || original.path != staged.path || original.parent != staged.parent) return null
+        return send(after, response)
+    }
 }

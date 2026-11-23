@@ -440,7 +440,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             val bounds=Rect().also(node::getBoundsInScreen)
             TikTokProfileFeedNavigation.Field(node.viewIdResourceName.orEmpty(),node.text?.toString().orEmpty(),
                 node.contentDescription?.toString().orEmpty(),node.isFocused,node.packageName?.toString().orEmpty(),
-                node.windowId,TikTokSoundSelection.Bounds(bounds.left,bounds.top,bounds.right,bounds.bottom))
+                node.windowId,TikTokSoundSelection.Bounds(bounds.left,bounds.top,bounds.right,bounds.bottom),
+                showingHint=node.isShowingHintText)
         })
         val held = warning != null || protected != null || (editable.isNotEmpty() && !canLeaveEmptyFeedField && !canLeaveSearch)
         if (held) recordProfileRead("navigation_held", values, warning, protected?.kind?.name)
@@ -1206,6 +1207,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         if(text("f15").any { ContentHashing.normalize(it)==ContentHashing.normalize(response) }) return held("matching_comment_already_visible")
         val entry=commentEntry() ?: return held("comment_entry_unavailable_or_ambiguous")
+        if (!entry.refresh() || !samePost(post)) return held("post_changed_before_comment_open")
         if(!tap(entry)) return held("comment_entry_tap_failed")
         var editor: AccessibilityNodeInfo? = null
         for(wait in 0 until 12) {
@@ -1221,6 +1223,15 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val sheetProvenBeforeTyping = samePost(post) || nodes("comment_header").singleOrNull()?.windowId == sheetWindow
         if (!tap(boundEditor)) return held("comment_editor_focus_failed")
         delay(250)
+        // The native composer can replace the comment reader altogether. Bind
+        // the empty native window opened from the exact post before staging text.
+        val nativeComposer = root()?.let(actions::tikTokSoundFrame)?.takeIf {
+            TikTokPhotoCommentComposer.canLeaveEmpty(it, true) &&
+                nodes("eg4").singleOrNull { node ->
+                    node.isEditable && node.isEnabled && node.windowId == it.windowId &&
+                        node.viewIdResourceName == "$PACKAGE:id/el7" && emptyEditor(node)
+                } != null
+        }
         // Focus can replace the inline editor with a separate native composer.
         // Use the unique focused editor when both trees are visible during the switch.
         fun liveEditor(): AccessibilityNodeInfo? {
@@ -1239,6 +1250,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         fun stageResponse(): Boolean {
             val current = liveEditor()?.takeIf(::emptyEditor) ?: return false
             val controlId = current.viewIdResourceName ?: return false
+            if (nativeComposer != null) {
+                val frame = root()?.let(actions::tikTokSoundFrame) ?: return false
+                if (!nativeComposer.sameWindow(frame) || !TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) ||
+                    current.windowId != frame.windowId || controlId != "$PACKAGE:id/el7") return false
+            }
             if (current.packageName?.toString() != PACKAGE || !ownerAllowsEditing()) return false
             val accepted = current.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value)
             if (accepted) stagedEditorIdentity = current.windowId to controlId
@@ -1255,7 +1271,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             return held(stage, cleared)
         }
         val staged = TikTokReadOnlyTransition.await(
-            owned = { liveEditor()!=null && (originalPhotoWindow==null || photoStillBound()) },
+            owned = { liveEditor()!=null && (originalPhotoWindow==null || photoStillBound() || nativeComposer != null) },
             ready = { liveEditor()?.text?.toString()==response },
             semantic = ::stageResponse,
             gesture = ::stageResponse,
@@ -1265,20 +1281,27 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         // It is still bound to the exact post proven immediately before opening;
         // require the unique sheet/editor transition and exact staged text.
         val stagedEditor = liveEditor()
-        val sheetBound = if (originalPhotoWindow != null) photoStillBound()
-            else samePost(post) || (sheetProvenBeforeTyping && stagedEditor?.windowId == sheetWindow) ||
+        val sheetBound = when {
+            nativeComposer != null -> root()?.let(actions::tikTokSoundFrame)?.let(nativeComposer::sameWindow) == true
+            originalPhotoWindow != null -> photoStillBound()
+            else -> samePost(post) || (sheetProvenBeforeTyping && stagedEditor?.windowId == sheetWindow) ||
                 nodes("comment_header").singleOrNull()?.windowId == stagedEditor?.windowId && stagedEditor != null
+        }
         if(!sheetBound || stagedEditor == null || stagedEditor.text?.toString()!=response ||
             stagedEditorIdentity != (stagedEditor.windowId to stagedEditor.viewIdResourceName))
             return heldAfterStaging("comment_sheet_or_staged_text_not_bound")
-        if(originalPhotoWindow!=null) {
+        if(nativeComposer != null || originalPhotoWindow != null) {
             val before=root()?.let(actions::tikTokSoundFrame) ?: return heldAfterStaging("comment_composer_unavailable")
-            val send=TikTokPhotoCommentComposer.send(before,response) ?: return heldAfterStaging("comment_composer_not_bound")
+            fun sendIn(frame:TikTokSoundSelection.Frame) = if (nativeComposer != null)
+                TikTokPhotoCommentComposer.boundSend(nativeComposer,frame,response)
+            else TikTokPhotoCommentComposer.send(frame,response)
+            val send=sendIn(before) ?: return heldAfterStaging("comment_composer_not_bound")
             val live=root() ?: return heldAfterStaging("comment_composer_unavailable")
             val fresh=actions.tikTokSoundFrame(live) ?: return heldAfterStaging("comment_composer_unavailable")
-            if(!before.sameWindow(fresh) || TikTokPhotoCommentComposer.send(fresh,response)!=send || !photoStillBound() ||
-                !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn() ||
-                DeviceActivityMonitor.isUserLikelyActive())return heldAfterStaging("comment_post_or_composer_changed")
+            val destinationStillBound = nativeComposer?.sameWindow(fresh) ?: photoStillBound()
+            if(!before.sameWindow(fresh) || sendIn(fresh)!=send || !destinationStillBound ||
+                stagedEditor.windowId != fresh.windowId || !ownerAllowsEditing())
+                return heldAfterStaging("comment_post_or_composer_changed")
             val target=live.findAccessibilityNodeInfosByViewId(send.id).singleOrNull {it.isVisibleToUser && it.isEnabled && it.isClickable}
                 ?: return heldAfterStaging("comment_send_control_unavailable_or_ambiguous")
             if(!target.refresh() || target.windowId!=send.windowId ||

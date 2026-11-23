@@ -16,6 +16,15 @@ internal object TikTokOwnStorySurface {
             nodes.count { it.id == "$PKG:id/tv_post_time" && it.text.isNotBlank() } == 1 &&
             nodes.count { it.id == "$PKG:id/title" && it.text.isNotBlank() } == 1
     }
+
+    fun sameArtworkObservation(before:TikTokSoundSelection.Frame, after:TikTokSoundSelection.Frame):Boolean {
+        if (!before.sameWindow(after) || !isOwnViewer(before) || !isOwnViewer(after)) return false
+        return listOf("title", "tv_post_time").all { id ->
+            val original = usable(before).single { it.id == "$PKG:id/$id" && it.text.isNotBlank() }
+            val current = usable(after).single { it.id == "$PKG:id/$id" && it.text.isNotBlank() }
+            original.path == current.path && original.text == current.text
+        }
+    }
     /** Left side of the actual profile photo, excluding the Create a Story control and speech bubble. */
     fun openPoint(frame: TikTokSoundSelection.Frame?, account: String): Pair<Int, Int>? {
         if (frame?.packageName != PKG || !account.matches(Regex("@[A-Za-z0-9._-]{2,100}"))) return null

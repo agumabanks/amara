@@ -2037,7 +2037,7 @@ class WorkExecutor(
             content="${content.caption}\nmedia-sha256:$digest",initiator=co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
             preflight={ if(runtime.config.tikTokStoriesEnabled && runtime.config.tikTokTestMode) null else "TikTok Stories disabled" },
             act={ actions.transacted { postTikTokStory(content.imageUrl,content.caption,item.dedupeKey) } },
-            verify={ actions.verifyTikTokStory(content.caption, item.payload.optString("posting_account"), content.ad.headline, content.ad.price, content.ad.brand) },
+            verify={ actions.verifyTikTokStory(content.caption, item.payload.optString("posting_account"), storyAd.headline, storyAd.price, storyAd.brand) },
         )
         if (ownerStoppedBeforeDispatch(outcome))
             return WorkResult(item,WorkStatus.SKIPPED,

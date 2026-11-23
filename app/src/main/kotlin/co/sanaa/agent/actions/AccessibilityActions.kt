@@ -2947,30 +2947,46 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val started = storyDispatchAt
         if (started <= 0 || caption.isBlank()) return co.sanaa.agent.core.VerificationEvidence.impossible("No bound Story dispatch to verify")
         val result = kotlinx.coroutines.withTimeoutOrNull(90_000L) {
-            if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return@withTimeoutOrNull null
+            fun ownerAllowsReading() = co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()
+            if (!ownerAllowsReading()) return@withTimeoutOrNull null
             if (TikTokOwnStorySurface.isOwnViewer(observeTikTokSound())) {
                 if (!globalBack()) return@withTimeoutOrNull null
                 delay(500)
             }
-            val profile = TikTokSocialSurface(this@AccessibilityActions).profile() ?: return@withTimeoutOrNull null
+            val profile = TikTokSocialSurface(this@AccessibilityActions).profile(allowDraftRecovery=false)
+                ?: return@withTimeoutOrNull null
             val observedAccount = profile.optString("handle")
             if (!observedAccount.equals(account,true)) return@withTimeoutOrNull null
             val accountAt = System.currentTimeMillis()
-            val before = observeTikTokSound() ?: return@withTimeoutOrNull null
-            val point = TikTokOwnStorySurface.openPoint(before, account) ?: return@withTimeoutOrNull null
+            // TikTok can attach the Story ring after the account header is ready.
+            // Wait for the exact account and ring together in a fresh profile tree.
+            val target = kotlinx.coroutines.withTimeoutOrNull(8_000L) ring@{
+                repeat(16) {
+                    if (!ownerAllowsReading()) return@ring null
+                    val frame = observeTikTokSound()
+                    if (frame != null && frame.packageName != TikTokSoundSelection.PACKAGE) return@ring null
+                    val point = TikTokOwnStorySurface.openPoint(frame, account)
+                    if (point != null && frame != null) return@ring frame to point
+                    delay(450)
+                    AccessibilityAgentService.instance?.refreshScreenObservation()
+                }
+                null
+            } ?: return@withTimeoutOrNull null
+            val (before, point) = target
             val fresh = observeTikTokSound() ?: return@withTimeoutOrNull null
             if (!before.sameWindow(fresh) || TikTokOwnStorySurface.openPoint(fresh,account)!=point ||
-                !co.sanaa.agent.core.OwnerPower(context).isOn() || !tapByPosition(point.first,point.second)) return@withTimeoutOrNull null
+                !ownerAllowsReading() || !tapByPosition(point.first,point.second)) return@withTimeoutOrNull null
             val ocr = LocalScreenText(this@AccessibilityActions)
             var advances = 0
             repeat(60) { observation ->
                 val frame = observeTikTokSound()
-                if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                if (!ownerAllowsReading() ||
                     (frame!=null && frame.packageName!=TikTokSoundSelection.PACKAGE)) return@withTimeoutOrNull null
                 if (TikTokOwnStorySurface.isOwnViewer(frame)) {
                     val text = ocr.read(TikTokSoundSelection.PACKAGE).map { it.text }
                     val after = observeTikTokSound()
-                    if (frame!!.sameWindow(after ?: return@withTimeoutOrNull null) &&
+                    if (TikTokOwnStorySurface.sameArtworkObservation(frame!!, after ?: return@withTimeoutOrNull null) &&
                         TikTokOwnStorySurface.matches(after,text,headline,price,brand,account,observedAccount,accountAt,started,System.currentTimeMillis()))
                         return@withTimeoutOrNull co.sanaa.agent.core.VerificationEvidence(true,0.95,frame.packageName,
                             "matching_artwork_on_fresh_own_account_story",System.currentTimeMillis())

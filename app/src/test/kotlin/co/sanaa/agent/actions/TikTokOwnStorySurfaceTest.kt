@@ -34,6 +34,9 @@ class TikTokOwnStorySurfaceTest {
         assertTrue(TikTokOwnStorySurface.isOwnViewer(f))
         assertFalse(match(f)) // the actual captured Story is five hours old
         assertTrue(match())
+        assertTrue(TikTokOwnStorySurface.sameArtworkObservation(fresh(),fresh()))
+        assertFalse(TikTokOwnStorySurface.sameArtworkObservation(fresh(),f))
+        assertFalse(TikTokOwnStorySurface.sameArtworkObservation(fresh(),fresh().copy(windowId=2)))
     }
     @Test fun originalAccountAndRecentTimestampAreRequired() {
         assertFalse(match(observed="@other"))

@@ -3,7 +3,8 @@ package co.sanaa.agent.actions
 /** Read-only navigation from captured ordinary photo feeds. */
 internal object TikTokProfileFeedNavigation {
     data class Field(val id:String, val text:String, val description:String, val focused:Boolean,
-                     val packageName:String, val windowId:Int, val bounds:TikTokSoundSelection.Bounds)
+                     val packageName:String, val windowId:Int, val bounds:TikTokSoundSelection.Bounds,
+                     val showingHint:Boolean=false)
     private data class Layout(val tabs:List<Pair<String,String>>, val action:String, val sound:String,
                               val coherentSelectedHome:Boolean=false,val avatarRequired:Boolean=true)
     private val layouts=listOf(
@@ -18,7 +19,7 @@ internal object TikTokProfileFeedNavigation {
     fun canLeave(frame:TikTokSoundSelection.Frame?, fields:List<Field>):Boolean {
         if(frame?.packageName!=TikTokSoundSelection.PACKAGE || frame.windowId<0 || fields.isEmpty()) return false
         val nodes=frame.nodes.filter(frame::usable)
-        if(fields.any { it.id.isNotBlank() || it.text.isNotBlank() || it.description.isNotBlank() || it.focused ||
+        if(fields.any { it.id.isNotBlank() || (it.text.isNotBlank() && !it.showingHint) || it.description.isNotBlank() || it.focused ||
                 it.packageName!=frame.packageName || it.windowId!=frame.windowId || !frame.bounds.contains(it.bounds) }) return false
         val editable=nodes.filter { it.editable }
         if(editable.size!=fields.size || editable.any { node -> fields.count { it.bounds==node.bounds }!=1 }) return false
@@ -28,6 +29,7 @@ internal object TikTokProfileFeedNavigation {
             !nodes.any { it.id=="${frame.packageName}:id/title" && it.text.isNotBlank() }) return false
         // Match a complete captured resource bundle; do not combine unrelated variants.
         return layouts.count { layout ->
+            if (fields.any { it.showingHint } && !layout.coherentSelectedHome) return@count false
             val tabs=layout.tabs.map { (id,label) -> nodes.singleOrNull {
                 it.id=="${frame.packageName}:id/$id" && it.description==label && it.clickable } }
             tabs.all { it!=null } && (!layout.avatarRequired || nodes.any {

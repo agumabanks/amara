@@ -115,6 +115,11 @@ class TikTokNovemberOppoControlsTest {
         val f=raw.copy(nodes=raw.nodes+empty)
         val field=TikTokProfileFeedNavigation.Field("","","",false,f.packageName,1,empty.bounds)
         assertTrue(TikTokProfileFeedNavigation.canLeave(f,listOf(field)))
+        val hint=field.copy(text="Add comment",showingHint=true)
+        val hintedFrame=f.copy(nodes=f.nodes.map { if(it.path==empty.path) it.copy(text=hint.text) else it })
+        assertTrue(TikTokProfileFeedNavigation.canLeave(hintedFrame,listOf(hint)))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(hintedFrame,listOf(hint.copy(showingHint=false))))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(hintedFrame,listOf(hint.copy(focused=true))))
         assertTrue(TikTokSocialControls.globalSearch("${f.packageName}:id/kax","Search"))
         assertFalse(TikTokSocialControls.globalSearch("${f.packageName}:id/kax","Search sounds"))
         assertTrue("hy0" in TikTokSocialControls.ids("hu0"))
@@ -217,6 +222,13 @@ class TikTokNovemberOppoControlsTest {
         val f=original.copy(nodes=original.nodes.map {if(it.editable)it.copy(text=response) else it})
         val send=TikTokPhotoCommentComposer.send(f,response)!!
         assertTrue(send.id.endsWith("/d32"))
+        val empty=original.copy(nodes=original.nodes.map { if(it.editable) it.copy(text="") else it })
+        assertEquals(send,TikTokPhotoCommentComposer.boundSend(empty,f,response))
+        assertNull(TikTokPhotoCommentComposer.boundSend(f,f,response))
+        assertNull(TikTokPhotoCommentComposer.boundSend(empty.copy(windowId=2),f,response))
+        assertNull(TikTokPhotoCommentComposer.boundSend(empty,f.copy(nodes=f.nodes.map {
+            if(it.editable) it.copy(path="replaced-editor") else it
+        }),response))
         assertNull(TikTokPhotoCommentComposer.send(f,"Different response"))
         for(id in listOf("m5h","ly5","mp7","el7","wq4","i2u"))
             assertNull(TikTokPhotoCommentComposer.send(f.copy(nodes=f.nodes.filterNot {it.id.endsWith("/"+id)}),response))
