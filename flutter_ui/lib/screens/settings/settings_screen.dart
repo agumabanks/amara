@@ -219,19 +219,21 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ListTile(
-          leading: const Icon(Icons.info_outline),
-          title: Text(headline),
-          subtitle: const Text(
-            'New Shorts use your shop catalogue. Upload eligibility, preparation and delivery are checked separately.',
-          ),
-          trailing: IconButton(
-            tooltip: 'Refresh YouTube status',
-            icon: const Icon(Icons.refresh),
-            onPressed: () async {
-              await _loadSettings();
-              await _loadDetails(force: true);
-            },
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(headline, style: Theme.of(context).textTheme.titleMedium),
+              TextButton.icon(
+                onPressed: () async {
+                  await _loadSettings();
+                  await _loadDetails(force: true);
+                },
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh YouTube status'),
+              ),
+            ],
           ),
         ),
         if (expires > 0)
