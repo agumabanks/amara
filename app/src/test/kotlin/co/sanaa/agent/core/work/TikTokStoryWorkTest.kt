@@ -1,6 +1,10 @@
 package co.sanaa.agent.core.work
 
 import androidx.test.core.app.ApplicationProvider
+import co.sanaa.agent.core.CapabilityIds
+import co.sanaa.agent.core.EXTERNAL_TRIGGER_NEVER_DISPATCHED
+import co.sanaa.agent.core.SideEffectState
+import co.sanaa.agent.core.SideEffectTransaction
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -26,5 +30,25 @@ class TikTokStoryWorkTest {
     }
     @Test fun missingCatalogueIdentityCannotBecomeStoryWork() {
         assertNull(TikTokStoryWork.from("post",JSONObject().put("caption","hello")))
+    }
+
+    @Test fun dailyCapKeepsPossibleDispatchesAndExcludesProvenNonDispatch() {
+        fun receipt(state: SideEffectState, evidence: String = "") =
+            SideEffectTransaction(state.name, CapabilityIds.POST_TIKTOK_STORY, "@shop",
+                "hash", null, state, 100, 200, evidence)
+        val receipts = listOf(
+            receipt(SideEffectState.FAILED, EXTERNAL_TRIGGER_NEVER_DISPATCHED),
+            receipt(SideEffectState.FAILED, "Legacy outcome where dispatch is unknown"),
+            receipt(SideEffectState.UNCERTAIN),
+            receipt(SideEffectState.VERIFIED),
+            receipt(SideEffectState.CLAIMED),
+            receipt(SideEffectState.ACTING),
+            receipt(SideEffectState.VERIFICATION_PENDING),
+            receipt(SideEffectState.CANCELLED),
+            receipt(SideEffectState.EXPIRED),
+            receipt(SideEffectState.VERIFIED).copy(createdAt=99),
+            receipt(SideEffectState.VERIFIED).copy(capability=CapabilityIds.POST_TIKTOK),
+        )
+        assertEquals(6, TikTokStoryWork.reservedDispatches(receipts, 100))
     }
 }

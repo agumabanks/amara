@@ -2,6 +2,13 @@ package co.sanaa.agent.actions
 import org.junit.Assert.*
 import org.junit.Test
 class TikTokCommentEntryChoiceTest {
+    @Test fun visibleSheetCountAcceptsOnlyANativeCountLabel() {
+        assertTrue(TikTokCommentEntryChoice.visibleCommentCount("\u2068134 comments\u2069"))
+        assertTrue(TikTokCommentEntryChoice.visibleCommentCount("1.4K comments"))
+        assertTrue(TikTokCommentEntryChoice.visibleCommentCount("1 comment"))
+        assertFalse(TikTokCommentEntryChoice.visibleCommentCount("134 comments on another post"))
+        assertFalse(TikTokCommentEntryChoice.visibleCommentCount("Read or add comments. 134 comments"))
+    }
     @Test fun observedButtonRequiresExactSemanticLabelAndIdentity() {
         val id = "${TikTokSoundSelection.PACKAGE}:id/eq2"
         assertTrue(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Read or add comments. 1,315 comments"))

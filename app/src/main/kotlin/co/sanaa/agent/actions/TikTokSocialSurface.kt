@@ -1220,17 +1220,24 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             TikTokCommentHint.shown(node.isShowingHintText, node.hintText?.toString(), node.text?.toString())
         if (!boundEditor.refresh() || !emptyEditor(boundEditor)) return held("comment_editor_contains_draft")
         val sheetWindow = boundEditor.windowId
-        val sheetProvenBeforeTyping = samePost(post) || nodes("comment_header").singleOrNull()?.windowId == sheetWindow
+        val visibleSheetCount = nodes("wqo").singleOrNull {
+            it.windowId == sheetWindow && TikTokCommentEntryChoice.visibleCommentCount(it.text?.toString().orEmpty())
+        }
+        val sheetProvenBeforeTyping = samePost(post) || visibleSheetCount != null ||
+            nodes("comment_header").singleOrNull()?.windowId == sheetWindow
         if (!tap(boundEditor)) return held("comment_editor_focus_failed")
-        delay(250)
         // The native composer can replace the comment reader altogether. Bind
-        // the empty native window opened from the exact post before staging text.
-        val nativeComposer = root()?.let(actions::tikTokSoundFrame)?.takeIf {
-            TikTokPhotoCommentComposer.canLeaveEmpty(it, true) &&
-                nodes("eg4").singleOrNull { node ->
-                    node.isEditable && node.isEnabled && node.windowId == it.windowId &&
-                        node.viewIdResourceName == "$PACKAGE:id/el7" && emptyEditor(node)
-                } != null
+        // the empty native window that appears once the keyboard and footer settle.
+        val nativeComposer = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+            repeat(18) {
+                delay(150)
+                val frame = root()?.let(actions::tikTokSoundFrame) ?: return@repeat
+                if (TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) && nodes("eg4").singleOrNull {
+                        it.isEditable && it.isEnabled && it.windowId == frame.windowId &&
+                            it.viewIdResourceName == "$PACKAGE:id/el7" && emptyEditor(it)
+                    } != null) return@withTimeoutOrNull frame
+            }
+            null
         }
         // Focus can replace the inline editor with a separate native composer.
         // Use the unique focused editor when both trees are visible during the switch.
@@ -1254,6 +1261,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 val frame = root()?.let(actions::tikTokSoundFrame) ?: return false
                 if (!nativeComposer.sameWindow(frame) || !TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) ||
                     current.windowId != frame.windowId || controlId != "$PACKAGE:id/el7") return false
+            } else if (!samePost(post) && !photoStillBound() &&
+                (!sheetProvenBeforeTyping || current.windowId != sheetWindow)) {
+                return false
             }
             if (current.packageName?.toString() != PACKAGE || !ownerAllowsEditing()) return false
             val accepted = current.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value)

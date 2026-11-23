@@ -1978,9 +1978,7 @@ class WorkExecutor(
         storyAccountBlocker()?.let { return WorkResult(item, WorkStatus.ESCALATED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Story account check: $it",false)) }
         val day = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val attempts = runtime.memory.allSideEffectTransactions().count {
-            it.capability == CapabilityIds.POST_TIKTOK_STORY && it.createdAt >= day
-        }
+        val attempts = TikTokStoryWork.reservedDispatches(runtime.memory.allSideEffectTransactions(), day)
         if(attempts >= 6) return WorkResult(item,WorkStatus.SKIPPED,
             failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Daily Story limit reached (6)",false))
         val listing = runtime.soko.promotableOfferings().firstOrNull { it.id == item.payload.optString("listing_id") }

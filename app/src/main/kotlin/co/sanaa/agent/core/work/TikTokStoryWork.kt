@@ -1,9 +1,20 @@
 package co.sanaa.agent.core.work
 
+import co.sanaa.agent.core.CapabilityIds
+import co.sanaa.agent.core.EXTERNAL_TRIGGER_NEVER_DISPATCHED
+import co.sanaa.agent.core.SideEffectState
+import co.sanaa.agent.core.SideEffectTransaction
 import org.json.JSONObject
 
 /** One Story opportunity per published ad; never regenerate or republish its feed post. */
 object TikTokStoryWork {
+    internal fun reservedDispatches(receipts: List<SideEffectTransaction>, dayStart: Long): Int =
+        receipts.count { receipt ->
+            receipt.capability == CapabilityIds.POST_TIKTOK_STORY && receipt.createdAt >= dayStart &&
+                (receipt.state.noAutoRetry || receipt.state == SideEffectState.CLAIMED ||
+                    (receipt.state == SideEffectState.FAILED && receipt.evidence != EXTERNAL_TRIGGER_NEVER_DISPATCHED))
+        }
+
     fun from(postKey: String, payload: JSONObject): WorkItem? {
         if (payload.optString("caption").isBlank() || payload.optString("listing_id").isBlank()) return null
         val storyPayload=JSONObject(payload.toString()).put("source_post_key",postKey)

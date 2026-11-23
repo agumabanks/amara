@@ -18,6 +18,10 @@ internal object TikTokCommentEntryChoice {
         """Read or add comments(?:[.,:]\s*(?:no|[0-9]+(?:[.,\s][0-9]+)*[KMB]?)\s+comments?)?[.]?""",
         RegexOption.IGNORE_CASE,
     )
+    private val sheetCountLabel = Regex("""(?:no|[0-9]+(?:[.,\s][0-9]+)*[KMB]?)\s+comments?""", RegexOption.IGNORE_CASE)
+
+    fun visibleCommentCount(text: String): Boolean =
+        sheetCountLabel.matches(text.replace(Regex("""\p{Cf}"""), "").replace(' ', ' ').replace(' ', ' ').trim())
 
     fun observedCommentButton(id: String, className: String, description: String): Boolean =
         OBSERVED_BUTTON_IDS.any { id == "${TikTokSoundSelection.PACKAGE}:id/$it" } &&

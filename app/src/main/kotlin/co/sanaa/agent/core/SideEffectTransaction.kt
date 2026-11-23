@@ -116,6 +116,8 @@ data class SideEffectTransaction(
     val evidence: String,
 )
 
+internal const val EXTERNAL_TRIGGER_NEVER_DISPATCHED = "Action reported the external trigger was never dispatched."
+
 /**
  * Result of the external trigger dispatch.
  * [dispatched]=true means the final external trigger was dispatched and its effect is
@@ -327,7 +329,7 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
                 )
             }
             if (!acted) {
-                val proof = "Action reported the external trigger was never dispatched."
+                val proof = EXTERNAL_TRIGGER_NEVER_DISPATCHED
                 ledger.transition(idempotencyKey, SideEffectState.FAILED, proof)
                 observed("FAILED", capabilityId, idempotencyKey, target, contentHash, workKey)
                 return SideEffectOutcome.Failed(proof.removePrefix("Action reported the "))
