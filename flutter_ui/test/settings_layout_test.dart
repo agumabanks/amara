@@ -67,6 +67,12 @@ void main() {
                   'whatsAppReplyDelaySeconds': 30,
                 };
               if (call.method == 'checkAppUpdate') return <String, dynamic>{};
+              if (call.method == 'youtubeManagement') {
+                return {
+                  'youtubeQueue': 'No Shorts queued',
+                  'youtubeManagement': {'channel': '', 'appInstalled': true},
+                };
+              }
               if (call.method == 'whatsAppReplyHealth') {
                 return <String, dynamic>{
                   'available': true,
