@@ -148,6 +148,21 @@ class ContactDirectoryTest {
     }
 
     @Test
+    fun `group name flags clear only after all competing names and aliases disappear`() {
+        val group = entry("Trade group", isGroup = true, id = "trade-group", level = ContactPermission.SEND)
+        val competing = entry("Other group", isGroup = true, id = "other-group")
+        store.upsert(group.copy(ambiguity = Ambiguity.AMBIGUOUS_NAME, aliases = setOf("Trade old")))
+        assertEquals(Ambiguity.UNIQUE, store.byId(group.id)?.ambiguity)
+        assertEquals(Ambiguity.UNIQUE, store.listAll().single().ambiguity)
+        assertTrue(store.byId(group.id)!!.canSend)
+
+        store.upsert(competing.copy(aliases = setOf("Trade old")))
+        assertEquals(Ambiguity.AMBIGUOUS_NAME, store.byId(group.id)?.ambiguity)
+        assertEquals(Ambiguity.AMBIGUOUS_NAME, store.exactNameMatches("Trade group", true).single().ambiguity)
+        assertTrue(store.listAmbiguous().any { it.id == group.id })
+    }
+
+    @Test
     fun `second claimant of the same number flags both entries and fails closed on that number`() {
         store.upsert(entry("Auntie Mary", "0772000005"))
         store.upsert(entry("Mukwano Shop", "0772000005"))

@@ -189,7 +189,10 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
     @Synchronized
     fun byId(id: String): DirectoryEntry? = readableDatabase.query(
         "contacts", COLUMNS, "id = ?", arrayOf(canonicalGroupId(id)), null, null, null, "1",
-    ).use(::singleRow)
+    ).use(::singleRow)?.let { entry ->
+        if (entry.isGroup && entry.ambiguity == Ambiguity.AMBIGUOUS_NAME)
+            currentGroupNameState(entry, visibleRows()) else entry
+    }
 
     @Synchronized
     fun byPhone(normalizedPhone: String): DirectoryEntry? = readableDatabase.query(
@@ -198,18 +201,42 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
 
     /** Exact case-insensitive display-name or alias matches, optionally surface-filtered. */
     @Synchronized
-    fun exactNameMatches(name: String, isGroup: Boolean?): List<DirectoryEntry> = exactNameMatchesLocked(name, isGroup)
+    fun exactNameMatches(name: String, isGroup: Boolean?): List<DirectoryEntry> {
+        if (name.isBlank()) return emptyList()
+        val entries = visibleRows()
+        return nameMatches(entries, name.trim(), isGroup).map { currentGroupNameState(it, entries) }
+    }
 
     @Synchronized
-    fun listAmbiguous(): List<DirectoryEntry> = readableDatabase.query(
-        "contacts", COLUMNS, null, null, null, null, "updated_at ASC",
-    ).use { cursor -> allRows(cursor).filter { visibleIdentity(it) && it.ambiguity != Ambiguity.UNIQUE } }
+    fun listAmbiguous(): List<DirectoryEntry> {
+        val entries = visibleRows("updated_at ASC")
+        return entries.map { currentGroupNameState(it, entries) }.filter { it.ambiguity != Ambiguity.UNIQUE }
+    }
 
     /** Every durable entry (single-authority listing source for owner UI and engines). */
     @Synchronized
-    fun listAll(): List<DirectoryEntry> = readableDatabase.query(
-        "contacts", COLUMNS, null, null, null, null, "display_name COLLATE NOCASE ASC",
-    ).use { cursor -> allRows(cursor).filter(::visibleIdentity) }
+    fun listAll(): List<DirectoryEntry> {
+        val entries = visibleRows()
+        return entries.map { currentGroupNameState(it, entries) }
+    }
+
+    private fun visibleRows(order: String = "display_name COLLATE NOCASE ASC"): List<DirectoryEntry> =
+        readableDatabase.query("contacts", COLUMNS, null, null, null, null, order)
+            .use(::allRows).filter(::visibleIdentity)
+
+    /** A historical name flag can outlive the collision that set it. Clear
+     * only the effective flag for a group with no current competing name or alias. */
+    private fun currentGroupNameState(entry: DirectoryEntry, entries: List<DirectoryEntry>): DirectoryEntry {
+        if (!entry.isGroup || entry.ambiguity != Ambiguity.AMBIGUOUS_NAME || entry.displayName.isBlank() ||
+            entry.normalizedPhone != null || entry.revocationEvidence != null) return entry
+        val labels = (entry.aliases + entry.displayName).map(String::trim).filter(String::isNotBlank)
+        val collision = entries.any { other ->
+            other.id != entry.id && (other.aliases + other.displayName).any { candidate ->
+                labels.any { it.equals(candidate.trim(), ignoreCase = true) }
+            }
+        }
+        return if (collision) entry else entry.copy(ambiguity = Ambiguity.UNIQUE)
+    }
 
     @Synchronized
     fun setPermission(id: String, operation: Operation, allow: Boolean) {
@@ -392,12 +419,14 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
     private fun exactNameMatchesLocked(name: String, isGroup: Boolean?): List<DirectoryEntry> {
         val wanted = name.trim()
         if (wanted.isEmpty()) return emptyList()
-        val all = readableDatabase.query("contacts", COLUMNS, null, null, null, null, "display_name COLLATE NOCASE ASC").use(::allRows)
-        return all.filter { entry ->
-            visibleIdentity(entry) && (isGroup == null || entry.isGroup == isGroup) &&
+        return nameMatches(visibleRows(), wanted, isGroup)
+    }
+
+    private fun nameMatches(entries: List<DirectoryEntry>, wanted: String, isGroup: Boolean?): List<DirectoryEntry> =
+        entries.filter { entry ->
+            (isGroup == null || entry.isGroup == isGroup) &&
                 (entry.displayName.equals(wanted, true) || entry.aliases.any { it.equals(wanted, true) })
         }
-    }
 
     /** Two entries sharing one display name are flagged so name resolution fails closed. */
     private fun recomputeNameAmbiguityLocked(displayName: String) {
