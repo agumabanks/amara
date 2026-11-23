@@ -1207,13 +1207,13 @@ class MainActivity : FlutterActivity() {
                     } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch(e:Exception) { withContext(Dispatchers.Main) {result.error("AD_STUDIO_UNAVAILABLE",e.message ?: "Ad Studio could not complete this request",null)} }
                 }
-                "amaraSettings" -> CoroutineScope(Dispatchers.IO).launch {
+                "amaraSettings", "youtubeManagement" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                     fun youtubeSettings() = mapOf(
                         "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },
                         "youtubeManagement" to co.sanaa.agent.core.shorts.ShortsManagement.read(applicationContext, runtime.memory),
                     )
-                    if (call.argument<Boolean>("youtubeOnly") == true) {
+                    if (call.method == "youtubeManagement") {
                         val shorts = youtubeSettings()
                         withContext(Dispatchers.Main) { result.success(shorts) }
                         return@launch

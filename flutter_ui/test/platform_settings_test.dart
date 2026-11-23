@@ -8,21 +8,21 @@ void main() {
     const channel = MethodChannel('com.sanaa.agent/core');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'youtubeManagement') {
+        return {
+          'youtubeQueue': '1 held',
+          'youtubeManagement': {
+            'channel': '@shop',
+            'appInstalled': true,
+            'uploadHeld': true,
+            'reviewExpiresAt': 1795453200000,
+            'lastVerifiedAt': 0,
+          },
+        };
+      }
       if (call.method == 'amaraSettings') {
         if (call.arguments?['detailsOnly'] == true) {
           throw PlatformException(code: 'DETAILS_UNAVAILABLE');
-        }
-        if (call.arguments?['youtubeOnly'] == true) {
-          return {
-            'youtubeQueue': '1 held',
-            'youtubeManagement': {
-              'channel': '@shop',
-              'appInstalled': true,
-              'uploadHeld': true,
-              'reviewExpiresAt': 1795453200000,
-              'lastVerifiedAt': 0,
-            },
-          };
         }
         return {
           'youtubeEnabled': true,

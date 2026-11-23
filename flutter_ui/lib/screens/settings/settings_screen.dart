@@ -158,7 +158,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted || !widget.active || _youtubeStatusRefreshing) return;
     _youtubeStatusRefreshing = true;
     try {
-      final response = await AgentChannel.amaraSettings(youtubeOnly: true)
+      final response = await AgentChannel.youtubeManagement()
           .timeout(const Duration(seconds: 10));
       final management = response['youtubeManagement'];
       final queue = response['youtubeQueue'];
