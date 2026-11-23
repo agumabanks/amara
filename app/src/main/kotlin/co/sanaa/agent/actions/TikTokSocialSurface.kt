@@ -599,6 +599,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         recordProfileTransition("launch", launched)
         if (!launched) return null
         val foreground = actions.waitForForegroundPackage(PACKAGE)
+            ?: if (leaveUnreadableVideoAnalytics()) actions.waitForForegroundPackage(PACKAGE) else null
         recordProfileTransition("foreground", foreground?.packageName == PACKAGE)
         if (foreground?.packageName != PACKAGE) return null
         // Android 11 can expose children of the previously active app as soon as
@@ -740,6 +741,28 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             values.singleOrNull()?.let { result.put(label(stat).lowercase(),it) }
         }
         return result
+    }
+
+    private suspend fun leaveUnreadableVideoAnalytics(): Boolean {
+        val service = AccessibilityAgentService.instance ?: return false
+        fun permitted() = OwnerPower(service.applicationContext).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
+        if (!permitted()) return false
+        val before = root()?.let(actions::tikTokSoundFrame) ?: return false
+        if (!TikTokVideoAnalyticsNavigation.isUnreadableAnalytics(before)) return false
+        refreshProfileTree()
+        val fresh = root()?.let(actions::tikTokSoundFrame) ?: return false
+        if (!before.sameWindow(fresh) || !TikTokVideoAnalyticsNavigation.isUnreadableAnalytics(fresh) || !permitted()) return false
+        val dispatched = actions.globalBack()
+        recordProfileTransition("unreadable_video_analytics_back", dispatched)
+        if (!dispatched) return false
+        for (attempt in 0 until 12) {
+            if (!permitted()) return false
+            delay(200)
+            refreshProfileTree()
+            val current = root()?.let(actions::tikTokSoundFrame) ?: continue
+            if (current.windowId != fresh.windowId && !TikTokVideoAnalyticsNavigation.isUnreadableAnalytics(current)) return true
+        }
+        return false
     }
     /** Preparation only. Existing configured shop/account settings must still match. */
     suspend fun configuredPostingProfile(expected:String,shop:String):JSONObject? {
