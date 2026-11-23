@@ -31,6 +31,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _loadFailed = false;
   bool _detailsRefreshing = false;
   bool _detailsFailed = false;
+  bool _youtubeStatusRefreshing = false;
+  bool _youtubeStatusUnavailable = false;
   int _managerRefreshGeneration = 0;
   DateTime? _lastDetailsAt;
   String _category = 'All';
@@ -96,6 +98,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           _loading = false;
           _loadFailed = false;
         });
+        unawaited(_loadYouTubeStatus());
         unawaited(_loadDetails(force: refreshDetails));
       }
     } catch (_) {
@@ -131,8 +134,6 @@ class _SettingsScreenState extends State<SettingsScreen>
       // A delayed read must never overwrite newer owner switches or controls.
       const detailKeys = {
         'publicationEvidence',
-        'youtubeQueue',
-        'youtubeManagement',
         'moduleStats',
         'tiktokCommentInbox',
         'sokoPinStored',
@@ -150,6 +151,27 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (mounted) setState(() => _detailsFailed = true);
     } finally {
       if (mounted) setState(() => _detailsRefreshing = false);
+    }
+  }
+
+  Future<void> _loadYouTubeStatus() async {
+    if (!mounted || !widget.active || _youtubeStatusRefreshing) return;
+    _youtubeStatusRefreshing = true;
+    try {
+      final response = await AgentChannel.amaraSettings(youtubeOnly: true)
+          .timeout(const Duration(seconds: 10));
+      final management = response['youtubeManagement'];
+      final queue = response['youtubeQueue'];
+      if (mounted) {
+        setState(() {
+          _youtubeStatusUnavailable = management is! Map;
+          _settings = {..._settings, 'youtubeManagement': management, 'youtubeQueue': queue};
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _youtubeStatusUnavailable = true);
+    } finally {
+      _youtubeStatusRefreshing = false;
     }
   }
 
@@ -182,7 +204,6 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (!mounted) return;
       if (message != null) messenger.showSnackBar(SnackBar(content: Text(message)));
       await _loadSettings();
-      await _loadDetails(force: true);
     } on PlatformException catch (error) {
       if (mounted) messenger.showSnackBar(
         SnackBar(content: Text(error.message ?? 'Could not check YouTube Shorts')),
@@ -192,8 +213,9 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Widget _youtubeReadiness() {
     final data = _settings['youtubeManagement'];
-    final state = data is Map ? data : const <String, dynamic>{};
     final channel = _settings['youtubeChannel'] as String? ?? '';
+    final ready = data is Map && data['channel'] == channel;
+    final state = ready ? data : const <String, dynamic>{};
     final expires = (state['reviewExpiresAt'] as num?)?.toInt() ?? 0;
     final verified = (state['lastVerifiedAt'] as num?)?.toInt() ?? 0;
     final preparation = state['lastPreparation'] as String? ?? '';
@@ -209,13 +231,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ? 'YouTube reported an upload restriction'
                     : _settings['youtubePolicyState'] != 'OWNER_REVIEWED'
                         ? 'Upload eligibility needs your review'
-                        : state['uploadHeld'] == true
-                            ? 'An earlier upload needs verification'
-                            : state['artworkPaused'] == true
-                                ? 'Posting is paused for artwork review'
-                                : _settings['youtubeAudioCleared'] != true
-                                    ? 'Confirm soundtrack permission'
-                                    : 'Waiting for the next eligible Short';
+                        : !ready || _youtubeStatusUnavailable
+                            ? 'Check YouTube status'
+                            : state['uploadHeld'] == true
+                                ? 'An earlier upload needs verification'
+                                : state['artworkPaused'] == true
+                                    ? 'Posting is paused for artwork review'
+                                    : _settings['youtubeAudioCleared'] != true
+                                        ? 'Confirm soundtrack permission'
+                                        : 'Waiting for the next eligible Short';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -228,7 +252,6 @@ class _SettingsScreenState extends State<SettingsScreen>
               TextButton.icon(
                 onPressed: () async {
                   await _loadSettings();
-                  await _loadDetails(force: true);
                 },
                 icon: const Icon(Icons.refresh),
                 label: const Text('Refresh YouTube status'),
@@ -249,7 +272,13 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
         ListTile(
           title: const Text('Last verified upload on this phone'),
-          subtitle: Text(verified > 0 ? date(verified) : 'No verified upload recorded for this channel'),
+          subtitle: Text(_youtubeStatusUnavailable
+              ? 'Status unavailable. Refresh YouTube status to try again.'
+              : !ready
+                  ? 'Checking upload history…'
+                  : verified > 0
+                      ? date(verified)
+                      : 'No verified upload recorded for this channel'),
         ),
         if (preparation.isNotEmpty)
           ListTile(title: const Text('Last preparation check'), subtitle: Text(preparation)),
@@ -1237,7 +1266,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     ExpansionTile(
                       title: const Text('Earlier uploads and queue history'),
-                      subtitle: Text(_settings['youtubeQueue'] as String? ?? 'Loading queue history'),
+                      subtitle: Text(_youtubeStatusUnavailable
+                          ? 'Queue history unavailable. Refresh YouTube status to try again.'
+                          : _settings['youtubeQueue'] as String? ?? 'Loading queue history'),
                       children: [
                         ListTile(
                           title: const Text('Check upload receipts again'),

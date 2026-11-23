@@ -1209,6 +1209,15 @@ class MainActivity : FlutterActivity() {
                 }
                 "amaraSettings" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
+                    fun youtubeSettings() = mapOf(
+                        "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },
+                        "youtubeManagement" to co.sanaa.agent.core.shorts.ShortsManagement.read(applicationContext, runtime.memory),
+                    )
+                    if (call.argument<Boolean>("youtubeOnly") == true) {
+                        val shorts = youtubeSettings()
+                        withContext(Dispatchers.Main) { result.success(shorts) }
+                        return@launch
+                    }
                     val settings = co.sanaa.agent.core.AmaraSettings(applicationContext, config = config)
                     // Preferences must not wait for ledger scans or Terminal provider IPC.
                     // Defaults preserve the full snapshot for existing bridge callers.
@@ -1225,13 +1234,11 @@ class MainActivity : FlutterActivity() {
                     val details = if (summaryOnly) emptyMap() else mapOf(
                         "managerPendingUpdates" to settings.managerPendingUpdates(),
                         "publicationEvidence" to co.sanaa.agent.core.PublicationReportRead.read(applicationContext,countsOnly=false),
-                        "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },
-                        "youtubeManagement" to co.sanaa.agent.core.shorts.ShortsManagement.read(applicationContext, runtime.memory),
                         "moduleStats" to co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { it.dashboard(runtime.memory.allSideEffectTransactions()) },
                         "tiktokCommentInbox" to co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() },
                         "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },
                         "terminalShop" to co.sanaa.agent.core.SokoTerminalBridge(applicationContext).shopStatus(),
-                    )
+                    ) + youtubeSettings()
                     withContext(Dispatchers.Main) { result.success(basic + details) }
                     } catch(e: Exception) { withContext(Dispatchers.Main) { result.error("SETTINGS_READ",e.message,null) } }
                 }

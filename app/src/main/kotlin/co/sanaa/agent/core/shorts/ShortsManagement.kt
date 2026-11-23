@@ -33,10 +33,7 @@ internal object ShortsManagement {
             "uploadHeld" to (ShortsMediaPolicy.validHandle(channel) && hasBlockingReceipt(context, memory, channel)),
             "artworkPaused" to CreativeQualityHold(context).active,
             "lastPreparation" to settings.preparationStatus,
-            "lastVerifiedAt" to (memory.allSideEffectTransactions().asSequence()
-                .filter { it.capability == CapabilityIds.POST_YOUTUBE_SHORT &&
-                    it.state == co.sanaa.agent.core.SideEffectState.VERIFIED && it.target.equals(channel, true) }
-                .maxOfOrNull { it.updatedAt } ?: 0L),
+            "lastVerifiedAt" to memory.latestVerifiedSideEffectAt(CapabilityIds.POST_YOUTUBE_SHORT, channel),
         )
     }
 }

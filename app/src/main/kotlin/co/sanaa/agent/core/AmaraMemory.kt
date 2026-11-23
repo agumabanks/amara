@@ -1573,6 +1573,12 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
     ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
 
     @Synchronized
+    fun latestVerifiedSideEffectAt(capability: String, target: String): Long = readableDatabase.rawQuery(
+        "SELECT MAX(updated_at) FROM side_effect_transactions WHERE capability=? AND state='VERIFIED' AND target=? COLLATE NOCASE",
+        arrayOf(capability, target),
+    ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
+
+    @Synchronized
     fun legacyPostingDispatchTimes(capability: String, target: String? = null, excludingKey: String? = null): List<Long> {
         val selection = "capability=? AND state IN ('ACTING','VERIFICATION_PENDING','UNCERTAIN','VERIFIED')" +
             " AND substr(idempotency_key,1,6)!='daily:' AND instr(idempotency_key,':daily:')=0" +

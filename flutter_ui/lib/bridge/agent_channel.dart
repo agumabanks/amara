@@ -657,12 +657,15 @@ class AgentChannel {
   static Future<Map<String, dynamic>> amaraSettings({
     bool summaryOnly = false,
     bool detailsOnly = false,
+    bool youtubeOnly = false,
   }) async =>
       (await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'amaraSettings',
-        summaryOnly || detailsOnly
-            ? {'summaryOnly': summaryOnly, 'detailsOnly': detailsOnly}
-            : null,
+        youtubeOnly
+            ? {'youtubeOnly': true}
+            : summaryOnly || detailsOnly
+                ? {'summaryOnly': summaryOnly, 'detailsOnly': detailsOnly}
+                : null,
       ))?.cast<String, dynamic>() ??
       const {};
 
