@@ -1172,7 +1172,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
     @RequiresTransaction(reason = "public TikTok comment")
     suspend fun comment(post: Post, response: String): Boolean {
-        fun held(stage: String): Boolean {
+        fun held(stage: String, stagedTextCleared: Boolean = false): Boolean {
             android.util.Log.i("SanaaAgentSocial", "Comment held before dispatch: stage=$stage")
             AccessibilityAgentService.instance?.applicationContext?.let { context ->
                 if (stage == "comment_entry_unavailable_or_ambiguous") {
@@ -1190,7 +1190,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                             })).put("publication_attempted", false))
                 }
                 co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_pre_dispatch_held", post.key,
-                    org.json.JSONObject().put("stage",stage))
+                    org.json.JSONObject().put("stage",stage).put("staged_text_clear_accepted", stagedTextCleared))
             }
             return false
         }
@@ -1232,13 +1232,35 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 ?.takeIf { emptyEditor(it) || it.text?.toString() == response }
         }
         val value = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) }
+        var stagedEditorIdentity: Pair<Int, String>? = null
+        fun ownerAllowsEditing() = AccessibilityAgentService.instance?.applicationContext?.let {
+            OwnerPower(it).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
+        } == true
+        fun stageResponse(): Boolean {
+            val current = liveEditor()?.takeIf(::emptyEditor) ?: return false
+            val controlId = current.viewIdResourceName ?: return false
+            if (current.packageName?.toString() != PACKAGE || !ownerAllowsEditing()) return false
+            val accepted = current.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value)
+            if (accepted) stagedEditorIdentity = current.windowId to controlId
+            return accepted
+        }
+        fun heldAfterStaging(stage: String): Boolean {
+            val current = liveEditor()
+            val cleared = current != null && stagedEditorIdentity != null &&
+                stagedEditorIdentity == (current.windowId to current.viewIdResourceName) &&
+                current.packageName?.toString() == PACKAGE && current.text?.toString() == response &&
+                ownerAllowsEditing() && current.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                })
+            return held(stage, cleared)
+        }
         val staged = TikTokReadOnlyTransition.await(
             owned = { liveEditor()!=null && (originalPhotoWindow==null || photoStillBound()) },
             ready = { liveEditor()?.text?.toString()==response },
-            semantic = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
-            gesture = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
+            semantic = ::stageResponse,
+            gesture = ::stageResponse,
             settle = { delay(250) })
-        if(!staged) return held("comment_text_not_staged")
+        if(!staged || stagedEditorIdentity == null) return heldAfterStaging("comment_text_not_staged")
         // The TPS comment sheet intentionally hides the underlying feed nodes.
         // It is still bound to the exact post proven immediately before opening;
         // require the unique sheet/editor transition and exact staged text.
@@ -1246,23 +1268,25 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val sheetBound = if (originalPhotoWindow != null) photoStillBound()
             else samePost(post) || (sheetProvenBeforeTyping && stagedEditor?.windowId == sheetWindow) ||
                 nodes("comment_header").singleOrNull()?.windowId == stagedEditor?.windowId && stagedEditor != null
-        if(!sheetBound || stagedEditor?.text?.toString()!=response) return held("comment_sheet_or_staged_text_not_bound")
+        if(!sheetBound || stagedEditor == null || stagedEditor.text?.toString()!=response ||
+            stagedEditorIdentity != (stagedEditor.windowId to stagedEditor.viewIdResourceName))
+            return heldAfterStaging("comment_sheet_or_staged_text_not_bound")
         if(originalPhotoWindow!=null) {
-            val before=root()?.let(actions::tikTokSoundFrame) ?: return held("comment_composer_unavailable")
-            val send=TikTokPhotoCommentComposer.send(before,response) ?: return held("comment_composer_not_bound")
-            val live=root() ?: return held("comment_composer_unavailable")
-            val fresh=actions.tikTokSoundFrame(live) ?: return held("comment_composer_unavailable")
+            val before=root()?.let(actions::tikTokSoundFrame) ?: return heldAfterStaging("comment_composer_unavailable")
+            val send=TikTokPhotoCommentComposer.send(before,response) ?: return heldAfterStaging("comment_composer_not_bound")
+            val live=root() ?: return heldAfterStaging("comment_composer_unavailable")
+            val fresh=actions.tikTokSoundFrame(live) ?: return heldAfterStaging("comment_composer_unavailable")
             if(!before.sameWindow(fresh) || TikTokPhotoCommentComposer.send(fresh,response)!=send || !photoStillBound() ||
                 !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn() ||
-                DeviceActivityMonitor.isUserLikelyActive())return held("comment_post_or_composer_changed")
+                DeviceActivityMonitor.isUserLikelyActive())return heldAfterStaging("comment_post_or_composer_changed")
             val target=live.findAccessibilityNodeInfosByViewId(send.id).singleOrNull {it.isVisibleToUser && it.isEnabled && it.isClickable}
-                ?: return held("comment_send_control_unavailable_or_ambiguous")
+                ?: return heldAfterStaging("comment_send_control_unavailable_or_ambiguous")
             if(!target.refresh() || target.windowId!=send.windowId ||
                 Rect().also(target::getBoundsInScreen)!=Rect(send.bounds.left,send.bounds.top,send.bounds.right,send.bounds.bottom))
-                return held("comment_send_control_changed")
+                return heldAfterStaging("comment_send_control_changed")
             return tap(target)
         }
-        val send=nodes("cz_").singleOrNull()?.takeIf { it.isEnabled } ?: return held("comment_send_control_unavailable_or_ambiguous")
+        val send=nodes("cz_").singleOrNull()?.takeIf { it.isEnabled } ?: return heldAfterStaging("comment_send_control_unavailable_or_ambiguous")
         return tap(send)
     }
     private var exactCommentAuthor: AccessibilityNodeInfo? = null
