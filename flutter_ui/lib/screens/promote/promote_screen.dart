@@ -867,6 +867,9 @@ class _PromoteListingEntry {
       } else if (token.length >= 4 && _titleWords.any((word) => _isCloseSpelling(token, word))) {
         matched++;
         score += 2400;
+        if (_titleWords.isNotEmpty && _isCloseSpelling(token, _titleWords.first)) {
+          score += 1200;
+        }
       }
     }
     if (matched == 0) return -1;
