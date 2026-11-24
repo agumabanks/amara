@@ -961,11 +961,17 @@ class MainActivity : FlutterActivity() {
                 "openWhatsappGroup" -> {
                     val id=call.argument<String>("id").orEmpty()
                     val entry=runtime.contacts.byId(id)
-                    if (entry?.isGroup != true || !entry.canMonitor ||
-                        entry.ambiguity != co.sanaa.agent.core.Ambiguity.UNIQUE) result.success(false)
+                    if (entry?.isGroup != true || !entry.canMonitor) result.success(false)
                     else CoroutineScope(Dispatchers.IO).launch {
                         val opened = runtime.queue.withExclusiveDeviceAction {
-                            runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)
+                            if (entry.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE) {
+                                runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)
+                            } else {
+                                // Owner inspection can use the selected group's own WhatsApp route.
+                                // Name search cannot establish which same-name group the owner selected.
+                                config.ownerAllowsWork() && entry.id == id &&
+                                    co.sanaa.agent.modules.WhatsAppConversationRoutes.openWithIdentity(id, entry.displayName, "com.whatsapp")
+                            }
                         }
                         withContext(Dispatchers.Main) { result.success(opened) }
                     }
@@ -990,10 +996,29 @@ class MainActivity : FlutterActivity() {
                             "already_known" else "queued"))
                     }
                 }
+                "confirmSameWhatsAppGroup" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        require(call.argument<Boolean>("confirmedSameConversation") == true)
+                        val keepId = requireNotNull(call.argument<String>("keepId"))
+                        val duplicateId = requireNotNull(call.argument<String>("duplicateId"))
+                        val name = requireNotNull(call.argument<String>("name"))
+                        runtime.queue.withExclusiveDeviceAction {
+                            co.sanaa.agent.core.OwnerGroupDuplicates.confirmSelected(runtime, keepId, duplicateId, name)
+                        }
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_group_identity_confirmed", ""))
+                        withContext(Dispatchers.Main) { result.success(true) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (error: Exception) {
+                        withContext(Dispatchers.Main) {
+                            result.error("GROUP_IDENTITY", co.sanaa.agent.core.Redactor.safeDiagnostic(error), null)
+                        }
+                    }
+                }
                 "whatsappGroupSettings" -> {
                     val publicationPaused = co.sanaa.agent.core.CreativeQualityHold(applicationContext).active
                     val requests = runtime.workQueue.groupPromotionRequests()
                     val groups=runtime.contacts.listAll().filter {it.isGroup}
+                    val duplicatePairs = co.sanaa.agent.core.OwnerGroupDuplicates.reviewPairs(groups)
                     val destinations=groups.map {co.sanaa.agent.core.work.sources.GroupDestination(it.id,it.displayName)}
                     result.success(groups.map {
                         val row=runtime.groupSettings.row(it)
@@ -1005,6 +1030,7 @@ class MainActivity : FlutterActivity() {
                         row + co.sanaa.agent.modules.GroupPromotionReadiness.describe(row,matches,
                             co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(it.id,it.displayName,destinations)) +
                             mapOf("requestStatus" to (requests[it.id] ?: ""), "publicationPaused" to publicationPaused,
+                                "duplicateGroupId" to duplicatePairs[it.id].orEmpty(),
                                 "automationEnabled" to (runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled))
                     })
                 }
@@ -2063,6 +2089,8 @@ class MainActivity : FlutterActivity() {
         )
         if (resolution is co.sanaa.agent.core.Resolution.Ambiguous) return false
         val existing = (resolution as? co.sanaa.agent.core.Resolution.Unique)?.entry
+        // An imported list label may be a saved former title. Retain the current confirmed name.
+        if (isGroup && existing != null && existing.displayName != name) return false
         runtime.contacts.upsert(
             co.sanaa.agent.core.DirectoryEntry(
                 id = existing?.id.orEmpty(),

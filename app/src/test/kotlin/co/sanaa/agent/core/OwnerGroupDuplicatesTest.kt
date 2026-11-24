@@ -84,4 +84,20 @@ class OwnerGroupDuplicatesTest {
             assertEquals(Ambiguity.AMBIGUOUS_NAME,s.byId("new-origin")!!.ambiguity)
         }
     }
+
+    @Test fun laterConfirmationAndOldNotificationsRetainTheOwnersCurrentBinding() {
+        store().use { s ->
+            s.upsert(entry("first"));s.upsert(entry("second"))
+            s.confirmSameGroup("first", "second", "Synthetic group")
+            s.upsert(entry("third"))
+            assertEquals(mapOf("first" to "third", "third" to "first"), OwnerGroupDuplicates.reviewPairs(s.listAll()))
+            s.confirmSameGroup("third", "first", "Synthetic group")
+            assertEquals("third", s.byId("second")!!.id)
+            val renamed = s.byId("third")!!.copy(displayName = "Renamed group", aliases = setOf("Synthetic group"))
+            s.upsert(renamed)
+            s.upsert(entry("second"))
+            assertEquals("Renamed group", s.byId("second")!!.displayName)
+            assertEquals(listOf("third"), s.listAll().map { it.id })
+        }
+    }
 }

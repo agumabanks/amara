@@ -43,6 +43,73 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     return '${d.day}/${d.month} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
+  String savedEntrySummary(Map<String, dynamic> group) {
+    final id = group['id'] as String;
+    final suffix = id.length > 8 ? id.substring(id.length - 8) : id;
+    final interval = group['intervalMinutes'] as num? ?? 1440;
+    final ads = group['promote'] == true ? 'Ads every $interval minutes' : 'Ads off';
+    final source = group['originVerified'] == true ? 'Observed in WhatsApp' : 'Contact directory';
+    return '…$suffix · $source\n$ads';
+  }
+
+  Future<void> reviewDuplicate(Map<String, dynamic> group) async {
+    final otherId = group['duplicateGroupId'];
+    final other = groups.where((row) => row['id'] == otherId).firstOrNull;
+    if (other == null || submitting) return;
+    final keep = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Do both entries open ${group['name']}?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Compare the entries in WhatsApp. If they are the same conversation, choose the saved interval and rules to keep. Any permission turned off on either entry stays off until you review it.',
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () => Navigator.pop(context, group['id'] as String),
+                child: Text('Keep ${savedEntrySummary(group)}'),
+              ),
+              OutlinedButton(
+                onPressed: () => Navigator.pop(context, other['id'] as String),
+                child: Text('Keep ${savedEntrySummary(other)}'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Different chats or unsure'),
+          ),
+        ],
+      ),
+    );
+    if (keep == null || !mounted) return;
+    setState(() => submitting = true);
+    var message = 'Group identity saved. Review its permissions and schedule.';
+    try {
+      final linked = await channel.invokeMethod<bool>('confirmSameWhatsAppGroup', {
+        'keepId': keep,
+        'duplicateId': keep == group['id'] ? otherId : group['id'],
+        'name': group['name'],
+        'confirmedSameConversation': true,
+      });
+      if (linked != true) message = 'Identity confirmation could not be saved. Refresh and compare again.';
+      await load();
+    } on PlatformException catch (error) {
+      message = error.message ?? 'Identity confirmation could not be saved.';
+    } finally {
+      if (mounted) setState(() => submitting = false);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
   Future<void> postAllowed({required bool reset}) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -473,6 +540,11 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                     ),
                                     child: const Text('Correct saved name'),
                                   ),
+                                  if ((g['duplicateGroupId'] as String? ?? '').isNotEmpty)
+                                    TextButton(
+                                      onPressed: submitting ? null : () => reviewDuplicate(g),
+                                      child: const Text('Compare same-name entries'),
+                                    ),
                                   TextButton.icon(
                                     onPressed: () => openGroup(id),
                                     icon: const Icon(Icons.open_in_new),

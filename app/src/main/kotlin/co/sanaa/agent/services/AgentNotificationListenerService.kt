@@ -87,7 +87,8 @@ class AgentNotificationListenerService : NotificationListenerService() {
 
     private fun propose(sbn: StatusBarNotification, parsed: co.sanaa.agent.modules.WhatsAppInbound) {
         val inbound = parsed.copy(messageTimestamp = parsed.messageTimestamp.takeIf { it>0 } ?: sbn.postTime,
-            conversationIdentity = co.sanaa.agent.modules.WhatsAppConversationRoutes.register(sbn,parsed.isGroup))
+            conversationIdentity = co.sanaa.agent.modules.WhatsAppConversationRoutes.register(
+                sbn, parsed.isGroup, expectedName = parsed.target))
         val now = System.currentTimeMillis()
         // Commit receipt before runtime initialization or any policy filtering.
         // Queue tombstones, rather than an in-memory 30-second cache, dedupe work.
@@ -125,7 +126,7 @@ class AgentNotificationListenerService : NotificationListenerService() {
         runCatching { activeNotifications }.getOrNull().orEmpty()
             .filter { it.packageName == "com.whatsapp" }.forEach { sbn ->
                 WhatsAppNotificationParser.parseAll(sbn.notification).lastOrNull()?.let {
-                    co.sanaa.agent.modules.WhatsAppConversationRoutes.register(sbn,it.isGroup)
+                    co.sanaa.agent.modules.WhatsAppConversationRoutes.register(sbn, it.isGroup, expectedName = it.target)
                 }
             }
     }

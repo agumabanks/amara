@@ -6,6 +6,47 @@ import 'package:sanaa_agent_ui/screens/settings/whatsapp_groups_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.sanaa.agent/core');
+  testWidgets('same-name review sends the selected entry only after confirmation', (tester) async {
+    final confirmations = <Map<dynamic, dynamic>>[];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'whatsappGroupSettings') {
+        return [
+          {'id': 'first', 'name': 'Trade group', 'duplicateGroupId': 'second',
+            'promote': true, 'promotionsReady': false, 'intervalMinutes': 120},
+          {'id': 'second', 'name': 'Trade group', 'duplicateGroupId': 'first',
+            'promote': false, 'intervalMinutes': 1440},
+        ];
+      }
+      if (call.method == 'confirmSameWhatsAppGroup') {
+        confirmations.add(call.arguments as Map);
+        return true;
+      }
+      throw StateError('Unexpected method ${call.method}');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manage group').first);
+    await tester.pumpAndSettle();
+    final compare = find.text('Compare same-name entries');
+    await tester.ensureVisible(compare);
+    await tester.tap(compare);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ads every 120 minutes'), findsOneWidget);
+    await tester.tap(find.text('Different chats or unsure'));
+    await tester.pumpAndSettle();
+    expect(confirmations, isEmpty);
+    await tester.tap(compare);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Ads every 120 minutes'));
+    await tester.pumpAndSettle();
+    expect(confirmations.single, {
+      'keepId': 'first', 'duplicateId': 'second', 'name': 'Trade group',
+      'confirmedSameConversation': true,
+    });
+  });
+
   testWidgets('paused publishing shows the reason, disables bulk sends and supports group search', (tester) async {
     const channel = MethodChannel('com.sanaa.agent/core');
     final calls = <String>[];

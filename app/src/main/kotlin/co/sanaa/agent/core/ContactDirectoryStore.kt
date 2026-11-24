@@ -51,9 +51,10 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
             val canonical=canonicalGroupId(entry.id)
             val incoming=if(canonical==entry.id) entry else {
                 val primary=requireNotNull(byIdLocked(canonical))
-                require(entry.isGroup && primary.isGroup && entry.displayName==primary.displayName) {
+                require(entry.isGroup && primary.isGroup &&
+                    (entry.displayName == primary.displayName || entry.displayName in primary.aliases)) {
                     "Observed group identity changed after owner duplicate confirmation" }
-                entry.copy(id=canonical)
+                entry.copy(id=canonical, displayName=primary.displayName)
             }
             val saved = upsertLocked(incoming)
             writableDatabase.setTransactionSuccessful()
@@ -89,6 +90,8 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
                 whatsappSurfaceEvidence="Owner confirmed saved duplicate group IDs refer to the same group")
             val values=ContentValues().apply { put("key","owner_group_duplicate:$duplicateId");put("value",canonicalId) }
             db.insertOrThrow("meta",null,values)
+            val redirected = ContentValues().apply { put("value", canonicalId) }
+            db.update("meta", redirected, "key GLOB 'owner_group_duplicate:*' AND value=?", arrayOf(duplicateId))
             persistLocked(merged,System.currentTimeMillis())
             db.setTransactionSuccessful()
             return merged
