@@ -283,7 +283,7 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         // Recheck mode at the final tap even for work admitted under interval mode.
         // A mode change during rendering must not leak an unscheduled publication.
         if(plan.isBlank()) {
-            if(mode(platform)=="daily") return "Unscheduled publishing held while daily mode is selected"
+            if(mode(platform)=="daily" && p.optString("promote_campaign_id").isBlank()) return "Unscheduled publishing held while daily mode is selected"
             if(platform != "tiktok") return null
             val selected = tikTokHandle()
             val account = storedSettingsAccount(platform, selected) ?: return null // legacy unbound settings
@@ -335,6 +335,27 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         if(dailyCount+legacy.count { it>=dayStart && it<dayEnd }>=config.dailyCeiling) return "Daily account ceiling reached, including prior interval dispatches"
         if(dispatch) db.execSQL("UPDATE posting_slots SET state='DISPATCHED',dispatched_at=? WHERE slot_key=? AND state='CLAIMED'",arrayOf(now,slot))
         return null
+    }
+
+    /** Read-only campaign admission against the same account interval and daily ceiling as regular TikTok work. */
+    @Synchronized fun promoteTikTokReady(handle: String, now: Long=System.currentTimeMillis()): Boolean {
+        if (!TikTokActiveProfilePolicy.valid(handle) || !handle.equals(tikTokHandle(), true)) return false
+        val account = storedSettingsAccount("tiktok", handle) ?: return false
+        val policy = intervalPolicy() ?: return false
+        val gap = policy.first.coerceIn(10L, 480L) * 60_000L
+        val config = config(account)
+        val zone = ZoneId.of(config.timezone)
+        val local = Instant.ofEpochMilli(now).atZone(zone)
+        val start = local.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = local.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val legacy = intervalDispatchTimes("tiktok", handle, "")
+        val latest = db.rawQuery("SELECT MAX(s.dispatched_at) FROM posting_slots s JOIN posting_plans p ON p.plan_key=s.plan_key WHERE p.platform='tiktok' AND p.account=? COLLATE NOCASE AND s.dispatched_at IS NOT NULL",
+            arrayOf(handle)).use { it.moveToFirst(); if (it.isNull(0)) 0L else it.getLong(0) }
+        if (maxOf(latest, legacy.maxOrNull() ?: 0L).let { it > 0L && now - it < gap }) return false
+        val storedToday = db.rawQuery("SELECT COUNT(*) FROM posting_slots s JOIN posting_plans p ON p.plan_key=s.plan_key WHERE p.platform='tiktok' AND p.account=? COLLATE NOCASE AND s.dispatched_at>=? AND s.dispatched_at<?",
+            arrayOf(handle, start.toString(), end.toString())).use { it.moveToFirst(); it.getInt(0) }
+        val legacyToday = legacy.count { it >= start && it < end }
+        return storedToday + legacyToday < policy.second.coerceIn(1, 144)
     }
     /** Idempotent outcome/back-off. Returns notification only when newly paused. */
     @Synchronized fun outcome(item: WorkItem, status: WorkStatus, reason: String, now: Long=System.currentTimeMillis(), postRef: String=""): String? {

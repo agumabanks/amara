@@ -287,6 +287,37 @@ class AgentChannel {
         await _channel.invokeMethod<Map>('inspectTerminalShop') ?? {},
       );
 
+  static Future<List<Map<String, dynamic>>> promoteCatalog() async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteCatalog')) ?? const [])
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList(growable: false);
+  static Future<List<Map<String, dynamic>>> promoteTargets() async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteTargets')) ?? const [])
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList(growable: false);
+  static Future<List<Map<String, dynamic>>> promoteCampaigns() async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteCampaigns')) ?? const [])
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList(growable: false);
+  static Future<Map<String, dynamic>> createPromoteCampaign(
+    Map<String, dynamic> campaign,
+  ) async =>
+      Map<String, dynamic>.from(
+        await _channel.invokeMethod<Map>('createPromoteCampaign', campaign) ??
+            const {},
+      );
+  static Future<Map<String, dynamic>> setPromoteCampaignStatus({
+    required String id,
+    required String status,
+  }) async =>
+      Map<String, dynamic>.from(
+        await _channel.invokeMethod<Map>('setPromoteCampaignStatus', {
+              'id': id,
+              'status': status,
+            }) ??
+            const {},
+      );
+
   static Future<String> pairingDeviceId() async =>
       await _channel.invokeMethod<String>('pairingDeviceId') ?? '';
   static Future<bool> pairDevice(String code) async =>

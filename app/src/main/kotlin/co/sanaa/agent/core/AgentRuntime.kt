@@ -37,6 +37,7 @@ import co.sanaa.agent.core.work.AmaraWorkLoop
 import co.sanaa.agent.core.work.sources.WhatsAppFollowUpSource
 import co.sanaa.agent.core.work.sources.SokoWorkSource
 import co.sanaa.agent.core.work.sources.TikTokWorkSource
+import co.sanaa.agent.core.work.sources.PromoteTikTokCampaignSource
 import co.sanaa.agent.core.work.sources.JijiWorkSource
 import co.sanaa.agent.core.work.sources.InternalSource
 import co.sanaa.agent.core.market.JumiaScraper
@@ -525,6 +526,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         },
     )
     val growthStore = co.sanaa.agent.core.growth.GrowthStore(context)
+    val promoteCampaigns = co.sanaa.agent.core.promote.PromoteCampaignStore(context)
     private val recoveryHealth = co.sanaa.agent.core.work.RecoveryHealth(context)
     private var lastOperationalHealthReportAt=0L
     val tikTokCadence = co.sanaa.agent.core.work.TikTokCadence(context)
@@ -600,6 +602,20 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         co.sanaa.agent.core.work.sources.MeetingReminderSource(context) {
             config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled
         },
+        co.sanaa.agent.core.work.sources.PromoteCampaignSource(
+            store = promoteCampaigns,
+            deviceId = { backend.pairingDeviceId() },
+            enabled = { config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled && config.ownerAllowsWork() },
+            groups = { contacts.listAll().filter { it.isGroup }.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) } },
+            eligibleGroup = { destination -> contacts.byId(destination.id)?.let { entry ->
+                val row = groupSettings.row(entry)
+                entry.isGroup && entry.displayName == destination.name && entry.ambiguity == Ambiguity.UNIQUE &&
+                    row["promotionsReady"] == true && row["paused"] != true && groupSettings.allows(entry, "promote") &&
+                    contacts.authorizeOutgoingSend(presentedName = entry.displayName, presentedNumber = null,
+                        visibleThreadLabel = entry.displayName, isGroup = true) is DispatchDecision.Allowed &&
+                    groupSettings.due(entry) <= System.currentTimeMillis()
+            } == true },
+        ),
         co.sanaa.agent.core.work.sources.WhatsAppGroupSource(
             { config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled },
             { contacts.listAll().filter { entry -> entry.isGroup && entry.ambiguity==Ambiguity.UNIQUE &&
@@ -624,6 +640,13 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             unfinished={ scope, now -> co.sanaa.agent.core.work.UnfinishedWhatsAppRecovery(workQueue).next(scope,now) }),
         SokoWorkSource(enabled={ config.sokoAutoSync || config.proactiveReadOnlyAudits },
             managerAvailable={ config.managerWhatsApp.isNotBlank() }),
+        PromoteTikTokCampaignSource(
+            store = promoteCampaigns,
+            deviceId = { backend.pairingDeviceId() },
+            account = { dailyPosting.storedSettingsAccount("tiktok", dailyPosting.tikTokHandle()) },
+            postingReady = { dailyPosting.promoteTikTokReady(it) },
+            enabled = { config.ownerAllowsWork() },
+        ),
         TikTokWorkSource(
             { config.tikTokTestMode }, { config.tikTokPostIntervalMinutes },
             { config.tikTokAlwaysOn }, { config.tikTokCommentsEnabled },

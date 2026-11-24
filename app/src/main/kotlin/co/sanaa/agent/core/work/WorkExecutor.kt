@@ -51,7 +51,9 @@ class WorkExecutor(
         if(item.kind in setOf(WorkKind.TIKTOK_POST_PUBLISH,WorkKind.YOUTUBE_SHORT_PUBLISH) && !item.payload.optBoolean("prepare_only")) {
             val schedule=co.sanaa.agent.core.AgentRuntime.get(context).dailyPosting
             val platform=if(item.kind==WorkKind.TIKTOK_POST_PUBLISH) "tiktok" else "youtube"
+            val isPromoteSlot = item.kind == WorkKind.TIKTOK_POST_PUBLISH && item.payload.optString("promote_campaign_id").isNotBlank()
             val reason=if(item.payload.optString("daily_plan").isNotBlank()) schedule.permit(item)
+                else if(isPromoteSlot) null
                 else if(schedule.mode(platform)=="daily") "Unscheduled publishing held while daily mode is selected; choose interval mode for a manual override" else null
             if(reason!=null) return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
         }
@@ -129,6 +131,23 @@ class WorkExecutor(
                 failure = FailureInfo(classifyPreparationException(e), e.message ?: "Unknown error", recoverable = true),
                 screenSecondsUsed = 0,
             )
+        }
+        val promoteId = item.payload.optString("promote_campaign_id")
+        val promoteIndex = item.payload.optInt("promote_slot_index", -1)
+        val terminalPromoteOutcome = result.status != WorkStatus.FAILED || result.failure?.recoverable == false
+        if (promoteId.isNotBlank() && promoteIndex >= 0 && terminalPromoteOutcome) runCatching {
+            val store = co.sanaa.agent.core.AgentRuntime.get(context).promoteCampaigns
+            val receipt = when (result.status) {
+                WorkStatus.DONE -> co.sanaa.agent.core.promote.SlotOutcome.VERIFIED
+                WorkStatus.ESCALATED -> co.sanaa.agent.core.promote.SlotOutcome.UNCERTAIN
+                WorkStatus.SKIPPED -> co.sanaa.agent.core.promote.SlotOutcome.HELD
+                WorkStatus.FAILED, WorkStatus.PARTIAL -> co.sanaa.agent.core.promote.SlotOutcome.FAILED
+            }
+            val campaign = store.campaign(promoteId)
+            val slot = campaign?.let { co.sanaa.agent.core.promote.PromoteSchedule.slots(it).getOrNull(promoteIndex) }
+            if (slot != null && store.slots(promoteId).none { it.index == promoteIndex }) store.claim(slot)
+            store.recordOutcome(promoteId, promoteIndex, receipt,
+                result.failure?.summary.orEmpty().take(500).ifBlank { if (receipt == co.sanaa.agent.core.promote.SlotOutcome.VERIFIED) "Delivery verified" else result.outcomeFacts.firstOrNull().orEmpty() })
         }
         runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use { ledger ->
             ledger.record(item.dedupeKey,item.payload.optString("shop_scope",item.payload.optString("posting_shop")),"work",
@@ -1395,6 +1414,21 @@ class WorkExecutor(
                     "Group posting restricted: only admins can post; no send attempted"
                 else "Group identity could not be verified before send; no send attempted", false))
         val rotationAudience = co.sanaa.agent.core.growth.GrowthStore.groupAudience(shop.scope, groupId)
+        val promoteCampaignId = item.payload.optString("promote_campaign_id")
+        val promoteSlotIndex = item.payload.optInt("promote_slot_index", -1)
+        val promoteCampaign = if (promoteCampaignId.isBlank()) null else runtime.promoteCampaigns.campaign(promoteCampaignId)
+            ?: return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
+                FailureClass.POLICY_BLOCKED, "Promote campaign no longer exists; no group ad attempted", false))
+        val promoteSlot = if (promoteCampaign == null) null else
+            co.sanaa.agent.core.promote.PromoteSchedule.slots(promoteCampaign).getOrNull(promoteSlotIndex)
+                ?.takeIf { it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS &&
+                    it.target.targetId == groupId && it.target.deviceId == runtime.backend.pairingDeviceId() &&
+                    co.sanaa.agent.core.promote.PromoteSchedule.workKey(it) == item.dedupeKey }
+                ?: return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
+                    FailureClass.POLICY_BLOCKED, "Promote slot target or device changed; no group ad attempted", false))
+        if (promoteCampaign != null && promoteCampaign.status != co.sanaa.agent.core.promote.PromoteStatus.ACTIVE)
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                FailureClass.POLICY_BLOCKED, "Promote campaign is paused or inactive; no group ad attempted", false))
         if (item.payload.optString("message").isNotBlank() && item.payload.optString("shop_scope") != shop.scope) {
             if (runtime.memory.allSideEffectTransactions().any { it.idempotencyKey == item.dedupeKey })
                 return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
@@ -1418,6 +1452,7 @@ class WorkExecutor(
                 }
             runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(offerings))
             val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings,
+                pinnedId = item.payload.optString("promote_primary_listing_id"),
                 select = { candidates -> runtime.growthStore.selectForAudience(candidates,
                     rotationAudience,
                     inquiryCounts = runtime.revenueStore.inquiries(System.currentTimeMillis() - 30L * 86_400_000, System.currentTimeMillis())
@@ -1440,26 +1475,42 @@ class WorkExecutor(
             ) ?: return WorkResult(item, WorkStatus.ESCALATED,
                 failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No verified offering with usable photo and acceptable headline matches this group's topics; no send attempted", false))
             val listing = prepared.listing
-            val content = co.sanaa.agent.modules.GroupPromotionContent.from(listing, variant = item.dedupeKey.hashCode())!!
-            message = content.caption
+            val support = promoteSlot?.supportingListingId?.let { id -> offerings.singleOrNull { it.id == id } }
+            val promoteCreative = if (promoteSlot == null) null else
+                co.sanaa.agent.core.promote.PromoteCreativeBuilder.build(promoteCampaign!!, promoteSlot, listing, support,
+                    shop.name, runtime.config.publicAdWhatsApp)
+                    ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                        FailureClass.PRECONDITION_GONE, "Promote creative is incomplete or exceeds the destination limit; no send attempted", false))
+            val content = if (promoteCreative == null)
+                co.sanaa.agent.modules.GroupPromotionContent.from(listing, variant = item.dedupeKey.hashCode())!! else null
+            message = promoteCreative?.caption ?: content!!.caption
             runtime.evaluation.record("group_caption_prepared", item.dedupeKey, org.json.JSONObject()
                 .put("characters", message.length).put("style", "brief")
                 .put("target_hash", co.sanaa.agent.core.ContentHashing.hash(target)))
-            groupAd = co.sanaa.agent.modules.SquareAdRotation(context).choose(
+            groupAd = promoteCreative?.ad ?: co.sanaa.agent.modules.SquareAdRotation(context).choose(
                 co.sanaa.agent.modules.AmaraAdSpec.from(listing,runtime.config.publicAdWhatsApp,shop.name,headline=prepared.headline),
                 shop.scope,item.dedupeKey)
             co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shop.scope,"groups",item.dedupeKey,listing,groupAd!!,message,runtime.soko).let {
-                groupAd=it.ad;message=it.caption
+                groupAd=it.ad
+                if (promoteCreative == null) message=it.caption
             }
             runtime.evaluation.record("square_ad_selected",item.dedupeKey,org.json.JSONObject()
                 .put("design",groupAd!!.template).put("theme",if(groupAd!!.background==1) "dark" else "light")
                 .put("shop_scope_hash",co.sanaa.agent.core.ContentHashing.hash(shop.scope)).put("dispatch_started",false))
-            imageUrl = content.imageUrl
+            imageUrl = promoteCreative?.imageUrl ?: content!!.imageUrl
             runtime.growthStore.bind(item.dedupeKey, rotationAudience, listing)
             val bound = org.json.JSONObject(item.payload.toString()).put("message", message).put("listing_id", listing.id)
-                .put("image_url", content.imageUrl).put("ad",groupAd!!.toJson()).put("shop_scope",shop.scope)
+                .put("image_url", imageUrl).put("ad",groupAd!!.toJson()).put("shop_scope",shop.scope)
             if (!runtime.workQueue.bindGroupPayload(item.dedupeKey, bound)) return WorkResult(item, WorkStatus.FAILED,
                 failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Could not bind group content", false))
+        }
+        if (promoteSlot != null) {
+            val previousClaim = runtime.promoteCampaigns.slots(promoteCampaignId).singleOrNull { it.index == promoteSlotIndex }
+            if (previousClaim == null && !runtime.promoteCampaigns.claim(promoteSlot)) return WorkResult(item, WorkStatus.SKIPPED,
+                failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Promote slot was already claimed or missed; no group ad attempted", false))
+            if (previousClaim != null && previousClaim.outcome != co.sanaa.agent.core.promote.SlotOutcome.CLAIMED)
+                return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                    "Promote slot has a settled delivery result; it will not be replayed", false))
         }
         // Recheck already-bound queued ads when the owner narrows a group's topics.
         if ((runtime.groupSettings.row(groupEntry)["offerKeywords"] as String).isNotBlank()) {
@@ -1504,7 +1555,16 @@ class WorkExecutor(
             is SideEffectOutcome.Uncertain -> "UNCERTAIN"
             else -> "FAILED"
         })
-        return WorkResult(item, if (success) WorkStatus.DONE else WorkStatus.FAILED,
+        val finalStatus = if (promoteCampaignId.isBlank()) {
+            if (success) WorkStatus.DONE else WorkStatus.FAILED
+        } else when (outcome) {
+            is SideEffectOutcome.Verified -> WorkStatus.DONE
+            is SideEffectOutcome.DuplicateBlocked -> if (success) WorkStatus.DONE else WorkStatus.ESCALATED
+            is SideEffectOutcome.Uncertain -> WorkStatus.ESCALATED
+            is SideEffectOutcome.Rejected -> WorkStatus.SKIPPED
+            is SideEffectOutcome.Failed -> WorkStatus.FAILED
+        }
+        return WorkResult(item, finalStatus,
             outcomeFacts = if (success) listOf("Verified scheduled group promotion") else emptyList(),
             failure = if (success) null else FailureInfo(FailureClass.UNKNOWN, "Group publication: ${photoBlocker ?: outcome}", false))
     }
@@ -1668,6 +1728,25 @@ class WorkExecutor(
         val startTime = System.currentTimeMillis()
         val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
         val config = runtime.config
+        val promoteCampaignId = item.payload.optString("promote_campaign_id")
+        val promoteCampaign = if (promoteCampaignId.isBlank()) null else runtime.promoteCampaigns.campaign(promoteCampaignId)
+            ?: return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
+                FailureClass.POLICY_BLOCKED, "Promote campaign no longer exists; no TikTok ad attempted", false))
+        val promoteSlot = if (promoteCampaign == null) null else {
+            val index = item.payload.optInt("promote_slot_index", -1)
+            co.sanaa.agent.core.promote.PromoteSchedule.slots(promoteCampaign).getOrNull(index)
+                ?.takeIf { slot ->
+                    promoteCampaign.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE &&
+                        slot.target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK &&
+                        slot.target.targetId.equals(item.payload.optString("posting_account"), true) &&
+                        slot.target.deviceId == runtime.backend.pairingDeviceId() &&
+                        slot.primaryListingId == item.payload.optString("listing_id") &&
+                        slot.creativeVariant == item.payload.optInt("promote_creative_variant", -1) &&
+                        co.sanaa.agent.core.promote.PromoteSchedule.workKey(slot) == item.dedupeKey
+                }
+                ?: return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
+                    FailureClass.POLICY_BLOCKED, "Promote slot target or device changed; no TikTok ad attempted", false))
+        }
         val fixedExpiry = TikTokCadence.fixedOpportunityExpiresAt(item.dedupeKey, config.tikTokPostIntervalMinutes)
         if (fixedExpiry != null && startTime >= fixedExpiry) {
             return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
@@ -1676,7 +1755,7 @@ class WorkExecutor(
         }
 
         // Check if TikTok posting is enabled
-        if (!config.tikTokTestMode) {
+        if (!config.tikTokTestMode && promoteSlot == null) {
             return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "TikTok posting is disabled"))
         }
         val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -1709,7 +1788,7 @@ class WorkExecutor(
         val initialShop=runtime.currentShopScope()
         val storedShop=runtime.dailyPosting.storedSettingsAccount("tiktok",previousAccount)?.shop.orEmpty()
         fun mayObserve()=TikTokActiveProfilePolicy.canObserve(
-            co.sanaa.agent.core.OwnerPower(context).isOn(),config.tikTokTestMode,
+            co.sanaa.agent.core.OwnerPower(context).isOn(),config.tikTokTestMode || promoteSlot != null,
             co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive(),initialShop,storedShop)
         if(mayObserve()) {
             stage("active_profile_observation")
@@ -1719,25 +1798,29 @@ class WorkExecutor(
             kotlinx.coroutines.delay(300)
             val second=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
             if(TikTokActiveProfilePolicy.sameProfile(first,second) && mayObserve() &&
-                recoverTerminalShop().scope==initialShop && mayObserve() &&
-                runtime.dailyPosting.followObservedTikTokProfile(previousAccount,second,initialShop)) {
+                recoverTerminalShop().scope==initialShop && mayObserve()) {
                 val accountChanged=!item.payload.optString("posting_account").equals(second,true)
-                if(accountChanged && !TikTokActiveProfilePolicy.mayBindNewWork(
-                        runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null,
-                        item.payload.optString("product_fingerprint").isNotBlank(),
-                        item.payload.optString("daily_plan").isNotBlank()))
-                    return WorkResult(item,WorkStatus.SKIPPED,outcomeFacts=listOf(
-                        "Active TikTok profile recorded for future work; existing work retains its original account"),
-                        failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Existing TikTok work belongs to another profile; no publication replay",false))
-                if(accountChanged) {
-                    val binding=org.json.JSONObject(item.payload.toString()).put("posting_platform","tiktok")
-                        .put("posting_account",second).put("posting_shop",initialShop)
-                        .put("profile_observed_at",System.currentTimeMillis())
-                    if(!runtime.workQueue.bindTikTokPayload(item.dedupeKey,binding))
-                        return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(
-                            FailureClass.PRECONDITION_GONE,"Could not retain observed TikTok destination",false))
-                    item.payload.put("posting_platform","tiktok").put("posting_account",second)
-                        .put("posting_shop",initialShop).put("profile_observed_at",binding.getLong("profile_observed_at"))
+                if (promoteSlot != null && accountChanged) return WorkResult(item, WorkStatus.ESCALATED,
+                    failure = FailureInfo(FailureClass.PRECONDITION_GONE,
+                        "TikTok profile changed from the campaign destination; no post dispatched", false))
+                if (runtime.dailyPosting.followObservedTikTokProfile(previousAccount,second,initialShop)) {
+                    if(accountChanged && !TikTokActiveProfilePolicy.mayBindNewWork(
+                            runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null,
+                            item.payload.optString("product_fingerprint").isNotBlank(),
+                            item.payload.optString("daily_plan").isNotBlank()))
+                        return WorkResult(item,WorkStatus.SKIPPED,outcomeFacts=listOf(
+                            "Active TikTok profile recorded for future work; existing work retains its original account"),
+                            failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Existing work belongs to another profile; no publication replay",false))
+                    if(accountChanged) {
+                        val binding=org.json.JSONObject(item.payload.toString()).put("posting_platform","tiktok")
+                            .put("posting_account",second).put("posting_shop",initialShop)
+                            .put("profile_observed_at",System.currentTimeMillis())
+                        if(!runtime.workQueue.bindTikTokPayload(item.dedupeKey,binding))
+                            return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(
+                                FailureClass.PRECONDITION_GONE,"Could not retain observed TikTok destination",false))
+                        item.payload.put("posting_platform","tiktok").put("posting_account",second)
+                            .put("posting_shop",initialShop).put("profile_observed_at",binding.getLong("profile_observed_at"))
+                    }
                 }
             }
         }
@@ -1774,7 +1857,7 @@ class WorkExecutor(
         val audience = co.sanaa.agent.core.growth.GrowthStore.tikTokAudience(
             listings.first().raw.optString("shop_scope"),item.payload.getString("posting_account"))
         val bound = item.payload.optString("product_fingerprint").isNotBlank()
-        if (!item.payload.optBoolean("owner_canary") && requestedListingId.isNotBlank() &&
+        if (promoteSlot == null && !item.payload.optBoolean("owner_canary") && requestedListingId.isNotBlank() &&
             requestedListingId in runtime.growthStore.recentTikTokListingIds(audience)) {
             runtime.evaluation.record("tiktok_recent_product_skipped", item.dedupeKey,
                 org.json.JSONObject().put("listing_id", requestedListingId).put("dispatch_started", false))
@@ -1802,7 +1885,9 @@ class WorkExecutor(
                     ?: throw co.sanaa.agent.modules.AdHeadlineUnavailable()
                 else co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey)
             },
-            rejected = { candidate -> recordHeadlineRejection(runtime, item, audience, candidate) },
+            rejected = { candidate -> if (promoteSlot == null) recordHeadlineRejection(runtime, item, audience, candidate)
+                else runtime.evaluation.record("promote_tiktok_headline_rejected", item.dedupeKey,
+                    org.json.JSONObject().put("listing_id", candidate.id).put("dispatch_started", false)) },
             mediaReady = { candidate ->
                 val version = if (!bound) co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION else
                     item.payload.optJSONObject("ad")?.optJSONObject("motion")?.optString("version")
@@ -1810,14 +1895,14 @@ class WorkExecutor(
                 try {
                     val content = co.sanaa.agent.modules.TikTokProductContent.from(candidate, config.publicAdWhatsApp,
                         candidate.raw.optString("shop_name"), co.sanaa.agent.modules.AdHeadline.fallback(candidate.title),
-                        creativeVariant = item.dedupeKey.hashCode(), motionVersion = version)
+                        creativeVariant = promoteSlot?.creativeVariant ?: item.dedupeKey.hashCode(), motionVersion = version)
                     content != null && actions.catalogueAdPhotosReady(content.imageUrl, content.ad)
                 } catch (_: co.sanaa.agent.modules.AdHeadlineUnavailable) {
                     true // The following copy stage may supply a valid short model headline.
                 }
             },
             mediaRejected = { candidate ->
-                runtime.growthStore.recordMediaRejection(item.dedupeKey, audience, candidate)
+                if (promoteSlot == null) runtime.growthStore.recordMediaRejection(item.dedupeKey, audience, candidate)
                 runtime.evaluation.record("tiktok_photo_candidate_rejected", item.dedupeKey,
                 org.json.JSONObject().put("listing_id", candidate.id).put("dispatch_started", false)
                     .put("pinned", requestedListingId.isNotBlank() || bound)) },
@@ -1832,7 +1917,7 @@ class WorkExecutor(
             (requestedListingId.isNotBlank() || bound))) {
             return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Old or different-shop content cannot be reused. Prepare new work for the verified Terminal shop.", false))
         }
-        val creativeVariant = if (!bound) item.dedupeKey.hashCode()
+        val creativeVariant = promoteSlot?.creativeVariant ?: if (!bound) item.dedupeKey.hashCode()
             else if (item.payload.has("creative_variant")) item.payload.getInt("creative_variant") else null
         val motionVersion = if (!bound) co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION else
             item.payload.optJSONObject("ad")?.optJSONObject("motion")?.getString("version")
@@ -1842,9 +1927,20 @@ class WorkExecutor(
             ?: return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
                 FailureClass.PRECONDITION_GONE, "Selected product needs a valid title, photo URL and shopping slug; nothing published", false,
             ))
+        val promoteCreative = if (promoteSlot == null) null else {
+            val supporting = promoteSlot.supportingListingId?.let { id -> listings.singleOrNull { it.id == id } }
+            co.sanaa.agent.core.promote.PromoteCreativeBuilder.build(
+                promoteCampaign!!, promoteSlot, listing, supporting,
+                listing.raw.optString("shop_name"), config.publicAdWhatsApp,
+            ) ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                FailureClass.PRECONDITION_GONE, "Promote creative is incomplete or exceeds TikTok's caption limit; no post attempted", false))
+        }
         if(!bound) {
-            val studio=co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shopScope,"tiktok",item.dedupeKey,listing,productContent.ad,productContent.caption,runtime.soko)
-            productContent=productContent.withStudio(studio.ad,studio.caption)
+            val studio=co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shopScope,"tiktok",item.dedupeKey,listing,
+                promoteCreative?.ad ?: productContent.ad, promoteCreative?.caption ?: productContent.caption, runtime.soko)
+            productContent = if (promoteCreative == null) productContent.withStudio(studio.ad,studio.caption) else
+                productContent.copy(ad = studio.ad, caption = promoteCreative.caption,
+                    fingerprint = co.sanaa.agent.core.ContentHashing.hash(productContent.fingerprint + studio.ad.toJson().toString() + promoteCreative.caption))
         } else item.payload.optJSONObject("ad")?.optJSONObject("studio")?.let {
             productContent=productContent.copy(ad=co.sanaa.agent.modules.AmaraAdSpec.fromJson(item.payload.getJSONObject("ad")),
                 caption=item.payload.getString("caption"),fingerprint=item.payload.getString("product_fingerprint"))
@@ -1872,7 +1968,10 @@ class WorkExecutor(
         }
 
         stage("payload_bound")
-        runtime.growthStore.bind(item.dedupeKey, audience, listing)
+        // Promote has its own stable campaign/slot history. Do not feed a boost
+        // listing into the ordinary six-hour product rotation, or its own slots
+        // would make regular queue work suppress the same product.
+        if (promoteSlot == null) runtime.growthStore.bind(item.dedupeKey, audience, listing)
         // Rendering is reversible preparation, before reserving an external publication.
         stage("render_started")
         val preparationContext = kotlin.coroutines.coroutineContext
@@ -1943,7 +2042,7 @@ class WorkExecutor(
                 failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Owner paused Amara before TikTok dispatch", false))
         }
         val published = verifiedEffect(publishOutcome)
-        runtime.growthStore.outcome(item.dedupeKey, if (published) "VERIFIED" else
+        if (promoteSlot == null) runtime.growthStore.outcome(item.dedupeKey, if (published) "VERIFIED" else
             if (publishOutcome is SideEffectOutcome.Uncertain || publishOutcome is SideEffectOutcome.DuplicateBlocked) "UNCERTAIN" else "FAILED")
 
         // Record the action

@@ -1014,6 +1014,263 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "promoteCatalog" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        runtime.soko.promotableOfferings().distinctBy { it.id }.map { listing -> mapOf(
+                            "id" to listing.id, "title" to listing.title, "description" to listing.description.take(220),
+                            "priceUgx" to listing.priceUgx, "type" to co.sanaa.agent.core.growth.GrowthStore.typeOf(listing),
+                            "imageAvailable" to (!listing.imageUrl.isNullOrBlank() && co.sanaa.agent.modules.TikTokProductContent.isEligible(listing)),
+                        ) }
+                    }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
+                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CATALOG", error.message, null) } })
+                }
+                "promoteTargets" -> {
+                    val deviceId = runtime.backend.pairingDeviceId()
+                    val groups = runtime.contacts.listAll().filter { it.isGroup }
+                    val destinations = groups.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) }
+                    val rows = groups.map { entry ->
+                        val row = runtime.groupSettings.row(entry)
+                        val matches = when (val found = runtime.contacts.resolve(co.sanaa.agent.core.ContactQuery(name = entry.displayName, isGroup = true))) {
+                            is co.sanaa.agent.core.Resolution.Unique -> 1
+                            is co.sanaa.agent.core.Resolution.Ambiguous -> found.entries.size
+                            co.sanaa.agent.core.Resolution.NotFound -> 0
+                        }
+                        val readiness = co.sanaa.agent.modules.GroupPromotionReadiness.describe(row, matches,
+                            co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(entry.id, entry.displayName, destinations))
+                        val authorized = runtime.contacts.authorizeOutgoingSend(presentedName = entry.displayName,
+                            presentedNumber = null, visibleThreadLabel = entry.displayName, isGroup = true) is co.sanaa.agent.core.DispatchDecision.Allowed
+                        mapOf("id" to entry.id, "name" to entry.displayName, "deviceId" to deviceId,
+                            "allowed" to (runtime.groupSettings.allows(entry, "promote") && authorized),
+                            "ready" to (readiness["promotionsReady"] == true && !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(entry.displayName) && entry.canSend),
+                            "paused" to (row["paused"] == true), "intervalMinutes" to runtime.groupSettings.interval(entry))
+                    }
+                    val tiktokHandle = runtime.dailyPosting.tikTokHandle()
+                    val tiktokAccount = runtime.dailyPosting.storedSettingsAccount("tiktok", tiktokHandle)
+                    val currentShop = runCatching { runtime.currentShopScope() }.getOrNull()
+                    val tiktokReady = deviceId.isNotBlank() && runtime.config.ownerAllowsWork() &&
+                        co.sanaa.agent.core.work.TikTokActiveProfilePolicy.valid(tiktokHandle) &&
+                        tiktokAccount?.let { it.handle.equals(tiktokHandle, true) && it.shop == currentShop } == true
+                    result.success(rows + mapOf(
+                        "id" to "tiktok",
+                        "name" to if (tiktokHandle.isBlank()) "TikTok account not configured" else "TikTok $tiktokHandle",
+                        "deviceId" to deviceId,
+                        "allowed" to tiktokReady,
+                        "ready" to tiktokReady,
+                        "readinessReason" to if (tiktokReady) "TikTok account ready · every ${runtime.config.tikTokPostIntervalMinutes} min" else
+                            "Confirm the selected TikTok account and Soko shop",
+                        "paused" to false,
+                        "intervalMinutes" to runtime.config.tikTokPostIntervalMinutes,
+                        "destination" to "TIKTOK",
+                    ))
+                }
+                "promoteCampaigns" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.promoteCampaigns.campaigns().map { campaign ->
+                        val receipts = runtime.promoteCampaigns.slots(campaign.id)
+                        mapOf("id" to campaign.id, "name" to campaign.name, "primaryListingId" to campaign.primaryListingId,
+                            "supportingListingIds" to campaign.supportingListingIds, "startsAtMillis" to campaign.startsAtMillis,
+                            "endsAtMillis" to campaign.endsAtMillis, "durationMillis" to campaign.durationMillis,
+                            "targetAdCount" to campaign.targetAdCount, "targetCount" to campaign.targets.size,
+                            "status" to campaign.status.name,
+                            "verified" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.VERIFIED },
+                            "uncertain" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.UNCERTAIN },
+                            "failed" to receipts.count { it.outcome in setOf(co.sanaa.agent.core.promote.SlotOutcome.FAILED, co.sanaa.agent.core.promote.SlotOutcome.HELD) },
+                            "missed" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.MISSED },
+                            "pending" to (campaign.targetAdCount - receipts.size).coerceAtLeast(0),
+                            "receipts" to receipts.map { receipt ->
+                                val target = campaign.targets.getOrNull(receipt.index % campaign.targets.size)
+                                mapOf("index" to receipt.index, "targetKey" to receipt.targetKey,
+                                    "destination" to target?.destination?.name.orEmpty(),
+                                    "targetId" to target?.targetId.orEmpty(),
+                                    "claimedAtMillis" to receipt.claimedAtMillis,
+                                    "outcome" to receipt.outcome.name, "detail" to receipt.detail)
+                            },
+                            "targets" to campaign.targets.map { mapOf("destination" to it.destination.name, "targetId" to it.targetId) })
+                    } }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
+                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CAMPAIGNS", error.message, null) } })
+                }
+                "createPromoteCampaign" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val args = call.arguments as? Map<*, *> ?: error("Campaign details are required")
+                        val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
+                        val primaryId = args["primaryListingId"]?.toString().orEmpty()
+                        check(offerings[primaryId]?.let { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) } == true) {
+                            "Choose an active catalogue listing with a usable photo and product link"
+                        }
+                        val selectedIds = (args["targetIds"] as? List<*>)?.map { it.toString() }?.toSet().orEmpty()
+                        val includeTikTok = "tiktok" in selectedIds
+                        val selectedGroups = selectedIds - "tiktok"
+                        check(selectedGroups.isNotEmpty()) { "Select at least one approved WhatsApp group" }
+                        check(includeTikTok) { "Select TikTok too to create a cross-platform boost" }
+                        val deviceId = runtime.backend.pairingDeviceId()
+                        check(deviceId.isNotBlank()) { "Pair this device before creating a campaign" }
+                        val allGroups = runtime.contacts.listAll().filter { it.isGroup }
+                        val allDestinations = allGroups.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) }
+                        val targets = selectedGroups.map { groupId ->
+                            val group = allGroups.singleOrNull { it.id == groupId } ?: error("A selected group is no longer saved")
+                            val readiness = co.sanaa.agent.modules.GroupPromotionReadiness.describe(runtime.groupSettings.row(group),
+                                when (val found = runtime.contacts.resolve(co.sanaa.agent.core.ContactQuery(name = group.displayName, isGroup = true))) {
+                                    is co.sanaa.agent.core.Resolution.Unique -> 1
+                                    is co.sanaa.agent.core.Resolution.Ambiguous -> found.entries.size
+                                    co.sanaa.agent.core.Resolution.NotFound -> 0
+                                }, co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(group.id, group.displayName, allDestinations))
+                            val authorized = runtime.contacts.authorizeOutgoingSend(presentedName = group.displayName,
+                                presentedNumber = null, visibleThreadLabel = group.displayName, isGroup = true) is co.sanaa.agent.core.DispatchDecision.Allowed
+                            val policy = runtime.groupSettings.row(group)
+                            check(group.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE && group.canSend &&
+                                readiness["promotionsReady"] == true && !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(group.displayName) &&
+                                authorized && policy["paused"] != true && runtime.groupSettings.allows(group, "promote")) {
+                                "${group.displayName} needs identity review, posting permission, or resume before it can be selected"
+                            }
+                            co.sanaa.agent.core.promote.PromoteTarget(co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS,
+                                group.id, deviceId, runtime.groupSettings.interval(group).coerceIn(60, 10080) * 60_000L)
+                        }.toMutableList()
+                        if (includeTikTok) {
+                            val handle = runtime.dailyPosting.tikTokHandle()
+                            val account = runtime.dailyPosting.storedSettingsAccount("tiktok", handle)
+                            check(runtime.config.ownerAllowsWork() &&
+                                co.sanaa.agent.core.work.TikTokActiveProfilePolicy.valid(handle) &&
+                                account?.let { it.handle.equals(handle, true) && it.shop == runtime.currentShopScope() } == true) {
+                                "Enable TikTok posting and confirm the selected account belongs to this paired Soko shop"
+                            }
+                            targets.add(co.sanaa.agent.core.promote.PromoteTarget(
+                                co.sanaa.agent.core.promote.PromoteDestination.TIKTOK,
+                                handle, deviceId, runtime.config.tikTokPostIntervalMinutes.coerceIn(10L, 480L) * 60_000L))
+                        }
+                        val supportIds = (args["supportingListingIds"] as? List<*>)?.map { it.toString() }?.distinct().orEmpty()
+                        check(supportIds.all { id -> offerings[id]?.let { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) } == true }) {
+                            "Every supporting item must be an active catalogue listing with a usable photo and link"
+                        }
+                        val discountLabel = args["discountLabel"]?.toString()?.trim().orEmpty()
+                        val discountAmount = args["discountAmount"]?.toString()?.trim().orEmpty()
+                        val widgets = (args["widgets"] as? List<*>)?.mapNotNull { raw ->
+                            val widget = raw as? Map<*, *> ?: return@mapNotNull null
+                            co.sanaa.agent.core.promote.PromoteWidget(
+                                co.sanaa.agent.core.promote.PromoteWidget.Type.valueOf(widget["type"].toString()),
+                                widget["value"]?.toString().orEmpty())
+                        }.orEmpty()
+                        val campaign = co.sanaa.agent.core.promote.PromoteCampaign(
+                            id = java.util.UUID.randomUUID().toString(), name = args["name"]?.toString()?.trim().orEmpty(),
+                            primaryListingId = primaryId, supportingListingIds = supportIds,
+                            startsAtMillis = (args["startsAtMillis"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                            durationMillis = ((args["durationHours"] as? Number)?.toLong() ?: 24L) * 60 * 60 * 1000,
+                            targetAdCount = (args["targetAdCount"] as? Number)?.toInt() ?: 1, targets = targets,
+                            discount = if (discountLabel.isBlank() && discountAmount.isBlank()) null else
+                                co.sanaa.agent.core.promote.PromoteDiscount(discountLabel, discountAmount), widgets = widgets)
+                        check(campaign.validationError() == null) { campaign.validationError().orEmpty() }
+                        val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        val tikTokPublishedToday = runtime.memory.allSideEffectTransactions().count {
+                            it.capability == co.sanaa.agent.core.CapabilityIds.POST_TIKTOK &&
+                                it.state == co.sanaa.agent.core.SideEffectState.VERIFIED && it.updatedAt >= todayStart
+                        }
+                        val tikTokReservedToday = runtime.promoteCampaigns.campaigns().filter {
+                            it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE
+                        }.sumOf { active -> co.sanaa.agent.core.promote.PromoteSchedule.slots(active).count {
+                            it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK && it.scheduledAtMillis >= todayStart
+                        } }
+                        val tikTokSlotsToday = co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).count {
+                            it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK && it.scheduledAtMillis >= todayStart
+                        }
+                        check(tikTokPublishedToday + tikTokReservedToday + tikTokSlotsToday <= runtime.config.tikTokDailyCap) {
+                            "This boost would exceed the TikTok daily post cap, including today's verified posts"
+                        }
+                        check(runtime.promoteCampaigns.save(campaign)) { "A campaign with this ID already exists" }
+                        mapOf("id" to campaign.id, "status" to campaign.status.name,
+                            "slotIntervalMinutes" to (campaign.durationMillis / campaign.targetAdCount / 60_000L),
+                            "message" to "Draft saved. Activate it to schedule the boost across its selected destinations.")
+                    }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
+                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CREATE", error.message, null) } })
+                }
+                "setPromoteCampaignStatus" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val id = call.argument<String>("id").orEmpty()
+                        val status = co.sanaa.agent.core.promote.PromoteStatus.valueOf(call.argument<String>("status").orEmpty())
+                        val campaign = runtime.promoteCampaigns.campaign(id) ?: error("Campaign was not found")
+                        if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) {
+                            check(runtime.config.ownerAllowsWork()) { "Turn Amara on before activating this campaign" }
+                            val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
+                            val primary = offerings[campaign.primaryListingId]?.takeIf {
+                                it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it)
+                            } ?: error("The boost's phone listing is no longer eligible; review the catalogue before activation")
+                            check(campaign.supportingListingIds.all { id -> offerings[id]?.let {
+                                it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it)
+                            } == true }) { "A supporting listing is no longer eligible; review the catalogue before activation" }
+                            val preparedSlots = co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).all { slot ->
+                                val supporting = slot.supportingListingId?.let(offerings::get)
+                                co.sanaa.agent.core.promote.PromoteCreativeBuilder.build(
+                                    campaign, slot, primary, supporting, primary.raw.optString("shop_name"),
+                                    runtime.config.publicAdWhatsApp,
+                                ) != null
+                            }
+                            check(preparedSlots) { "Amara could not prepare every campaign ad variation; no campaign was activated" }
+                            if (campaign.targets.any { it.destination == co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS })
+                                check(runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled) {
+                                    "Turn WhatsApp and group ads on before activating this campaign"
+                                }
+                            val deviceId = runtime.backend.pairingDeviceId()
+                            check(campaign.targets.all { it.deviceId == deviceId && it.destination in setOf(
+                                co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS,
+                                co.sanaa.agent.core.promote.PromoteDestination.TIKTOK,
+                            ) }) {
+                                "This app can activate WhatsApp groups and TikTok assigned to this paired device"
+                            }
+                            campaign.targets.forEach { target ->
+                                if (target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK) {
+                                    val handle = runtime.dailyPosting.tikTokHandle()
+                                    val account = runtime.dailyPosting.storedSettingsAccount("tiktok", handle)
+                                    check(co.sanaa.agent.core.work.TikTokActiveProfilePolicy.valid(handle) &&
+                                        target.targetId.equals(handle, true) && account?.let {
+                                            it.handle.equals(handle, true) && it.shop == runtime.currentShopScope()
+                                        } == true && target.minIntervalMillis == runtime.config.tikTokPostIntervalMinutes.coerceIn(10L, 480L) * 60_000L) {
+                                        "TikTok account or posting interval changed; review the campaign before resuming"
+                                    }
+                                    return@forEach
+                                }
+                                val group = runtime.contacts.byId(target.targetId) ?: error("A campaign group is no longer saved")
+                                val allGroups = runtime.contacts.listAll().filter { it.isGroup }
+                                val allDestinations = allGroups.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) }
+                                val resolution = runtime.contacts.resolve(co.sanaa.agent.core.ContactQuery(name = group.displayName, isGroup = true))
+                                val matchCount = when (resolution) {
+                                    is co.sanaa.agent.core.Resolution.Unique -> 1
+                                    is co.sanaa.agent.core.Resolution.Ambiguous -> resolution.entries.size
+                                    co.sanaa.agent.core.Resolution.NotFound -> 0
+                                }
+                                val readiness = co.sanaa.agent.modules.GroupPromotionReadiness.describe(runtime.groupSettings.row(group), matchCount,
+                                    co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(group.id, group.displayName, allDestinations))
+                                val authorized = runtime.contacts.authorizeOutgoingSend(presentedName = group.displayName,
+                                    presentedNumber = null, visibleThreadLabel = group.displayName, isGroup = true) is co.sanaa.agent.core.DispatchDecision.Allowed
+                                check(group.isGroup && group.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE && group.canSend &&
+                                    readiness["promotionsReady"] == true && authorized && !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(group.displayName) &&
+                                    runtime.groupSettings.allows(group, "promote") && runtime.groupSettings.row(group)["paused"] != true) {
+                                    "${group.displayName} is no longer ready for promotion"
+                                }
+                                check(runtime.groupSettings.interval(group).coerceIn(60, 10080) * 60_000L == target.minIntervalMillis) {
+                                    "${group.displayName} posting interval changed; create a new schedule for the new cadence"
+                                }
+                            }
+                            val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            val tikTokPublishedToday = runtime.memory.allSideEffectTransactions().count {
+                                it.capability == co.sanaa.agent.core.CapabilityIds.POST_TIKTOK &&
+                                    it.state == co.sanaa.agent.core.SideEffectState.VERIFIED && it.updatedAt >= todayStart
+                            }
+                            val tikTokReservedToday = runtime.promoteCampaigns.campaigns().filter {
+                                it.id != id && it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE
+                            }.sumOf { active -> co.sanaa.agent.core.promote.PromoteSchedule.slots(active).count {
+                                it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK && it.scheduledAtMillis >= todayStart
+                            } }
+                            val tikTokSlotsToday = co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).count {
+                                it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK && it.scheduledAtMillis >= todayStart
+                            }
+                            check(tikTokPublishedToday + tikTokReservedToday + tikTokSlotsToday <= runtime.config.tikTokDailyCap) {
+                                "Campaign exceeds the remaining TikTok daily post cap"
+                            }
+                        }
+                        check(runtime.promoteCampaigns.setStatus(id, status)) { "Campaign status change is not allowed" }
+                        if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE)
+                            runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated", id))
+                        mapOf("id" to id, "status" to status.name)
+                    }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
+                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_STATUS", error.message, null) } })
+                }
                 "whatsappGroupSettings" -> {
                     val publicationPaused = co.sanaa.agent.core.CreativeQualityHold(applicationContext).active
                     val requests = runtime.workQueue.groupPromotionRequests()

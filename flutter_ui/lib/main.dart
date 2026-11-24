@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/work/work_screen.dart';
 import 'screens/market/market_screen.dart';
+import 'screens/promote/promote_screen.dart';
 import 'screens/settings/settings_screen.dart';
 import 'screens/chat/chat_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
@@ -107,7 +108,7 @@ class AppShellState extends State<AppShell> {
 
   final Set<int> _visited = {0};
   void switchTab(int index) {
-    if(index<0 || index>4)return;
+    if(index<0 || index>5)return;
     setState(() { _visited.add(index);_index=index; });
   }
 
@@ -115,8 +116,9 @@ class AppShellState extends State<AppShell> {
     HomeScreen(active: _index == 0),
     WorkScreen(active: _index == 1),
     MarketScreen(active: _index == 2),
-    ChatScreen(active: _index == 3),
-    SettingsScreen(active: _index == 4),
+    PromoteScreen(active: _index == 3),
+    ChatScreen(active: _index == 4),
+    SettingsScreen(active: _index == 5),
   ];
 
   @override
@@ -144,8 +146,9 @@ class AppShellState extends State<AppShell> {
                 Icons.trending_up,
                 'Market',
               ),
-              _navItem(3, Icons.chat_bubble_outline, Icons.chat_bubble, 'Chat'),
-              _navItem(4, Icons.settings_outlined, Icons.settings, 'Settings'),
+              _navItem(3, Icons.campaign_outlined, Icons.campaign, 'Promote'),
+              _navItem(4, Icons.chat_bubble_outline, Icons.chat_bubble, 'Chat'),
+              _navItem(5, Icons.settings_outlined, Icons.settings, 'Settings'),
             ],
           ),
         ),
@@ -160,7 +163,7 @@ class AppShellState extends State<AppShell> {
       onTap: () => switchTab(i),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 9),
         decoration: BoxDecoration(
           color: active
               ? SanaaAgentApp._accent.withValues(alpha: 0.13)
@@ -182,7 +185,7 @@ class AppShellState extends State<AppShell> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 9,
                 fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                 color: active ? SanaaAgentApp._accent : Colors.white38,
               ),
