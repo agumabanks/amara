@@ -262,7 +262,12 @@ class AgentService : Service() {
                 lastHealthCheckAt = System.currentTimeMillis()
                 // Independent of work admission; periodic worker is the backup.
                 healthJob = scope.launch {
-                    runCatching { kotlinx.coroutines.withTimeout(120_000L) { runtime.health.run() } }
+                    runCatching {
+                        kotlinx.coroutines.withTimeout(120_000L) {
+                            co.sanaa.agent.core.GroupPromotionHealth.observe(runtime)
+                            runtime.health.run()
+                        }
+                    }
                 }
             }
             previouslyReady = ready

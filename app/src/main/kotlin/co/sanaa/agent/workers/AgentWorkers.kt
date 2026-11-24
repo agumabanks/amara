@@ -105,7 +105,9 @@ class HealthWorker(context: Context, params: WorkerParameters) : AgentWorker(con
     override suspend fun doWork(): Result {
         if(co.sanaa.agent.core.UiStartupWindow.active()) return Result.retry()
         // Inspect independently of the queue we are monitoring, including offline.
-        runtime.awaitReady().health.run()
+        runtime.awaitReady()
+        co.sanaa.agent.core.GroupPromotionHealth.observe(runtime)
+        runtime.health.run()
         // Background health must not compete with an admitted screen action.
         // A busy device is a normal deferral until the next health window.
         val cleanup = runtime.queue.withExclusiveDeviceAction {

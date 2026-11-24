@@ -144,7 +144,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
       );
       message = response == null
           ? 'Queueing was not confirmed. Refresh before trying again.'
-          : '${response['queued']} queued · ${response['existing']} already queued · ${response['blocked']} need identity review · ${response['full']} queue full. Queued is not delivered.';
+          : '${response['queued']} queued · ${response['existing']} already queued · ${response['blocked']} need identity review · ${response['held'] ?? 0} on hold · ${response['full']} queue full. Queued is not delivered.';
       await load();
     } catch (_) {
       message =
