@@ -106,6 +106,18 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         return true
     }
 
+    /** Skip a cancelled occurrence while keeping the next regular slot and all prior receipts. */
+    @Synchronized
+    fun advancePastCancelledSchedule(entry: DirectoryEntry, expectedDue: Long): Boolean {
+        if (!entry.isGroup || !entry.canSend || entry.ambiguity != Ambiguity.UNIQUE || expectedDue < 0L) return false
+        val data = JSONObject(prefs.getString(entry.id, "{}")!!)
+        if (data.optBoolean("paused") || data.optLong("nextDue") != expectedDue) return false
+        val interval = data.optInt("intervalMinutes", 1440).coerceIn(10, 10080) * 60_000L
+        data.put("nextDue", maxOf(now(), expectedDue + interval))
+        check(prefs.edit().putString(entry.id, data.toString()).commit())
+        return true
+    }
+
     /** Keep the original attempt evidence when a manual resume meets an unresolved receipt. */
     @Synchronized fun retainUnresolvedHold(entry: DirectoryEntry) {
         val data = JSONObject(prefs.getString(entry.id, "{}")!!)

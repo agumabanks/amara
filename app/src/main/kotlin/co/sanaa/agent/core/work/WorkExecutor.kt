@@ -1278,9 +1278,12 @@ class WorkExecutor(
             failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Group schedule is paused or not due",false))
         val scheduleReassessment=item.payload.optBoolean("schedule_reassessment")
         val scheduleOriginalDue=if(scheduleReassessment) item.payload.optLong("schedule_original_due",-1L) else null
+        val scheduleOriginalKey = item.payload.optString("schedule_original_key")
+        val scheduleDisposition = if (scheduleReassessment)
+            runtime.workQueue.groupScheduleDisposition(scheduleOriginalKey, groupId, target) else null
         if(scheduleReassessment && (runtime.groupSettings.row(groupEntry)["paused"]==true ||
             scheduleOriginalDue!=runtime.groupSettings.due(groupEntry) ||
-            !runtime.workQueue.settledGroupSchedule(item.payload.optString("schedule_original_key"),groupId,target)))
+            scheduleDisposition == null))
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
                 "Group schedule changed during reassessment; original occurrence retained",false))
         // A manual resume or a stale queued item cannot bypass a possibly dispatched effect.
@@ -1318,9 +1321,14 @@ class WorkExecutor(
                 it.state == co.sanaa.agent.core.SideEffectState.VERIFIED &&
                     it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in (groupEntry.aliases + target)
             } == true
-            val canResumeFuture = (!scheduleReassessment || verifiedReceiptMatches || reconciledDelivery) && (co.sanaa.agent.modules.GroupRecoveryPolicy.canResumeFuture(
+            val noRecordedAttempt = lastWorkKey.isBlank() && (recoveryRow["lastAttempt"] as? Long ?: 0L) == 0L
+            val unclaimedCancellation = scheduleDisposition == WorkQueue.SettledGroupSchedule.UNCLAIMED_CANCELLATION &&
+                !unresolvedDispatch && (noRecordedAttempt || preDispatch || verifiedReceiptMatches || reconciledDelivery) &&
+                runtime.memory.findSideEffectTransaction(scheduleOriginalKey) == null
+            val canResumeFuture = unclaimedCancellation ||
+                ((!scheduleReassessment || verifiedReceiptMatches || reconciledDelivery) && (co.sanaa.agent.modules.GroupRecoveryPolicy.canResumeFuture(
                 lastWorkKey, lastDispatchState, unresolvedDispatch, verifiedReceiptMatches) ||
-                (lastWorkKey.isNotBlank() && !unresolvedDispatch && reconciledDelivery))
+                (lastWorkKey.isNotBlank() && !unresolvedDispatch && reconciledDelivery)))
             // Inspect first; a verified occurrence resumes a NEW future schedule,
             // never its original work key or creative.
             val catalogueReady = if (canResumeFuture) try {
@@ -1335,7 +1343,17 @@ class WorkExecutor(
             val groupRead = if (groupOpened) actions.verifyGroupReadable(groupId, target) else null
             val targetVerified = groupRead is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Readable
             if (targetVerified && allowed()) {
-                if (preDispatch) {
+                if (unclaimedCancellation && scheduleOriginalDue != null) {
+                    val freshEntry = runtime.contacts.byId(groupId)
+                    if (freshEntry == null ||
+                        runtime.memory.findSideEffectTransaction(scheduleOriginalKey) != null ||
+                        !runtime.groupSettings.advancePastCancelledSchedule(freshEntry, scheduleOriginalDue))
+                        return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                            "Group settings or dispatch evidence changed during recovery; no send attempted", false))
+                    runtime.groupSettings.recordCheck(freshEntry, true,
+                        "Exact group and catalogue verified. The cancelled slot stays closed and the next regular slot is scheduled.")
+                    return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf("Future group schedule advanced past the cancelled slot"))
+                } else if (preDispatch) {
                     runtime.groupSettings.update(runtime.contacts, groupEntry.id, "resume", true)
                 } else {
                     val freshEntry = runtime.contacts.byId(groupId)

@@ -220,15 +220,26 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
 
     /** A settled occurrence remains immutable. This only authorizes a separate
      * read-only schedule check; the executor still requires original receipts. */
-    @Synchronized fun settledGroupSchedule(key:String,groupId:String,target:String):Boolean =
-        readableDatabase.rawQuery("SELECT status,payload FROM work_items WHERE dedupe_key=? AND kind='WA_BROADCAST'",
+    enum class SettledGroupSchedule { COMPLETED, OWNER_CLOSED, UNCLAIMED_CANCELLATION }
+
+    fun settledGroupSchedule(key: String, groupId: String, target: String): Boolean =
+        groupScheduleDisposition(key, groupId, target) != null
+
+    @Synchronized
+    fun groupScheduleDisposition(key: String, groupId: String, target: String): SettledGroupSchedule? =
+        readableDatabase.rawQuery("SELECT status,payload,attempt FROM work_items WHERE dedupe_key=? AND kind='WA_BROADCAST'",
             arrayOf(key)).use { rows ->
-            if(!rows.moveToFirst()) return@use false
+            if(!rows.moveToFirst()) return@use null
             val payload=org.json.JSONObject(rows.getString(1))
             if(payload.optString("group_id")!=groupId || payload.optString("group_target")!=target ||
-                payload.optBoolean("read_only") || payload.optBoolean("recovery_check")) return@use false
-            rows.getString(0)=="COMPLETED" ||
-                (rows.getString(0)=="OWNER_CLOSED" && payload.optString("owner_disposition")=="cancelled_before_claim")
+                payload.optBoolean("read_only") || payload.optBoolean("recovery_check")) return@use null
+            when {
+                rows.getString(0) == "COMPLETED" -> SettledGroupSchedule.COMPLETED
+                rows.getString(0) != "OWNER_CLOSED" ||
+                    payload.optString("owner_disposition") != "cancelled_before_claim" -> null
+                rows.getInt(2) == 0 -> SettledGroupSchedule.UNCLAIMED_CANCELLATION
+                else -> SettledGroupSchedule.OWNER_CLOSED
+            }
         }
 
     @Synchronized

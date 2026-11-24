@@ -48,9 +48,15 @@ class GroupSettledScheduleRecoveryTest {
             assertTrue(source.propose(snapshot()).single().payload.getBoolean("read_only"))
             WorkQueue(context).use { reopened ->
                 assertTrue(reopened.settledGroupSchedule(original.dedupeKey,group.id,group.name))
+                assertEquals(WorkQueue.SettledGroupSchedule.UNCLAIMED_CANCELLATION,
+                    reopened.groupScheduleDisposition(original.dedupeKey, group.id, group.name))
                 assertFalse(reopened.settledGroupSchedule(original.dedupeKey,"other",group.name))
                 assertFalse(reopened.settledGroupSchedule(original.dedupeKey,group.id,"Renamed"))
                 assertEquals(payload.toString(),reopened.boundPayload(original.dedupeKey).toString())
+                reopened.writableDatabase.execSQL("UPDATE work_items SET attempt=1 WHERE dedupe_key=?",
+                    arrayOf(original.dedupeKey))
+                assertEquals(WorkQueue.SettledGroupSchedule.OWNER_CLOSED,
+                    reopened.groupScheduleDisposition(original.dedupeKey, group.id, group.name))
             }
         }
     }
@@ -86,5 +92,28 @@ class GroupSettledScheduleRecoveryTest {
         assertTrue(settings.resumeVerifiedSchedule(entry,"successful",expectedUnpausedDue=current))
         assertEquals("successful",settings.row(entry)["lastWorkKey"])
         assertEquals("VERIFIED",settings.row(entry)["lastDispatchState"])
+    }
+
+    @Test fun cancelledFirstSlotAdvancesOnlyToTheNextRegularSlot() = runBlocking {
+        val group = GroupDestination("first-slot", "Sales group")
+        val directory = ContactDirectory(ContactDirectoryStore(context))
+        val entry = directory.upsert(DirectoryEntry(group.id, group.name, null, emptySet(), true,
+            EntrySource.OWNER_CREATED, null, Ambiguity.UNIQUE, Classification.UNKNOWN, CommercialConsent.UNKNOWN,
+            ContactDirectoryStore.operationsForLevel(ContactPermission.SEND), null, null))
+        var now = 1000L
+        val settings = WhatsAppGroupSettings(context) { now }
+        settings.update(directory, entry.id, "resume", true)
+        settings.update(directory, entry.id, "intervalMinutes", 30)
+        val source = WhatsAppGroupSource({ true }, { listOf(group) }, nextDue = { settings.due(entry) }, clock = { now })
+        val cancelled = source.propose(snapshot()).single()
+
+        assertTrue(settings.advancePastCancelledSchedule(entry, now))
+        assertFalse(settings.advancePastCancelledSchedule(entry, now))
+        assertTrue(source.propose(snapshot()).isEmpty())
+        now += 30 * 60_000L
+        val next = source.propose(snapshot()).single()
+        assertNotEquals(cancelled.dedupeKey, next.dedupeKey)
+        assertEquals("", settings.row(entry)["lastWorkKey"])
+        assertEquals(0L, settings.row(entry)["lastPromotionAt"])
     }
 }
