@@ -1019,6 +1019,7 @@ class MainActivity : FlutterActivity() {
                         runtime.soko.promotableOfferings().distinctBy { it.id }.map { listing -> mapOf(
                             "id" to listing.id, "title" to listing.title, "description" to listing.description.take(220),
                             "priceUgx" to listing.priceUgx, "type" to co.sanaa.agent.core.growth.GrowthStore.typeOf(listing),
+                            "category" to listing.category, "viewCount" to listing.viewCount,
                             "imageAvailable" to (!listing.imageUrl.isNullOrBlank() && co.sanaa.agent.modules.TikTokProductContent.isEligible(listing)),
                         ) }
                     }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
