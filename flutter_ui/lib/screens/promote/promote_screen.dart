@@ -580,7 +580,7 @@ class _CampaignFormState extends State<_CampaignForm> {
 
   Widget _selectedListingTile(Map<String, dynamic> item, {required VoidCallback onTap}) {
     final type = item['type']?.toString().toUpperCase() == 'SERVICE' ? 'Service' : 'Product';
-    final description = item['description']?.toString().trim() ?? '';
+    final description = _plainListingDescription(item['description']);
     return Material(
       color: const Color(0xFF151A19),
       borderRadius: BorderRadius.circular(14),
@@ -763,7 +763,7 @@ class _ListingPickerDialogState extends State<_ListingPickerDialog> {
                   final selected = _selected.contains(id);
                   final hasPhoto = entry.hasPhoto;
                   final type = entry.isService ? 'Service' : 'Product';
-                  final description = item['description']?.toString().trim() ?? '';
+                  final description = _plainListingDescription(item['description']);
                   final category = entry.category.isEmpty ? '' : ' · ${entry.category}';
                   final views = entry.viewCount > 0 ? ' · ${entry.viewCount} views' : '';
                   final detail = '$type$category · ${_price(item['priceUgx'])}$views${hasPhoto ? '' : ' · Needs a usable photo'}${description.isEmpty ? '' : ' · $description'}';
@@ -823,7 +823,7 @@ class _PromoteListingEntry {
         viewCount = listing['viewCount'] is num ? (listing['viewCount'] as num).toInt() : 0,
         normalizedTitle = _normalizeListingQuery(listing['title']?.toString() ?? ''),
         normalizedCategory = _normalizeListingQuery(listing['category']?.toString() ?? ''),
-        normalizedDescription = _normalizeListingQuery(listing['description']?.toString() ?? ''),
+        normalizedDescription = _normalizeListingQuery(_plainListingDescription(listing['description'])),
         normalizedId = _normalizeListingQuery(listing['id']?.toString() ?? '');
 
   final Map<String, dynamic> listing;
@@ -879,6 +879,19 @@ class _PromoteSearchResult {
   const _PromoteSearchResult(this.entry, this.score);
   final _PromoteListingEntry entry;
   final int score;
+}
+
+String _plainListingDescription(dynamic value) {
+  var text = value?.toString() ?? '';
+  text = text.replaceAll(RegExp(r'<[^>]*>'), ' ');
+  final entities = <String, String>{
+    '&nbsp;': ' ', '&#160;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>',
+    '&quot;': '"', '&#39;': String.fromCharCode(39), '&#x27;': String.fromCharCode(39),
+  };
+  for (final entry in entities.entries) {
+    text = text.replaceAll(RegExp(entry.key, caseSensitive: false), entry.value);
+  }
+  return text.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
 String _normalizeListingQuery(String value) => value
