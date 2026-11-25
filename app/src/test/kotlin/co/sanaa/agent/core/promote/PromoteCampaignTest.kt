@@ -45,6 +45,24 @@ class PromoteCampaignTest {
             ),
         )
 
+        assertNull(campaign.draftValidationError())
+        assertNotNull(campaign.validationError())
+    }
+
+    @Test fun draftCanBeSavedForOnlyTheCurrentlyReadyDestination() {
+        val campaign = PromoteCampaign(
+            id = "tiktok-only-draft",
+            name = "Phone boost",
+            primaryListingId = "phone-1",
+            startsAtMillis = 2_000_000_000_000L,
+            durationMillis = 6 * 60 * 60_000L,
+            targetAdCount = 30,
+            targets = listOf(
+                PromoteTarget(PromoteDestination.TIKTOK, "@amara_shop", "oppo-device", 19 * 60_000L),
+            ),
+        )
+
+        assertNull(campaign.draftValidationError())
         assertNotNull(campaign.validationError())
     }
 }

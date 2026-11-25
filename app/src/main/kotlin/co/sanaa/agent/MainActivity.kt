@@ -1072,6 +1072,7 @@ class MainActivity : FlutterActivity() {
                             "endsAtMillis" to campaign.endsAtMillis, "durationMillis" to campaign.durationMillis,
                             "targetAdCount" to campaign.targetAdCount, "targetCount" to campaign.targets.size,
                             "status" to campaign.status.name,
+                            "activationBlocker" to campaign.validationError().orEmpty(),
                             "verified" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.VERIFIED },
                             "uncertain" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.UNCERTAIN },
                             "failed" to receipts.count { it.outcome in setOf(co.sanaa.agent.core.promote.SlotOutcome.FAILED, co.sanaa.agent.core.promote.SlotOutcome.HELD) },
@@ -1100,8 +1101,7 @@ class MainActivity : FlutterActivity() {
                         val selectedIds = (args["targetIds"] as? List<*>)?.map { it.toString() }?.toSet().orEmpty()
                         val includeTikTok = "tiktok" in selectedIds
                         val selectedGroups = selectedIds - "tiktok"
-                        check(selectedGroups.isNotEmpty()) { "Select at least one approved WhatsApp group" }
-                        check(includeTikTok) { "Select TikTok too to create a cross-platform boost" }
+                        check(selectedIds.isNotEmpty()) { "Select at least one ready destination: TikTok or a WhatsApp group" }
                         val deviceId = runtime.backend.pairingDeviceId()
                         check(deviceId.isNotBlank()) { "Pair this device before creating a campaign" }
                         val allGroups = runtime.contacts.listAll().filter { it.isGroup }
@@ -1157,27 +1157,12 @@ class MainActivity : FlutterActivity() {
                             targetAdCount = (args["targetAdCount"] as? Number)?.toInt() ?: 1, targets = targets,
                             discount = if (discountLabel.isBlank() && discountAmount.isBlank()) null else
                                 co.sanaa.agent.core.promote.PromoteDiscount(discountLabel, discountAmount), widgets = widgets)
-                        check(campaign.validationError() == null) { campaign.validationError().orEmpty() }
-                        val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                        val tikTokPublishedToday = runtime.memory.allSideEffectTransactions().count {
-                            it.capability == co.sanaa.agent.core.CapabilityIds.POST_TIKTOK &&
-                                it.state == co.sanaa.agent.core.SideEffectState.VERIFIED && it.updatedAt >= todayStart
-                        }
-                        val tikTokReservedToday = runtime.promoteCampaigns.campaigns().filter {
-                            it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE
-                        }.sumOf { active -> co.sanaa.agent.core.promote.PromoteSchedule.slots(active).count {
-                            it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK && it.scheduledAtMillis >= todayStart
-                        } }
-                        val tikTokSlotsToday = co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).count {
-                            it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK && it.scheduledAtMillis >= todayStart
-                        }
-                        check(tikTokPublishedToday + tikTokReservedToday + tikTokSlotsToday <= runtime.config.tikTokDailyCap) {
-                            "This boost would exceed the TikTok daily post cap, including today's verified posts"
-                        }
+                        check(campaign.draftValidationError() == null) { campaign.draftValidationError().orEmpty() }
                         check(runtime.promoteCampaigns.save(campaign)) { "A campaign with this ID already exists" }
                         mapOf("id" to campaign.id, "status" to campaign.status.name,
                             "slotIntervalMinutes" to (campaign.durationMillis / campaign.targetAdCount / 60_000L),
-                            "message" to "Draft saved. Activate it to schedule the boost across its selected destinations.")
+                            "activationBlocker" to campaign.validationError().orEmpty(),
+                            "message" to "Draft saved. Cadence and daily limits are checked when you activate it; nothing has been posted.")
                     }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
                         { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CREATE", error.message, null) } })
                 }

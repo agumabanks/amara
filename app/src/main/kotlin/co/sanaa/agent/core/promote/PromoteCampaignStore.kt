@@ -22,7 +22,7 @@ class PromoteCampaignStore(context: Context) :
     @Synchronized
     fun save(campaign: PromoteCampaign): Boolean {
         require(campaign.status == PromoteStatus.DRAFT) { "Create campaigns as drafts, then activate them through the guarded status action." }
-        require(campaign.validationError() == null) { campaign.validationError().orEmpty() }
+        require(campaign.draftValidationError() == null) { campaign.draftValidationError().orEmpty() }
         return writableDatabase.insertWithOnConflict(
             "campaigns",
             null,

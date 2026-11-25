@@ -26,11 +26,10 @@ data class PromoteCampaign(
 ) {
     val endsAtMillis: Long get() = startsAtMillis + durationMillis
 
-    /**
-     * Validate at creation and again before activation. Duration is limited to 30
-     * days so an old campaign cannot remain silently active indefinitely.
-     */
-    fun validationError(): String? = when {
+    /** Validate fields needed for a durable draft; does not assert it can run now. */
+    /** Drafts retain the owner's requested settings even when current limits make
+     * the schedule impossible to activate. Activation re-runs [validationError]. */
+    fun draftValidationError(): String? = when {
         id.isBlank() || id.length > 100 -> "Campaign needs a valid ID."
         name.isBlank() || name.length > 100 -> "Campaign name must be 1–100 characters."
         primaryListingId.isBlank() -> "Choose a primary product or service from the catalogue."
@@ -44,14 +43,21 @@ data class PromoteCampaign(
         targets.isEmpty() -> "Choose at least one approved posting destination."
         targets.any { it.validationError() != null } -> targets.first { it.validationError() != null }.validationError()
         targets.distinct().size != targets.size -> "Choose each posting destination only once."
-        (0 until targetAdCount).groupBy { it % targets.size }.any { (targetIndex, slotIndexes) ->
-            val required = targets[targetIndex].minIntervalMillis
-            slotIndexes.zipWithNext().any { (first, second) -> durationMillis / targetAdCount * (second - first) < required }
-        } -> "The requested ad count is too frequent for at least one destination. Extend the campaign or lower the count."
         discount?.validationError() != null -> discount.validationError()
         widgets.size > MAX_WIDGETS -> "A campaign can include at most $MAX_WIDGETS ad widgets."
         widgets.any { it.validationError() != null } -> widgets.first { it.validationError() != null }.validationError()
         else -> null
+    }
+
+    /** Full posting feasibility check. Duration is capped at 30 days so an old
+     * campaign cannot remain silently active indefinitely. */
+    fun validationError(): String? {
+        draftValidationError()?.let { return it }
+        return if ((0 until targetAdCount).groupBy { it % targets.size }.any { (targetIndex, slotIndexes) ->
+            val required = targets[targetIndex].minIntervalMillis
+            slotIndexes.zipWithNext().any { (first, second) -> durationMillis / targetAdCount * (second - first) < required }
+        }) "The requested ad count is too frequent for at least one destination. Extend the campaign, lower the count, or add more ready destinations."
+        else null
     }
 
     companion object {

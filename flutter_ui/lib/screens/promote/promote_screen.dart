@@ -211,6 +211,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
     final uncertain = (campaign['uncertain'] as num?)?.toInt() ?? 0;
     final pending = (campaign['pending'] as num?)?.toInt() ?? 0;
     final missed = (campaign['missed'] as num?)?.toInt() ?? 0;
+    final activationBlocker = campaign['activationBlocker']?.toString().trim() ?? '';
     final receipts = (campaign['receipts'] as List? ?? const []).cast<Map>();
     final start = DateTime.fromMillisecondsSinceEpoch((campaign['startsAtMillis'] as num?)?.toInt() ?? 0).toLocal();
     return Container(
@@ -225,6 +226,15 @@ class _PromoteScreenState extends State<PromoteScreen> {
         Text('${campaign['targetAdCount']} ads · ${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)} · starts ${_date(start)}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
         const SizedBox(height: 5),
         Text('Destinations: ${names.isEmpty ? 'saved targets on this device' : names.join(', ')}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        if ((state == 'DRAFT' || state == 'PAUSED') && activationBlocker.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(color: Colors.orangeAccent.withValues(alpha: .08), borderRadius: BorderRadius.circular(12)),
+            child: Text('Saved as a draft. Activation is blocked: $activationBlocker Recreate it with a longer window, fewer ads, or more ready destinations.', style: const TextStyle(color: Colors.orangeAccent, fontSize: 12, height: 1.35)),
+          ),
+        ],
         const SizedBox(height: 12),
         Wrap(spacing: 7, runSpacing: 6, children: [
           _metric('Verified', verified, const Color(0xFF65E6C4)),
@@ -426,7 +436,7 @@ class _CampaignFormState extends State<_CampaignForm> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_primaryId == null || _targetIds.isEmpty) { _message('Choose a primary listing, TikTok, and at least one ready WhatsApp group.'); return; }
+    if (_primaryId == null || _targetIds.isEmpty) { _message('Choose a primary listing and at least one ready destination.'); return; }
     setState(() => _saving = true);
     try {
       await AgentChannel.createPromoteCampaign({
@@ -500,9 +510,9 @@ class _CampaignFormState extends State<_CampaignForm> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(18, 8, 18, MediaQuery.of(context).viewInsets.bottom + 24),
-    child: Form(key: _formKey, child: ListView(shrinkWrap: true, children: [
+  Widget build(BuildContext context) => Scaffold(
+    resizeToAvoidBottomInset: true,
+    body: SafeArea(top: false, child: Form(key: _formKey, child: ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 18), children: [
       const Text('New Promote campaign', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
       const SizedBox(height: 5),
       const Text('Build a draft. Nothing posts until you activate it.', style: TextStyle(color: Colors.white54)),
@@ -520,6 +530,8 @@ class _CampaignFormState extends State<_CampaignForm> {
       const Text('Posting destinations on this device (each ad goes to one)', style: TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 5),
       ...widget.targets.map(_targetTile),
+      const SizedBox(height: 8),
+      const Text('Saving keeps this as a draft. Destination intervals and daily platform caps are checked when you activate it.', style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.35)),
       const SizedBox(height: 16),
       const Text('Optional supporting listings', style: TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 7),
@@ -559,9 +571,14 @@ class _CampaignFormState extends State<_CampaignForm> {
       TextFormField(controller: _location, maxLength: 100, decoration: const InputDecoration(labelText: 'Optional location widget')),
       const SizedBox(height: 10),
       TextFormField(controller: _contact, maxLength: 32, decoration: const InputDecoration(labelText: 'Optional WhatsApp contact widget')),
-      const SizedBox(height: 12),
-      FilledButton.icon(onPressed: _saving ? null : _save, icon: _saving ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save_outlined), label: Text(_saving ? 'Saving draft…' : 'Save draft')),
     ])),
+    ),
+    bottomNavigationBar: SafeArea(top: false, child: Padding(
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+      child: FilledButton.icon(onPressed: _saving ? null : _save,
+        icon: _saving ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.save_outlined),
+        label: Text(_saving ? 'Saving draft…' : 'Save draft')),
+    )),
   );
 
   Widget _targetTile(Map<String, dynamic> target) {
