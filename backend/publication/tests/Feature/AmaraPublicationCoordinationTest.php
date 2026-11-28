@@ -182,6 +182,7 @@ class AmaraPublicationCoordinationTest extends TestCase {
   $this->callApi($p)->assertOk()->assertJsonPath('state','RATE_CAP');
  }
  public function test_quota_window_expires_only_after_24_hours_and_preparation_is_not_consumed():void {
+  $this->travelTo(now()->startOfSecond());
   $this->quotaDispatch('a','a','c');$this->quotaDispatch('b','b','d');
   $p=$this->v2('a','e','f');$this->callApi($p)->assertOk();$p['operation']='arm';$this->callApi($p)->assertJsonPath('state','RATE_CAP');
   $this->travel(24)->hours();$fresh=$this->v2('b','8','9');$this->callApi($fresh)->assertJsonPath('allowed',true);
