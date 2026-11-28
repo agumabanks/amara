@@ -41,13 +41,16 @@ class AdStudioSettings(context:Context) {
         val delivery=deliveryFor(scope,channel,soko)
         val base=if(delivery==null)ad else ad.copy(deliveryAreas=delivery.areas,deliveryTerms=delivery.terms)
         val result=prepare(scope,channel,key,listing,base,caption)
-        if(delivery==null)return result
-        val metadata=JSONObject(result.ad.studio?.toString() ?: "{}").put("delivery_fingerprint",delivery.fingerprint)
-        val art=result.ad.copy(studio=metadata)
-        val text=if(result.ad.studio==null)
-            caption.trim()+"\nDelivery areas: ${delivery.areas}\nDelivery: ${delivery.terms}"
-            else result.caption
-        return Prepared(art,text)
+        val videoChannel = channel == "tiktok" || channel == "youtube"
+        val artwork = if (videoChannel) AdStudioPolicy.productLed(result.ad) else result.ad
+        val copy = if (videoChannel) AdStudioPolicy.removeGenericOpening(result.caption) else result.caption
+        if (delivery == null && artwork == result.ad && copy == result.caption) return result
+        val metadata = artwork.studio?.let { JSONObject(it.toString()) }
+            ?: JSONObject().put("scope", scope).put("channel", channel).put("revision", 0)
+        delivery?.let { metadata.put("delivery_fingerprint", it.fingerprint) }
+        val text = if (delivery != null && result.ad.studio == null)
+            copy.trim() + "\nDelivery areas: ${delivery.areas}\nDelivery: ${delivery.terms}" else copy
+        return Prepared(artwork.copy(studio = metadata), text)
     }
     fun prepare(scope:String,channel:String,key:String,listing:SokoListing,ad:AmaraAdSpec,caption:String):Prepared=synchronized(lock) {
         val settings=read(scope)

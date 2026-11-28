@@ -70,4 +70,27 @@ class AmaraCreativeLibraryTest {
         assertEquals(2,renders)
         assertEquals("jpg",creative(ad.copy(format="photo")).extension)
     }
+
+    @Test fun revisedLinkFreeArtworkDoesNotReuseTheOldEndCard() {
+        val library = temp.newFolder()
+        val url = "https://example.test/catalogue.jpg"
+        val ad = AmaraAdSpec("Date Stamp", "UGX 85,000", null, "Example Shop", youtubeLinkFree = true,
+            motion = co.sanaa.agent.modules.AmaraMotionPlan(
+                "photo-reveal", "Date Stamp", "UGX 85,000", "Check availability.", "price",
+            ))
+        val legacyKey = BoundTikTokMedia.sha256((url + ad.toJson().toString()).toByteArray())
+        val legacy = BoundTikTokMedia.prepare(library, legacyKey, extension = "mp4", storeLimitBytes = 1024) {
+            byteArrayOf(1)
+        }
+
+        val refreshed = AmaraCreativeLibrary.prepare(library, url, ad, storeLimitBytes = 1024) {
+            byteArrayOf(2)
+        }
+        assertNotEquals(legacy, refreshed)
+        assertArrayEquals(byteArrayOf(1), legacy.readBytes())
+        assertArrayEquals(byteArrayOf(2), refreshed.readBytes())
+        assertEquals(refreshed, AmaraCreativeLibrary.prepare(library, url, ad, storeLimitBytes = 1024) {
+            error("Current artwork should be reused")
+        })
+    }
 }

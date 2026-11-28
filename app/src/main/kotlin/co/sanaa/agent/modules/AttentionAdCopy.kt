@@ -4,6 +4,9 @@ import co.sanaa.agent.api.SokoListing
 
 /** Lead with a recognisable desire, then let the verified offer supply the facts. */
 object AttentionAdCopy {
+    private val genericHooks = listOf("What will you make yours?", "A new idea starts with a closer look.")
+    internal fun isGenericHook(value: String): Boolean = value in genericHooks
+
     private fun words(value:String)=value.lowercase(java.util.Locale.ROOT)
         .replace(Regex("[^\\p{L}\\p{N}]+")," ").trim().split(Regex("\\s+")).toSet()
     fun hook(listing:SokoListing,variant:Int=0):String=hook(listing.title,variant)
@@ -51,7 +54,7 @@ object AttentionAdCopy {
                 listOf("Make room for a better workday.","Your workday starts with your space.")
             has("shoe","shoes","sneakers","sandals","boots") ->
                 listOf("Make your next step your own.","Find the pair that feels like you.")
-            else -> listOf("What will you make yours?", "A new idea starts with a closer look.")
+            else -> genericHooks
         }
         return hooks[Math.floorMod(variant,hooks.size)]
     }

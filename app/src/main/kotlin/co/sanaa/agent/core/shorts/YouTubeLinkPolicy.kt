@@ -2,6 +2,7 @@ package co.sanaa.agent.core.shorts
 
 /** YouTube-only policy: source text/media for other platforms is never mutated. */
 internal object YouTubeLinkPolicy {
+    const val ARTWORK_REVISION = "youtube-link-free-v2"
     private const val ROOT = "https://soko24.co"
     private val url = Regex(
         """(?i)(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>]+|(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?::[0-9]+)?(?:[/?#][^\s<>]*)?|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:[\p{L}]{2,63}|xn--[\p{L}\p{N}-]+)(?::[0-9]+)?(?:[/?#][^\s<>]*)?""")

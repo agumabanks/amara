@@ -141,7 +141,8 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     }
     fun draw(c:Canvas,seconds:Float) {
         if (video && ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION && seconds >= 12f) {
-            SokoSignatureMotion.draw(c, seconds - 12f, showLink=co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink"))
+            SokoSignatureMotion.draw(c, seconds - 12f,
+                showLink = !ad.youtubeLinkFree && co.sanaa.agent.modules.AdStudioPolicy.visible(ad, "showLink"))
             return
         }
         val t=seconds.coerceIn(0f,12f)

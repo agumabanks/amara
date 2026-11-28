@@ -72,6 +72,9 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             return blocked
         }
         if(!prepareOnly && rateCapReached()) return held("RATE_CAP: YouTube daily cap reached")
+        val artworkRevision = YouTubeLinkPolicy.ARTWORK_REVISION
+        if (item.payload.has("bound_media_sha256") && item.payload.optString("youtube_artwork_revision") != artworkRevision)
+            return held("The saved Short uses older artwork. Prepare a fresh Short before uploading.")
         val scope=item.payload.optString("shop_scope")
         val shop=ShopSessionRecovery(read={TerminalShopIdentity.readFresh(context)},
             reopen={TerminalSessionScreenRecovery.reopen(context,actions)},
@@ -107,7 +110,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             content.copy(ad=studio.ad,caption=studio.caption)
         } else null
         val youtubeAd=originalContent?.ad?.let(YouTubeLinkPolicy::artwork)
-        val mediaBindingKey="${item.dedupeKey}:youtube-link-free-v1"
+        val mediaBindingKey = "${item.dedupeKey}:$artworkRevision"
         val sourceCaption=originalContent?.caption ?: item.payload.optString("caption")
         val caption=YouTubeLinkPolicy.clean(sourceCaption,
             YouTubeLinkPolicy.Surface.DESCRIPTION, settings.linksEnabled)
@@ -117,6 +120,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         if(originalContent!=null) {
             val payload=org.json.JSONObject(item.payload.toString()).put("caption",caption).put("ad",youtubeAd!!.toJson())
                 .put("listing_id",originalListingId).put("image_url",originalContent.imageUrl)
+                .put("youtube_artwork_revision", artworkRevision)
             if(!runtime.workQueue.bindShortsPayload(item.dedupeKey,payload)) return held("Could not retain original Short before upload")
             if(ShortsQueue(context).use { it.offer(source,payload,"catalogue_variant") } == ShortsQueue.Admission.FULL) return held("Shorts preparation queue is full; no upload dispatched")
         }
@@ -149,6 +153,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         val digest=BoundTikTokMedia.sha256(normalized)
         if(original) {
             val payload=org.json.JSONObject(item.payload.toString()).put("caption",caption).put("ad",youtubeAd!!.toJson()).put("listing_id",originalListingId).put("image_url",originalContent.imageUrl)
+                .put("youtube_artwork_revision", artworkRevision)
             payload.put("bound_media_sha256",BoundTikTokMedia.sha256(file)).put("upload_media_sha256",digest)
             if(!runtime.workQueue.bindShortsPayload(item.dedupeKey,payload)) return held("Could not retain upload media proof")
         }

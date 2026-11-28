@@ -43,6 +43,19 @@ object AdStudioPolicy {
         return result
     }
     fun visible(ad:AmaraAdSpec,key:String)=ad.studio?.optBoolean(key,true) ?: true
+    internal fun productLed(ad: AmaraAdSpec): AmaraAdSpec {
+        val attention = ad.attentionHook.takeUnless(AttentionAdCopy::isGenericHook).orEmpty()
+        val motion = ad.motion?.let {
+            if (AttentionAdCopy.isGenericHook(it.hook)) it.copy(hook = ad.headline) else it
+        }
+        return ad.copy(attentionHook = attention, motion = motion)
+    }
+
+    internal fun removeGenericOpening(caption: String): String {
+        val opening = caption.substringBefore('\n')
+        return if (AttentionAdCopy.isGenericHook(opening)) caption.removePrefix(opening).trimStart() else caption
+    }
+
     private val money=Regex("(?i)(?:from\\s+)?(?:UGX|USH|UShs?|USD|KES|TZS|EUR|GBP|[$€£])\\s*[0-9][0-9, .]*(?:/\\s*[A-Za-z]+)?")
     fun withoutPrices(text:String)=text.replace(money,"").replace(Regex("[ \\t]{2,}")," ").trim().trim('—','-',' ')
     fun apply(ad:AmaraAdSpec,listing:SokoListing,channel:String,scope:String,revision:Long,options:JSONObject,template:String,now:Long=System.currentTimeMillis()):AmaraAdSpec {

@@ -44,6 +44,20 @@ class AmaraReferencePortraitTest {
         legacy.recycle();current.recycle();photo.recycle()
     }
 
+    @Test fun linkFreeShortUsesTheWebsiteFreeClosingCard() {
+        val photo = Bitmap.createBitmap(60, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val ad = AmaraAdSpec("Date Stamp", "UGX 85,000", null, "Example Shop", motion = plan("spotlight"))
+        val linked = frame(ad, photo, 14f)
+        val short = frame(ad.copy(youtubeLinkFree = true), photo, 14f)
+        val expected = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
+        SokoSignatureMotion.draw(Canvas(expected), 2f, showLink = false)
+
+        assertTrue(short.sameAs(expected))
+        assertTrue(changes(linked, short, 780, 840) > 0)
+        assertEquals(0, changes(linked, short, 450, 770))
+        listOf(photo, linked, short, expected).forEach(Bitmap::recycle)
+    }
+
     @Test fun renderReferenceComparisonAndAllTemplateTypes() {
         val file=File("../artifacts/defence-migration-20260909/gallery-0.img")
         require(file.exists()) { "The retained September comparison photo is required" }

@@ -43,4 +43,23 @@ class AdStudioPolicyTest {
         assertFalse(ad.toJson().has("studio"));assertTrue(AdStudioPolicy.visible(ad,"showPrice"))
         assertEquals(ad.toJson().toString(),AmaraAdSpec.fromJson(ad.toJson()).toJson().toString())
     }
+
+    @Test fun productLedArtworkAndCaptionRemoveOnlyTheGenericOpening() {
+        val hook = "A new idea starts with a closer look."
+        val title = "Gaming Monitor"
+        val ad = AmaraAdSpec(title, "UGX 200,000", "+256700123456", "Example Shop", attentionHook = hook,
+            motion = AmaraMotionPlan("photo-reveal", hook, "Ask about the display size.", "Check availability.", "description"))
+        val ready = AdStudioPolicy.productLed(ad)
+
+        assertEquals("", ready.attentionHook)
+        assertEquals(title, ready.motion!!.hook)
+        assertEquals(ad.motion!!.detail, ready.motion!!.detail)
+        assertEquals(ad.price, ready.price)
+        assertEquals(ad.whatsapp, ready.whatsapp)
+        val offer = "$title — UGX 200,000\nCheck availability."
+        assertEquals(offer, AdStudioPolicy.removeGenericOpening("$hook\n\n$offer"))
+        assertEquals("Which screen size fits?\n$offer", AdStudioPolicy.removeGenericOpening("Which screen size fits?\n$offer"))
+        val specific = ad.copy(attentionHook = "Which screen size fits?", motion = ad.motion!!.copy(hook = "Which screen size fits?"))
+        assertEquals(specific, AdStudioPolicy.productLed(specific))
+    }
 }
