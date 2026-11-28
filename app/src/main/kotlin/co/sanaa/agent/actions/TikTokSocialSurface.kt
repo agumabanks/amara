@@ -257,10 +257,14 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
         return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
+    private val profileCommentEditorIds = TikTokCommentSheetReturn.EDITOR_IDS + TikTokCommentSheetReturn.FEED_EDITOR_ID
+
     private fun emptyCommentPlaceholder(root: AccessibilityNodeInfo): Boolean =
-        TikTokCommentSheetReturn.EDITOR_IDS.flatMap { root.findAccessibilityNodeInfosByViewId(it) }.filter { it.isVisibleToUser }.singleOrNull()?.let {
-            it.isEditable && TikTokCommentHint.shown(it.isShowingHintText,it.hintText?.toString(),it.text?.toString())
-        } == true
+        profileCommentEditorIds.flatMap { root.findAccessibilityNodeInfosByViewId(it) }
+            .filter { it.isVisibleToUser }.singleOrNull()?.let {
+                it.isEditable && (it.viewIdResourceName != TikTokCommentSheetReturn.FEED_EDITOR_ID || !it.isFocused) &&
+                    TikTokCommentHint.shown(it.isShowingHintText, it.hintText?.toString(), it.text?.toString())
+            } == true
     private fun dismissObservedCommentSheet(): Boolean {
         val initialRoot = root() ?: return false
         val before = actions.tikTokSoundFrame(initialRoot) ?: return false
@@ -276,10 +280,12 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val liveFrame = actions.tikTokSoundFrame(liveRoot) ?: return false
         if (!before.sameWindow(liveFrame) || TikTokCommentSheetReturn.close(liveFrame, emptyCommentPlaceholder(liveRoot)) != close) return false
         val target = liveRoot.findAccessibilityNodeInfosByViewId(close.id).filter { it.isVisibleToUser }.singleOrNull() ?: return false
+        if (!target.refresh() || !target.isVisibleToUser) return false
         val bounds = Rect().also(target::getBoundsInScreen)
         if (target.windowId != close.windowId || !target.isEnabled || !target.isClickable ||
             bounds != Rect(close.bounds.left, close.bounds.top, close.bounds.right, close.bounds.bottom) ||
-            !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
+            !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn() ||
+            DeviceActivityMonitor.isUserLikelyActive()) return false
         return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
     private fun dismissEmptyNativeCommentComposer():Boolean {
@@ -625,7 +631,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             if(leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
             // The comments reader exposes an obscured Profile tab beneath its Share
             // button. Close this observed reader first; never tap through its footer.
-            if (current.any { it.viewIdResourceName in TikTokCommentSheetReturn.EDITOR_IDS }) {
+            if (current.any { it.viewIdResourceName in profileCommentEditorIds }) {
                 if (commentDismissAttempts++ >= 2) return null
                 val dismissed = dismissObservedCommentSheet()
                 AccessibilityAgentService.instance?.applicationContext?.let { context ->
@@ -846,7 +852,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             if(leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
             // The exact empty reader can remain attached when Home is selected.
             // A typed comment or publication editor must never be left by this path.
-            if (current.any { it.viewIdResourceName in TikTokCommentSheetReturn.EDITOR_IDS }) {
+            if (current.any { it.viewIdResourceName in profileCommentEditorIds }) {
                 if (readerDismissals++ >= 2 || !dismissObservedCommentSheet()) return false
                 delay(600)
                 continue

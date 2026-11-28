@@ -37,4 +37,15 @@ class SokoServiceParserTest {
         assertTrue(item.weakReasons.contains("price is missing"))
         assertTrue(item.weakReasons.contains("description is too thin"))
     }
+
+    @Test fun keepsTheDescriptionWhenTerminalShowsPriceFirst() {
+        val description = "Responsive hotel website design for direct bookings and mobile guests."
+        val item = SokoServiceParser.parse(
+            listOf("Hotel Website Design\n1,600,000 /=\n$description\nLive"),
+        ).single()
+
+        assertEquals(1_600_000L, item.priceUgx)
+        assertEquals(description, item.description)
+        assertEquals("Live", item.status)
+    }
 }

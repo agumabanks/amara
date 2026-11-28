@@ -511,7 +511,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (waitForForegroundPackage(SOKO_PACKAGE) == null || !recoverSokoHome(pin)) {
             return SokoServicesScan(emptyList(), null, 0, false, sokoAccessFailure())
         }
-        if (!clickAndLearn(SOKO_PACKAGE, "open_more", "More") || !scrollUntil("Services", 10) ||
+        val home = snapshot()
+        val menu = TerminalReadNavigation.servicesMenuLabel(home.packageName, home.visibleText)
+        val menuOpened = if (menu == "Me") clickUniqueExactLabel(menu) else clickAndLearn(SOKO_PACKAGE, "open_more", menu)
+        if (menuOpened && menu == "Me") pause(InteractionKind.TAP_SETTLE)
+        if (!menuOpened || !scrollUntil("Services", 10) || snapshot().packageName != SOKO_PACKAGE ||
             !clickAndLearn(SOKO_PACKAGE, "open_services", "Services") || !waitUntilContains("services", 8_000)) {
             return SokoServicesScan(emptyList(), null, 0, false, "The Terminal Services manager could not be opened.")
         }

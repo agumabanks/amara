@@ -43,4 +43,21 @@ class SokoInventoryParserTest {
         assertEquals(80_000L, item.priceUgx)
         assertEquals("Stock not shown", item.stockState)
     }
+
+    @Test fun parsesTerminalRowsThatShowAvailableQuantity() {
+        val items = SokoInventoryParser.parse(
+            listOf(
+                "Custom Self-Inking Stamp - Business Name\n75,000 /= · 25 available",
+                "Rubber Stamp Kit 2024\n65,000 /= · 0 available",
+                "Available to sell",
+            ),
+        )
+        assertEquals(2, items.size)
+        assertEquals("Custom Self-Inking Stamp - Business Name", items[0].name)
+        assertEquals(75_000L, items[0].priceUgx)
+        assertEquals("In stock", items[0].stockState)
+        assertEquals("Rubber Stamp Kit 2024", items[1].name)
+        assertEquals(65_000L, items[1].priceUgx)
+        assertEquals("Out of stock", items[1].stockState)
+    }
 }

@@ -153,4 +153,41 @@ class TikTokCommentSheetReturnTest {
         }
     }
 
+
+    @Test fun feedCommentsCloseRequiresTheObservedHeaderAndEmptyEditor() {
+        fun node(
+            id: String,
+            path: String,
+            bounds: TikTokSoundSelection.Bounds,
+            className: String,
+            text: String = "",
+            description: String = "",
+            clickable: Boolean = false,
+            editable: Boolean = false,
+        ) = TikTokSoundSelection.Node(
+            path, path.substringBeforeLast('/'), packageName, 1, "$packageName:id/$id", className,
+            text, description, bounds, clickable = clickable, editable = editable,
+        )
+
+        val editor = node("el7", "0/0/1/0", TikTokSoundSelection.Bounds(96, 1147, 618, 1188),
+            "android.widget.EditText", "Add comment...", clickable = true, editable = true)
+        val close = node("btm", "0/0/0/1", TikTokSoundSelection.Bounds(757, 509, 784, 536),
+            "android.widget.ImageView", description = "Close", clickable = true)
+        val nodes = listOf(
+            node("od1", "0/0", TikTokSoundSelection.Bounds(0, 493, 800, 1216), "android.widget.LinearLayout"),
+            node("ens", "0/0/0", TikTokSoundSelection.Bounds(0, 493, 800, 552), "android.widget.FrameLayout"),
+            node("wqo", "0/0/0/0", TikTokSoundSelection.Bounds(303, 493, 448, 552), "android.widget.TextView", "\u200e11 comments"),
+            node("od1", "0/0/1", TikTokSoundSelection.Bounds(0, 552, 800, 1216), "android.widget.LinearLayout"),
+            editor,
+            close,
+        )
+        val frame = TikTokSoundSelection.Frame(packageName, 1, TikTokSoundSelection.Bounds(0, 0, 800, 1216), nodes)
+
+        assertEquals(close, TikTokCommentSheetReturn.close(frame, true))
+        assertNull(TikTokCommentSheetReturn.close(frame, false))
+        assertNull(TikTokCommentSheetReturn.close(frame.copy(nodes = nodes - editor + editor.copy(text = "Unsent comment")), true))
+        assertNull(TikTokCommentSheetReturn.close(frame.copy(nodes = nodes + editor.copy(path = "0/another_editor")), true))
+        assertNull(TikTokCommentSheetReturn.close(frame.copy(nodes = nodes - close + close.copy(path = "0/1")), true))
+        assertNull(TikTokCommentSheetReturn.close(frame.copy(nodes = nodes - close + close.copy(windowId = 2)), true))
+    }
 }

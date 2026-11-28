@@ -5,6 +5,7 @@ import co.sanaa.agent.core.ProtectedScreenClassifier
 /** The captured comments reader covers the Profile tab. Close it only with an empty editor. */
 internal object TikTokCommentSheetReturn {
     private const val PACKAGE = TikTokSoundSelection.PACKAGE
+    const val FEED_EDITOR_ID = "$PACKAGE:id/el7"
     val EDITOR_IDS=setOf("$PACKAGE:id/lf3","$PACKAGE:id/lho","$PACKAGE:id/lg4")
     private data class Layout(val panel:String,val header:String,val creatorWrapper:String,val footer:String,
         val caption:String,val count:String,val editor:String,val close:String,val closeDescription:String="")
@@ -29,11 +30,48 @@ internal object TikTokCommentSheetReturn {
             frame.usable(inner) && frame.usable(footer) && panel.bounds.contains(footer.bounds) &&
             footer.bounds.contains(inner.bounds) && inner.bounds.contains(node.bounds)
     }
+    private fun feedCommentsClose(
+        frame: TikTokSoundSelection.Frame,
+        visible: List<TikTokSoundSelection.Node>,
+        placeholderShown: Boolean,
+    ): TikTokSoundSelection.Node? {
+        val editor = visible.singleOrNull { it.editable }?.takeIf {
+            it.id == FEED_EDITOR_ID && it.className == "android.widget.EditText" &&
+                frame.usable(it) && it.clickable && placeholderShown && it.text == "Add comment..."
+        } ?: return null
+        val count = visible.singleOrNull {
+            it.id == "$PACKAGE:id/wqo" && frame.usable(it) &&
+                commentsCount.matches(it.text.replace(formattingCharacters, "").trim())
+        } ?: return null
+        val close = visible.singleOrNull { it.id == "$PACKAGE:id/btm" }?.takeIf {
+            frame.usable(it) && it.clickable && it.className == "android.widget.ImageView" &&
+                it.text.isBlank() && it.description == "Close"
+        } ?: return null
+        val header = visible.singleOrNull {
+            it.id == "$PACKAGE:id/ens" && frame.usable(it) && frame.inside(close, it) && frame.inside(count, it) &&
+                it.bounds.contains(close.bounds) && it.bounds.contains(count.bounds)
+        } ?: return null
+        val panel = visible.singleOrNull {
+            it.id == "$PACKAGE:id/od1" && frame.usable(it) && frame.inside(header, it) && frame.inside(editor, it) &&
+                it.bounds.contains(header.bounds) && it.bounds.contains(editor.bounds)
+        } ?: return null
+        return close.takeIf {
+            header.bounds.bottom < editor.bounds.top && close.bounds.left > count.bounds.right &&
+                close.bounds.left >= panel.bounds.left + (panel.bounds.right - panel.bounds.left) * 3 / 4
+        }
+    }
+
+    private val commentsCount = Regex("[0-9,]+ comments?", RegexOption.IGNORE_CASE)
+    private val formattingCharacters = Regex("\\p{Cf}")
+
     fun close(frame: TikTokSoundSelection.Frame?, placeholderShown: Boolean): TikTokSoundSelection.Node? {
         if (frame?.packageName != PACKAGE || frame.windowId < 0) return null
         val visible = frame.nodes.filter { it.visible }
         val labels = visible.flatMap { listOf(it.text, it.description) }
         if (PostingAccountWarning.reason(labels) != null || ProtectedScreenClassifier.classify(labels) != null) return null
+        if (visible.any { it.id == FEED_EDITOR_ID && it.editable }) {
+            return feedCommentsClose(frame, visible, placeholderShown)
+        }
         val layout=layouts.singleOrNull { candidate -> visible.count{it.id=="$PACKAGE:id/${candidate.panel}"}==1 } ?: return null
         val panel = visible.singleOrNull { it.id == "$PACKAGE:id/${layout.panel}" }?.takeIf(frame::usable) ?: return null
         val header = visible.singleOrNull { it.id == "$PACKAGE:id/${layout.header}" && it.parent == panel.path }

@@ -135,8 +135,8 @@ internal object SokoServiceParser {
         if (name.lowercase() in navigation) return null
         val priceIndex = lines.subList(1, stateIndex).indexOfFirst { price.matches(it) }
             .takeIf { it >= 0 }?.plus(1)
-        val descriptionEnd = priceIndex ?: stateIndex
-        val description = lines.subList(1, descriptionEnd).joinToString(" ").take(1_500)
+        val description = (1 until stateIndex).filter { it != priceIndex }
+            .joinToString(" ") { lines[it] }.take(1_500)
         val amount = priceIndex?.let { price.matchEntire(lines[it])?.groupValues?.get(1)?.filter(Char::isDigit)?.toLongOrNull() }
         val weak = buildList {
             if (name.length < 5) add("title is too short")
@@ -162,17 +162,27 @@ internal object SokoInventoryParser {
     private val withoutPrice = Regex("(?i)^(.{4,}?)\\s+(In stock|Out of stock|Low stock|Sold out)(?:\\b|$)")
     private val nameThenPrice = Regex("(?i)^(.{3,}?)\\s+(?:UGX\\s*)?([0-9][0-9, ]*)\\s*/?=$")
 
+    private val availableQuantity = Regex(
+        "(?i)^(.{3,}?)\\s+(?:UGX\\s*)?([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\\s*/?=\\s*·\\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\\s+available$",
+    )
+
     fun parse(labels: List<String>): List<SokoInventoryItem> = labels.mapNotNull(::parseCard)
         .distinctBy { normalizeName(it.name) }
 
     private fun parseCard(rawValue: String): SokoInventoryItem? {
         val raw = rawValue.replace(Regex("\\s+"), " ").trim()
+        val quantityCard = availableQuantity.matchEntire(raw)
         val priced = combined.find(raw)
         val name: String
         val priceText: String
         val price: Long?
         val stock: String
-        if (priced != null) {
+        if (quantityCard != null) {
+            name = cleanName(quantityCard.groupValues[1])
+            priceText = quantityCard.groupValues[2].trim()
+            price = priceText.filter(Char::isDigit).toLongOrNull()
+            stock = if (quantityCard.groupValues[3].any { it in '1'..'9' }) "In stock" else "Out of stock"
+        } else if (priced != null) {
             priceText = priced.groupValues[1].trim()
             price = priceText.filter(Char::isDigit).toLongOrNull()
             name = cleanName(priced.groupValues[2])
