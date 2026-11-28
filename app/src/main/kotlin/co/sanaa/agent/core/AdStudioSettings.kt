@@ -44,9 +44,12 @@ class AdStudioSettings(context:Context) {
         val videoChannel = channel == "tiktok" || channel == "youtube"
         val artwork = if (videoChannel) AdStudioPolicy.productLed(result.ad) else result.ad
         val copy = if (videoChannel) AdStudioPolicy.removeGenericOpening(result.caption) else result.caption
-        if (delivery == null && artwork == result.ad && copy == result.caption) return result
+        val framedPhoto = videoChannel && artwork.aspect == "portrait" && artwork.promotion == null &&
+            !artwork.template.contains("offer-") && artwork.motion?.direction != "kinetic"
+        if (delivery == null && !framedPhoto && artwork == result.ad && copy == result.caption) return result
         val metadata = artwork.studio?.let { JSONObject(it.toString()) }
             ?: JSONObject().put("scope", scope).put("channel", channel).put("revision", 0)
+        if (framedPhoto) metadata.put(AdStudioPolicy.PHOTO_STAGE, true)
         delivery?.let { metadata.put("delivery_fingerprint", it.fingerprint) }
         val text = if (delivery != null && result.ad.studio == null)
             copy.trim() + "\nDelivery areas: ${delivery.areas}\nDelivery: ${delivery.terms}" else copy

@@ -4,6 +4,7 @@ import android.graphics.*
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import co.sanaa.agent.modules.AdStudioPolicy
 import co.sanaa.agent.modules.AmaraAdSpec
 import co.sanaa.agent.modules.CatalogueVisualReview
 import java.util.Locale
@@ -20,6 +21,8 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val green=palette.accent
     private val dark=ad.background.mod(3)==1
     private val fg=if(dark)paper else ink
+    private val framedPhoto = ad.studio?.optBoolean(AdStudioPolicy.PHOTO_STAGE) == true
+    private val stageColors = if (framedPhoto) photos.map(CataloguePhotoBounds::lightStageColor) else emptyList()
     private val whiteGallery=photos.isNotEmpty() && photos.all(CataloguePhotoBounds::whiteBackdrop)
     private val bg=if(dark)ink else if(whiteGallery)Color.WHITE else paper
     private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -115,13 +118,19 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         val entrance=if(video)ease(t/.85f) else 1f
         c.save()
         if (video) c.translate(0f,10f*(1f-entrance))
-        val area=RectF(box).apply { inset(4f,4f) }
-        if (whiteGallery) {
+        val area=RectF(box).apply { inset(if (framedPhoto) 16f else 4f, if (framedPhoto) 16f else 4f) }
+        if (whiteGallery && !framedPhoto) {
             fill(Color.WHITE)
             c.drawRoundRect(box,16f,16f,p)
         }
         val index=if(!video || photos.size==1)0 else (t.coerceIn(0f,8.99f)/(9f/photos.size)).toInt().coerceAtMost(photos.lastIndex)
         fun photo(i:Int,alpha:Int) {
+            stageColors.getOrNull(i)?.let { surface ->
+                fill(ink, 20 * alpha / 255)
+                c.drawRoundRect(RectF(box).apply { offset(0f, 6f) }, 26f, 26f, p)
+                fill(surface, alpha)
+                c.drawRoundRect(box, 25f, 25f, p)
+            }
             val crop=crops[i]
             val scale=min(area.width()/crop.width(),area.height()/crop.height())*
                 if(video) .97f+.03f*maxOf(closing,ease(t/8f)) else 1f
@@ -159,8 +168,11 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         variantType?.let{draw(c,it,titleEnd+13f)}
         val copyEnd=titleEnd+(variantType?.let{it.height+13f} ?: 0f)
         val normalTop=maxOf(if(treatment=="showcase")290f else 322f,copyEnd+34f)
-        val box=RectF(mix(left,left+110f,closing),normalTop,
-            mix(right,right-110f,closing),mix(805f,maxOf(normalTop+245f,625f),closing))
+        val closingInset = if (framedPhoto) 38f else 110f
+        val closingBottom = if (framedPhoto) maxOf(normalTop + 330f, 710f).coerceAtMost(780f)
+            else maxOf(normalTop + 245f, 625f)
+        val box=RectF(mix(left,left+closingInset,closing),normalTop,
+            mix(right,right-closingInset,closing),mix(805f,closingBottom,closing))
         if(imageAllowed) picture(c,box,t,closing)
         else {
             draw(c,question,maxOf(copyEnd+85f,460f))

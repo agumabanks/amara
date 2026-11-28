@@ -32,4 +32,15 @@ class CataloguePhotoBoundsTest {
         val bounds=CataloguePhotoBounds.content(photo)
         assertTrue(bounds.contains(40,40));assertTrue(bounds.contains(559,559));photo.recycle()
     }
+
+    @Test fun lightStageMatchesNeutralEdgesAndLeavesPhotosWithColourAlone() {
+        val photo = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+        assertEquals(Color.WHITE, CataloguePhotoBounds.lightStageColor(photo))
+        val warmWhite = Color.rgb(248, 245, 243)
+        photo.eraseColor(warmWhite)
+        assertEquals(warmWhite, CataloguePhotoBounds.lightStageColor(photo))
+        photo.setPixel(0, 0, Color.BLUE)
+        assertNull(CataloguePhotoBounds.lightStageColor(photo))
+        photo.recycle()
+    }
 }

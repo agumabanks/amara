@@ -58,6 +58,24 @@ class AmaraReferencePortraitTest {
         listOf(photo, linked, short, expected).forEach(Bitmap::recycle)
     }
 
+    @Test fun lightProductPhotoSitsOnAFullStageAndStaysLargeInTheClosingBeat() {
+        val surface = Color.rgb(248, 245, 243)
+        val photo = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(surface) }
+        val objectInk = Paint().apply { color = Color.BLACK }
+        Canvas(photo).drawRect(35f, 35f, 265f, 265f, objectInk)
+        val ad = AmaraAdSpec("Date Stamp", "UGX 85,000", null, "Example Shop", motion = plan("spotlight"))
+        val original = frame(ad, photo, 11f)
+        val staged = frame(ad.copy(studio = org.json.JSONObject().put(co.sanaa.agent.modules.AdStudioPolicy.PHOTO_STAGE, true)), photo, 11f)
+        val testRow = 510
+
+        assertEquals(surface, staged.getPixel(110, testRow))
+        assertNotEquals(surface, original.getPixel(110, testRow))
+        assertEquals(Color.BLACK, staged.getPixel(326, testRow))
+        assertTrue((54 until 598).count { staged.getPixel(it, testRow) == Color.BLACK } >
+            (54 until 598).count { original.getPixel(it, testRow) == Color.BLACK })
+        listOf(photo, original, staged).forEach(Bitmap::recycle)
+    }
+
     @Test fun renderReferenceComparisonAndAllTemplateTypes() {
         val file=File("../artifacts/defence-migration-20260909/gallery-0.img")
         require(file.exists()) { "The retained September comparison photo is required" }

@@ -20,6 +20,37 @@ internal object CataloguePhotoBounds {
         }
     }
 
+    /** Match a light studio surface to the image edge without masking any product pixels. */
+    fun lightStageColor(bitmap: Bitmap): Int? {
+        var red = 0
+        var green = 0
+        var blue = 0
+        var opaqueSamples = 0
+        fun sample(x: Int, y: Int): Boolean {
+            val pixel = bitmap.getPixel(x, y)
+            if (Color.alpha(pixel) < 16) return true
+            val r = Color.red(pixel)
+            val g = Color.green(pixel)
+            val b = Color.blue(pixel)
+            val low = minOf(r, g, b)
+            if (Color.alpha(pixel) < 249 || low < 240 || maxOf(r, g, b) - low > 8) return false
+            red += r
+            green += g
+            blue += b
+            opaqueSamples++
+            return true
+        }
+        val right = bitmap.width - 1
+        val bottom = bitmap.height - 1
+        for (step in 0..16) {
+            val x = right * step / 16
+            val y = bottom * step / 16
+            if (!sample(x, 0) || !sample(x, bottom) || !sample(0, y) || !sample(right, y)) return null
+        }
+        return if (opaqueSamples == 0) Color.WHITE
+        else Color.rgb(red / opaqueSamples, green / opaqueSamples, blue / opaqueSamples)
+    }
+
     fun content(bitmap:Bitmap):Rect {
         val w=bitmap.width;val h=bitmap.height;val full=Rect(0,0,w,h)
         if(w.toLong()*h>4_000_000L) return full

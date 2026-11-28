@@ -6,6 +6,7 @@ import org.json.JSONObject
 
 /** Owner choices for NEW creatives. Publication payloads retain their original brief. */
 object AdStudioPolicy {
+    internal const val PHOTO_STAGE = "photo_stage_v1"
     val channels=linkedMapOf("groups" to "WhatsApp groups","status" to "WhatsApp Status","tiktok" to "TikTok","youtube" to "YouTube Shorts")
     val portraitTemplates=listOf("editorial","showcase","poster","gallery","typography")
     fun templates(channel:String)=if(channel=="groups")SquareAdRotation.DESIGNS+listOf("square-offer-ribbon","square-offer-spotlight") else portraitTemplates+listOf("offer-ribbon","offer-spotlight")
