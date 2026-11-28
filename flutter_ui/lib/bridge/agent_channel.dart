@@ -609,6 +609,13 @@ class AgentChannel {
   static Future<bool?> adPublishingPaused() =>
       _channel.invokeMethod<bool>('adPublishingPaused');
 
+  static Future<List<Map<String, dynamic>>> adStudioTemplates() async {
+    final response = await _channel.invokeMethod<String>('adStudioTemplates');
+    return (jsonDecode(response!) as List)
+        .map((value) => Map<String, dynamic>.from(value as Map))
+        .toList();
+  }
+
   static Future<Map<String, dynamic>> adStudio({bool includeLibrary = true}) async =>
       Map<String, dynamic>.from(
         jsonDecode((await _channel.invokeMethod<String>('adStudio', {'includeLibrary': includeLibrary}))!) as Map,

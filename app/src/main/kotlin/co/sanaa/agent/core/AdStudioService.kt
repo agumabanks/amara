@@ -19,8 +19,7 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         if(includeLibrary) AdStudioLibrary(context).importExisting(shop.scope,runtime.memory,runtime.workQueue)
         return JSONObject().put("scope",shop.scope).put("business",shop.name)
             .put("settings",AdStudioSettings(context).read(shop.scope))
-            .put("channels",JSONArray(AdStudioPolicy.channels.map {(id,label)->JSONObject().put("id",id).put("label",label)
-                .put("templates",JSONArray(AdStudioPolicy.templates(id)))}))
+            .put("channels", templateChannels())
             .apply { if(includeLibrary) put("library",AdStudioLibrary(context).list(shop.scope,runtime.memory)) }
     }
     fun save(scope:String,revision:Long,channels:JSONObject):JSONObject {
@@ -45,7 +44,9 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         }
         val art=AmaraCreativeDirector.forChannel(base,listing,if(channel=="groups")AmaraCreativeDirector.Channel.WHATSAPP_GROUP
             else if(channel=="status")AmaraCreativeDirector.Channel.STATUS else AmaraCreativeDirector.Channel.TIKTOK,0)
-        val ad=AdStudioPolicy.apply(art,listing,channel,scope,settings.getLong("revision"),draft,template)
+        val ad = AdStudioPolicy.finishArtwork(
+            AdStudioPolicy.apply(art, listing, channel, scope, settings.getLong("revision"), draft, template), channel,
+        ).let { if (channel == "youtube") co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(it) else it }
         val photos=(listOf(listing.imageUrl!!)+ad.gallery).distinct().take(if(ad.format=="video")3 else 1)
             .map {runtime.actions.normalizedPhotoBytes(it,8)}
         shop(scope);check(AdStudioSettings(context).read(scope).getLong("revision")==settings.getLong("revision")) {"Settings changed; regenerate the preview"}
@@ -63,5 +64,12 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
             try {return ByteArrayOutputStream().use {s->check(frame.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,s));s.toByteArray()}}
             finally {frame.recycle()}
         } finally {r.release()}
+    }
+
+    companion object {
+        fun templateChannels(): JSONArray = JSONArray(AdStudioPolicy.channels.map { (id, label) ->
+            JSONObject().put("id", id).put("label", label)
+                .put("templates", JSONArray(AdStudioPolicy.templates(id)))
+        })
     }
 }

@@ -34,7 +34,10 @@ object AdStudioPreview {
         val offer=template.contains("offer-")
         val terms=if(offer)AdPromotion("sample",70000,50000,
             java.time.LocalDate.now(AdPromotion.ZONE).toString(),java.time.LocalDate.now(AdPromotion.ZONE).plusDays(2).toString()) else null
-        return AdStudioPreview.frames(ad.copy(promotion=terms,availability=if(offer)"Catalogue availability" else ""),listOf(samplePhoto()),firstFrameOnly=true).first()
+        val artwork = AdStudioPolicy.finishArtwork(
+            ad.copy(promotion = terms, availability = if (offer) "Catalogue availability" else ""), channel,
+        )
+        return frames(artwork, listOf(samplePhoto()), firstFrameOnly = true).first()
     }
     fun samplePhoto():ByteArray {
         val image=Bitmap.createBitmap(640,640,Bitmap.Config.ARGB_8888)

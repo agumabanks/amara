@@ -44,6 +44,16 @@ object AdStudioPolicy {
         return result
     }
     fun visible(ad:AmaraAdSpec,key:String)=ad.studio?.optBoolean(key,true) ?: true
+    internal fun finishArtwork(ad: AmaraAdSpec, channel: String): AmaraAdSpec {
+        if (channel !in setOf("tiktok", "youtube")) return ad
+        val artwork = productLed(ad)
+        val frame = artwork.aspect == "portrait" && artwork.promotion == null &&
+            artwork.template in setOf("showcase", "poster", "gallery") && artwork.motion?.direction != "kinetic"
+        if (!frame) return artwork
+        val metadata = artwork.studio?.let { JSONObject(it.toString()) } ?: JSONObject()
+        return artwork.copy(studio = metadata.put(PHOTO_STAGE, true))
+    }
+
     internal fun productLed(ad: AmaraAdSpec): AmaraAdSpec {
         val attention = ad.attentionHook.takeUnless(AttentionAdCopy::isGenericHook).orEmpty()
         val motion = ad.motion?.let {

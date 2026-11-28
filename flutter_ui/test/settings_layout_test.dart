@@ -81,6 +81,7 @@ void main() {
                 };
               }
               if (call.method == 'adPublishingPaused') return false;
+              if (call.method == 'adStudioTemplates') return '[]';
               if (call.method == 'adStudioSample') {
                 return base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==');
               }

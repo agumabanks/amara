@@ -42,14 +42,11 @@ class AdStudioSettings(context:Context) {
         val base=if(delivery==null)ad else ad.copy(deliveryAreas=delivery.areas,deliveryTerms=delivery.terms)
         val result=prepare(scope,channel,key,listing,base,caption)
         val videoChannel = channel == "tiktok" || channel == "youtube"
-        val artwork = if (videoChannel) AdStudioPolicy.productLed(result.ad) else result.ad
+        val artwork = AdStudioPolicy.finishArtwork(result.ad, channel)
         val copy = if (videoChannel) AdStudioPolicy.removeGenericOpening(result.caption) else result.caption
-        val framedPhoto = videoChannel && artwork.aspect == "portrait" && artwork.promotion == null &&
-            !artwork.template.contains("offer-") && artwork.motion?.direction != "kinetic"
-        if (delivery == null && !framedPhoto && artwork == result.ad && copy == result.caption) return result
-        val metadata = artwork.studio?.let { JSONObject(it.toString()) }
-            ?: JSONObject().put("scope", scope).put("channel", channel).put("revision", 0)
-        if (framedPhoto) metadata.put(AdStudioPolicy.PHOTO_STAGE, true)
+        if (delivery == null && artwork == result.ad && copy == result.caption) return result
+        val metadata = artwork.studio?.let { JSONObject(it.toString()) } ?: JSONObject()
+        if (!metadata.has("revision")) metadata.put("scope", scope).put("channel", channel).put("revision", 0)
         delivery?.let { metadata.put("delivery_fingerprint", it.fingerprint) }
         val text = if (delivery != null && result.ad.studio == null)
             copy.trim() + "\nDelivery areas: ${delivery.areas}\nDelivery: ${delivery.terms}" else copy
@@ -86,9 +83,18 @@ class AdStudioSettings(context:Context) {
         }
         val scope=payload.optString("shop_scope").ifBlank {payload.optString("posting_shop")}
         if(!scope.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")))return null
-        val revision=read(scope).getLong("revision")
-        return if(revision>0 && ad.optJSONObject("studio")?.optLong("revision",-1)!=revision)
-            "Ad Studio settings changed; this saved ad needs fresh preparation before publication" else null
+        val current = read(scope)
+        val revision = current.getLong("revision")
+        if (revision == 0L) return null
+        val studio = ad.optJSONObject("studio")
+        if (studio?.optLong("revision", -1) != revision)
+            return "Ad Studio settings changed; this saved ad needs fresh preparation before publication"
+        val options = current.getJSONObject("channels").optJSONObject(studio.optString("channel"))
+        val selected = options?.optJSONArray("templates")
+        if (options?.optBoolean("enabled") != true || selected == null ||
+            (0 until selected.length()).none { selected.optString(it) == ad.optString("template") })
+            return "This ad template is disabled in Ad Studio; prepare a fresh ad before publication"
+        return null
     }
     /** Recheck only facts actually claimed by this creative at the existing dispatch boundary. */
     suspend fun publicationReason(payload:JSONObject,soko:co.sanaa.agent.api.SokoApiClient):String? {

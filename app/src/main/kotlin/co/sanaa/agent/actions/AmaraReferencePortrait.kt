@@ -22,7 +22,13 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val dark=ad.background.mod(3)==1
     private val fg=if(dark)paper else ink
     private val framedPhoto = ad.studio?.optBoolean(AdStudioPolicy.PHOTO_STAGE) == true
-    private val stageColors = if (framedPhoto) photos.map(CataloguePhotoBounds::lightStageColor) else emptyList()
+    private val stageColors = if (framedPhoto) photos.map { CataloguePhotoBounds.lightStageColor(it) ?: paper }
+        else emptyList()
+    private val stageRadius = when (ad.template) {
+        "showcase" -> 34f
+        "poster" -> 14f
+        else -> 22f
+    }
     private val whiteGallery=photos.isNotEmpty() && photos.all(CataloguePhotoBounds::whiteBackdrop)
     private val bg=if(dark)ink else if(whiteGallery)Color.WHITE else paper
     private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -127,9 +133,13 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         fun photo(i:Int,alpha:Int) {
             stageColors.getOrNull(i)?.let { surface ->
                 fill(ink, 20 * alpha / 255)
-                c.drawRoundRect(RectF(box).apply { offset(0f, 6f) }, 26f, 26f, p)
+                c.drawRoundRect(RectF(box).apply { offset(0f, 6f) }, stageRadius, stageRadius, p)
                 fill(surface, alpha)
-                c.drawRoundRect(box, 25f, 25f, p)
+                c.drawRoundRect(box, stageRadius, stageRadius, p)
+                fill(ink, 100 * alpha / 255)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 2f
+                c.drawRoundRect(box, stageRadius, stageRadius, p)
             }
             val crop=crops[i]
             val scale=min(area.width()/crop.width(),area.height()/crop.height())*

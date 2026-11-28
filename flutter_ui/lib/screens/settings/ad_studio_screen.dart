@@ -13,6 +13,8 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   Map<String, dynamic>? _data;
   Map<String, dynamic> _settings = {};
   String _channel = 'groups';
+  String _sampleChannel = 'groups';
+  late Future<List<Map<String, dynamic>>> _templateDefinitions;
   String? _error, _listing, _previewTemplate;
   bool? _publishingPaused;
   bool _savingPublishing = false;
@@ -37,8 +39,15 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   @override
   void initState() {
     super.initState();
+    _loadTemplateDefinitions();
     _load();
     _loadPublishingPause();
+  }
+
+  void _loadTemplateDefinitions() {
+    _templateDefinitions = AgentChannel.adStudioTemplates()
+        .timeout(const Duration(seconds: 6))
+        .catchError((Object _) => <Map<String, dynamic>>[]);
   }
 
   Future<void> _loadPublishingPause() async {
@@ -387,7 +396,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       .split('-')
       .map((v) => v.isEmpty ? v : '${v[0].toUpperCase()}${v.substring(1)}')
       .join(' ');
-  Widget _image(Future<Uint8List> future, {double? height}) =>
+  Widget _image(Future<Uint8List> future, {double? height, VoidCallback? retry}) =>
       FutureBuilder<Uint8List>(
         future: future,
         builder: (_, snapshot) => snapshot.hasData
@@ -401,7 +410,9 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 height: height ?? 150,
                 child: Center(
                   child: snapshot.hasError
-                      ? const Icon(Icons.broken_image_outlined)
+                      ? (retry == null
+                          ? const Icon(Icons.broken_image_outlined)
+                          : TextButton(onPressed: retry, child: const Text('Retry image')))
                       : const CircularProgressIndicator(strokeWidth: 2),
                 ),
               ),
@@ -419,30 +430,78 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       ),
     ),
   );
-  Widget _sampleGallery() {
-    const samples = ['square-offer-spotlight', 'square-offer-ribbon'];
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (_busy) const LinearProgressIndicator(),
-        _note(_busy ? 'Checking your Soko Terminal business…'
-            : _error ?? 'Open Soko Terminal to verify your business.'),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton(onPressed: _busy ? null : _load, child: const Text('Retry')),
-        ),
-        const SizedBox(height: 18),
-        Text('Template samples', style: Theme.of(context).textTheme.titleLarge),
-        const Text('Browse sample artwork. Connect your shop to use your own products.'),
-        for (final template in samples)
-          Card(child: Column(children: [
-            ListTile(title: Text(_name(template))),
-            _image(_samples.putIfAbsent('groups:$template',
-              () => AgentChannel.adStudioSample('groups', template)), height: 220),
-          ])),
-      ],
+  Widget _sampleImage(String channel, String template, {double? height}) {
+    final key = '$channel:$template';
+    return _image(
+      _samples.putIfAbsent(
+        key,
+        () => AgentChannel.adStudioSample(channel, template)
+            .timeout(const Duration(seconds: 12)),
+      ),
+      height: height,
+      retry: () => setState(() {
+        _samples.remove(key);
+      }),
     );
   }
+
+  Widget _sampleGallery() => FutureBuilder<List<Map<String, dynamic>>>(
+    future: _templateDefinitions,
+    builder: (context, snapshot) {
+      final channels = snapshot.data?.isNotEmpty == true
+          ? snapshot.data!
+          : const <Map<String, dynamic>>[
+              {
+                'id': 'groups',
+                'label': 'WhatsApp groups',
+                'templates': ['square-offer-spotlight', 'square-offer-ribbon'],
+              },
+            ];
+      final selected = channels.firstWhere(
+        (channel) => channel['id'] == _sampleChannel,
+        orElse: () => channels.first,
+      );
+      final channel = selected['id'] as String;
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_busy) const LinearProgressIndicator(),
+          _note(_busy ? 'Checking your Soko Terminal business…'
+              : _error ?? 'Open Soko Terminal to verify your business.'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: _busy ? null : () {
+                _loadTemplateDefinitions();
+                _load();
+              },
+              child: const Text('Retry'),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text('Template samples', style: Theme.of(context).textTheme.titleLarge),
+          const Text('Browse sample artwork. Connect your shop to use your own products.'),
+          if (channels.length > 1)
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final row in channels)
+                  ChoiceChip(
+                    label: Text(row['label'] as String),
+                    selected: row['id'] == channel,
+                    onSelected: (_) => setState(() => _sampleChannel = row['id'] as String),
+                  ),
+              ],
+            ),
+          for (final template in List<String>.from(selected['templates'] as List))
+            Card(child: Column(children: [
+              ListTile(title: Text(_name(template))),
+              _sampleImage(channel, template, height: 220),
+            ])),
+        ],
+      );
+    },
+  );
 
   Widget _templateGallery(BuildContext tabContext) => ListView(
     padding: const EdgeInsets.all(16),
@@ -476,7 +535,6 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
             DefaultTabController.of(tabContext).animateTo(2);
           }
           final selected = _enabled.contains(template);
-          final key = '$_channel:$template';
           return Card(
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
@@ -493,12 +551,8 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 Expanded(
                   child: InkWell(
                     onTap: _busy ? null : previewTemplate,
-                    child: _image(
-                    _samples.putIfAbsent(
-                      key,
-                      () => AgentChannel.adStudioSample(_channel, template),
-                    ),
-                  )),
+                    child: _sampleImage(_channel, template),
+                  ),
                 ),
                 CheckboxListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8),

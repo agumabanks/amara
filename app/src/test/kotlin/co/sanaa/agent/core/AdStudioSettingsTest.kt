@@ -72,4 +72,16 @@ class AdStudioSettingsTest {
         payload.put("ad",ad.copy(promotion=AdPromotion("17",150000,120000,day.toString(),day.plusDays(1).toString())).toJson())
         assertNull(s.staleReason(payload));payload.put("listing_id","18");assertNotNull(s.staleReason(payload))
     }
+
+    @Test fun currentRevisionStillRequiresTheExactEnabledTemplate() {
+        val settings = store()
+        val channels = settings.read("7:8").getJSONObject("channels")
+        channels.getJSONObject("tiktok").put("templates", JSONArray(listOf("poster", "gallery")))
+        settings.save("7:8", 0, channels)
+        val selected = settings.prepare("7:8", "tiktok", "post", item(), AmaraAdSpec.from(item()), "").ad
+        val payload = JSONObject().put("shop_scope", "7:8")
+        assertNull(settings.staleReason(payload.put("ad", selected.toJson())))
+        val disabled = selected.copy(template = "editorial")
+        assertTrue(settings.staleReason(payload.put("ad", disabled.toJson()))!!.contains("template is disabled"))
+    }
 }

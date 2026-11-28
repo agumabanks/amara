@@ -1452,6 +1452,7 @@ class MainActivity : FlutterActivity() {
                         }
                     } catch(e:Exception) {withContext(Dispatchers.Main) {result.error("ARTWORK_VIEW_UNAVAILABLE","No compatible viewer is available, or this artwork is no longer stored",null)}}
                 }
+                "adStudioTemplates" -> result.success(co.sanaa.agent.core.AdStudioService.templateChannels().toString())
                 "adPublishingPaused" -> result.success(co.sanaa.agent.core.CreativeQualityHold(applicationContext).active)
                 "adStudio", "saveAdStudio", "adStudioCatalogue", "adStudioPreview", "adStudioSample", "adStudioThumbnail" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
