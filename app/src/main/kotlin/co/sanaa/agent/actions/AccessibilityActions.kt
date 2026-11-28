@@ -2149,10 +2149,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if (screen.contains("Enter your phone number") ||
                 (screen.contains("We’ll check if you already have an account") && screen.contains("Continue"))) return false
             if (screen.contains("Point of Sale")) return true
-            // Terminal can retain a read-only cash summary when reopened. Use its
-            // observed Sell navigation, never any cash/shift operation.
+            // Terminal can reopen on a previously visited management screen.
+            // Use the observed bottom tab to recover the Point of Sale.
             if (TerminalReadNavigation.canReturnToSell(screen.packageName,screen.visibleText)) {
-                if (!clickExactLabel("Sell")) return false
+                if (!clickUniqueExactLabel("Sell")) return false
                 delay(700)
                 return@repeat
             }
