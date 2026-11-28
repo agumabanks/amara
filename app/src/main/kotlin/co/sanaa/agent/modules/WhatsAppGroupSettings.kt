@@ -79,6 +79,8 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
                 require(entry.canSend)
                 data.put("paused",false).put("consecutiveFailures",0).put("nextDue",now())
                     .put("recoveryBackoffIndex", 0)
+                data.remove("recoveryRequestedAt")
+                data.remove("lastRecoveryCheck")
             }
             "intervalMinutes" -> {
                 require(value is Number)
@@ -102,6 +104,8 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         val interval = data.optInt("intervalMinutes", 1440).coerceIn(10, 10080) * 60_000L
         data.put("paused", false).put("consecutiveFailures", 0).put("recoveryBackoffIndex", 0)
             .put("nextDue", if(reconciledDelivery) now()+interval else maxOf(now(), lastSuccess + interval))
+        data.remove("recoveryRequestedAt")
+        data.remove("lastRecoveryCheck")
         check(prefs.edit().putString(entry.id, data.toString()).commit())
         return true
     }
@@ -155,10 +159,12 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         val data=JSONObject(prefs.getString(entry.id,"{}")!!)
         if(!data.optBoolean("paused")) return data.optLong("nextDue")
         val requested = data.optLong("recoveryRequestedAt")
-        if (requested > data.optLong("lastRecoveryCheck")) return requested
+        val lastRecoveryCheck = data.optLong("lastRecoveryCheck")
+        val lastAttempt = data.optLong("lastAttempt")
+        if (requested > lastRecoveryCheck && requested >= lastAttempt) return requested
         val backoffIndex = data.optInt("recoveryBackoffIndex", 0).coerceIn(0, backoffSchedule.size - 1)
         val backoffMs = backoffSchedule[backoffIndex]
-        val baseTime = maxOf(data.optLong("lastRecoveryCheck"), data.optLong("lastAttempt"))
+        val baseTime = maxOf(lastRecoveryCheck, lastAttempt)
         return baseTime + backoffMs
     }
 
@@ -170,6 +176,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         val data=JSONObject(prefs.getString(entry.id,"{}")!!)
         val now=now()
         data.put("lastRecoveryCheck",now)
+        if (data.optLong("recoveryRequestedAt") <= now) data.remove("recoveryRequestedAt")
         if(resolved) {
             // Reset backoff on meaningful resolution
             data.put("recoveryBackoffIndex", 0)
@@ -222,7 +229,11 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
                 GroupRecoveryState.ReasonCode.DESTINATION_NOT_FOUND, GroupRecoveryState.ReasonCode.DESTINATION_AMBIGUOUS))
         data.put("consecutiveFailures",failures).put("paused",hold).put("lastReason",reason.take(500))
         data.put("lastOutcome",status).put("lastAttempt",now()).put("nextDue",now()+interval(entry)*60_000L)
-        if(success) data.put("lastSuccess",now()).put("recoveryBackoffIndex",0).remove("lastRecoveryCheck")
+        if(success) {
+            data.put("lastSuccess",now()).put("recoveryBackoffIndex",0)
+            data.remove("recoveryRequestedAt")
+            data.remove("lastRecoveryCheck")
+        }
         check(prefs.edit().putString(entry.id,data.toString()).commit())
     }
 

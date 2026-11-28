@@ -95,4 +95,29 @@ class WhatsAppGroupSettingsBackoffTest {
         assertEquals(reviewAt, settings.scheduleReviewAt(entry))
     }
 
+    @Test fun newHoldAfterVerifiedPostDoesNotReuseAnOldRecoveryJob() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val entry = DirectoryEntry("old-request", "Test group", null, emptySet(), true,
+            EntrySource.WHATSAPP, 1L, Ambiguity.UNIQUE, Classification.UNKNOWN,
+            CommercialConsent.UNKNOWN, emptyMap(), null, null)
+        var clock = 1_000_000L
+        val settings = WhatsAppGroupSettings(context) { clock }
+        settings.outcome(entry, "FAILED", "Uncertain", "original", "UNCERTAIN")
+        clock += 1_000L
+        settings.requestRecovery(entry)
+        settings.recoveryChecked(entry)
+
+        clock += 1_000L
+        settings.outcome(entry, "VERIFIED", workKey = "delivered", dispatchState = "VERIFIED")
+        settings.retainUnresolvedHold(entry)
+        assertEquals(clock + 30 * 60_000L, settings.due(entry))
+        assertEquals("delivered", settings.row(entry)["lastWorkKey"])
+
+        val prefs = context.getSharedPreferences("whatsapp_group_settings", Context.MODE_PRIVATE)
+        val legacy = org.json.JSONObject(prefs.getString(entry.id, "{}")!!)
+            .put("recoveryRequestedAt", clock - 1_000L)
+        prefs.edit().putString(entry.id, legacy.toString()).commit()
+        assertEquals(clock + 30 * 60_000L, settings.due(entry))
+    }
+
 }
