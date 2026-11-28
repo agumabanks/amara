@@ -181,6 +181,12 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         check(prefs.edit().putString(entry.id,data.toString()).commit())
     }
 
+    fun scheduleReviewAt(entry: DirectoryEntry): Long {
+        val data = JSONObject(prefs.getString(entry.id, "{}")!!)
+        val lastRecoveryCheck = data.optLong("lastRecoveryCheck")
+        return if (lastRecoveryCheck > 0L) lastRecoveryCheck + backoffSchedule.last() else 0L
+    }
+
     /**
      * WG-02: Record reconciliation evidence for this group.
      */

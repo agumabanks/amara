@@ -13,6 +13,7 @@ internal object OwnerGroupPromotions {
     internal fun eligible(entry: DirectoryEntry, directory: ContactDirectory): Boolean =
         entry.isGroup && entry.canSend && entry.ambiguity == Ambiguity.UNIQUE &&
             !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(entry.displayName) &&
+            !co.sanaa.agent.actions.WhatsAppTargetMatching.isTruncated(entry.displayName) &&
             (directory.authorizeOutgoingSend(entry.displayName, null, entry.displayName, true) as? DispatchDecision.Allowed)
                 ?.entry?.id == entry.id
 

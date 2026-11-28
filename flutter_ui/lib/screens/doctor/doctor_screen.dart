@@ -386,6 +386,20 @@ class _DoctorScreenState extends State<DoctorScreen>
                 'Last checked: ${DateTime.fromMillisecondsSinceEpoch((health['lastCheckAt'] as num).toInt()).toLocal()}',
               ),
             const SizedBox(height: 16),
+            if (issues.any(
+              (issue) =>
+                  '${issue['task']} ${issue['reason']}'.toLowerCase().contains(
+                    'group',
+                  ) ||
+                  '${issue['task']} ${issue['reason']}'.toLowerCase().contains(
+                    'recipient',
+                  ),
+            ))
+              OutlinedButton.icon(
+                onPressed: busy ? null : deepRepairGroups,
+                icon: const Icon(Icons.auto_fix_high),
+                label: const Text('Deep repair WhatsApp groups'),
+              ),
             if ((ownerAlert['attemptedAt'] as num? ?? 0) > 0)
               Text(
                 'Owner WhatsApp alert: ${alertLabels[ownerAlert["status"]] ?? 'Delivery unconfirmed'}. An unresolved alert stays visible here.',
@@ -549,20 +563,6 @@ class _DoctorScreenState extends State<DoctorScreen>
               icon: const Icon(Icons.nightlight_round),
               label: const Text('Run quiet-hours cleanup now'),
             ),
-            if (issues.any(
-              (issue) =>
-                  '${issue['task']} ${issue['reason']}'.toLowerCase().contains(
-                    'group',
-                  ) ||
-                  '${issue['task']} ${issue['reason']}'.toLowerCase().contains(
-                    'recipient',
-                  ),
-            ))
-              OutlinedButton.icon(
-                onPressed: busy ? null : deepRepairGroups,
-                icon: const Icon(Icons.auto_fix_high),
-                label: const Text('Deep repair WhatsApp groups'),
-              ),
             OutlinedButton.icon(
               onPressed: busy ? null : reviewMediaCleanup,
               icon: const Icon(Icons.storage),

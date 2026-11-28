@@ -2272,46 +2272,64 @@ class MainActivity : FlutterActivity() {
         return imported
     }
 
-    /** Owner-requested recovery: refresh complete names, inspect chats, and resume proven pre-send holds. */
+    /** Inspect enabled group destinations and send held schedules through normal receipt recovery. */
     private suspend fun repairWhatsAppGroups(runtime: AgentRuntime): String {
-        if (!co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) return "Turn Amara on to check WhatsApp groups."
+        if (!runtime.config.ownerAllowsWork()) return "Turn Amara on to check WhatsApp groups."
+        if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppGroupsEnabled) {
+            return "Turn on WhatsApp Autopilot and groups to check their promotion schedules."
+        }
+        if (!runtime.actions.isAvailable()) return "Restore phone access to check WhatsApp groups."
         val observed = runtime.actions.discoverWhatsAppGroups(15)
+        if (!runtime.config.ownerAllowsWork()) return "Amara was paused during the group check."
         val repaired = repairObservedGroupNames(runtime, observed)
-        var found = 0
-        var resumed = 0
-        var held = 0
-        val groups = runtime.contacts.listAll().filter {
-            it.isGroup && it.canSend && it.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE &&
-                !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(it.displayName)
-        }
-        for (entry in groups.take(25)) {
-            val restart = co.sanaa.agent.core.OwnerGroupCampaignRestart(applicationContext).latest(entry.id)
-            val scope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext).scope }.getOrDefault("")
-            val unresolved = runtime.memory.allSideEffectTransactions().any {
-                it.capability == co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP &&
-                    it.target in (entry.aliases + entry.displayName) &&
-                    it.state in setOf(co.sanaa.agent.core.SideEffectState.ACTING, co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING,
-                        co.sanaa.agent.core.SideEffectState.UNCERTAIN) &&
-                    !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(restart, entry.id, scope, System.currentTimeMillis(), it)
+        val groups = runtime.contacts.listAll().filter { it.isGroup && runtime.groupSettings.allows(it, "promote") }
+        var needsIdentity = 0
+        var checked = 0
+        var writable = 0
+        var readOnly = 0
+        var recoveryRequested = 0
+        for (saved in groups) {
+            if (!runtime.config.ownerAllowsWork() || !runtime.config.whatsAppAutomationEnabled ||
+                !runtime.config.whatsAppGroupsEnabled || !runtime.actions.isAvailable()) break
+            val entry = runtime.contacts.byId(saved.id) ?: continue
+            if (!runtime.groupSettings.allows(entry, "promote")) continue
+            if (!co.sanaa.agent.core.OwnerGroupPromotions.eligible(entry, runtime.contacts)) {
+                needsIdentity++
+                continue
             }
-            if (unresolved) { runtime.groupSettings.retainUnresolvedHold(entry); held++; continue }
-            val readable = !co.sanaa.agent.actions.WhatsAppTargetMatching.isTruncated(entry.displayName) &&
-                runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)
-            runtime.groupSettings.recordCheck(entry, readable, if (readable) "Exact WhatsApp group and message box checked by Doctor."
-                else "Group selection needs attention: ${runtime.actions.lastWhatsAppNavigationFailure.take(180)}")
-            if (!readable) continue
-            found++
-            val row = runtime.groupSettings.row(entry)
-            if (row["paused"] == true && co.sanaa.agent.modules.GroupRecoveryPolicy.canRetry(
-                    row["lastWorkKey"].toString(), row["lastDispatchState"].toString(), false)) {
-                runtime.groupSettings.update(runtime.contacts, entry.id, "resume", true)
-                resumed++
+            if (runtime.groupSettings.row(entry)["paused"] == true) {
+                // The scheduled recovery checks the original dispatch evidence, exact group, and
+                // live catalogue before it can release the hold or advance the next opportunity.
+                runtime.groupSettings.requestRecovery(entry)
+                recoveryRequested++
+                continue
             }
+            val opened = runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)
+            val read = if (opened) runtime.actions.verifyGroupReadable(entry.id, entry.displayName) else null
+            val canPost = read is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Readable
+            val detail = when (read) {
+                is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Readable ->
+                    "Exact WhatsApp group and message box checked by Doctor."
+                is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly -> {
+                    readOnly++
+                    "WhatsApp group has no message box. Check your posting permissions."
+                }
+                is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Unreadable -> read.detail
+                null -> "Group selection needs attention: ${runtime.actions.lastWhatsAppNavigationFailure.take(180)}"
+            }
+            runtime.groupSettings.recordCheck(entry, canPost, detail)
+            checked++
+            if (canPost) writable++
         }
+        co.sanaa.agent.core.GroupPromotionHealth.observe(runtime)
         runtime.evaluation.record("doctor_group_repair", fields = org.json.JSONObject()
-            .put("names_repaired", repaired).put("conversations_found", found).put("schedules_resumed", resumed)
-            .put("uncertain_held", held).put("groups_checked", groups.take(25).size))
-        return "Recovered $repaired complete group name(s), checked $found conversation(s), resumed $resumed schedule(s). $held group(s) still need delivery evidence."
+            .put("names_repaired", repaired).put("promotions_enabled", groups.size)
+            .put("groups_checked", checked).put("conversations_found", writable + readOnly)
+            .put("writable", writable).put("read_only", readOnly)
+            .put("needs_identity_review", needsIdentity).put("recovery_requested", recoveryRequested))
+        return "Found $writable of $checked checked groups with a message box. " +
+            "$recoveryRequested schedule(s) requested a recovery check. " +
+            "$needsIdentity group(s) need identity review. Recovered $repaired complete group name(s)."
     }
 
     private fun repairObservedGroupNames(runtime: AgentRuntime, observed: List<String>): Int {

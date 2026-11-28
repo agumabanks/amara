@@ -78,4 +78,21 @@ class WhatsAppGroupSettingsBackoffTest {
         store.close()
     }
 
+    @Test fun doctorInspectionDoesNotDelayScheduledReceiptReview() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val entry = DirectoryEntry("doctor-schedule", "Test group", null, emptySet(), true,
+            EntrySource.WHATSAPP, 1L, Ambiguity.UNIQUE, Classification.UNKNOWN,
+            CommercialConsent.UNKNOWN, emptyMap(), null, null)
+        var clock = 1_000_000L
+        val settings = WhatsAppGroupSettings(context) { clock }
+        settings.recordCheck(entry, true, "Message box checked by Doctor")
+        assertEquals(0L, settings.scheduleReviewAt(entry))
+
+        settings.recoveryChecked(entry)
+        val reviewAt = clock + 6 * 3_600_000L
+        clock += 3_600_000L
+        settings.recordCheck(entry, true, "Message box checked again")
+        assertEquals(reviewAt, settings.scheduleReviewAt(entry))
+    }
+
 }

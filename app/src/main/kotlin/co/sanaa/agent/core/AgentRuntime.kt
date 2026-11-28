@@ -618,9 +618,8 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         ),
         co.sanaa.agent.core.work.sources.WhatsAppGroupSource(
             { config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled },
-            { contacts.listAll().filter { entry -> entry.isGroup && entry.ambiguity==Ambiguity.UNIQUE &&
-                    groupSettings.allows(entry,"promote") && contacts.authorizeOutgoingSend(
-                        presentedName=entry.displayName,presentedNumber=null,visibleThreadLabel=entry.displayName,isGroup=true) is DispatchDecision.Allowed }
+            { contacts.listAll().filter { entry -> OwnerGroupPromotions.eligible(entry, contacts) &&
+                    groupSettings.allows(entry, "promote") }
                 .map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) } },
             intervalFor = { group -> contacts.byId(group.id)?.takeIf { it.isGroup && it.displayName == group.name }
                 ?.let(groupSettings::interval) ?: 1440 },
@@ -628,10 +627,8 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 ?.let(groupSettings::due) ?: Long.MAX_VALUE },
             isPaused = { group -> contacts.byId(group.id)?.let { groupSettings.row(it)["paused"] == true } ?: true },
             settledSchedule = { key, group -> workQueue.settledGroupSchedule(key,group.id,group.name) },
-            scheduleReviewAt = { group -> contacts.byId(group.id)?.let {
-                val last=groupSettings.row(it)["lastCheckAt"] as? Long ?: 0L
-                if(last>0) last+6*3_600_000L else 0L
-            } ?: Long.MAX_VALUE },
+            scheduleReviewAt = { group -> contacts.byId(group.id)?.takeIf { it.isGroup && it.displayName == group.name }
+                ?.let(groupSettings::scheduleReviewAt) ?: Long.MAX_VALUE },
             alwaysOn = { config.whatsAppAlwaysOn },
         ),
         WhatsAppFollowUpSource(chatStore, { config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled },
