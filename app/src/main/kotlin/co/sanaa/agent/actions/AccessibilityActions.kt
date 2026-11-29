@@ -831,15 +831,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         !WhatsAppPickerSearch.matches(bound.field.text, caption)) statusPreparationFailed("caption_or_window_changed",caption) else {
                         var send: AccessibilityNodeInfo? = currentRoot
                         for (index in bound.send.path.split('/').drop(1)) send = send?.getChild(index.toInt())
-                        val accepted = send?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                        val finalButton = send?.takeIf {
+                            it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable &&
+                                it.viewIdResourceName == "com.whatsapp:id/send" && it.contentDescription?.toString() == "Send"
+                        } ?: return@publish statusPreparationFailed("final_send_control_unavailable",caption)
+                        val accepted = finalButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                         if (accepted) mediaStatusSentAt = System.currentTimeMillis()
                         co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_final_send",
                             fields = org.json.JSONObject().put("acknowledged", accepted).put("publication_confirmed", false))
-                        accepted
+                        true // A tap without acknowledgment still needs receipt verification.
                     }
                 }
             },
             settle = { delay(250) },
+            previewProvesNoDispatch = true,
         )
         if(mediaStatusSentAt<=0)statusPreparationFailed("final_send_not_acknowledged",caption)
         return result
@@ -861,6 +866,48 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return nodes.none {it.editable || it.clickable && it.description=="Send"} &&
             nodes.any {it.id=="com.whatsapp:id/status_container"} &&
             nodes.count {it.id=="com.whatsapp:id/name" && it.text=="My status"}==1
+    }
+
+    /** Open the selected group's native status composer for the owner. */
+    internal suspend fun openWhatsAppGroupStatus(groupId: String, target: String, allowed: () -> Boolean): Boolean {
+        val owner = co.sanaa.agent.core.OwnerPower(context)
+        fun permitted() = owner.isOn() && allowed()
+        if (!permitted() || !openWhatsAppGroup(groupId, target)) return false
+        val chat = whatsAppStatusRoot() ?: return false
+        val header = chat.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact")
+            .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable } ?: return false
+        if (!permitted() || !header.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
+        repeat(20) {
+            if (!permitted()) return false
+            val info = whatsAppStatusRoot()
+            val title = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_title")
+                .orEmpty().filter { it.isVisibleToUser }
+            val fullName = WhatsAppGroupInfoAwait.uniqueFullName(title.mapNotNull {
+                WhatsAppGroupInfoAwait.titleValue(it.text?.toString(), it.contentDescription?.toString())
+            })
+            if (fullName != null) {
+                if (!WhatsAppTargetMatching.matches(fullName, target)) return false
+                val groupDetails = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_details_card_subtitle")
+                    .orEmpty().any { it.isVisibleToUser && WhatsAppGroupInfoAwait.isGroupDetails(it.text?.toString().orEmpty()) }
+                if (groupDetails) {
+                    val button = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/action_add_group_status")
+                        .orEmpty().singleOrNull { it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable }
+                    if (button != null) {
+                        if (!permitted() || !button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
+                        repeat(20) {
+                            if (!permitted()) return false
+                            val picker = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
+                            if (picker != null && picker.nodes.any { picker.usable(it) && it.text.trim() == "Add group status" })
+                                return true
+                            delay(250)
+                        }
+                        return false
+                    }
+                }
+            }
+            delay(250)
+        }
+        return false
     }
     private fun statusPreparationFailed(stage:String,expected:String):Boolean {
         val frame=foregroundRoot()?.let(::tikTokSoundFrame)

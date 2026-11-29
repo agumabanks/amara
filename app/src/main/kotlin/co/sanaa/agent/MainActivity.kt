@@ -976,6 +976,30 @@ class MainActivity : FlutterActivity() {
                         withContext(Dispatchers.Main) { result.success(opened) }
                     }
                 }
+                "startFreshWhatsappStatus" -> CoroutineScope(Dispatchers.IO).launch {
+                    val accepted = call.argument<Boolean>("acknowledgeUnknown") == true && runCatching {
+                        co.sanaa.agent.core.OwnerStatusCampaignRestart.queue(runtime,
+                            "owner-fresh-status:${java.util.UUID.randomUUID()}")
+                    }.getOrDefault(false)
+                    withContext(Dispatchers.Main) { result.success(accepted) }
+                }
+                "openWhatsappGroupStatus" -> CoroutineScope(Dispatchers.IO).launch {
+                    val id = call.argument<String>("id").orEmpty()
+                    val entry = runtime.contacts.byId(id)
+                    fun allowed(): Boolean = entry != null && runtime.contacts.byId(id)?.let {
+                        it.id == id && it.isGroup && it.canMonitor && it.displayName == entry.displayName &&
+                            it.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE &&
+                            !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(it.displayName)
+                    } == true
+                    val opened = runCatching {
+                        entry != null && allowed() && runtime.queue.withExclusiveDeviceAction {
+                            runtime.actions.openWhatsAppGroupStatus(id, entry.displayName, ::allowed).also {
+                                if (it) runtime.workLoop.pauseForInspection(30_000)
+                            }
+                        }
+                    }.getOrDefault(false)
+                    withContext(Dispatchers.Main) { result.success(opened) }
+                }
                 "checkWhatsappGroup" -> {
                     val entry=runtime.contacts.byId(call.argument<String>("id").orEmpty())
                     if(entry?.isGroup!=true || !entry.canMonitor) result.error("GROUP_ACCESS","Group monitoring permission is required",null)
@@ -1508,6 +1532,8 @@ class MainActivity : FlutterActivity() {
                         "tiktokCommentInbox" to co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() },
                         "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },
                         "terminalShop" to co.sanaa.agent.core.SokoTerminalBridge(applicationContext).shopStatus(),
+                        "whatsAppStatusDeliveryHolds" to runtime.memory.unresolvedSideEffectTransactions(
+                            co.sanaa.agent.core.CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).size,
                     ) + youtubeSettings()
                     withContext(Dispatchers.Main) { result.success(basic + details) }
                     } catch(e: Exception) { withContext(Dispatchers.Main) { result.error("SETTINGS_READ",e.message,null) } }

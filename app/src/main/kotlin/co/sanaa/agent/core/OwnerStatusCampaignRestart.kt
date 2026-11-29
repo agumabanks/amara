@@ -46,6 +46,23 @@ internal class OwnerStatusCampaignRestart(private val context:Context) {
     companion object {
         const val COMMAND="Start fresh WhatsApp Status promotions; keep old delivery unknown"
         fun matches(command:String)=command.trim()==COMMAND
+
+        @Synchronized
+        fun queue(runtime: AgentRuntime, requestKey: String): Boolean {
+            if (!runtime.config.ownerAllowsWork() || !runtime.config.whatsAppAutomationEnabled ||
+                !runtime.config.whatsAppStatusEnabled) return false
+            if (runtime.workQueue.allPending().any { it.payload.optBoolean("owner_fresh_status") }) return true
+            val item = co.sanaa.agent.core.work.WorkItem(requestKey,
+                co.sanaa.agent.core.work.Domain.WHATSAPP, co.sanaa.agent.core.work.WorkKind.WA_BROADCAST,
+                payload = JSONObject().put("status_media", true).put("owner_command", true).put("owner_fresh_status", true),
+                baseValueKes = 500.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 90,
+                requires = setOf(co.sanaa.agent.core.work.Capability.SCREEN, co.sanaa.agent.core.work.Capability.NETWORK,
+                    co.sanaa.agent.core.work.Capability.CONSENT_TIER_2), riskTier = co.sanaa.agent.core.work.RiskTier.MEDIUM)
+            if (runtime.workQueue.offer(item) != co.sanaa.agent.core.work.WorkQueue.OfferResult.ACCEPTED) return false
+            runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_fresh_status", requestKey))
+            return true
+        }
+
         fun retirement(record:JSONObject,effects:List<SideEffectTransaction>):List<SideEffectTransaction> {
             val hashes=record.getJSONArray("unknown_effects").let {a->(0 until a.length()).map {a.getString(it)}.toSet()}
             return effects.filter {it.capability==CapabilityIds.POST_WHATSAPP_MEDIA_STATUS &&

@@ -33,6 +33,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _detailsFailed = false;
   bool _youtubeStatusRefreshing = false;
   bool _youtubeStatusUnavailable = false;
+  bool _startingFreshStatus = false;
   int _managerRefreshGeneration = 0;
   DateTime? _lastDetailsAt;
   String _category = 'All';
@@ -137,6 +138,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         'moduleStats',
         'tiktokCommentInbox',
         'sokoPinStored',
+        'whatsAppStatusDeliveryHolds',
         'terminalShop',
       };
       setState(() {
@@ -152,6 +154,54 @@ class _SettingsScreenState extends State<SettingsScreen>
     } finally {
       if (mounted) setState(() => _detailsRefreshing = false);
     }
+  }
+
+  Future<void> _startFreshWhatsAppStatus() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Start a fresh WhatsApp Status campaign?'),
+        content: const Text(
+          'Earlier delivery stays marked unknown. Amara will prepare a new ad and check its delivery in WhatsApp.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Start fresh ads'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _startingFreshStatus) return;
+    setState(() => _startingFreshStatus = true);
+    var queued = false;
+    try {
+      queued =
+          await const MethodChannel('com.sanaa.agent/core').invokeMethod<bool>(
+            'startFreshWhatsappStatus',
+            {'acknowledgeUnknown': true},
+          ) ==
+          true;
+    } on PlatformException {
+      queued = false;
+    } finally {
+      if (mounted) setState(() => _startingFreshStatus = false);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          queued
+              ? 'Fresh Status campaign queued.'
+              : 'Couldn’t queue Status recovery.',
+        ),
+      ),
+    );
+    if (queued) await _loadDetails(force: true);
   }
 
   Future<void> _loadYouTubeStatus() async {
@@ -1456,6 +1506,23 @@ class _SettingsScreenState extends State<SettingsScreen>
                       leading: const Icon(Icons.photo_outlined),
                       title: const Text('Status posts'),
                       children: [
+                        if ((_settings['whatsAppStatusDeliveryHolds'] as num? ??
+                                0) >
+                            0)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Status delivery needs review'),
+                            subtitle: const Text(
+                              'An earlier Status is still unconfirmed.',
+                            ),
+                            trailing: TextButton(
+                              onPressed: _startingFreshStatus ||
+                                      _settings['whatsAppStatusEnabled'] != true
+                                  ? null
+                                  : _startFreshWhatsAppStatus,
+                              child: const Text('Start fresh ads'),
+                            ),
+                          ),
                         _buildToggleRow(
                           'Share WhatsApp status',
                           _settings['whatsAppStatusEnabled'] == true,

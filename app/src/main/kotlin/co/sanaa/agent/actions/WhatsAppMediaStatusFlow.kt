@@ -35,11 +35,12 @@ internal object WhatsAppMediaStatusFlow {
         advance: () -> Boolean,
         sendFinal: suspend () -> Boolean,
         settle: suspend () -> Unit,
+        previewProvesNoDispatch: Boolean = false,
     ): Boolean {
         var advanced = false
         repeat(40) {
             when (preview()) {
-                Preview.READY -> return sendFinal() || advanced
+                Preview.READY -> return sendFinal() || (advanced && !previewProvesNoDispatch)
                 Preview.BLOCKED -> return advanced
                 // A transitioning frame is observation-only: never guess a Send control.
                 Preview.SETTLING -> Unit

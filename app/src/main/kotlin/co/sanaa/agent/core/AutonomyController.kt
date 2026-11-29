@@ -177,15 +177,7 @@ class AutonomyController(private val context: Context) {
         }
 
         if(OwnerStatusCampaignRestart.matches(safeCommand)) {
-            val enabled=runtime.config.ownerAllowsWork() && runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppStatusEnabled
-            val item=co.sanaa.agent.core.work.WorkItem("owner-fresh-status:$taskId",
-                co.sanaa.agent.core.work.Domain.WHATSAPP,co.sanaa.agent.core.work.WorkKind.WA_BROADCAST,
-                payload=JSONObject().put("status_media",true).put("owner_command",true).put("owner_fresh_status",true),
-                baseValueKes=500.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=90,
-                requires=setOf(co.sanaa.agent.core.work.Capability.SCREEN,co.sanaa.agent.core.work.Capability.NETWORK,
-                    co.sanaa.agent.core.work.Capability.CONSENT_TIER_2),riskTier=co.sanaa.agent.core.work.RiskTier.MEDIUM)
-            val accepted=enabled && runtime.workQueue.offer(item)==co.sanaa.agent.core.work.WorkQueue.OfferResult.ACCEPTED
-            if(accepted)runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_fresh_status",item.dedupeKey))
+            val accepted = OwnerStatusCampaignRestart.queue(runtime, "owner-fresh-status:$taskId")
             val answer=if(accepted)"Queued a fresh Status campaign. Earlier delivery remains unknown; old jobs will not replay and retained old offerings are excluded. This is not proof of a new post."
                 else "Fresh Status was not queued. Check owner power and WhatsApp Status settings."
             runtime.memory.updateInstruction(instructionId,if(accepted)"queued" else "pending")

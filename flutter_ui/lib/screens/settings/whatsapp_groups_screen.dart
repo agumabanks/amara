@@ -341,6 +341,26 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     }
   }
 
+  Future<void> openGroupStatus(String id) async {
+    var opened = false;
+    try {
+      opened =
+          await channel.invokeMethod<bool>('openWhatsappGroupStatus', {
+            'id': id,
+          }) ==
+          true;
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Couldn’t open Group Status for this WhatsApp group.'),
+        ),
+      );
+    }
+  }
+
   Future<void> startFreshCampaign(Map<String, dynamic> group) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -550,6 +570,13 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                     icon: const Icon(Icons.open_in_new),
                                     label: const Text('Open group'),
                                   ),
+                                  if (g['listen'] == true &&
+                                      (g['directoryMatchCount'] as num? ?? 1) == 1)
+                                    TextButton.icon(
+                                      onPressed: () => openGroupStatus(id),
+                                      icon: const Icon(Icons.photo_outlined),
+                                      label: const Text('Open Group Status'),
+                                    ),
                                   Text(
                                     g['promote'] != true
                                         ? 'Promotions off'

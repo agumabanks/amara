@@ -7,6 +7,18 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class WhatsAppMediaStatusFlowTest {
+    @Test fun provenStatusPreviewWithoutFinalTapDoesNotCreateAnUncertainSend() = runBlocking {
+        var advanced = false
+        assertFalse(WhatsAppMediaStatusFlow.publish(
+            preview = { if (advanced) WhatsAppMediaStatusFlow.Preview.READY else WhatsAppMediaStatusFlow.Preview.WAITING },
+            advance = { advanced = true; true },
+            sendFinal = { false },
+            settle = {},
+            previewProvesNoDispatch = true,
+        ))
+        assertTrue(advanced)
+    }
+
     @Test fun groupMissingRootWaitsAndOnlyTheExactMountedRecipientCanSend() = runBlocking {
         var reads=0;var sends=0
         val bound=captured().let {f ->f.copy(nodes=f.nodes.map {if(it.text.startsWith("Status ("))it.copy(text="Example Group") else it})}
