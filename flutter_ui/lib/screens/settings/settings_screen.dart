@@ -34,6 +34,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _youtubeStatusRefreshing = false;
   bool _youtubeStatusUnavailable = false;
   bool _startingFreshStatus = false;
+  int? _statusDeliveryHolds;
+  bool _statusRecoveryOpen = false;
   int _managerRefreshGeneration = 0;
   DateTime? _lastDetailsAt;
   String _category = 'All';
@@ -59,6 +61,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _loadSettings(refreshDetails: false);
+      if (_statusRecoveryOpen) unawaited(_loadWhatsAppStatusRecovery());
     }
   }
 
@@ -138,7 +141,6 @@ class _SettingsScreenState extends State<SettingsScreen>
         'moduleStats',
         'tiktokCommentInbox',
         'sokoPinStored',
-        'whatsAppStatusDeliveryHolds',
         'terminalShop',
       };
       setState(() {
@@ -154,6 +156,17 @@ class _SettingsScreenState extends State<SettingsScreen>
     } finally {
       if (mounted) setState(() => _detailsRefreshing = false);
     }
+  }
+
+  Future<void> _loadWhatsAppStatusRecovery() async {
+    int? holds;
+    try {
+      holds = await const MethodChannel('com.sanaa.agent/core')
+          .invokeMethod<int>('whatsAppStatusDeliveryHolds');
+    } on PlatformException {
+      holds = null;
+    }
+    if (mounted) setState(() => _statusDeliveryHolds = holds);
   }
 
   Future<void> _startFreshWhatsAppStatus() async {
@@ -201,7 +214,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
       ),
     );
-    if (queued) await _loadDetails(force: true);
+    if (queued) await _loadWhatsAppStatusRecovery();
   }
 
   Future<void> _loadYouTubeStatus() async {
@@ -1505,10 +1518,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                       tilePadding: EdgeInsets.zero,
                       leading: const Icon(Icons.photo_outlined),
                       title: const Text('Status posts'),
+                      onExpansionChanged: (expanded) {
+                        _statusRecoveryOpen = expanded;
+                        if (expanded) unawaited(_loadWhatsAppStatusRecovery());
+                      },
                       children: [
-                        if ((_settings['whatsAppStatusDeliveryHolds'] as num? ??
-                                0) >
-                            0)
+                        if ((_statusDeliveryHolds ?? 0) > 0)
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             title: const Text('Status delivery needs review'),

@@ -872,11 +872,17 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     internal suspend fun openWhatsAppGroupStatus(groupId: String, target: String, allowed: () -> Boolean): Boolean {
         val owner = co.sanaa.agent.core.OwnerPower(context)
         fun permitted() = owner.isOn() && allowed()
-        if (!permitted() || !openWhatsAppGroup(groupId, target)) return false
-        val chat = whatsAppStatusRoot() ?: return false
+        fun observed(stage: String): Boolean {
+            co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_handoff",
+                fields = org.json.JSONObject().put("stage", stage))
+            return stage == "picker_open"
+        }
+        if (!permitted() || !openWhatsAppGroup(groupId, target, ownerRequested = true))
+            return observed("conversation_unavailable")
+        val chat = whatsAppStatusRoot() ?: return observed("conversation_unavailable")
         val header = chat.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact")
-            .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable } ?: return false
-        if (!permitted() || !header.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
+            .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable } ?: return observed("header_unavailable")
+        if (!permitted() || !header.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return observed("header_unavailable")
         repeat(20) {
             if (!permitted()) return false
             val info = whatsAppStatusRoot()
@@ -886,28 +892,28 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 WhatsAppGroupInfoAwait.titleValue(it.text?.toString(), it.contentDescription?.toString())
             })
             if (fullName != null) {
-                if (!WhatsAppTargetMatching.matches(fullName, target)) return false
+                if (!WhatsAppTargetMatching.matches(fullName, target)) return observed("group_title_changed")
                 val groupDetails = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_details_card_subtitle")
                     .orEmpty().any { it.isVisibleToUser && WhatsAppGroupInfoAwait.isGroupDetails(it.text?.toString().orEmpty()) }
                 if (groupDetails) {
                     val button = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/action_add_group_status")
                         .orEmpty().singleOrNull { it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable }
                     if (button != null) {
-                        if (!permitted() || !button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
+                        if (!permitted() || !button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return observed("status_control_unavailable")
                         repeat(20) {
                             if (!permitted()) return false
                             val picker = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
                             if (picker != null && picker.nodes.any { picker.usable(it) && it.text.trim() == "Add group status" })
-                                return true
+                                return observed("picker_open")
                             delay(250)
                         }
-                        return false
+                        return observed("picker_unavailable")
                     }
                 }
             }
             delay(250)
         }
-        return false
+        return observed("status_control_unavailable")
     }
     private fun statusPreparationFailed(stage:String,expected:String):Boolean {
         val frame=foregroundRoot()?.let(::tikTokSoundFrame)
@@ -1294,7 +1300,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
      * WG-03: Open a specific group with full identity binding.
      * Carries group ID/package/expected identity through navigation.
      */
-    suspend fun openWhatsAppGroup(groupId: String, target: String): Boolean {
+    suspend fun openWhatsAppGroup(groupId: String, target: String): Boolean =
+        openWhatsAppGroup(groupId, target, ownerRequested = false)
+
+    private suspend fun openWhatsAppGroup(groupId: String, target: String, ownerRequested: Boolean): Boolean {
         if (groupId.isBlank() || target.isBlank() || !co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         return WhatsAppGroupNavigation.open(
             groupIdHash = co.sanaa.agent.core.ContentHashing.hash(groupId),
@@ -1303,7 +1312,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             exact = { ensureExactWhatsAppConversation(target, requireComposer = false) },
             route = { co.sanaa.agent.modules.WhatsAppConversationRoutes.open(groupId) },
             settle = { delay(250) },
-            search = { openWhatsAppTarget(target, searchChats = true) }
+            search = { openWhatsAppTarget(target, searchChats = true, ownerRequested = ownerRequested) }
         ) is co.sanaa.agent.actions.WhatsAppNavigationOutcome.NavigationResult.Success
     }
 
@@ -1367,7 +1376,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     override suspend fun openWhatsAppTarget(contact: String): Boolean = openWhatsAppTarget(contact, searchChats = false)
 
-    private suspend fun openWhatsAppTarget(contact: String, searchChats: Boolean): Boolean {
+    private suspend fun openWhatsAppTarget(contact: String, searchChats: Boolean, ownerRequested: Boolean = false): Boolean {
         lastWhatsAppNavigationFailure = ""
         if (contact.isBlank()) return false
         if (WhatsAppTargetMatching.phone(contact) != null) {
@@ -1409,7 +1418,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val queries=if(searchChats)WhatsAppTargetMatching.searchQueries(contact) else listOf(searchQuery)
         val opened=WhatsAppExactSearch.open(queries,
             foreground={snapshot().packageName=="com.whatsapp" && co.sanaa.agent.core.OwnerPower(context).isOn() &&
-                !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()},
+                (ownerRequested || !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())},
             enter={fillWhatsAppSearch(it)},
             exact={query -> ensureExactWhatsAppConversation(contact) || clickSearchResult(contact,query)},
             settle={delay(250)})

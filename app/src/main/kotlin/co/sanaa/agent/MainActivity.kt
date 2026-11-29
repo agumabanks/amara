@@ -976,6 +976,12 @@ class MainActivity : FlutterActivity() {
                         withContext(Dispatchers.Main) { result.success(opened) }
                     }
                 }
+                "whatsAppStatusDeliveryHolds" -> CoroutineScope(Dispatchers.IO).launch {
+                    val holds = runCatching {
+                        runtime.memory.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).size
+                    }.getOrNull()
+                    withContext(Dispatchers.Main) { result.success(holds) }
+                }
                 "startFreshWhatsappStatus" -> CoroutineScope(Dispatchers.IO).launch {
                     val accepted = call.argument<Boolean>("acknowledgeUnknown") == true && runCatching {
                         co.sanaa.agent.core.OwnerStatusCampaignRestart.queue(runtime,
@@ -1532,8 +1538,6 @@ class MainActivity : FlutterActivity() {
                         "tiktokCommentInbox" to co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() },
                         "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },
                         "terminalShop" to co.sanaa.agent.core.SokoTerminalBridge(applicationContext).shopStatus(),
-                        "whatsAppStatusDeliveryHolds" to runtime.memory.unresolvedSideEffectTransactions(
-                            co.sanaa.agent.core.CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).size,
                     ) + youtubeSettings()
                     withContext(Dispatchers.Main) { result.success(basic + details) }
                     } catch(e: Exception) { withContext(Dispatchers.Main) { result.error("SETTINGS_READ",e.message,null) } }
