@@ -2,7 +2,7 @@ package co.sanaa.agent.actions
 
 /** Select an observed clickable tab, never its non-clickable text child. */
 internal object TikTokProfileTab {
-    val OBSERVED_IDS = setOf("com.zhiliaoapp.musically:id/oms", "com.zhiliaoapp.musically:id/onj", "com.zhiliaoapp.musically:id/opj", "com.zhiliaoapp.musically:id/onx", "com.zhiliaoapp.musically:id/oph")
+    val OBSERVED_IDS = setOf("com.zhiliaoapp.musically:id/oms", "com.zhiliaoapp.musically:id/onj", "com.zhiliaoapp.musically:id/opj", "com.zhiliaoapp.musically:id/onx", "com.zhiliaoapp.musically:id/oph", "com.zhiliaoapp.musically:id/osg")
     data class Control(val id: String, val label: String, val visible: Boolean, val enabled: Boolean,
         val clickable: Boolean, val inWindow: Boolean)
     fun index(controls: List<Control>): Int? {

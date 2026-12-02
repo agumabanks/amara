@@ -14,6 +14,18 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class) @Config(sdk=[28])
 class WhatsAppIntakeStoreTest {
+    @Test fun openingUnversionedIntakePreservesExistingReceipt() {
+        val id = store().use { intake ->
+            val receipt = intake.received(incoming(), "original", 1000)
+            intake.writableDatabase.version = 0
+            receipt
+        }
+        WhatsAppIntakeStore(ApplicationProvider.getApplicationContext<Context>()).use {
+            assertEquals("RECEIVED", it.state(id))
+            assertEquals(1, it.writableDatabase.version)
+        }
+    }
+
     @Test fun overlappingReadersAndWritersSharePoolAndClosingOneCannotCloseAnother() {
         val first = store()
         val second = WhatsAppIntakeStore(ApplicationProvider.getApplicationContext<Context>())

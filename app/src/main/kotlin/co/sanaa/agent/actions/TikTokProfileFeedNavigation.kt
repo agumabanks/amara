@@ -14,7 +14,9 @@ internal object TikTokProfileFeedNavigation {
         // 47.6.3 OPPO: complete public video controls but no accessible avatar.
         Layout(listOf("onv" to "Home","onu" to "Friends","onr" to "Create","onw" to "Inbox","onx" to "Profile"),"g9r","pog",true,false),
         // 47.7.3 OPPO, 13 November: retain the complete observed feed bundle.
-        Layout(listOf("opf" to "Home","ope" to "Friends","opb" to "Create","opg" to "Inbox","oph" to "Profile"),"g_d","pq1",true)
+        Layout(listOf("opf" to "Home","ope" to "Friends","opb" to "Create","opg" to "Inbox","oph" to "Profile"),"g_d","pq1",true),
+        // OPPO 48.0.4 retains the selected Home bar and changes the action IDs.
+        Layout(listOf("ose" to "Home","osd" to "Friends","osa" to "Create","osf" to "Inbox","osg" to "Profile"),"gfl","psj",true)
     )
     fun canLeave(frame:TikTokSoundSelection.Frame?, fields:List<Field>):Boolean {
         if(frame?.packageName!=TikTokSoundSelection.PACKAGE || frame.windowId<0 || fields.isEmpty()) return false

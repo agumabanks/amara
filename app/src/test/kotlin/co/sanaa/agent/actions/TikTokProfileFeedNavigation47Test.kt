@@ -21,6 +21,21 @@ class TikTokProfileFeedNavigation47Test {
     @Test fun exactCapturedOrdinaryPhotoFeedPermitsReadOnlyNavigation() {
         val f=captured();assertTrue(TikTokProfileFeedNavigation.canLeave(f,listOf(field(f))))
     }
+    @Test fun oppo48FeedRequiresTheCompleteObservedBundle() {
+        val ids = mapOf("oph" to "ose", "opg" to "osd", "opd" to "osa", "opi" to "osf",
+            "opj" to "osg", "g8g" to "gfl", "pq8" to "psj")
+        val original = captured()
+        val frame = original.copy(nodes = original.nodes.map { node ->
+            val id = ids[node.id.substringAfterLast('/')]
+            if (id == null) node else node.copy(id = "${original.packageName}:id/$id")
+        })
+        val input = field(frame)
+        assertTrue(TikTokProfileFeedNavigation.canLeave(frame, listOf(input)))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(frame, listOf(input.copy(focused = true))))
+        val missingSound = frame.copy(nodes = frame.nodes.filterNot { it.id.endsWith("/psj") })
+        assertFalse(TikTokProfileFeedNavigation.canLeave(missingSound, listOf(input)))
+    }
+
     @Test fun focusTextNamedForeignAndAdditionalInputsRemainHeld() {
         val f=captured();val v=field(f)
         for(x in listOf(v.copy(focused=true),v.copy(text="Unsent text"),v.copy(id="caption"),v.copy(description="Type here"),

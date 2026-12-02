@@ -35,8 +35,8 @@ class WhatsAppIntakeStore(context: Context) : java.io.Closeable {
     private class Entry(val helper: Helper, var references: Int = 0)
     private class Helper(context: Context) : SQLiteOpenHelper(context, "amara_whatsapp_intake.db", null, 1) {
         override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE intake(id TEXT PRIMARY KEY, notification_key TEXT NOT NULL, first_seen INTEGER NOT NULL, message_at INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT NOT NULL, updated_at INTEGER NOT NULL)")
-            db.execSQL("CREATE INDEX intake_state ON intake(state,first_seen)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS intake(id TEXT PRIMARY KEY, notification_key TEXT NOT NULL, first_seen INTEGER NOT NULL, message_at INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT NOT NULL, updated_at INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS intake_state ON intake(state,first_seen)")
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
     }

@@ -21,15 +21,20 @@ internal object WhatsAppStatusNavigation {
     fun publishedLabel(frame: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {
         if (!app(frame) || frame.nodes.any { it.visible && it.editable }) return null
         val nodes = frame.nodes.filter(frame::usable)
-        val row = nodes.singleOrNull { it.id == "com.whatsapp:id/status_tile_layout" &&
+        val row = nodes.singleOrNull { it.id in setOf("com.whatsapp:id/status_tile_layout", "com.whatsapp:id/my_status_row_container") &&
             it.description == "My statuses" && it.clickable } ?: return null
         val label = nodes.singleOrNull { it.id == "com.whatsapp:id/contact_name" &&
             it.text == "My status" && !it.editable } ?: return null
         if(!frame.inside(label,row))return null
-        if (nodes.count { frame.inside(it, row) && it.id == "com.whatsapp:id/status_preview" } != 1) return null
+        val listRow = row.id == "com.whatsapp:id/my_status_row_container"
+        if (listRow) {
+            val date = nodes.singleOrNull { frame.inside(it, row) && it.id == "com.whatsapp:id/date_time" } ?: return null
+            if (date.text.isBlank() || date.bounds.top < label.bounds.bottom ||
+                nodes.count { frame.inside(it, row) && it.id == "com.whatsapp:id/contact_photo" } != 1) return null
+        } else if (nodes.count { frame.inside(it, row) && it.id == "com.whatsapp:id/status_preview" } != 1) return null
         val x = label.bounds.left + (label.bounds.right - label.bounds.left) / 2
         val y = label.bounds.top + (label.bounds.bottom - label.bounds.top) / 2
-        if (!row.bounds.contains(label.bounds) || label.bounds.top < row.bounds.top + (row.bounds.bottom - row.bounds.top) / 2 ||
+        if (!row.bounds.contains(label.bounds) || (!listRow && label.bounds.top < row.bounds.top + (row.bounds.bottom - row.bounds.top) / 2) ||
             nodes.any { it.clickable && it.description == "New status" && it.bounds.contains(x, y) }) return null
         return label
     }

@@ -49,6 +49,15 @@ class WhatsAppStatusNavigationTest {
             assertFalse(WhatsAppStatusNavigation.canReopenChats(f.copy(nodes = f.nodes.map { if (it.id == n.id) change(it) else it })))
     }
 
+    @Test fun horizontalOwnStatusRowRequiresItsDateAndPhoto() {
+        val frame = frame("own-status-horizontal-row.xml")
+        assertEquals("My status", WhatsAppStatusNavigation.publishedLabel(frame)?.text)
+        for (id in listOf("date_time", "contact_photo")) {
+            val incomplete = frame.copy(nodes = frame.nodes.filterNot { it.id == "com.whatsapp:id/$id" })
+            assertNull(WhatsAppStatusNavigation.publishedLabel(incomplete))
+        }
+    }
+
     @Test fun publishedLabelAvoidsTheSeparateNewStatusChild() {
         val f = frame("own-status-tile.xml"); val label = WhatsAppStatusNavigation.publishedLabel(f)!!
         val add = f.nodes.single { it.id == "com.whatsapp:id/profile_picture_container" }

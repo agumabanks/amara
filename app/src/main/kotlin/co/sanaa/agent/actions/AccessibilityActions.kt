@@ -1907,10 +1907,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         "com.whatsapp:id/image", "com.whatsapp:id/thumb", "com.whatsapp:id/media_grid") &&
                         it.contentDescription?.toString().orEmpty().contains("photo", true) }
                     val photoRow = container.parent?.viewIdResourceName == "com.whatsapp:id/conversation_row_image"
-                    photoSeen = media != null || photoRow
+                    val wrappedImageRow = container.parent?.parent?.viewIdResourceName == "com.whatsapp:id/conversation_row_image" &&
+                        container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/image").isNotEmpty()
+                    photoSeen = media != null || photoRow || wrappedImageRow
                     val status = container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status")
                         .firstOrNull { it.isVisibleToUser }?.contentDescription?.toString()?.lowercase()
-                    delivery = status?.takeIf { it in setOf("sent", "delivered", "read") }
+                    delivery = if (status == "seen") "read" else status?.takeIf { it in setOf("sent", "delivered", "read") }
                     if (photoSeen && completeCaptionSeen && delivery != null)
                         return co.sanaa.agent.core.VerificationEvidence(true, 0.9, "com.whatsapp", delivery!!, System.currentTimeMillis())
                     if (!complete) {

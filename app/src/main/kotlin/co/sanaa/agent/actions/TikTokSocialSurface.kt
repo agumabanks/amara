@@ -140,7 +140,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return candidates.firstOrNull()?.let(::tap) ?: false
     }
     private fun text(id: String) = nodes(id).map { it.text?.toString().orEmpty().trim() }.filter(String::isNotBlank).distinct()
-    private val ownerHandleIds = setOf("t1b", "t2z", "t3a", "t3y", "t9q", "t6f", "t4s", "tb8", "t92", "username")
+    private val ownerHandleIds = setOf("t1b", "t2z", "t3a", "t3y", "t9q", "t6f", "t4s", "tb8", "t92", "taw", "username")
     private fun freshOwnerHeader(): Pair<Boolean, List<AccessibilityNodeInfo>> {
         val r = root() ?: return false to emptyList()
         // A resource ID can identify Home in an earlier version. Always bind
