@@ -5,8 +5,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TikTokSearchNavigation477Test {
-    private fun captured(name:String):TikTokSoundSelection.Frame {
-        val raw=JSONObject(javaClass.getResourceAsStream("/tiktok/47.7.3/$name.json")!!.bufferedReader().use {it.readText()})
+    private fun captured(name:String, version:String = "47.7.3"):TikTokSoundSelection.Frame {
+        val raw=JSONObject(javaClass.getResourceAsStream("/tiktok/$version/$name.json")!!.bufferedReader().use {it.readText()})
         val window=raw.getInt("window_id")
         val a=raw.getJSONArray("nodes")
         val nodes=(0 until a.length()).map { i -> val n=a.getJSONObject(i)
@@ -27,6 +27,20 @@ class TikTokSearchNavigation477Test {
             assertEquals("${frame.packageName}:id/btn",TikTokSearchNavigation.back(frame,fields(frame))?.id)
             assertNull(TikTokSearchNavigation.holdReason(frame,fields(frame)))
         }
+    }
+
+    @Test fun currentOppoSearchCanReturnThroughItsOwnHeader() {
+        val frame = captured("search-landing", "48.0.4")
+        assertEquals("${frame.packageName}:id/c0_", TikTokSearchNavigation.back(frame, fields(frame))?.id)
+        val editor = frame.nodes.single { it.editable }
+        val back = frame.nodes.single { it.id.endsWith("/c0_") }
+        val wrongHeader = frame.copy(nodes = frame.nodes.map {
+            if (it == back) it.copy(parent = "unrelated") else it
+        })
+        assertNull(TikTokSearchNavigation.back(wrongHeader, fields(wrongHeader)))
+        val draft = frame.copy(nodes = frame.nodes + editor.copy(path = "draft", id = "caption"))
+        assertNull(TikTokSearchNavigation.back(draft, fields(draft)))
+        assertNull(TikTokSearchNavigation.back(frame, fields(frame).map { it.copy(text = "Changed") }))
     }
 
     @Test fun wideOverlapWrongPairForeignWindowAndUnboundHeaderStayHeld() {
