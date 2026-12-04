@@ -60,6 +60,32 @@ class IncomingReplyCheckpointTest {
             assertFalse(IncomingReplyCheckpoint.valid(WorkResult(incoming(), WorkStatus.SKIPPED, yieldedBeforeDispatch = true)))
         }
     }
+
+    @Test fun explicitFreshStatusPassesExistingReplyBacklogAndYieldsToNewReplies() {
+        WorkQueue(context).use { q ->
+            val now = System.currentTimeMillis()
+            val oldReply = incoming().copy(dedupeKey = "old-reply")
+            q.offer(oldReply)
+            q.writableDatabase.execSQL("UPDATE work_items SET created_at=? WHERE dedupe_key=?",
+                arrayOf<Any>(now - 1_000L, oldReply.dedupeKey))
+            val status = WorkItem("owner-fresh-status", Domain.WHATSAPP, WorkKind.WA_BROADCAST,
+                JSONObject().put("status_media", true).put("owner_command", true).put("owner_fresh_status", true),
+                baseValueKes = 500.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 90,
+                riskTier = RiskTier.MEDIUM, createdAt = now)
+            q.offer(status)
+            assertEquals(status.dedupeKey, q.peekBest(now)?.dedupeKey)
+            assertNull(IncomingReplyCheckpoint.yield(status, q) { false })
+
+            q.offer(incoming().copy(dedupeKey = "new-reply", createdAt = now + 1_000))
+            val handoff = requireNotNull(IncomingReplyCheckpoint.yield(status, q) { false })
+            assertTrue(IncomingReplyCheckpoint.valid(handoff))
+
+            val routine = status.copy(dedupeKey = "routine-status", createdAt = now + 2_000,
+                payload = JSONObject().put("status_media", true))
+            q.offer(routine)
+            assertTrue(IncomingReplyCheckpoint.valid(requireNotNull(IncomingReplyCheckpoint.yield(routine, q) { false })))
+        }
+    }
     @Test fun groupAndStatusPreparationYieldWithoutChangingTheirBoundCreativeOrAttempt() {
         WorkQueue(context).use {q ->
             for(payload in listOf(JSONObject().put("group_target","Permitted synthetic group"),JSONObject().put("status_media",true))) {

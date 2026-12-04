@@ -10,8 +10,11 @@ object IncomingReplyCheckpoint {
         (item.payload.optString("group_target").isNotBlank() || item.payload.optBoolean("status_media"))
 
     fun yield(item: WorkItem, queue: WorkQueue, hasEffect: (String) -> Boolean): WorkResult? {
+        val ownerFreshStatus = item.kind == WorkKind.WA_BROADCAST && item.payload.optBoolean("status_media") &&
+            item.payload.optBoolean("owner_fresh_status") && item.payload.optBoolean("owner_command")
         if (!promotional(item) || hasEffect(item.dedupeKey) ||
-            !queue.hasReadyIncomingReply(excludeKeys = setOf(item.dedupeKey))) return null
+            !queue.hasReadyIncomingReply(excludeKeys = setOf(item.dedupeKey),
+                afterCreatedAt = item.createdAt.takeIf { ownerFreshStatus })) return null
         return handoff(item)
     }
     private fun handoff(item:WorkItem)=WorkResult(item, WorkStatus.SKIPPED, yieldedBeforeDispatch = true,

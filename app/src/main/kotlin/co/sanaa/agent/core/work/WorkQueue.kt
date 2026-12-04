@@ -538,8 +538,11 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
 
     /** Read-only checkpoint; never claims work or bypasses its eligibility time. */
     fun hasReadyIncomingReply(now: Long = System.currentTimeMillis(),
-        excludeKinds: Set<WorkKind> = emptySet(), excludeKeys: Set<String> = emptySet()): Boolean =
-        peekBest(now, excludeKinds = excludeKinds, excludeKeys = excludeKeys)?.let { it.kind == WorkKind.WA_REPLY_INBOUND &&
+        excludeKinds: Set<WorkKind> = emptySet(), excludeKeys: Set<String> = emptySet(),
+        afterCreatedAt: Long? = null): Boolean =
+        peekBest(now, excludeKinds = excludeKinds + WorkKind.entries.filter { it != WorkKind.WA_REPLY_INBOUND }.toSet(),
+            excludeKeys = excludeKeys,
+            createdAfterAt = afterCreatedAt)?.let { it.kind == WorkKind.WA_REPLY_INBOUND &&
             it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report") } == true
 
     fun nextWakeDelayMillis(now: Long): Long = readableDatabase.rawQuery(
@@ -562,6 +565,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         excludeKeys: Set<String> = emptySet(),
         successRate: (WorkKind) -> Double = { 0.5 },
         timeFactor: (WorkKind) -> Double = { 1.0 },
+        createdAfterAt: Long? = null,
     ): WorkItem? {
         val db = readableDatabase
         val notBefore = now
@@ -572,6 +576,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         } else ""
 
         val keyExclude = if (excludeKeys.isEmpty()) "" else " AND dedupe_key NOT IN (${excludeKeys.joinToString(",") { "?" }})"
+        val createdAfter = if (createdAfterAt == null) "" else " AND created_at > ?"
         val cursor = db.rawQuery(
             """SELECT id, dedupe_key, domain, kind, payload, base_value_kes, deadline,
                       urgency_half_life_hours, estimated_screen_seconds, requires, risk_tier,
@@ -583,9 +588,11 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                  AND (deadline IS NULL OR deadline >= ?)
                  $kindExclude
                  $keyExclude
-               ORDER BY CASE WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 THEN 0 WHEN kind='WA_REPLY_INBOUND' THEN 1 WHEN kind IN ('TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 2 WHEN kind = 'WA_FOLLOWUP' THEN 3 ELSE 4 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
+                 $createdAfter
+               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 THEN 0 WHEN kind='WA_REPLY_INBOUND' THEN 1 WHEN kind IN ('TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 2 WHEN kind = 'WA_FOLLOWUP' THEN 3 ELSE 4 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
                LIMIT 50""",
-            (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString(), now.toString()) + excludeKeys).toTypedArray()
+            (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString(), now.toString()) + excludeKeys +
+                listOfNotNull(createdAfterAt?.toString())).toTypedArray()
         )
 
         val items = mutableListOf<WorkItem>()
@@ -615,6 +622,12 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             hoursSinceDomainTouched = { 0.0 },
             todFactor = timeFactor,
         )
+        // A supervised owner Status request can pass replies already waiting in
+        // the queue; its preparation checkpoint still yields to replies that arrive
+        // after the owner requested it. Routine publication remains reply-first.
+        items.filter { it.kind == WorkKind.WA_BROADCAST && it.payload.optBoolean("status_media") &&
+            it.payload.optBoolean("owner_fresh_status") && it.payload.optBoolean("owner_command") }
+            .minByOrNull { it.createdAt }?.let { return it }
         // A waiting person outranks scheduled promotion/research, even after failures
         // have lowered this kind's learned success rate. Finish the current action first.
         val customerReplies=items.filter {it.kind==WorkKind.WA_REPLY_INBOUND && it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report")}
