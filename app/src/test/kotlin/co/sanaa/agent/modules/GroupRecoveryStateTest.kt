@@ -52,6 +52,19 @@ class GroupRecoveryStateTest {
         assertEquals(GroupRecoveryState.ReasonCode.DEVICE_NOT_READY, code)
     }
 
+    @Test fun `known pre-send search and terminal refresh failures are recoverable device blockers`() {
+        val reasons = listOf(
+            "Exact group conversation unavailable before send: search_surface: search control unavailable after bounded recovery; no send attempted",
+            "Fresh group campaign could not start: Terminal shop verification could not refresh; open Terminal to restore its session.; no send attempted",
+        )
+        reasons.forEach { reason ->
+            val code = GroupRecoveryState.classify(reason)
+            assertEquals(GroupRecoveryState.ReasonCode.DEVICE_NOT_READY, code)
+            assertFalse("A known pre-send failure must not be treated as an uncertain delivery", GroupRecoveryState.isUncertain(code))
+            assertTrue("The existing recovery check must wait for device/session readiness", GroupRecoveryPolicy.shouldHold(code))
+        }
+    }
+
     @Test
     fun `classify maps permission unavailable reasons`() {
         val code = GroupRecoveryState.classify("Group send permission is unavailable")

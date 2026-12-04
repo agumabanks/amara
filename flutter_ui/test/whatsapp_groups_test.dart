@@ -6,6 +6,33 @@ import 'package:sanaa_agent_ui/screens/settings/whatsapp_groups_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.sanaa.agent/core');
+  testWidgets('swipe removes only the confirmed directory entry', (tester) async {
+    final ids = ['first', 'second'];
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'whatsappGroupSettings') {
+        return ids.map((id) => {'id': id, 'name': 'Trade group'}).toList();
+      }
+      expect(call.method, 'removeWhatsappGroup');
+      expect(call.arguments['id'], 'first');
+      return ids.remove('first');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('group-first'));
+    for (final action in ['Cancel', 'Remove']) {
+      await tester.ensureVisible(row);
+      await tester.drag(row, const Offset(-650, 0));
+      await tester.pumpAndSettle();
+      expect(ids, ['first', 'second']);
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+    }
+    expect(ids, ['second']);
+    expect(row, findsNothing);
+  });
+
   testWidgets('same-name review sends the selected entry only after confirmation', (tester) async {
     final confirmations = <Map<dynamic, dynamic>>[];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -115,6 +142,38 @@ void main() {
       expect(find.text('Interval posting enabled'), findsNothing);
     },
   );
+  testWidgets('device blockers show safe recovery and uncertain ads never promise a retry',
+      (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'whatsappGroupSettings') {
+        throw StateError('Status display must not send or change group settings');
+      }
+      return [
+        {
+          'id': 'device', 'name': 'Device group', 'promote': true,
+          'promotionsReady': true, 'paused': true, 'reasonCode': 'DEVICE_NOT_READY',
+          'lastDispatchState': 'NOT_STARTED', 'intervalMinutes': 60,
+          'nextRecoveryAt': DateTime.now().millisecondsSinceEpoch + 60_000,
+        },
+        {
+          'id': 'uncertain', 'name': 'Uncertain group', 'promote': true,
+          'promotionsReady': true, 'paused': true, 'reasonCode': 'DISPATCH_UNCERTAIN',
+          'lastDispatchState': 'UNCERTAIN', 'promotionState': 'DELIVERY_REVIEW',
+          'intervalMinutes': 60,
+        },
+      ];
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No ad was sent. Amara will recheck WhatsApp'), findsOneWidget);
+    expect(find.textContaining('Next read-only recovery check:'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Delivery is uncertain. Amara will not resend'), findsOneWidget);
+  });
   testWidgets(
     'fresh campaign requires acknowledgment and binds the selected group',
     (tester) async {

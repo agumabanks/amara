@@ -958,6 +958,25 @@ class MainActivity : FlutterActivity() {
                         withContext(Dispatchers.Main) { result.error("FRESH_CAMPAIGN", co.sanaa.agent.core.Redactor.safeDiagnostic(error), null) }
                     }
                 }
+                "previewWhatsappGroupInvite" -> {
+                    val link = call.argument<String>("link").orEmpty().trim()
+                    if (!Regex("https://chat[.]whatsapp[.]com/[A-Za-z0-9_-]{16,64}").matches(link)) {
+                        result.success(false)
+                    } else {
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))
+                            .setPackage("com.whatsapp")
+                        result.success(runCatching { startActivity(intent); true }.getOrDefault(false))
+                    }
+                }
+                "removeWhatsappGroup" -> {
+                    val id = call.argument<String>("id").orEmpty()
+                    val entry = runtime.contacts.byId(id)
+                    if (entry?.isGroup != true) result.success(false)
+                    else {
+                        runtime.contacts.revokeAll(id, "Owner removed from WhatsApp groups")
+                        result.success(runtime.contacts.byId(id)?.revocationEvidence == "Owner removed from WhatsApp groups")
+                    }
+                }
                 "openWhatsappGroup" -> {
                     val id=call.argument<String>("id").orEmpty()
                     val entry=runtime.contacts.byId(id)
@@ -965,7 +984,7 @@ class MainActivity : FlutterActivity() {
                     else CoroutineScope(Dispatchers.IO).launch {
                         val opened = runtime.queue.withExclusiveDeviceAction {
                             if (entry.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE) {
-                                runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)
+                                runtime.actions.openWhatsAppGroup(entry.id, entry.displayName, ownerRequested = true)
                             } else {
                                 // Owner inspection can use the selected group's own WhatsApp route.
                                 // Name search cannot establish which same-name group the owner selected.
@@ -1131,7 +1150,6 @@ class MainActivity : FlutterActivity() {
                         val selectedIds = (args["targetIds"] as? List<*>)?.map { it.toString() }?.toSet().orEmpty()
                         val includeTikTok = "tiktok" in selectedIds
                         val selectedGroups = selectedIds - "tiktok"
-                        check(selectedIds.isNotEmpty()) { "Select at least one ready destination: TikTok or a WhatsApp group" }
                         val deviceId = runtime.backend.pairingDeviceId()
                         check(deviceId.isNotBlank()) { "Pair this device before creating a campaign" }
                         val allGroups = runtime.contacts.listAll().filter { it.isGroup }
@@ -1293,7 +1311,7 @@ class MainActivity : FlutterActivity() {
                     val groups=runtime.contacts.listAll().filter {it.isGroup}
                     val duplicatePairs = co.sanaa.agent.core.OwnerGroupDuplicates.reviewPairs(groups)
                     val destinations=groups.map {co.sanaa.agent.core.work.sources.GroupDestination(it.id,it.displayName)}
-                    result.success(groups.map {
+                    result.success(groups.filter { it.revocationEvidence != "Owner removed from WhatsApp groups" }.map {
                         val row=runtime.groupSettings.row(it)
                         val matches=when(val found=runtime.contacts.resolve(co.sanaa.agent.core.ContactQuery(name=it.displayName,isGroup=true))) {
                             is co.sanaa.agent.core.Resolution.Unique -> 1

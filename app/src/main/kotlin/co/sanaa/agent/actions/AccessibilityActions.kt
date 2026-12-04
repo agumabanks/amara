@@ -1303,7 +1303,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     suspend fun openWhatsAppGroup(groupId: String, target: String): Boolean =
         openWhatsAppGroup(groupId, target, ownerRequested = false)
 
-    private suspend fun openWhatsAppGroup(groupId: String, target: String, ownerRequested: Boolean): Boolean {
+    internal suspend fun openWhatsAppGroup(groupId: String, target: String, ownerRequested: Boolean): Boolean {
         if (groupId.isBlank() || target.isBlank() || !co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         return WhatsAppGroupNavigation.open(
             groupIdHash = co.sanaa.agent.core.ContentHashing.hash(groupId),
@@ -2033,14 +2033,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         // Search existing chats directly instead of depending on contact-picker membership.
         if (searchChats) return WhatsAppSearchTransition.withFallback(
             primary = { WhatsAppSearchTransition.open(
-            ready = {
-                val root = AccessibilityAgentService.instance?.rootInActiveWindow
-                root?.packageName?.toString() == "com.whatsapp" &&
-                    root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_input")
-                        .any { it.isVisibleToUser && it.isEditable && it.isEnabled } &&
-                    root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
-                        .none { it.isVisibleToUser }
-            },
+            ready = { whatsappSearchSurfaceReady() },
             foreground = { snapshot().packageName == "com.whatsapp" },
             click = {
                 clickViewId("com.whatsapp:id/menuitem_search") ||
@@ -2057,12 +2050,16 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     private suspend fun openWhatsAppPickerSearch(): Boolean {
         // Prefer the contact picker: global search duplicates the same identity
         // under Chats and Contacts and may retain an earlier Meta AI query.
+        if (whatsappSearchSurfaceReady()) return true
         repeat(12) {
             if (snapshot().packageName != "com.whatsapp") return false
             if (clickExactLabel("New chat")) {
                 repeat(20) {
                     delay(250)
                     if (snapshot().packageName != "com.whatsapp") return false
+                    // Some WhatsApp builds open the new-chat picker directly on
+                    // its search editor and do not render a separate Search button.
+                    if (whatsappSearchSurfaceReady()) return true
                     if (clickExactLabel("Search")) return true
                 }
                 return false
@@ -2070,6 +2067,26 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             delay(250)
         }
         return false
+    }
+
+    private fun whatsappSearchSurfaceReady(): Boolean {
+        val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val editorIds = setOf(
+            "com.whatsapp:id/search_input",
+            "com.whatsapp:id/search_view_edit_text",
+            "com.whatsapp:id/search_bar_input",
+            "com.whatsapp:id/search_src_text",
+            "android:id/search_src_text",
+        )
+        val editors = editorIds.flatMap { id -> root.findAccessibilityNodeInfosByViewId(id) }
+            .map { node -> WhatsAppSearchSurface.Editor(
+                viewId = node.viewIdResourceName.orEmpty(), windowId = node.windowId,
+                visible = node.isVisibleToUser, enabled = node.isEnabled, editable = node.isEditable,
+            ) }
+        val composerVisible = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
+            .any { it.isVisibleToUser }
+        return WhatsAppSearchSurface.ready(root.packageName?.toString().orEmpty(), root.windowId,
+            composerVisible, editors)
     }
 
     private suspend fun fillWhatsAppSearch(query: String): Boolean {

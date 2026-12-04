@@ -38,6 +38,34 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     return 'Interval posting enabled';
   }
 
+  String? recoveryGuidance(Map<String, dynamic> group) {
+    final reason = group['reasonCode']?.toString();
+    final dispatch = group['lastDispatchState']?.toString();
+    if (reason == 'DEVICE_NOT_READY') {
+      if (dispatch == 'NOT_STARTED' || dispatch == 'CANCELLED' || dispatch == 'EXPIRED') {
+        return 'No ad was sent. Amara will recheck WhatsApp and the shop session, then resume only after both are verified.';
+      }
+      return 'WhatsApp or the shop session needs recovery. Amara will verify it before any future ad.';
+    }
+    if (reason == 'DISPATCH_UNCERTAIN' ||
+        reason == 'VERIFY_PENDING' ||
+        reason == 'RECONCILIATION_UNRESOLVED' ||
+        dispatch == 'UNCERTAIN' ||
+        dispatch == 'VERIFICATION_PENDING') {
+      return 'Delivery is uncertain. Amara will not resend this ad until the earlier result is reviewed.';
+    }
+    if (reason == 'POSTING_RESTRICTED') {
+      return 'WhatsApp says only group admins can post. An admin must change access before ads can resume.';
+    }
+    if (reason == 'PERMISSION_OFF') {
+      return 'Posting permission is off. Review this group’s permission before ads can resume.';
+    }
+    if (reason == 'DESTINATION_AMBIGUOUS' || reason == 'DESTINATION_NOT_FOUND') {
+      return 'The exact WhatsApp group could not be verified. Review its identity before ads can resume.';
+    }
+    return null;
+  }
+
   String shortDate(num value) {
     final d = DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal();
     return '${d.day}/${d.month} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -318,6 +346,60 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     if (value != null && mounted) await update(group, 'intervalMinutes', value);
   }
 
+  Future<void> removeGroup(Map<String, dynamic> group) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${group['name']} from Amara?'),
+        content: Text('${savedEntrySummary(group)}\n\nAmara will turn off access for this saved entry and remove it from the list. You will stay in the WhatsApp group.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      if (await channel.invokeMethod<bool>('removeWhatsappGroup', {'id': group['id']}) != true) {
+        throw StateError('Group removal failed');
+      }
+      await load();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not remove this group. Refresh and try again.')));
+    }
+  }
+
+  Future<void> previewInvite() async {
+    var link = '';
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Preview WhatsApp invite'),
+        content: TextField(autofocus: true, keyboardType: TextInputType.url,
+          decoration: const InputDecoration(labelText: 'Group invite link'),
+          onChanged: (text) => link = text.trim()),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, link), child: const Text('Open in WhatsApp')),
+        ],
+      ),
+    );
+    if (value == null || !mounted) return;
+    final uri = Uri.tryParse(value);
+    final code = uri?.pathSegments.firstOrNull ?? '';
+    var opened = false;
+    if (uri?.scheme == 'https' && uri?.host == 'chat.whatsapp.com' &&
+        uri?.pathSegments.length == 1 && RegExp(r'^[A-Za-z0-9_-]{16,64}$').hasMatch(code)) {
+      try {
+        opened = await channel.invokeMethod<bool>('previewWhatsappGroupInvite',
+          {'link': 'https://chat.whatsapp.com/$code'}) == true;
+      } on PlatformException {
+        opened = false;
+      }
+    }
+    if (!opened && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open the invite. Check the WhatsApp group invite link.')));
+  }
+
   Future<void> openGroup(String id) async {
     try {
       final opened = await channel.invokeMethod<bool>('openWhatsappGroup', {
@@ -505,7 +587,19 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                         10080,
                         interval,
                       }.toList()..sort();
-                      return Card(
+                      return Dismissible(
+                        key: ValueKey('group-$id'),
+                        direction: DismissDirection.endToStart,
+                        background: const Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(padding: EdgeInsets.all(16), child: Icon(Icons.delete_outline)),
+                        ),
+                        confirmDismiss: (_) async {
+                          await removeGroup(g);
+                          // The refreshed directory determines whether the row disappears.
+                          return false;
+                        },
+                        child: Card(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Column(
@@ -516,6 +610,18 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               Text(stateLabel(g)),
+                              if (recoveryGuidance(g) case final guidance?)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(guidance),
+                                ),
+                              if (g['paused'] == true &&
+                                  (g['nextRecoveryAt'] as num? ?? 0) > 0)
+                                Text(
+                                  (g['nextRecoveryAt'] as num).toInt() <= DateTime.now().millisecondsSinceEpoch
+                                      ? 'Read-only recovery check is due.'
+                                      : 'Next read-only recovery check: ${shortDate(g['nextRecoveryAt'] as num)}',
+                                ),
                               if ((g['directoryMatchCount'] as num? ?? 1) > 1)
                                 const Text(
                                   'This saved name matches multiple entries. Review the destination before posting.',
@@ -569,6 +675,16 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                     onPressed: () => openGroup(id),
                                     icon: const Icon(Icons.open_in_new),
                                     label: const Text('Open group'),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: previewInvite,
+                                    icon: const Icon(Icons.link),
+                                    label: const Text('Preview invite link'),
+                                  ),
+                                  TextButton.icon(
+                                    onPressed: () => removeGroup(g),
+                                    icon: const Icon(Icons.delete_outline),
+                                    label: const Text('Remove from list'),
                                   ),
                                   if (g['listen'] == true &&
                                       (g['directoryMatchCount'] as num? ?? 1) == 1)
@@ -752,6 +868,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                               ),
                             ],
                           ),
+                        ),
                         ),
                       );
                     }),

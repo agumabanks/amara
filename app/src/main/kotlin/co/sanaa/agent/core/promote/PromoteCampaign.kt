@@ -40,7 +40,6 @@ data class PromoteCampaign(
         durationMillis !in MIN_DURATION_MILLIS..MAX_DURATION_MILLIS -> "Campaign duration must be between 1 hour and 30 days."
         startsAtMillis > Long.MAX_VALUE - durationMillis -> "Campaign end time is outside the supported range."
         targetAdCount !in 1..MAX_ADS -> "Choose between 1 and $MAX_ADS ads."
-        targets.isEmpty() -> "Choose at least one approved posting destination."
         targets.any { it.validationError() != null } -> targets.first { it.validationError() != null }.validationError()
         targets.distinct().size != targets.size -> "Choose each posting destination only once."
         discount?.validationError() != null -> discount.validationError()
@@ -53,6 +52,7 @@ data class PromoteCampaign(
      * campaign cannot remain silently active indefinitely. */
     fun validationError(): String? {
         draftValidationError()?.let { return it }
+        if (targets.isEmpty()) return "Choose at least one approved posting destination before activation."
         return if ((0 until targetAdCount).groupBy { it % targets.size }.any { (targetIndex, slotIndexes) ->
             val required = targets[targetIndex].minIntervalMillis
             slotIndexes.zipWithNext().any { (first, second) -> durationMillis / targetAdCount * (second - first) < required }

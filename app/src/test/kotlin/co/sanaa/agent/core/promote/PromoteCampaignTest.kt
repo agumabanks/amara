@@ -65,4 +65,19 @@ class PromoteCampaignTest {
         assertNull(campaign.draftValidationError())
         assertNotNull(campaign.validationError())
     }
+
+    @Test fun destinationlessDraftCanBeSavedButCannotBeActivated() {
+        val campaign = PromoteCampaign(
+            id = "waiting-for-destination",
+            name = "Phone boost",
+            primaryListingId = "phone-1",
+            startsAtMillis = 2_000_000_000_000L,
+            durationMillis = 6 * 60 * 60_000L,
+            targetAdCount = 30,
+            targets = emptyList(),
+        )
+
+        assertNull(campaign.draftValidationError())
+        assertEquals("Choose at least one approved posting destination before activation.", campaign.validationError())
+    }
 }

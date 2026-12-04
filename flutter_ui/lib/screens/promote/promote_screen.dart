@@ -436,7 +436,7 @@ class _CampaignFormState extends State<_CampaignForm> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_primaryId == null || _targetIds.isEmpty) { _message('Choose a primary listing and at least one ready destination.'); return; }
+    if (_primaryId == null) { _message('Choose a primary listing.'); return; }
     setState(() => _saving = true);
     try {
       await AgentChannel.createPromoteCampaign({
@@ -531,7 +531,7 @@ class _CampaignFormState extends State<_CampaignForm> {
       const SizedBox(height: 5),
       ...widget.targets.map(_targetTile),
       const SizedBox(height: 8),
-      const Text('Saving keeps this as a draft. Destination intervals and daily platform caps are checked when you activate it.', style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.35)),
+      const Text('Saving keeps this as a draft, even when no destination is ready yet. Add an approved destination before activation; intervals and daily platform caps are checked then.', style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.35)),
       const SizedBox(height: 16),
       const Text('Optional supporting listings', style: TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 7),
