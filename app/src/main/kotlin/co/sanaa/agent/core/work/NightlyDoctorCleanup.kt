@@ -98,7 +98,7 @@ class NightlyDoctorCleanup(private val context: Context) {
             ?: return NightlyDoctorResult(false, "owner_timezone_missing")
         val day = sessionDay(now, zone, quiet)
             ?: return NightlyDoctorResult(false, "outside_quiet_hours")
-        val policyVersion = 6
+        val policyVersion = 7
         if (prefs.getString("last_run_day", "") == day && prefs.getInt("last_policy_version", 1) == policyVersion)
             return NightlyDoctorResult(false, "already_ran_today")
 
@@ -131,6 +131,10 @@ class NightlyDoctorCleanup(private val context: Context) {
         // receipt carry-forward below is separately authorized by the owner here.
         val backlog = org.json.JSONObject().put("authorization_required", true)
         val receiptRecovery = runtime.queue.withExclusiveDeviceAction {
+            if (!runtime.workLoop.idleForQuietMaintenance()) throw MaintenanceDeferred("waiting_for_current_work")
+            MaintenanceReadiness.blocker(co.sanaa.agent.core.OwnerPower(context).isOn(),
+                runtime.workQueue.activeClaimCount(now), runtime.memory.allSideEffectTransactions())
+                ?.let { throw MaintenanceDeferred(it) }
             PreviousDayGroupReceiptRecovery(context).run(runtime, now, dayCutoff, zone.id)
         }
         val maintenance=runtime.queue.withExclusiveDeviceAction {

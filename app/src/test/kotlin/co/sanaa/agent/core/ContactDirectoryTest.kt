@@ -18,6 +18,27 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ContactDirectoryTest {
 
+    @Test fun confirmedGroupDigestSurvivesScrubbingAndExactLegacyMappingRepairsOnReopen() {
+        val duplicate = "wa-origin:" + "a".repeat(16) + "256700123456" + "b".repeat(36)
+        val canonical = "dir-12345678-abcd-abcd-abcd-123456789abc"
+        store.upsert(entry("Saved group", id=duplicate, isGroup=true))
+        store.upsert(entry("Saved group", id=canonical, isGroup=true))
+        val key = "owner_group_duplicate:$duplicate"
+        val scrubbedKey = "owner_group_duplicate:${Redactor.redact(duplicate)}"
+        assertNotEquals(key, scrubbedKey)
+        store.writableDatabase.execSQL("INSERT INTO meta(key,value) VALUES(?,?)", arrayOf(key, canonical))
+        store.scrubSecrets()
+        assertEquals(canonical, store.readableDatabase.rawQuery("SELECT value FROM meta WHERE key=?", arrayOf(key)).use {
+            assertTrue(it.moveToFirst()); it.getString(0)
+        })
+        store.writableDatabase.execSQL("UPDATE meta SET key=? WHERE key=?", arrayOf(scrubbedKey, key))
+        store.close()
+        store = ContactDirectoryStore(context)
+        assertEquals(canonical, store.readableDatabase.rawQuery("SELECT value FROM meta WHERE key=?", arrayOf(key)).use {
+            assertTrue(it.moveToFirst()); it.getString(0)
+        })
+    }
+
     @Test fun ownerClassificationPersistsWithoutGrantingReplyOrMarketingAuthority() {
         val saved = store.upsert(entry("Pilot contact", id="pilot-contact"))
         assertTrue(directory.classifyByOwner(saved.id, Classification.CUSTOMER))

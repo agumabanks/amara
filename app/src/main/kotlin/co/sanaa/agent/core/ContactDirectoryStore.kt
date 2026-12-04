@@ -44,6 +44,28 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
         if (oldVersion < DATABASE_VERSION) onCreate(db)
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (db.isReadOnly) return
+        // Restore only the exact redaction fingerprint of a retained owner
+        // confirmation. Equal group names alone cannot authorize consolidation.
+        val ids = db.rawQuery("SELECT id FROM contacts WHERE is_group=1", null).use { rows ->
+            buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+        }
+        val mappings = db.rawQuery("SELECT key,value FROM meta WHERE key LIKE 'owner_group_duplicate:%'", null).use { rows ->
+            buildList { while (rows.moveToNext()) add(rows.getString(0) to rows.getString(1)) }
+        }
+        for ((key, value) in mappings) {
+            val storedId = key.removePrefix("owner_group_duplicate:")
+            if (!storedId.contains("[REDACTED:")) continue
+            val original = ids.singleOrNull { Redactor.redact(it) == storedId } ?: continue
+            if (value !in ids || value == original) continue
+            val restoredKey = "owner_group_duplicate:$original"
+            if (db.rawQuery("SELECT 1 FROM meta WHERE key=?", arrayOf(restoredKey)).use { it.moveToFirst() }) continue
+            db.execSQL("UPDATE meta SET key=? WHERE key=? AND value=?", arrayOf(restoredKey, key, value))
+        }
+    }
+
     @Synchronized
     fun upsert(entry: DirectoryEntry): DirectoryEntry {
         writableDatabase.beginTransactionNonExclusive()

@@ -110,6 +110,10 @@ object SecretScrubber {
                 while (cursor.moveToNext()) {
                     val rowId = cursor.getString(0)
                     val value = cursor.getString(1) ?: continue
+                    // This is a typed owner-confirmed identity mapping. A digest
+                    // can contain phone-shaped digit runs; it is not free text.
+                    if (table == "meta" && column in setOf("key", "value") &&
+                        isGroupIdentityMapping(db, rowId)) continue
                     val redacted = redactValue(value, isIdentity)
                     if (redacted != value) updates += rowId to redacted
                 }
@@ -133,6 +137,17 @@ object SecretScrubber {
 
     private fun redactValue(value: String, isIdentity: Boolean): String =
         if (isIdentity) Redactor.redactCredentialShapes(value) else Redactor.redact(value)
+
+    private fun isGroupIdentityMapping(db: SQLiteDatabase, rowId: String): Boolean =
+        db.rawQuery("SELECT key,value FROM meta WHERE rowid=?", arrayOf(rowId)).use { row ->
+            if (!row.moveToFirst()) false else {
+                val key = row.getString(0)
+                val value = row.getString(1)
+                key.startsWith("owner_group_duplicate:") && groupIdentity(key.removePrefix("owner_group_duplicate:")) && groupIdentity(value)
+            }
+        }
+
+    private fun groupIdentity(value: String): Boolean = value.matches(Regex("wa-origin:[a-f0-9]{64}|dir-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"))
 
     private fun quote(identifier: String): String = "\"" + identifier.replace("\"", "\"\"") + "\""
 }
