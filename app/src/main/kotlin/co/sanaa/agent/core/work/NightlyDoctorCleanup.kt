@@ -25,6 +25,13 @@ class NightlyDoctorCleanup(private val context: Context) {
                 it.capability == co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP &&
                     it.state == co.sanaa.agent.core.SideEffectState.UNCERTAIN && it.createdAt < now - 86_400_000L
             }
+        internal fun previousDayUnknownGroupEffects(
+            effects: List<co.sanaa.agent.core.SideEffectTransaction>, cutoff: Long,
+        ) = effects.filter {
+            it.capability == co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP &&
+                it.state == co.sanaa.agent.core.SideEffectState.UNCERTAIN &&
+                it.createdAt < cutoff && it.updatedAt < cutoff
+        }
         /** Explicit owner maintenance preference overrides a stale commercial-policy zone. */
         internal fun ownerZone(explicit: String?, commercial: String?): ZoneId? =
             sequenceOf(explicit, commercial).filterNotNull().filter(String::isNotBlank)
@@ -95,7 +102,10 @@ class NightlyDoctorCleanup(private val context: Context) {
         if (prefs.getString("last_run_day", "") == day && prefs.getInt("last_policy_version", 1) == policyVersion)
             return NightlyDoctorResult(false, "already_ran_today")
 
-        val quietStart = java.time.LocalDate.parse(day).atTime(quiet.start).atZone(zone).toInstant().toEpochMilli()
+        // The current local midnight is the day boundary. A cross-midnight quiet
+        // session may start the prior evening, but only yesterday's completed
+        // work is eligible for carry-forward.
+        val dayCutoff = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
         // A deferred sweep must not repeatedly learn identical failures. Do not
         // touch a live job; only old, ownerless transaction states may be held.
         val orphaned = runtime.queue.withExclusiveDeviceAction {
@@ -117,9 +127,12 @@ class NightlyDoctorCleanup(private val context: Context) {
                 learned++
             }
         }
-        // A housekeeping preference is not acknowledgment of unknown delivery.
-        // Retirement and campaign restart belong only to explicit owner actions.
+        // General backlog retirement stays owner controlled. The narrow group
+        // receipt carry-forward below is separately authorized by the owner here.
         val backlog = org.json.JSONObject().put("authorization_required", true)
+        val receiptRecovery = runtime.queue.withExclusiveDeviceAction {
+            PreviousDayGroupReceiptRecovery(context).run(runtime, now, dayCutoff, zone.id)
+        }
         val maintenance=runtime.queue.withExclusiveDeviceAction {
             MaintenanceReadiness.blocker(co.sanaa.agent.core.OwnerPower(context).isOn(),runtime.workQueue.activeClaimCount(now),runtime.memory.allSideEffectTransactions())?.let { throw MaintenanceDeferred(it) }
             val reclaimed=co.sanaa.agent.actions.BoundMediaCleanupPolicy(context.filesDir,runtime.memory,runtime.workQueue).reclaimOldVerified(now)
@@ -136,12 +149,21 @@ class NightlyDoctorCleanup(private val context: Context) {
         val compacted = runtime.workQueue.compactPendingBacklog()
         val cleared = runtime.workBlockers.clearStaleWaits(runtime.workQueue.activeScopes())
         runtime.health.run()
-        val report = org.json.JSONObject().put("session_day",day).put("timezone",zone.id)
-            .put("observed_at",now).put("blockers",org.json.JSONArray(blockers))
-            .put("learned_blockers",learned).put("orphaned_actions_held",orphaned).put("customer_attempts_preserved",customerAttempts)
-            .put("compacted_pending",compacted).put("cleared_stale_waits",cleared)
-            .put("retired_group_reviews", retiredGroupReviews).put("owner_backlog", backlog).put("maintenance",maintenance)
-            .put("delivery_claim", "Maintenance counts are not successful sends or sales; uncertain work remains held")
+        val report = org.json.JSONObject()
+        report.put("session_day", day)
+        report.put("timezone", zone.id)
+        report.put("observed_at", now)
+        report.put("blockers", org.json.JSONArray(blockers))
+        report.put("learned_blockers", learned)
+        report.put("orphaned_actions_held", orphaned)
+        report.put("customer_attempts_preserved", customerAttempts)
+        report.put("compacted_pending", compacted)
+        report.put("cleared_stale_waits", cleared)
+        report.put("retired_group_reviews", retiredGroupReviews)
+        report.put("owner_backlog", backlog)
+        report.put("whatsapp_receipt_recovery", receiptRecovery)
+        report.put("maintenance", maintenance)
+        report.put("delivery_claim", "Maintenance counts are not successful sends or sales; uncertain work remains held")
         check(prefs.edit().putString("report:$day",report.toString()).putString("last_run_day", day).putLong("last_run_at", now).putInt("last_policy_version", policyVersion).commit())
         val reportCutoff = java.time.LocalDate.parse(day).minusDays(30).toString()
         val cleanup = prefs.edit()
@@ -157,6 +179,8 @@ class NightlyDoctorCleanup(private val context: Context) {
                 .put("compacted_pending", compacted)
                 .put("cleared_stale_waits", cleared)
                 .put("retired_group_reviews", retiredGroupReviews)
+                .put("whatsapp_unknown_receipts_archived", receiptRecovery.optInt("archived_receipts"))
+                .put("whatsapp_groups_resumed", receiptRecovery.optInt("groups_resumed"))
                 .put("quiet_start", runtime.config.quietHoursStart)
                 .put("quiet_end", runtime.config.quietHoursEnd),
         )

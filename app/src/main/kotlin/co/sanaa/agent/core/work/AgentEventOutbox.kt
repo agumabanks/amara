@@ -223,6 +223,44 @@ class AgentEventOutbox(private val context: Context,
         } finally {db.endTransaction()}
     }
 
+    /** Privacy-filtered backend learning summary for a quiet-hours WhatsApp receipt worksheet. */
+    @Synchronized fun enqueueWhatsAppReceiptReview(day: String, archived: Int, resumed: Int, worksheetDigest: String): Boolean {
+        if (!day.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) || archived !in 0..10_000 ||
+            resumed !in 0..1_000 || !worksheetDigest.matches(Regex("[a-f0-9]{64}"))) return false
+        val shop = runCatching { signedShop() }.getOrNull() ?: return false
+        val revision = binding.getLong("revision", 0L).takeIf { binding.getString("scope", null) == shop.scope } ?: 0L
+        val db = writableDatabase
+        val count = db.rawQuery("SELECT COUNT(*) FROM events", null).use { c -> c.moveToFirst(); c.getInt(0) }
+        if (count >= MAX_PENDING) return false
+        val installationId = binding.getString("installation_id", null) ?: UUID.randomUUID().toString().also {
+            check(binding.edit().putString("installation_id", it).commit())
+        }
+        val idSalt = binding.getString("id_salt", null) ?: UUID.randomUUID().toString().also {
+            check(binding.edit().putString("id_salt", it).commit())
+        }
+        val id = UUID.nameUUIDFromBytes("$idSalt:whatsapp-receipt-review:${shop.scope}:$day".toByteArray()).toString()
+        if (db.rawQuery("SELECT 1 FROM events WHERE event_id=?", arrayOf(id)).use { it.moveToFirst() }) return false
+        val payload = JSONObject().put("schema_version", 1).put("event_id", id)
+            .put("installation_id", installationId).put("sequence", nextSequence(db))
+            .put("occurred_at", Instant.now().toString()).put("event_type", "learning.candidate")
+            .put("binding_revision", revision).put("platform", "whatsapp")
+            .put("operation", "group_receipt_review").put("status", "prepared")
+            .put("reason_code", "previous_day_group_receipts").put("recipe_version", "whatsapp_group_recovery_1")
+            .put("app_build", BuildConfig.VERSION_CODE)
+            .put("facts", JSONObject().put("learning_key", "whatsapp_previous_day_receipts")
+                .put("item_count", archived).put("retry_count", resumed)
+                .put("media_digest", worksheetDigest).put("trace_kind", "unknown_receipt_review"))
+        db.beginTransaction()
+        try {
+            db.insertOrThrow("events", null, ContentValues().apply {
+                put("event_id", id); put("payload", payload.toString())
+                put("state", if (revision > 0) "PENDING" else "WAITING_SHOP"); put("local_scope", shop.scope)
+            })
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        return true
+    }
+
     private fun nextSequence(db: SQLiteDatabase): Long = db.rawQuery("SELECT IFNULL((SELECT seq FROM sqlite_sequence WHERE name='events'),0)+1", null)
         .use { c -> c.moveToFirst(); c.getLong(0) }
 

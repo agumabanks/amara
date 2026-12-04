@@ -31,6 +31,26 @@ class AgentEventOutboxTest {
             assertTrue(store.pending().isEmpty())
         }
     }
+    @Test fun previousDayReceiptReviewUploadsOnlyPrivacyFilteredLearningFactsOncePerDay() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding", 0).edit().clear().commit()
+        val shop = TerminalShopIdentity(254, 24, "A", Long.MAX_VALUE, "signed")
+        AgentEventOutbox(context) { shop }.use { store ->
+            store.bindShop(shop.scope, 1)
+            val digest = "a".repeat(64)
+            assertTrue(store.enqueueWhatsAppReceiptReview("2026-12-03", 12, 3, digest))
+            assertFalse(store.enqueueWhatsAppReceiptReview("2026-12-03", 12, 3, digest))
+            val event = store.pending().single().second
+            assertEquals("learning.candidate", event.getString("event_type"))
+            assertEquals("previous_day_group_receipts", event.getString("reason_code"))
+            assertEquals("whatsapp", event.getString("platform"))
+            assertEquals("unknown_receipt_review", event.getJSONObject("facts").getString("trace_kind"))
+            assertFalse(event.toString().contains("Naalya"))
+            assertFalse(event.toString().contains("caption"))
+            assertFalse(store.enqueueWhatsAppReceiptReview("2026-12-03", 12, 3, "not-a-digest"))
+        }
+    }
     @Test fun unboundEffectsSurviveRestartUntilTheirOriginalShopIsConfirmed() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
