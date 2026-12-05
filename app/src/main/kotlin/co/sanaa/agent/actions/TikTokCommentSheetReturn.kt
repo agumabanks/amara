@@ -61,6 +61,26 @@ internal object TikTokCommentSheetReturn {
         }
     }
 
+    /** 48.0.4 keeps the native editor beside a separate, explicitly labelled comments panel. */
+    private fun currentCommentsClose(frame:TikTokSoundSelection.Frame, placeholderShown:Boolean):TikTokSoundSelection.Node? {
+        val nodes = frame.nodes.filter(frame::usable)
+        val editor = nodes.singleOrNull { it.editable }?.takeIf {
+            it.id == "$PACKAGE:id/erj" && it.className == "android.widget.EditText" && it.clickable &&
+                (it.text.isBlank() || it.text == "Add comment..." && placeholderShown)
+        } ?: return null
+        val panel = nodes.singleOrNull { it.id == "$PACKAGE:id/ofm" } ?: return null
+        val header = nodes.singleOrNull { it.id == "$PACKAGE:id/eu5" && frame.inside(it, panel) } ?: return null
+        val count = nodes.singleOrNull { frame.inside(it, header) &&
+            (Regex("Comments [0-9,]+", RegexOption.IGNORE_CASE).matches(it.text.trim()) ||
+                TikTokCommentEntryChoice.visibleCommentCount(it.text)) } ?: return null
+        val close = nodes.singleOrNull { it.id == "$PACKAGE:id/c09" && frame.inside(it, header) &&
+            it.description == "Close" && it.className == "android.widget.ImageView" && it.clickable } ?: return null
+        return close.takeIf { panel.bounds.contains(header.bounds) && header.bounds.contains(close.bounds) &&
+            header.bounds.contains(count.bounds) && close.bounds.left > count.bounds.right &&
+            close.bounds.left >= panel.bounds.left + (panel.bounds.right-panel.bounds.left)*3/4 &&
+            editor.bounds.top >= header.bounds.bottom }
+    }
+
     private val commentsCount = Regex("[0-9,]+ comments?", RegexOption.IGNORE_CASE)
     private val formattingCharacters = Regex("\\p{Cf}")
 
@@ -69,6 +89,7 @@ internal object TikTokCommentSheetReturn {
         val visible = frame.nodes.filter { it.visible }
         val labels = visible.flatMap { listOf(it.text, it.description) }
         if (PostingAccountWarning.reason(labels) != null || ProtectedScreenClassifier.classify(labels) != null) return null
+        if (visible.any { it.id == "$PACKAGE:id/erj" && it.editable }) return currentCommentsClose(frame, placeholderShown)
         if (visible.any { it.id == FEED_EDITOR_ID && it.editable }) {
             return feedCommentsClose(frame, visible, placeholderShown)
         }

@@ -28,6 +28,14 @@ class TikTokCommentEntryChoiceTest {
         assertFalse(TikTokCommentEntryChoice.observedCommentButton("${TikTokSoundSelection.PACKAGE}:id/unknown","android.widget.Button","Read or add comments. 22 comments"))
         assertTrue("eqn" in TikTokCommentEntryChoice.OBSERVED_BUTTON_IDS)
     }
+    @Test fun current4804CommentButtonKeepsExactRoleAndLabelChecks() {
+        val id = "${TikTokSoundSelection.PACKAGE}:id/ex0"
+        assertTrue(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Read or add comments. 674 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Like video. 674 likes"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.ImageView", "Read or add comments. 674 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton("other:id/ex0", "android.widget.Button", "Read or add comments. 674 comments"))
+    }
+
     @Test fun observedButtonAcceptsSingularCompactAndUncountedCommentLabels() {
         val id = "${TikTokSoundSelection.PACKAGE}:id/eqn"
         for (label in listOf("Read or add comments. 1 comment", "Read or add comments. 1.2K comments",

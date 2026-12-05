@@ -49,6 +49,14 @@ internal object TikTokPublicPhotoReader {
  * exact footer, while the caller independently rechecks the original post window. */
 internal object TikTokPhotoCommentComposer {
     private const val P=TikTokSoundSelection.PACKAGE
+    private data class Layout(val editor:String, val panel:String, val footer:String, val send:String,
+                              val controls:List<Pair<String,String>>)
+    private val layouts = listOf(
+        Layout("el7", "i2u", "wq4", "d32", listOf("m5h" to "Stickers", "ly5" to "Mention someone", "mp7" to "Microphone")),
+        Layout("erj", "i73", "wuo", "d9a", listOf("m5d" to "Stickers", "ly1" to "Mention someone", "mp5" to "Microphone")),
+    )
+    val editorIds = layouts.map { "$P:id/${it.editor}" }.toSet()
+    private fun layout(editor:TikTokSoundSelection.Node) = layouts.singleOrNull { editor.id == "$P:id/${it.editor}" }
     /** Only an empty, observed native comment window may be dismissed with Back.
      * This grants neither a Send control nor permission to discard a typed draft. */
     fun canLeaveEmpty(frame:TikTokSoundSelection.Frame?,placeholderShown:Boolean):Boolean {
@@ -58,23 +66,25 @@ internal object TikTokPhotoCommentComposer {
         if(PostingAccountWarning.reason(labels)!=null || co.sanaa.agent.core.ProtectedScreenClassifier.classify(labels)!=null ||
             labels.any {it.trim().lowercase() in setOf("post","next","discard","save draft")})return false
         val editor=nodes.singleOrNull {it.editable} ?: return false
-        if(editor.id!="$P:id/el7" || editor.className!="android.widget.EditText" || !editor.clickable ||
+        val layout = layout(editor) ?: return false
+        if(editor.className!="android.widget.EditText" || !editor.clickable ||
             !(editor.text.isBlank() || editor.text=="Add comment..." && placeholderShown))return false
-        val panel=nodes.singleOrNull {it.id=="$P:id/i2u" && frame.inside(editor,it)} ?: return false
-        val footer=nodes.singleOrNull {it.id=="$P:id/wq4" && frame.inside(it,panel) && it.bounds.top>=editor.bounds.bottom} ?: return false
-        return listOf("m5h" to "Stickers","ly5" to "Mention someone","mp7" to "Microphone").all {(id,label)->
+        val panel=nodes.singleOrNull {it.id=="$P:id/${layout.panel}" && frame.inside(editor,it)} ?: return false
+        val footer=nodes.singleOrNull {it.id=="$P:id/${layout.footer}" && frame.inside(it,panel) && it.bounds.top>=editor.bounds.bottom} ?: return false
+        return layout.controls.all {(id,label)->
             nodes.count {it.id=="$P:id/$id" && it.description==label && it.parent==footer.path}==1}
     }
     fun send(frame:TikTokSoundSelection.Frame?,response:String):TikTokSoundSelection.Node? {
         if(frame?.packageName!=P || response.isBlank())return null
         val nodes=frame.nodes.filter(frame::usable)
         val editor=nodes.singleOrNull {it.editable} ?: return null
-        if(editor.id!="$P:id/el7" || editor.className!="android.widget.EditText" || editor.text!=response || !editor.clickable)return null
-        val panel=nodes.singleOrNull {it.id=="$P:id/i2u" && frame.inside(editor,it)} ?: return null
-        val footer=nodes.singleOrNull {it.id=="$P:id/wq4" && frame.inside(it,panel) && it.bounds.top>=editor.bounds.bottom} ?: return null
-        for((id,label) in listOf("m5h" to "Stickers","ly5" to "Mention someone","mp7" to "Microphone"))
+        val layout = layout(editor) ?: return null
+        if(editor.className!="android.widget.EditText" || editor.text!=response || !editor.clickable)return null
+        val panel=nodes.singleOrNull {it.id=="$P:id/${layout.panel}" && frame.inside(editor,it)} ?: return null
+        val footer=nodes.singleOrNull {it.id=="$P:id/${layout.footer}" && frame.inside(it,panel) && it.bounds.top>=editor.bounds.bottom} ?: return null
+        for((id,label) in layout.controls)
             if(nodes.count {it.id=="$P:id/$id" && it.description==label && it.parent==footer.path}!=1)return null
-        return nodes.singleOrNull {it.id=="$P:id/d32" && it.className=="android.widget.Button" && it.clickable &&
+        return nodes.singleOrNull {it.id=="$P:id/${layout.send}" && it.className=="android.widget.Button" && it.clickable &&
             it.parent==footer.path && footer.bounds.contains(it.bounds) &&
             it.bounds.left>=footer.bounds.left+(footer.bounds.right-footer.bounds.left)*3/4}
     }

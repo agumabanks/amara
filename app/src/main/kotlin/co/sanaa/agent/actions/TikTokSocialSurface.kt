@@ -257,7 +257,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
         return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
-    private val profileCommentEditorIds = TikTokCommentSheetReturn.EDITOR_IDS + TikTokCommentSheetReturn.FEED_EDITOR_ID
+    private val profileCommentEditorIds = TikTokCommentSheetReturn.EDITOR_IDS + TikTokPhotoCommentComposer.editorIds
 
     private fun emptyCommentPlaceholder(root: AccessibilityNodeInfo): Boolean =
         profileCommentEditorIds.flatMap { root.findAccessibilityNodeInfosByViewId(it) }
@@ -279,7 +279,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val liveRoot = root() ?: return false
         val liveFrame = actions.tikTokSoundFrame(liveRoot) ?: return false
         if (!before.sameWindow(liveFrame) || TikTokCommentSheetReturn.close(liveFrame, emptyCommentPlaceholder(liveRoot)) != close) return false
-        val target = liveRoot.findAccessibilityNodeInfosByViewId(close.id).filter { it.isVisibleToUser }.singleOrNull() ?: return false
+        val target = liveRoot.findAccessibilityNodeInfosByViewId(close.id).filter { it.isVisibleToUser &&
+            Rect().also(it::getBoundsInScreen) == Rect(close.bounds.left, close.bounds.top, close.bounds.right, close.bounds.bottom) }.singleOrNull() ?: return false
         if (!target.refresh() || !target.isVisibleToUser) return false
         val bounds = Rect().also(target::getBoundsInScreen)
         if (target.windowId != close.windowId || !target.isEnabled || !target.isClickable ||
@@ -292,7 +293,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val service=AccessibilityAgentService.instance ?: return false
         fun permitted()=OwnerPower(service.applicationContext).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
         val r=root() ?: return false
-        val editor=r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/el7")
+        val editor=TikTokPhotoCommentComposer.editorIds.flatMap(r::findAccessibilityNodeInfosByViewId)
             .singleOrNull {it.isVisibleToUser && it.isEditable && it.isClickable} ?: return false
         fun placeholder(node:AccessibilityNodeInfo)=TikTokCommentHint.shown(node.isShowingHintText,
             node.hintText?.toString(),node.text?.toString())
@@ -301,7 +302,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         if(!TikTokPhotoCommentComposer.canLeaveEmpty(before,placeholder(editor)))return false
         val liveRoot=root() ?: return false
         val live=actions.tikTokSoundFrame(liveRoot) ?: return false
-        val current=liveRoot.findAccessibilityNodeInfosByViewId("$PACKAGE:id/el7")
+        val current=TikTokPhotoCommentComposer.editorIds.flatMap(liveRoot::findAccessibilityNodeInfosByViewId)
             .singleOrNull {it.refresh() && it.isVisibleToUser && it.isEditable && it.isClickable} ?: return false
         if(!before.sameWindow(live) || !TikTokPhotoCommentComposer.canLeaveEmpty(live,placeholder(current)) || !permitted())return false
         val accepted=actions.globalBack()
@@ -1240,7 +1241,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 val frame = root()?.let(actions::tikTokSoundFrame) ?: return@repeat
                 if (TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) && nodes("eg4").singleOrNull {
                         it.isEditable && it.isEnabled && it.windowId == frame.windowId &&
-                            it.viewIdResourceName == "$PACKAGE:id/el7" && emptyEditor(it)
+                            it.viewIdResourceName in TikTokPhotoCommentComposer.editorIds && emptyEditor(it)
                     } != null) return@withTimeoutOrNull frame
             }
             null
@@ -1266,7 +1267,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             if (nativeComposer != null) {
                 val frame = root()?.let(actions::tikTokSoundFrame) ?: return false
                 if (!nativeComposer.sameWindow(frame) || !TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) ||
-                    current.windowId != frame.windowId || controlId != "$PACKAGE:id/el7") return false
+                    current.windowId != frame.windowId || controlId !in TikTokPhotoCommentComposer.editorIds) return false
             } else if (!samePost(post) && !photoStillBound() &&
                 (!sheetProvenBeforeTyping || current.windowId != sheetWindow)) {
                 return false
