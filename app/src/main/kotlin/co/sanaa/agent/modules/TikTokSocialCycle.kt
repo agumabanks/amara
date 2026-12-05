@@ -12,7 +12,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
     suspend fun run(afterPost: Boolean = false, publication: JSONObject? = null, step: Int = 0, ownerRequested: Boolean = false): JSONObject {
         val started=android.os.SystemClock.elapsedRealtime()
         val budget=TikTokCommunityBudget(started)
-        co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Finding businesses related to the published offering", RuntimePhase.OBSERVE)
+        co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Finding relevant posts for this business", RuntimePhase.OBSERVE)
         val store=runtime.tikTokSocialStore
         val surface=TikTokSocialSurface(runtime.actions)
         if(!runtime.config.tikTokSocialEnabled || !runtime.config.tikTokCommentsEnabled) return JSONObject().put("blocked","Public interactions are disabled")
@@ -283,7 +283,10 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
     private fun prompt(post: TikTokSocialSurface.Post,recent: List<String>,shopScope: String,businessName:String,offerings:List<String>): String = """
         You represent $businessName on its verified TikTok business account.
         Choose whether to leave ONE useful, warm, natural public comment on this post.
-        The goal is relevant conversations and useful learning, not asking strangers for follows.
+        The goal is relevant conversations and useful learning.
+        Read the complete caption and the visible discussion before deciding whether to participate.
+        If another comment already answers the question, add a distinct supported detail or skip.
+        Match the language and formality used in the post. Keep uncertainty explicit when facts are incomplete.
         Confirmed current shop offerings (bounded relevant selection, not live stock confirmation):
         ${ConversationReplyPolicy.relevantOfferings(offerings,post.caption,emptyList()).joinToString("\n")}
         Build trust by noticing a specific customer problem and adding useful context in the audience's language.

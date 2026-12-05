@@ -43,6 +43,28 @@ class TikTokSearchNavigation477Test {
         assertNull(TikTokSearchNavigation.back(frame, fields(frame).map { it.copy(text = "Changed") }))
     }
 
+    @Test fun labelledSearchHeaderWorksAcrossIdsResolutionsAndWindowOffsets() {
+        for (scale in listOf(1, 2, 3)) {
+            val original = captured("search-landing", "48.0.4")
+            fun bounds(b: TikTokSoundSelection.Bounds) = TikTokSoundSelection.Bounds(
+                b.left * scale + 20, b.top * scale + 40, b.right * scale + 20, b.bottom * scale + 40)
+            val frame = original.copy(bounds = bounds(original.bounds), nodes = original.nodes.map { node ->
+                val back = node.id.endsWith("/c0_")
+                node.copy(bounds = bounds(node.bounds),
+                    id = when {
+                        back -> "${original.packageName}:id/new_back"
+                        node.editable -> "${original.packageName}:id/new_query"
+                        else -> node.id
+                    }, description = if (back) "Back" else node.description)
+            })
+            assertEquals("${frame.packageName}:id/new_back", TikTokSearchNavigation.back(frame, fields(frame))?.id)
+            val unlabelled = frame.copy(nodes = frame.nodes.map {
+                if (it.id.endsWith("/new_back")) it.copy(description = "") else it
+            })
+            assertNull(TikTokSearchNavigation.back(unlabelled, fields(unlabelled)))
+        }
+    }
+
     @Test fun wideOverlapWrongPairForeignWindowAndUnboundHeaderStayHeld() {
         val frame=captured("search-landing-overlap")
         val back=frame.nodes.single {it.id.endsWith("/btn")}

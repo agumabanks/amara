@@ -22,7 +22,7 @@ internal object TikTokSearchNavigation {
             it.className=="android.widget.ImageView" && it.id.startsWith("${frame.packageName}:id/")} ?: return null
         val header=frame.parent(editor)?.parent ?: return null
         if(frame.parent(back)?.parent!=header || frame.parent(submit)?.parent!=header)return null
-        return editor.takeIf {back.bounds.right<=it.bounds.left && it.bounds.right<=submit.bounds.left &&
+        return editor.takeIf {separateBackTarget(frame, back, it) && it.bounds.right<=submit.bounds.left &&
             listOf(back,it,submit).all {n->n.bounds.bottom<=frame.bounds.top+(frame.bounds.bottom-frame.bounds.top)/4}}
     }
     private fun boundBack(frame:TikTokSoundSelection.Frame,search:TikTokSoundSelection.Node):TikTokSoundSelection.Node? {
@@ -32,6 +32,18 @@ internal object TikTokSearchNavigation {
             else nodes.singleOrNull {it.clickable && it.description.trim() in setOf("Back","Go back","Navigate up") &&
                 it.className=="android.widget.ImageView" && it.id.startsWith("${frame.packageName}:id/")}
     }
+    private fun separateBackTarget(frame: TikTokSoundSelection.Frame,
+        back: TikTokSoundSelection.Node, search: TikTokSoundSelection.Node): Boolean {
+        val overlap = back.bounds.right - search.bounds.left
+        if (overlap <= 0) return true
+        val labelled = back.description.trim() in setOf("Back", "Go back", "Navigate up")
+        val observed = back.id == backId(search.id)
+        return (labelled || observed) &&
+            overlap <= (frame.bounds.right - frame.bounds.left) / 50 &&
+            (back.bounds.left + back.bounds.right) / 2 < search.bounds.left &&
+            back.bounds.right < (search.bounds.left + search.bounds.right) / 2
+    }
+
     fun publicSearch(frame:TikTokSoundSelection.Frame?):Boolean {
         if(frame==null)return false
         val fields=frame.nodes.filter {it.visible && it.editable}.map {
@@ -94,15 +106,8 @@ internal object TikTokSearchNavigation {
         // hit rectangle and the Search field. Their centres and shared header
         // remain separate. Admit only this bounded observed pair, not a body
         // editor or an arbitrary overlapping control.
-        val overlap=back.bounds.right-search.bounds.left
-        val observedOverlapPair =
-            (search.id == "${frame.packageName}:id/hy0" && back.id == "${frame.packageName}:id/btn") ||
-            (search.id == "${frame.packageName}:id/i2t" && back.id == "${frame.packageName}:id/c0_")
-        val observedHeaderOverlap = observedOverlapPair &&
-            overlap in 1..((frame.bounds.right-frame.bounds.left)/50) &&
-            (back.bounds.left+back.bounds.right)/2<search.bounds.left &&
-            back.bounds.right<(search.bounds.left+search.bounds.right)/2
-        if(search.bounds.bottom>headerBottom || back.bounds.bottom>headerBottom || (overlap>0 && !observedHeaderOverlap) ||
+        if(search.bounds.bottom>headerBottom || back.bounds.bottom>headerBottom ||
+            !separateBackTarget(frame, back, search) ||
             back.bounds.top>=search.bounds.bottom || back.bounds.bottom<=search.bounds.top) return "search_header_mismatch"
         if(button!=null) {
             if(button.bounds.bottom>headerBottom || search.bounds.right>button.bounds.left ||

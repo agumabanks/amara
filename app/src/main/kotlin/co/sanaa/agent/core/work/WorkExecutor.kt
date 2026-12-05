@@ -1677,6 +1677,12 @@ class WorkExecutor(
                     .sortedByDescending { it.updatedAt }
                     .mapNotNull { runtime.workQueue.boundPayload(it.idempotencyKey) }
                     .firstOrNull { co.sanaa.agent.modules.CommunityTopics.scopeMatches(it, shop, handle) }
+                    ?: co.sanaa.agent.modules.TikTokCommunityContext.catalogue(
+                        shop, handle, runtime.soko.promotableOfferings().map { offering ->
+                            org.json.JSONObject().put("shop_scope", offering.raw.optString("shop_scope"))
+                                .put("listing_id", offering.id).put("offering_title", offering.title)
+                                .put("offering_summary", offering.summary())
+                        }, (item.createdAt / 180_000L).toInt())
             }
             if (publication == null) {
                 runtime.evaluation.record("tiktok_community_result", item.dedupeKey, org.json.JSONObject()
