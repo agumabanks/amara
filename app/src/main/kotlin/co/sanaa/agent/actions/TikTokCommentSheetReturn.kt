@@ -69,7 +69,8 @@ internal object TikTokCommentSheetReturn {
                 (it.text.isBlank() || it.text == "Add comment..." && placeholderShown)
         } ?: return null
         val panel = nodes.singleOrNull { it.id == "$PACKAGE:id/ofm" } ?: return null
-        val header = nodes.singleOrNull { it.id == "$PACKAGE:id/eu5" && it.parent == panel.parent && panel.bounds.contains(it.bounds) } ?: return null
+        val header = nodes.singleOrNull { it.id == "$PACKAGE:id/eu5" && it.parent == panel.parent && it.bounds.bottom <= panel.bounds.top &&
+            panel.bounds.left <= it.bounds.left && panel.bounds.right >= it.bounds.right } ?: return null
         val count = nodes.singleOrNull { frame.inside(it, header) &&
             (Regex("Comments [0-9,]+", RegexOption.IGNORE_CASE).matches(it.text.trim()) ||
                 TikTokCommentEntryChoice.visibleCommentCount(it.text)) } ?: return null
