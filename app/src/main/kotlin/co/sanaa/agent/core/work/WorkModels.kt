@@ -69,7 +69,14 @@ data class WorkResult(
     val yieldedBeforeDispatch: Boolean = false,
     /** Proven observation-only outcome; checking an owner reply sends nothing. */
     val noExternalAction: Boolean = false,
+    /** A new routine ad yielded to an owned boost before any transaction existed. */
+    val deferredForPromote: Boolean = false,
 ) {
+    internal val isPromotePreparationWait: Boolean
+        get() = deferredForPromote && noExternalAction && status == WorkStatus.SKIPPED &&
+            item.kind == WorkKind.TIKTOK_POST_PUBLISH && item.payload.optString("promote_campaign_id").isBlank() &&
+            failure?.klass == FailureClass.POLICY_BLOCKED && failure.recoverable && (failure.retryAfterMs ?: 0) > 0
+
     val consumesExternalAction: Boolean
         get() = status == WorkStatus.DONE && !noExternalAction && Capability.CONSENT_TIER_2 in item.requires
 }

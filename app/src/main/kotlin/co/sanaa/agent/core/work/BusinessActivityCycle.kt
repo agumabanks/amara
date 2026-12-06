@@ -39,10 +39,11 @@ class BusinessActivityCycle(context:Context,private val intervalMinutes:()->Long
             .put("group_strategy","rotate_due_groups"))
     }
     fun retireFailedOccurrence(result:WorkResult)=enabled && lane(result.item)!=null &&
+        !result.isPromotePreparationWait &&
         !TikTokPreparationRecovery.retryable(result) && result.status in setOf(WorkStatus.FAILED,WorkStatus.SKIPPED,WorkStatus.PARTIAL)
     @Synchronized fun outcome(result:WorkResult,now:Long=System.currentTimeMillis()) {
         if(!enabled) return
-        if(TikTokPreparationRecovery.retryable(result))return
+        if(TikTokPreparationRecovery.retryable(result) || result.isPromotePreparationWait)return
         val lane=lane(result.item) ?: return
         check(prefs.edit().putLong("turn:$lane",bucket(now)).commit())
         journal.record("business_cycle_turn",result.item.dedupeKey,JSONObject()
@@ -52,7 +53,8 @@ class BusinessActivityCycle(context:Context,private val intervalMinutes:()->Long
     }
     companion object {
         fun lane(item:WorkItem):String? = when(item.kind) {
-            WorkKind.TIKTOK_POST_PUBLISH -> "tiktok"
+            // Owner boosts keep their own durable slots and account limits.
+            WorkKind.TIKTOK_POST_PUBLISH -> "tiktok".takeIf { item.payload.optString("promote_campaign_id").isBlank() }
             WorkKind.YOUTUBE_SHORT_PUBLISH -> "youtube".takeUnless { item.payload.optBoolean("prepare_only") }
             WorkKind.TIKTOK_STORY_PUBLISH -> "tiktok_story"
             WorkKind.TIKTOK_COMMENT_REPLY -> if(item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check")) null else "community"

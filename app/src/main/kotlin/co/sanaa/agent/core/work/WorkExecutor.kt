@@ -1757,7 +1757,8 @@ class WorkExecutor(
         val now = System.currentTimeMillis()
         val resumesAt = co.sanaa.agent.core.promote.PromoteFocusPolicy.regularPostingResumesAt(
             candidates, device, account, ownedIds, now, existing) ?: return null
-        return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+        return WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true, deferredForPromote = true,
+            failure = FailureInfo(FailureClass.POLICY_BLOCKED,
             "An owner boost is active; regular TikTok ads wait for its reserved posting window", recoverable = true,
             retryAfterMs = resumesAt - now))
     }

@@ -763,7 +763,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 ?.let { dailyPosting.postImminent(it) } == true))
         },
         onOutcome = { result ->
-            val tikTokPreparationPending=co.sanaa.agent.core.work.TikTokPreparationRecovery.retryable(result) &&
+            val tikTokPreparationPending=(co.sanaa.agent.core.work.TikTokPreparationRecovery.retryable(result) || result.isPromotePreparationWait) &&
                 workQueue.allPending().any {it.dedupeKey==result.item.dedupeKey}
             // Settle durable cadence before any fallible reporting or learning.
             if (result.item.kind == co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH) {
