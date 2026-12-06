@@ -15,6 +15,17 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PromoteEventFactsTest {
+    @Test fun postingWaitsUseCodedReasonsWithoutExportingProse() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AgentEventOutbox(context).use { outbox ->
+            assertEquals("account_interval_wait", outbox.safeReasonCode("Minimum account post interval not reached"))
+            assertEquals("account_daily_cap", outbox.safeReasonCode("Daily account ceiling reached"))
+            assertEquals("account_hourly_cap", outbox.safeReasonCode("Hourly account cap reached"))
+            assertEquals("owner_boost_active", outbox.safeReasonCode("An owner boost is active; regular TikTok ads resume after it ends"))
+            assertNull(outbox.safeReasonCode("Private contact and message content"))
+        }
+    }
+
     @Test fun outcomeCarriesOpaqueCampaignIdentityAndVerifiedProgress() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)

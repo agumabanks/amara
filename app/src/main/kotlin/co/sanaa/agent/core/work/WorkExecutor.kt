@@ -72,7 +72,8 @@ class WorkExecutor(
                     WorkKind.SOKO_INVENTORY_CHECK, WorkKind.SOKO_PRICE_ADJUST, WorkKind.SOKO_ORDER_CONFIRM)) {
                 recoverTerminalShop()
             }
-            when (item.kind) {
+            val boostWait = regularTikTokBoostWait(item, checkpointRuntime)
+            if (boostWait != null) boostWait else when (item.kind) {
                 // WhatsApp
                 WorkKind.WA_FOLLOWUP -> executeWhatsAppFollowUp(item)
                 WorkKind.WA_MEETING_REMINDER -> executeMeetingReminder(item)
@@ -1737,6 +1738,30 @@ class WorkExecutor(
             .put("dispatch_started", false))
     }
 
+    /** Defer only NEW ordinary ads; never interrupt or replay a bound transaction. */
+    private suspend fun regularTikTokBoostWait(item: WorkItem, runtime: co.sanaa.agent.core.AgentRuntime): WorkResult? {
+        if (item.kind != WorkKind.TIKTOK_POST_PUBLISH || item.payload.optBoolean("prepare_only") ||
+            item.payload.optString("promote_campaign_id").isNotBlank()) return null
+        val existing = runtime.memory.findSideEffectTransaction(item.dedupeKey) != null
+        val account = item.payload.optString("posting_account")
+        val device = runtime.backend.pairingDeviceId()
+        val candidates = co.sanaa.agent.core.promote.PromoteFocusPolicy.candidates(
+            runtime.promoteCampaigns.campaigns(), device, account, System.currentTimeMillis(), existing)
+        if (candidates.isEmpty()) return null
+        val shop = runtime.currentShopScope()
+        if (item.payload.optString("posting_shop") != shop) return null
+        val offerings = runtime.soko.promotableOfferings()
+        if (runtime.currentShopScope() != shop) return null
+        val ownedIds = offerings.filter { it.raw.optString("shop_scope") == shop && it.stock != 0 &&
+            co.sanaa.agent.modules.TikTokProductContent.isEligible(it) }.map { it.id }.toSet()
+        val now = System.currentTimeMillis()
+        val resumesAt = co.sanaa.agent.core.promote.PromoteFocusPolicy.regularPostingResumesAt(
+            candidates, device, account, ownedIds, now, existing) ?: return null
+        return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+            "An owner boost is active; regular TikTok ads wait for its reserved posting window", recoverable = true,
+            retryAfterMs = resumesAt - now))
+    }
+
     private suspend fun executeTikTokPost(item: WorkItem): WorkResult {
         val startTime = System.currentTimeMillis()
         val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
@@ -1760,6 +1785,10 @@ class WorkExecutor(
                 ?: return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
                     FailureClass.POLICY_BLOCKED, "Promote slot target or device changed; no TikTok ad attempted", false))
         }
+        if (promoteSlot != null && runtime.promoteCampaigns.slots(promoteCampaignId).none { it.index == promoteSlot.index } &&
+            !runtime.promoteCampaigns.claim(promoteSlot, startTime)) return WorkResult(item, WorkStatus.SKIPPED,
+                failure = FailureInfo(FailureClass.PRECONDITION_GONE,
+                    "Promote posting window ended before preparation; no TikTok ad attempted", false))
         val fixedExpiry = TikTokCadence.fixedOpportunityExpiresAt(item.dedupeKey, config.tikTokPostIntervalMinutes)
         if (fixedExpiry != null && startTime >= fixedExpiry) {
             return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(

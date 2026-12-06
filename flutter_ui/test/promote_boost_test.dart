@@ -264,6 +264,39 @@ void main() {
     await capture(tester, 'new-boost-large-text');
     await close(tester);
   });
+  testWidgets('held delivery explains the interval without a replay control', (
+    tester,
+  ) async {
+    campaigns = [
+      {
+        ...fixture('ACTIVE'),
+        'verified': 0,
+        'held': 1,
+        'pending': 5,
+        'receipts': [
+          {
+            'index': 0,
+            'outcome': 'HELD',
+            'destination': 'TIKTOK',
+            'targetId': '@sanaa.cards',
+            'detail': 'Minimum account post interval not reached',
+          },
+        ],
+      },
+    ];
+    await open(tester, scale: 1.6);
+    await tester.ensureVisible(find.text('Activity'));
+    await tester.tap(find.text('Activity'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Held by the account’s posting interval.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Minimum account post interval'), findsNothing);
+    expect(find.text('Try again'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
   test('friendly errors keep actionable guidance and hide raw details', () {
     expect(
       friendlyError(

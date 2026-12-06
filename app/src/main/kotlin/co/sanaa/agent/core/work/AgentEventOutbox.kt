@@ -80,7 +80,7 @@ class AgentEventOutbox(private val context: Context,
             runCatching { promoteFacts(item, idSalt) }.getOrNull()?.let { values -> values.keys().forEach { put(it, values.get(it)) } }
             if (reasonCode != null) put("failure_stage", when {
                 reasonCode.startsWith("media_") -> "media"
-                reasonCode == "profile_unavailable" -> "account"
+                reasonCode == "profile_unavailable" || reasonCode.startsWith("account_") -> "account"
                 reasonCode.startsWith("shop_") -> "shop_identity"
                 else -> "execution"
             })
@@ -310,6 +310,10 @@ class AgentEventOutbox(private val context: Context,
             "shop changed" in message || "different-shop" in message -> "shop_scope_changed"
             "terminal" in message || "shop verification" in message -> "shop_identity_unavailable"
             "profile" in message && ("unavailable" in message || "read" in message) -> "profile_unavailable"
+            "minimum account post interval" in message -> "account_interval_wait"
+            "daily account ceiling" in message -> "account_daily_cap"
+            "hourly account cap" in message -> "account_hourly_cap"
+            "owner boost is active" in message -> "owner_boost_active"
             "headline" in message -> "headline_unavailable"
             "render" in message -> "media_render_failed"
             "no internet connection" in message -> "network_unavailable"

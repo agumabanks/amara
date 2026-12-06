@@ -31,6 +31,15 @@ class PromoteProgressTest {
         assertEquals(1, p.pending)
     }
 
+    @Test fun timelyClaimCanFinishVerificationAfterItsPostingWindow() {
+        val late = start + 20 * 60_000L
+        val receipt = PromoteSlotReceipt(0, "target", start + 1, SlotOutcome.VERIFIED, "Exact original transaction verified")
+        val progress = PromoteProgress.from(campaign, listOf(receipt), late)
+        assertEquals(1, progress.verified)
+        assertEquals(0, progress.missed)
+        assertEquals(5, progress.pending)
+    }
+
     @Test fun draftHasNoMissedDeliveriesBeforeActivation() {
         val p = PromoteProgress.from(campaign.copy(status = PromoteStatus.DRAFT), emptyList(), campaign.endsAtMillis + 1)
         assertEquals(0, p.missed)

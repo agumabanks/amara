@@ -83,4 +83,27 @@ class PromoteSlotOutcomeTest {
             assertEquals(SlotOutcome.VERIFIED, later.slots(campaign.id).single().outcome)
         }
     }
+
+    @Test fun preparationClaimSurvivesRestartAndAcceptsLateOriginalVerification() {
+        val context = RuntimeEnvironment.getApplication()
+        val now = System.currentTimeMillis()
+        val campaign = PromoteCampaign(id = "slow-verification", name = "Fixture", primaryListingId = "product",
+            startsAtMillis = now, durationMillis = 3 * 3_600_000L, targetAdCount = 6, targets = listOf(target))
+        val firstSlot = PromoteSchedule.slots(campaign).first()
+        PromoteCampaignStore(context).use { store ->
+            assertTrue(store.save(campaign))
+            assertTrue(store.setStatus(campaign.id, PromoteStatus.ACTIVE))
+            assertTrue(store.claim(firstSlot, now + 1))
+        }
+        PromoteCampaignStore(context).use { reopened ->
+            assertFalse(reopened.claim(firstSlot, now + 20 * 60_000L))
+            assertEquals(SlotOutcome.CLAIMED, reopened.slots(campaign.id).single().outcome)
+            assertTrue(reopened.recordOutcome(campaign.id, 0, SlotOutcome.VERIFIED, "Original transaction verified"))
+            val progress = PromoteProgress.from(campaign.copy(status = PromoteStatus.ACTIVE),
+                reopened.slots(campaign.id), now + 20 * 60_000L)
+            assertEquals(1, progress.verified)
+            assertEquals(0, progress.missed)
+            assertEquals(5, progress.pending)
+        }
+    }
 }

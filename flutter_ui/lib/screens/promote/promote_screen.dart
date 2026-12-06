@@ -414,10 +414,14 @@ class _PromoteScreenState extends State<PromoteScreen> {
                     'Ad ${((receipt['index'] as num?)?.toInt() ?? 0) + 1}',
                   ),
                   subtitle: Text(
-                    _targetName(
-                      receipt['destination']?.toString() ?? '',
-                      receipt['targetId']?.toString() ?? '',
-                    ),
+                    [
+                      _targetName(
+                        receipt['destination']?.toString() ?? '',
+                        receipt['targetId']?.toString() ?? '',
+                      ),
+                      if (_receiptMessage(receipt) case final String message)
+                        message,
+                    ].join('\n'),
                   ),
                   trailing: Text(switch (outcome) {
                     'VERIFIED' => 'Live',
@@ -466,6 +470,22 @@ class _PromoteScreenState extends State<PromoteScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  String? _receiptMessage(Map receipt) {
+    final outcome = receipt['outcome']?.toString();
+    final detail = receipt['detail']?.toString() ?? '';
+    if (outcome == 'UNCERTAIN') return 'Check the original post.';
+    if (outcome == 'MISSED') return 'The posting window ended.';
+    if (outcome != 'HELD' && outcome != 'FAILED') return null;
+    if (detail.toLowerCase().contains('minimum account post interval'))
+      return 'Held by the account’s posting interval.';
+    return friendlyError(
+      PlatformException(code: 'PROMOTE_RECEIPT', message: detail),
+      fallback: outcome == 'HELD'
+          ? 'Held by account or owner controls.'
+          : 'This ad couldn’t be posted.',
     );
   }
 
