@@ -12,10 +12,13 @@
 #   2. contact-name shapes: notification/log lines that announce a person
 #      ("... from <Capitalized Name>") — the exact R8 defect class.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 
 python3 - "$@" <<'PY'
 import pathlib, re, sys
+
+if not pathlib.Path("app/src/main").is_dir():
+    sys.exit("Evidence redaction requires the Amara repository root")
 
 EVIDENCE_GLOBS = [
     "mission/amara-10-10/evidence-device-*",
@@ -109,12 +112,13 @@ def negative_fixture():
 if len(sys.argv) > 1 and sys.argv[1] == "negative-fixture":
     negative_fixture()
 
-leaks = scan(evidence_files())
+files = list(evidence_files())
+leaks = scan(files)
 if leaks:
     print("EVIDENCE REDACTION LEAKS:")
     for leak in leaks:
         print(" -", leak)
     sys.exit(1)
-print("Evidence redaction OK: no contact names or secrets in evidence text files")
+print(f"Evidence redaction OK: scanned {sum(path.suffix.lower() in TEXT_SUFFIXES for path in files)} evidence text files")
 sys.exit(0)
 PY

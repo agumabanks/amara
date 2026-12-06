@@ -38,6 +38,39 @@ class TikTokComment4804Test {
         assertNull(TikTokCommentSheetReturn.close(empty.copy(nodes=empty.nodes.map {
             if(it.editable)it.copy(text="Add comment...") else it }),false))
     }
+    @Test fun siblingHeaderAbovePanelKeepsTheSameBoundCloseAndProtectsDrafts() {
+        fun siblingHeader(frame: TikTokSoundSelection.Frame): TikTokSoundSelection.Frame {
+            val header = frame.nodes.single { it.id.endsWith("/eu5") }
+            val wrapper = requireNotNull(frame.parent(header))
+            val panel = requireNotNull(frame.parent(wrapper))
+            assertTrue(panel.id.endsWith("/ofm"))
+            val newPath = panel.parent + "/comments-header"
+            fun moved(path: String?): String? = path?.let {
+                if (it == header.path || it.startsWith(header.path + "/")) newPath + it.removePrefix(header.path) else it
+            }
+            return frame.copy(nodes = frame.nodes.map { node ->
+                when {
+                    node.path == panel.path -> node.copy(bounds = node.bounds.copy(top = header.bounds.bottom))
+                    node.path == header.path -> node.copy(path = newPath, parent = panel.parent)
+                    node.path.startsWith(header.path + "/") -> node.copy(path = moved(node.path)!!, parent = moved(node.parent))
+                    else -> node
+                }
+            })
+        }
+        val empty = siblingHeader(captured("comment-composer-empty"))
+        assertEquals("${TikTokSoundSelection.PACKAGE}:id/c09", TikTokCommentSheetReturn.close(empty, true)?.id)
+        val header = empty.nodes.single { it.id.endsWith("/eu5") }
+        val body = empty.nodes.single { it.id.endsWith("/ofm") && it.parent == header.parent }
+        assertNull(TikTokCommentSheetReturn.close(empty.copy(nodes = empty.nodes + body.copy(path = body.path + "/duplicate")), true))
+        assertNull(TikTokCommentSheetReturn.close(siblingHeader(captured("comment-composer-staged")), true))
+        assertNull(TikTokCommentSheetReturn.close(empty.copy(nodes = empty.nodes.map {
+            if (it.description == "Close") it.copy(parent = "foreign") else it
+        }), true))
+        assertNull(TikTokCommentSheetReturn.close(empty.copy(nodes = empty.nodes.map {
+            if (it.id.endsWith("/eu5")) it.copy(parent = "foreign") else it
+        }), true))
+    }
+
     @Test fun firstCommentButtonRetainsExactIdentityAndRole() {
         assertTrue(TikTokCommentEntryChoice.observedCommentButton("${TikTokSoundSelection.PACKAGE}:id/ex0",
             "android.widget.Button","Read or add comments. Add 1st comments"))

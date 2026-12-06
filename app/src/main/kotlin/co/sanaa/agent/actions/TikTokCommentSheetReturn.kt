@@ -68,15 +68,29 @@ internal object TikTokCommentSheetReturn {
             it.id == "$PACKAGE:id/erj" && it.className == "android.widget.EditText" && it.clickable &&
                 (it.text.isBlank() || it.text == "Add comment..." && placeholderShown)
         } ?: return null
-        val panel = nodes.singleOrNull { it.id == "$PACKAGE:id/ofm" } ?: return null
-        val header = nodes.singleOrNull { it.id == "$PACKAGE:id/eu5" && it.parent == panel.parent && it.bounds.bottom <= panel.bounds.top &&
-            panel.bounds.left <= it.bounds.left && panel.bounds.right >= it.bounds.right } ?: return null
+        val header = nodes.singleOrNull { it.id == "$PACKAGE:id/eu5" } ?: return null
+        val wrapper = frame.parent(header)
+        val panel = nodes.filter { it.id == "$PACKAGE:id/ofm" }.singleOrNull {
+            val insidePanel = frame.inside(header, it) && it.bounds.contains(header.bounds) &&
+                (header.parent == it.path || wrapper?.let { parent ->
+                    parent.id == "$PACKAGE:id/eu6" && parent.parent == it.path &&
+                        frame.usable(parent) && parent.bounds.contains(header.bounds)
+                } == true)
+            val abovePanel = header.parent != null && header.parent == it.parent &&
+                header.bounds.bottom <= it.bounds.top && it.bounds.left <= header.bounds.left &&
+                it.bounds.right >= header.bounds.right
+            insidePanel || abovePanel
+        } ?: return null
         val count = nodes.singleOrNull { frame.inside(it, header) &&
             (Regex("Comments [0-9,]+", RegexOption.IGNORE_CASE).matches(it.text.trim()) ||
                 TikTokCommentEntryChoice.visibleCommentCount(it.text)) } ?: return null
         val close = nodes.singleOrNull { it.id == "$PACKAGE:id/c09" && frame.inside(it, header) &&
             it.description == "Close" && it.className == "android.widget.ImageView" && it.clickable } ?: return null
-        return close.takeIf { panel.bounds.contains(header.bounds) && header.bounds.contains(close.bounds) &&
+        val closeContainer = frame.parent(close)?.takeIf {
+            it.parent == header.path && frame.usable(it) && header.bounds.contains(it.bounds) &&
+                it.bounds.contains(close.bounds)
+        } ?: return null
+        return close.takeIf { header.bounds.contains(close.bounds) && frame.inside(closeContainer, header) &&
             header.bounds.contains(count.bounds) && close.bounds.left > count.bounds.right &&
             close.bounds.left >= panel.bounds.left + (panel.bounds.right-panel.bounds.left)*3/4 &&
             editor.bounds.top >= header.bounds.bottom }

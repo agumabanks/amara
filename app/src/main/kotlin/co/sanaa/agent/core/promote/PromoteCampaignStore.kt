@@ -94,7 +94,10 @@ class PromoteCampaignStore(context: Context) :
         return writableDatabase.update(
             "campaign_slots",
             ContentValues().apply { put("outcome", outcome.name); put("detail", detail) },
-            "campaign_id=? AND slot_index=?", arrayOf(campaignId, slotIndex.toString()),
+            // A late worker cannot downgrade an acknowledged delivery or erase unresolved dispatch.
+            "campaign_id=? AND slot_index=? AND (outcome != 'VERIFIED' OR ? = 'VERIFIED') " +
+                "AND (outcome != 'UNCERTAIN' OR ? IN ('VERIFIED','UNCERTAIN'))",
+            arrayOf(campaignId, slotIndex.toString(), outcome.name, outcome.name),
         ) == 1
     }
 

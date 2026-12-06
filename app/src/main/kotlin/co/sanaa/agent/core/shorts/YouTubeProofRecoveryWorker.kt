@@ -24,6 +24,7 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
             val provenNoDispatch=tx.state in setOf(SideEffectState.FAILED,SideEffectState.CANCELLED,SideEffectState.EXPIRED)
             if(row.optString("work_hash")!=ContentHashing.hash(tx.idempotencyKey) || !row.optString("channel").equals(tx.target,true))continue
             var verified=tx.state==SideEffectState.VERIFIED || YouTubeReceiptReconciliation(applicationContext).use{it.contains(tx)}
+            var stage = "retained_inventory"
             try {
                 if(!verified && !provenNoDispatch && tx.state==SideEffectState.UNCERTAIN) {
                     val saved=row.optJSONObject("public_before")
@@ -31,9 +32,13 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
                         val ids=saved.getJSONArray("video_ids")
                         val before=PublicYouTubeProof.Inventory(saved.getString("handle"),saved.getString("channel_id"),
                             (0 until ids.length()).map{ids.getString(it)}.toSet(),saved.getLong("at"))
-                        val reader=PublicYouTubeReader();val after=reader.inventory(before.handle)
+                        val reader=PublicYouTubeReader()
+                        stage = "public_inventory"
+                        val after=reader.inventory(before.handle)
                         if(after!=null)for(id in (after.videoIds-before.videoIds).take(5)) {
+                            stage = "public_video"
                             val video=reader.video(id) ?: continue
+                            stage = "local_reconciliation"
                             val source=ShortsHistoricalProof.Source(tx.idempotencyKey,row.getString("shop_scope"),row.getString("title"),row.getString("caption"),row.getString("media_sha256"))
                             if(YouTubeReceiptReconciliation(applicationContext).use { it.recordPublicTransition(tx,source,before,after,video,System.currentTimeMillis()) }) {
                                 verified=true
@@ -49,12 +54,14 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
                 val finishedUncertainty=!verified && !provenNoDispatch && YouTubeIsolationPolicy.bindingMatches(tx,row)
                 if(verified || provenNoDispatch || finishedUncertainty) {
                     val outcome=if(verified)"verified" else if(provenNoDispatch)"not_dispatched" else "uncertain"
+                    stage = "cards_finalize"
                     val response=runtime.backend.coordinatePublication("finish",row.getString("channel"),row.getString("shop_scope"),
                         row.getString("claim_id"),row.getString("lease_token"),row.getString("work_hash"),row.getString("media_sha256"),
                         outcome,ContentHashing.hash("${tx.idempotencyKey}:${tx.contentHash}:$outcome"),
                         row.optString("content_identity").takeIf { row.optInt("isolation_version")==2 })
                     if(response.optBoolean("allowed") && response.optString("claim_id")==row.getString("claim_id") &&
                         (row.optInt("isolation_version")!=2 || response.optInt("isolation_version")==2)) {
+                        stage = "local_claim_write"
                         row.put("state",outcome.uppercase());val atomic=android.util.AtomicFile(file);val stream=atomic.startWrite()
                         try{stream.write(row.toString().toByteArray());atomic.finishWrite(stream)}catch(e:Exception){atomic.failWrite(stream);throw e}
                     } else pending=true
@@ -62,7 +69,7 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
                 } else pending=true
             }catch(e:CancellationException){throw e}
             catch(e:Exception){pending=true;runtime.evaluation.record("youtube_public_recovery_deferred",fields=JSONObject()
-                .put("failure_kind",e.javaClass.simpleName).put("publication_attempted",false))}
+                .put("stage",stage).put("failure_kind",e.javaClass.simpleName).put("publication_attempted",false))}
         }
         batch.lastOrNull()?.let { progress.edit().putString("after",it.first).commit() }
         return if(pending && runAttemptCount<8)Result.retry() else Result.success()

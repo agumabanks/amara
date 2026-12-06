@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import co.sanaa.agent.actions.AccessibilityActions
+import co.sanaa.agent.core.promote.PromoteSchedule
+import co.sanaa.agent.core.promote.SlotOutcome
 import co.sanaa.agent.core.SideEffectOutcome
 import co.sanaa.agent.core.SideEffectRunner
 import co.sanaa.agent.core.CapabilityIds
@@ -134,20 +136,20 @@ class WorkExecutor(
         }
         val promoteId = item.payload.optString("promote_campaign_id")
         val promoteIndex = item.payload.optInt("promote_slot_index", -1)
-        val terminalPromoteOutcome = result.status != WorkStatus.FAILED || result.failure?.recoverable == false
-        if (promoteId.isNotBlank() && promoteIndex >= 0 && terminalPromoteOutcome) runCatching {
-            val store = co.sanaa.agent.core.AgentRuntime.get(context).promoteCampaigns
-            val receipt = when (result.status) {
-                WorkStatus.DONE -> co.sanaa.agent.core.promote.SlotOutcome.VERIFIED
-                WorkStatus.ESCALATED -> co.sanaa.agent.core.promote.SlotOutcome.UNCERTAIN
-                WorkStatus.SKIPPED -> co.sanaa.agent.core.promote.SlotOutcome.HELD
-                WorkStatus.FAILED, WorkStatus.PARTIAL -> co.sanaa.agent.core.promote.SlotOutcome.FAILED
+        if (promoteId.isNotBlank() && promoteIndex >= 0 && !result.yieldedBeforeDispatch) runCatching {
+            val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+            val store = runtime.promoteCampaigns
+            val campaign = store.campaign(promoteId) ?: return@runCatching
+            val slot = PromoteSchedule.slots(campaign).getOrNull(promoteIndex) ?: return@runCatching
+            val effect = runtime.memory.findSideEffectTransaction(item.dedupeKey)
+            val receipt = promoteSlotOutcome(slot, result, effect) ?: return@runCatching
+            if (store.slots(promoteId).none { it.index == promoteIndex }) store.claim(slot)
+            val detail = when (receipt) {
+                SlotOutcome.VERIFIED -> "Delivery verified by the slot transaction"
+                SlotOutcome.UNCERTAIN -> "Matching delivery proof is unavailable; review the original transaction"
+                else -> result.failure?.summary ?: result.outcomeFacts.firstOrNull().orEmpty()
             }
-            val campaign = store.campaign(promoteId)
-            val slot = campaign?.let { co.sanaa.agent.core.promote.PromoteSchedule.slots(it).getOrNull(promoteIndex) }
-            if (slot != null && store.slots(promoteId).none { it.index == promoteIndex }) store.claim(slot)
-            store.recordOutcome(promoteId, promoteIndex, receipt,
-                result.failure?.summary.orEmpty().take(500).ifBlank { if (receipt == co.sanaa.agent.core.promote.SlotOutcome.VERIFIED) "Delivery verified" else result.outcomeFacts.firstOrNull().orEmpty() })
+            store.recordOutcome(promoteId, promoteIndex, receipt, detail.take(500))
         }
         runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use { ledger ->
             ledger.record(item.dedupeKey,item.payload.optString("shop_scope",item.payload.optString("posting_shop")),"work",
