@@ -73,7 +73,8 @@ class RevenueSurfaceConsistencyTest {
         listOf("c1" to 100_000L, "c2" to 200_000L).forEach { (contact, _) ->
             assertTrue(engine.recordQualifiedInquiry(
                 "whatsapp_chat", contact, RevenueMetricEngine.ContactKind.CUSTOMER, "soko-listing-42",
-                "i-$contact-$t", "how much?", t - 60_000, "whatsapp_chat", "wa://$contact/$t",
+                // Keep fixture inquiries in the reporting day under test, including its first minute.
+                "i-$contact-$t", "how much?", t, "whatsapp_chat", "wa://$contact/$t",
                 nowMs = t) is RevenueMetricEngine.Admission.Accepted)
         }
         listOf(Triple("o-1", "c1", 100_000L), Triple("o-2", "c2", 200_000L), Triple("o-3", "c3", 50_000L))
