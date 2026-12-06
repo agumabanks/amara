@@ -844,6 +844,7 @@ class _CampaignFormState extends State<_CampaignForm> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
     if (_primaryId == null) {
       _message('Choose a primary listing.');

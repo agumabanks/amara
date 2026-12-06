@@ -16,6 +16,7 @@ void main() {
   late List<MethodCall> writes;
   bool unavailable = false;
   Completer<void>? activation;
+  Completer<void>? creation;
   final boundary = GlobalKey();
 
   setUp(() {
@@ -23,6 +24,7 @@ void main() {
     writes = [];
     unavailable = false;
     activation = null;
+    creation = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           switch (call.method) {
@@ -73,6 +75,7 @@ void main() {
               ];
             case 'createPromoteCampaign':
               writes.add(call);
+              if (creation != null) await creation!.future;
               return {'id': 'new'};
             case 'setPromoteCampaignStatus':
               writes.add(call);
@@ -211,6 +214,33 @@ void main() {
       await close(tester);
     },
   );
+  testWidgets('rapid creation taps save only one draft before the next frame', (
+    tester,
+  ) async {
+    creation = Completer<void>();
+    await open(tester);
+    await tester.tap(find.text('Choose an item'));
+    await tester.pumpAndSettle();
+    final create = tester
+        .widget<FilledButton>(
+          find.ancestor(
+            of: find.text('Create boost'),
+            matching: find.byType(FilledButton),
+          ),
+        )
+        .onPressed!;
+    create();
+    create();
+    await tester.pump();
+    expect(
+      writes.where((call) => call.method == 'createPromoteCampaign'),
+      hasLength(1),
+    );
+    creation!.complete();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
   testWidgets('progress shows only verified ads as live and fits a phone', (
     tester,
   ) async {
