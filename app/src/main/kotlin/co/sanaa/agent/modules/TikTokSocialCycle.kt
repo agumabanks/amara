@@ -78,15 +78,11 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             // Reconciliation is read-only maintenance, not the entire community session.
             // Continue to fresh discovery; reserved posts remain ineligible for replay.
         }
-        val context = publication ?: return JSONObject().put("blocked", "Verified publication context is missing")
-        if (!CommunityTopics.scopeMatches(context, shopScope, profile.optString("handle")))
+        val source = publication ?: return JSONObject().put("blocked", "Verified publication context is missing")
+        if (!CommunityTopics.scopeMatches(source, shopScope, profile.optString("handle")))
             return JSONObject().put("blocked", "Community publication belongs to a different shop or account")
-        // Legacy bound posts can recover the title only from the exact current catalogue row.
-        if (context.optString("offering_title").isBlank()) {
-            val offering = offerings.firstOrNull { it.id == context.optString("listing_id") }
-                ?: return JSONObject().put("blocked", "Published offering is no longer available for grounded research")
-            context.put("offering_title", offering.title).put("offering_summary", offering.summary())
-        }
+        val context = TikTokCommunityContext.currentOffering(source, shopScope, profile.optString("handle"), offerings)
+            ?: return JSONObject().put("blocked", "Published offering is no longer uniquely available in the current shop catalogue")
         val focusedOfferings = listOf(context.optString("offering_summary").ifBlank { context.optString("offering_title") })
         val queries = CommunityTopics.topics(context)
         if(queries.isEmpty()) return JSONObject().put("blocked","Catalogue has no grounded community search topic")

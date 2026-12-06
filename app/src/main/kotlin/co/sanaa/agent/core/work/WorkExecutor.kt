@@ -1480,7 +1480,7 @@ class WorkExecutor(
             val support = promoteSlot?.supportingListingId?.let { id -> offerings.singleOrNull { it.id == id } }
             val promoteCreative = if (promoteSlot == null) null else
                 co.sanaa.agent.core.promote.PromoteCreativeBuilder.build(promoteCampaign!!, promoteSlot, listing, support,
-                    shop.name, runtime.config.publicAdWhatsApp)
+                    shop.name, runtime.config.publicAdWhatsApp, headline = prepared.headline)
                     ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
                         FailureClass.PRECONDITION_GONE, "Promote creative is incomplete or exceeds the destination limit; no send attempted", false))
             val content = if (promoteCreative == null)
@@ -1665,9 +1665,14 @@ class WorkExecutor(
         if (runtime.config.tikTokSocialEnabled) {
             val sourceKey = item.payload.optString("community_post")
             val publication = if (sourceKey.isNotBlank()) {
-                runtime.memory.findSideEffectTransaction(sourceKey)?.takeIf {
-                    it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
-                }?.let { item.payload.optJSONObject("community_context") ?: runtime.workQueue.boundPayload(sourceKey) }
+                runtime.memory.findSideEffectTransaction(sourceKey)?.let { receipt ->
+                    co.sanaa.agent.modules.TikTokCommunityContext.publication(
+                        receipt, runtime.currentShopScope(), runtime.dailyPosting.tikTokHandle(), sequence {
+                            yield(item.payload.optJSONObject("community_context"))
+                            yield(runtime.workQueue.boundPayload(sourceKey))
+                            yield(co.sanaa.agent.core.shorts.ShortsQueue(context).use { archive -> archive.sourcePayload(sourceKey) })
+                        })
+                }
             } else {
                 val shop = runtime.currentShopScope()
                 val handle = runtime.dailyPosting.tikTokHandle()
@@ -1939,7 +1944,7 @@ class WorkExecutor(
             val supporting = promoteSlot.supportingListingId?.let { id -> listings.singleOrNull { it.id == id } }
             co.sanaa.agent.core.promote.PromoteCreativeBuilder.build(
                 promoteCampaign!!, promoteSlot, listing, supporting,
-                listing.raw.optString("shop_name"), config.publicAdWhatsApp,
+                listing.raw.optString("shop_name"), config.publicAdWhatsApp, headline = headline,
             ) ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
                 FailureClass.PRECONDITION_GONE, "Promote creative is incomplete or exceeds TikTok's caption limit; no post attempted", false))
         }

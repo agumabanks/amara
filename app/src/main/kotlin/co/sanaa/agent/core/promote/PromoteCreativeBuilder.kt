@@ -25,6 +25,7 @@ object PromoteCreativeBuilder {
         businessName: String = "Sanaa Media",
         publicWhatsApp: String = "",
         nowMillis: Long = System.currentTimeMillis(),
+        headline: String? = null,
     ): PromoteCreative? {
         if (slot.campaignId != campaign.id || slot.primaryListingId != campaign.primaryListingId ||
             primary.id != campaign.primaryListingId || slot.supportingListingId != supporting?.id) return null
@@ -37,13 +38,13 @@ object PromoteCreativeBuilder {
             PromoteDestination.YOUTUBE -> AmaraCreativeDirector.Channel.TIKTOK
             PromoteDestination.INSTAGRAM -> AmaraCreativeDirector.Channel.REEL
         }
-        val base = AmaraAdSpec.from(primary, publicWhatsApp, businessName)
+        val base = AmaraAdSpec.from(primary, publicWhatsApp, businessName, headline = headline)
         val ad = AmaraCreativeDirector.forChannel(base, primary, channel, slot.creativeVariant)
         val baseCaption = when (destination) {
             PromoteDestination.WHATSAPP_GROUPS, PromoteDestination.WHATSAPP_STATUS ->
                 GroupPromotionContent.from(primary, variant = slot.creativeVariant)?.caption ?: return null
             PromoteDestination.TIKTOK, PromoteDestination.YOUTUBE, PromoteDestination.INSTAGRAM ->
-                TikTokProductContent.from(primary, publicWhatsApp, businessName, creativeVariant = slot.creativeVariant)?.caption ?: return null
+                TikTokProductContent.from(primary, publicWhatsApp, businessName, headline = headline, creativeVariant = slot.creativeVariant)?.caption ?: return null
         }
         val caption = buildString {
             append(baseCaption.trim())
@@ -63,7 +64,7 @@ object PromoteCreativeBuilder {
             PromoteDestination.YOUTUBE -> 5000
             PromoteDestination.INSTAGRAM -> 2200
         }
-        if (caption.isBlank() || caption.length > max || caption.any(Char::isISOControl)) return null
+        if (caption.isBlank() || caption.length > max || caption.any { it.isISOControl() && it != '\n' }) return null
         return PromoteCreative(caption, primary.imageUrl?.trim().orEmpty(), ad, primary.id, supporting?.id, slot.creativeVariant)
     }
 
