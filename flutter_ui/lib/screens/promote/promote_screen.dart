@@ -791,7 +791,10 @@ class _CampaignFormState extends State<_CampaignForm> {
     _targetIds.addAll(
       widget.targets
           .where(
-            (target) => target['ready'] == true && target['allowed'] == true,
+            (target) =>
+                target['ready'] == true &&
+                target['allowed'] == true &&
+                target['paused'] != true,
           )
           .map((target) => target['id'].toString()),
     );
@@ -1118,7 +1121,10 @@ class _CampaignFormState extends State<_CampaignForm> {
   );
 
   Widget _targetTile(Map<String, dynamic> target) {
-    final ready = target['ready'] == true && target['allowed'] == true;
+    final ready =
+        target['ready'] == true &&
+        target['allowed'] == true &&
+        target['paused'] != true;
     final id = target['id'].toString();
     return ListTile(
       title: Text(target['name']?.toString() ?? 'Channel'),

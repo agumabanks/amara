@@ -51,6 +51,14 @@ void main() {
                   'allowed': false,
                   'destination': 'WHATSAPP_GROUP',
                 },
+                {
+                  'id': 'held-group',
+                  'name': 'Paused group',
+                  'ready': true,
+                  'allowed': true,
+                  'paused': true,
+                  'destination': 'WHATSAPP_GROUP',
+                },
               ];
             case 'promoteCatalog':
               return [
@@ -178,7 +186,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('3 hours'), findsOneWidget);
       expect(find.text('Make it yours'), findsOneWidget);
-      expect(find.byType(CupertinoSwitch), findsNWidgets(2));
+      expect(find.byType(CupertinoSwitch), findsNWidgets(3));
+      final held = tester.widget<CupertinoSwitch>(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('Paused group'),
+            matching: find.byType(ListTile),
+          ),
+          matching: find.byType(CupertinoSwitch),
+        ),
+      );
+      expect(held.value, isFalse);
+      expect(held.onChanged, isNull);
       expect(tester.takeException(), isNull);
       await capture(tester, 'new-boost');
       await tester.tap(find.text('Create boost'));
