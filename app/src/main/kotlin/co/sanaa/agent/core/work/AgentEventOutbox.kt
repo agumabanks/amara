@@ -75,7 +75,16 @@ class AgentEventOutbox(private val context: Context,
         }
         val category = result.failure?.klass?.name?.lowercase()?.takeIf { it.matches(Regex("[a-z0-9_]+")) }
         val reasonCode = safeReasonCode(result.failure?.summary)
-        val facts = JSONObject().apply { if (category != null) put("failure_category", category) }
+        val facts = JSONObject().apply {
+            if (category != null) put("failure_category", category)
+            runCatching { promoteFacts(item, idSalt) }.getOrNull()?.let { values -> values.keys().forEach { put(it, values.get(it)) } }
+            if (reasonCode != null) put("failure_stage", when {
+                reasonCode.startsWith("media_") -> "media"
+                reasonCode == "profile_unavailable" -> "account"
+                reasonCode.startsWith("shop_") -> "shop_identity"
+                else -> "execution"
+            })
+        }
         val eventId = UUID.randomUUID().toString()
         db.beginTransaction()
         try {
@@ -96,6 +105,25 @@ class AgentEventOutbox(private val context: Context,
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         return true
+    }
+
+    private fun promoteFacts(item: WorkItem, salt: String): JSONObject? {
+        val id = item.payload.optString("promote_campaign_id")
+        val index = item.payload.optInt("promote_slot_index", -1)
+        if (id.isBlank() || index < 0) return null
+        return co.sanaa.agent.core.promote.PromoteCampaignStore(context).use { store ->
+            val campaign = store.campaign(id) ?: return@use null
+            if (campaign.validationError() != null) return@use null
+            val slot = co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).getOrNull(index) ?: return@use null
+            if (co.sanaa.agent.core.promote.PromoteSchedule.workKey(slot) != item.dedupeKey) return@use null
+            val progress = co.sanaa.agent.core.promote.PromoteProgress.from(campaign, store.slots(id))
+            JSONObject().put("campaign_id", UUID.nameUUIDFromBytes("$salt:campaign:$id".toByteArray()).toString())
+                .put("slot_index", index).put("campaign_status", campaign.status.name.lowercase())
+                .put("delivery_outcome", progress.outcomes[index]?.name?.lowercase() ?: "pending")
+                .put("planned_count", progress.planned).put("verified_count", progress.verified)
+                .put("uncertain_count", progress.uncertain).put("failed_count", progress.failed)
+                .put("held_count", progress.held).put("missed_count", progress.missed).put("pending_count", progress.pending)
+        }
     }
 
     /** Mirror durable effect transitions without exporting target, caption or customer content. */
@@ -280,6 +308,10 @@ class AgentEventOutbox(private val context: Context,
             "tiktok image decode failed" in message -> "media_decode_failed"
             "tiktok image download http" in message -> "media_download_http"
             "shop changed" in message || "different-shop" in message -> "shop_scope_changed"
+            "terminal" in message || "shop verification" in message -> "shop_identity_unavailable"
+            "profile" in message && ("unavailable" in message || "read" in message) -> "profile_unavailable"
+            "headline" in message -> "headline_unavailable"
+            "render" in message -> "media_render_failed"
             "no internet connection" in message -> "network_unavailable"
             else -> null
         }

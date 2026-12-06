@@ -1,0 +1,92 @@
+--- a/app/Http/Controllers/Api/AgentEventController.php
++++ b/app/Http/Controllers/Api/AgentEventController.php
+@@ -86,6 +86,9 @@
+             ];
+             if (DB::table('agent_events')->insertOrIgnore($row) === 1) {
+                 $accepted[] = $eventId;
++                if (isset($facts['campaign_id'])) {
++                    $this->logPromoteOutcome($device, $event, $facts);
++                }
+             } else {
+                 $previous = DB::table('agent_events')->where($identity)->value('canonical_digest');
+                 if ($previous && hash_equals($previous, $digest)) {
+@@ -98,6 +101,31 @@
+ 
+         return response()->json(compact('accepted', 'duplicates', 'rejected'))
+             ->header('Cache-Control', 'no-store');
++    }
++
++    private function logPromoteOutcome(AgentDevice $device, array $event, array $facts): void
++    {
++        try {
++            \Illuminate\Support\Facades\Log::build([
++                'driver' => 'daily',
++                'path' => storage_path('logs/amara-promote.json.log'),
++                'days' => 14,
++                'formatter' => \Monolog\Formatter\JsonFormatter::class,
++            ])->info('promote.outcome', [
++                'event_id' => $event['event_id'],
++                'device_id' => $device->id,
++                'installation_id' => $event['installation_id'],
++                'occurred_at' => $event['occurred_at'],
++                'app_build' => $event['app_build'],
++                'job_id' => $event['job_id'] ?? null,
++                'attempt_id' => $event['attempt_id'] ?? null,
++                'status' => $event['status'] ?? null,
++                'reason_code' => $event['reason_code'] ?? null,
++                'facts' => $facts,
++            ]);
++        } catch (\Throwable) {
++            // The durable event is already accepted. A file-sink failure must preserve its acknowledgement.
++        }
+     }
+ 
+     private function validateEvent(mixed $event): ?string
+--- a/tests/Feature/AmaraEventIngestionTest.php
++++ b/tests/Feature/AmaraEventIngestionTest.php
+@@ -48,6 +48,45 @@
+             ['Authorization' => 'Bearer '.$token]);
+     }
+ 
++    public function test_promote_outcome_logs_once_and_replay_stays_idempotent(): void
++    {
++        $event = $this->event();
++        $event['platform'] = 'tiktok';
++        $event['status'] = 'completed';
++        $event['facts'] = [
++            'campaign_id' => (string) Str::uuid(), 'slot_index' => 0, 'campaign_status' => 'active',
++            'delivery_outcome' => 'verified', 'planned_count' => 6, 'verified_count' => 1,
++            'uncertain_count' => 0, 'failed_count' => 0, 'held_count' => 0, 'missed_count' => 0, 'pending_count' => 5,
++        ];
++        ksort($event['facts']);
++        $logger = \Mockery::mock(\Psr\Log\LoggerInterface::class);
++        $logger->shouldReceive('info')->once()->with('promote.outcome', \Mockery::on(function (array $context) use ($event) {
++            return $context['event_id'] === $event['event_id'] && $context['facts'] === $event['facts'] &&
++                !array_intersect(['message', 'caption', 'target'], array_keys($context));
++        }));
++        \Illuminate\Support\Facades\Log::partialMock()->shouldReceive('build')->once()
++            ->with(\Mockery::on(fn (array $config) => $config['formatter'] === \Monolog\Formatter\JsonFormatter::class))
++            ->andReturn($logger);
++        $this->send([$event])->assertOk()->assertJsonPath('accepted.0', $event['event_id']);
++        $this->send([$event])->assertOk()->assertJsonPath('duplicates.0', $event['event_id']);
++        $this->assertSame(1, DB::table('agent_events')->count());
++    }
++
++    public function test_log_sink_failure_preserves_the_persisted_event_acknowledgement(): void
++    {
++        $event = $this->event();
++        $event['facts'] = [
++            'campaign_id' => (string) Str::uuid(), 'slot_index' => 0, 'campaign_status' => 'active',
++            'delivery_outcome' => 'pending', 'planned_count' => 1, 'verified_count' => 0,
++            'uncertain_count' => 0, 'failed_count' => 0, 'held_count' => 0, 'missed_count' => 0, 'pending_count' => 1,
++        ];
++        \Illuminate\Support\Facades\Log::partialMock()->shouldReceive('build')->once()
++            ->andThrow(new \RuntimeException('Synthetic file sink failure'));
++        $this->send([$event])->assertOk()->assertJsonPath('accepted.0', $event['event_id']);
++        $this->send([$event])->assertOk()->assertJsonPath('duplicates.0', $event['event_id']);
++        $this->assertSame(1, DB::table('agent_events')->count());
++    }
++
+     public function test_brain_trace_events_are_ingested_nested_and_free_form_content_is_rejected(): void
+     {
+         $job = (string) Str::uuid();

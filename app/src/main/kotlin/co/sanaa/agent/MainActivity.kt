@@ -1067,12 +1067,18 @@ class MainActivity : FlutterActivity() {
                     runCatching {
                         runtime.soko.promotableOfferings().distinctBy { it.id }.map { listing -> mapOf(
                             "id" to listing.id, "title" to listing.title, "description" to listing.description.take(220),
-                            "priceUgx" to listing.priceUgx, "type" to co.sanaa.agent.core.growth.GrowthStore.typeOf(listing),
+                            "priceUgx" to listing.priceUgx, "imageUrl" to listing.imageUrl, "type" to co.sanaa.agent.core.growth.GrowthStore.typeOf(listing),
                             "category" to listing.category, "viewCount" to listing.viewCount,
                             "imageAvailable" to (!listing.imageUrl.isNullOrBlank() && co.sanaa.agent.modules.TikTokProductContent.isEligible(listing)),
                         ) }
                     }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
-                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CATALOG", error.message, null) } })
+                        { error ->
+                            val diagnostic = org.json.JSONObject().put("operation", "promote_catalog")
+                                .put("error_class", error.javaClass.simpleName).put("app_build", co.sanaa.agent.BuildConfig.VERSION_CODE)
+                            runCatching { runtime.evaluation.record("promote_api_error", fields = diagnostic) }
+                            android.util.Log.w("AmaraPromote", diagnostic.toString())
+                            withContext(Dispatchers.Main) { result.error("PROMOTE_CATALOG", error.message, null) }
+                        })
                 }
                 "promoteTargets" -> {
                     val deviceId = runtime.backend.pairingDeviceId()
@@ -1116,17 +1122,19 @@ class MainActivity : FlutterActivity() {
                 "promoteCampaigns" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching { runtime.promoteCampaigns.campaigns().map { campaign ->
                         val receipts = runtime.promoteCampaigns.slots(campaign.id)
+                        val progress = co.sanaa.agent.core.promote.PromoteProgress.from(campaign, receipts)
                         mapOf("id" to campaign.id, "name" to campaign.name, "primaryListingId" to campaign.primaryListingId,
                             "supportingListingIds" to campaign.supportingListingIds, "startsAtMillis" to campaign.startsAtMillis,
                             "endsAtMillis" to campaign.endsAtMillis, "durationMillis" to campaign.durationMillis,
                             "targetAdCount" to campaign.targetAdCount, "targetCount" to campaign.targets.size,
                             "status" to campaign.status.name,
-                            "activationBlocker" to campaign.validationError().orEmpty(),
-                            "verified" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.VERIFIED },
-                            "uncertain" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.UNCERTAIN },
-                            "failed" to receipts.count { it.outcome in setOf(co.sanaa.agent.core.promote.SlotOutcome.FAILED, co.sanaa.agent.core.promote.SlotOutcome.HELD) },
-                            "missed" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.MISSED },
-                            "pending" to (campaign.targetAdCount - receipts.size).coerceAtLeast(0),
+                            "activationBlocker" to if (campaign.endsAtMillis <= System.currentTimeMillis()) "This boost has ended" else campaign.validationError().orEmpty(),
+                            "verified" to progress.verified,
+                            "uncertain" to progress.uncertain,
+                            "failed" to progress.failed,
+                            "held" to progress.held,
+                            "missed" to progress.missed,
+                            "pending" to progress.pending,
                             "receipts" to receipts.map { receipt ->
                                 val target = campaign.targets.getOrNull(receipt.index % campaign.targets.size)
                                 mapOf("index" to receipt.index, "targetKey" to receipt.targetKey,
@@ -1137,7 +1145,13 @@ class MainActivity : FlutterActivity() {
                             },
                             "targets" to campaign.targets.map { mapOf("destination" to it.destination.name, "targetId" to it.targetId) })
                     } }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
-                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CAMPAIGNS", error.message, null) } })
+                        { error ->
+                            val diagnostic = org.json.JSONObject().put("operation", "promote_campaigns")
+                                .put("error_class", error.javaClass.simpleName).put("app_build", co.sanaa.agent.BuildConfig.VERSION_CODE)
+                            runCatching { runtime.evaluation.record("promote_api_error", fields = diagnostic) }
+                            android.util.Log.w("AmaraPromote", diagnostic.toString())
+                            withContext(Dispatchers.Main) { result.error("PROMOTE_CAMPAIGNS", error.message, null) }
+                        })
                 }
                 "createPromoteCampaign" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
@@ -1212,7 +1226,13 @@ class MainActivity : FlutterActivity() {
                             "activationBlocker" to campaign.validationError().orEmpty(),
                             "message" to "Draft saved. Cadence and daily limits are checked when you activate it; nothing has been posted.")
                     }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
-                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CREATE", error.message, null) } })
+                        { error ->
+                            val diagnostic = org.json.JSONObject().put("operation", "promote_create")
+                                .put("error_class", error.javaClass.simpleName).put("app_build", co.sanaa.agent.BuildConfig.VERSION_CODE)
+                            runCatching { runtime.evaluation.record("promote_api_error", fields = diagnostic) }
+                            android.util.Log.w("AmaraPromote", diagnostic.toString())
+                            withContext(Dispatchers.Main) { result.error("PROMOTE_CREATE", error.message, null) }
+                        })
                 }
                 "setPromoteCampaignStatus" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
@@ -1224,15 +1244,16 @@ class MainActivity : FlutterActivity() {
                             val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
                             val primary = offerings[campaign.primaryListingId]?.takeIf {
                                 it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it)
-                            } ?: error("The boost's phone listing is no longer eligible; review the catalogue before activation")
+                            } ?: error("This item is no longer eligible; review the catalogue before activation")
                             check(campaign.supportingListingIds.all { id -> offerings[id]?.let {
                                 it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it)
                             } == true }) { "A supporting listing is no longer eligible; review the catalogue before activation" }
+                            val headline = co.sanaa.agent.modules.AdHeadlinePlanner.choose(primary, runtime.groq, "promote-activation:$id")
                             val preparedSlots = co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).all { slot ->
                                 val supporting = slot.supportingListingId?.let(offerings::get)
                                 co.sanaa.agent.core.promote.PromoteCreativeBuilder.build(
                                     campaign, slot, primary, supporting, primary.raw.optString("shop_name"),
-                                    runtime.config.publicAdWhatsApp,
+                                    runtime.config.publicAdWhatsApp, headline = headline,
                                 ) != null
                             }
                             check(preparedSlots) { "Amara could not prepare every campaign ad variation; no campaign was activated" }
@@ -1303,7 +1324,13 @@ class MainActivity : FlutterActivity() {
                             runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated", id))
                         mapOf("id" to id, "status" to status.name)
                     }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
-                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_STATUS", error.message, null) } })
+                        { error ->
+                            val diagnostic = org.json.JSONObject().put("operation", "promote_status")
+                                .put("error_class", error.javaClass.simpleName).put("app_build", co.sanaa.agent.BuildConfig.VERSION_CODE)
+                            runCatching { runtime.evaluation.record("promote_api_error", fields = diagnostic) }
+                            android.util.Log.w("AmaraPromote", diagnostic.toString())
+                            withContext(Dispatchers.Main) { result.error("PROMOTE_STATUS", error.message, null) }
+                        })
                 }
                 "whatsappGroupSettings" -> {
                     val publicationPaused = co.sanaa.agent.core.CreativeQualityHold(applicationContext).active

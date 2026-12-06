@@ -17,7 +17,11 @@ void main() {
           });
       await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Soko Access'), 200);
+      await tester.scrollUntilVisible(
+        find.text('Soko Access'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Soko Access'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Soko Access'));

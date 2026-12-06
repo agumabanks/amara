@@ -1,0 +1,39 @@
+package co.sanaa.agent.core.promote
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PromoteProgressTest {
+    private val start = 2_000_000_000_000L
+    private val campaign = PromoteCampaign("boost", "Fixture boost", "cards", startsAtMillis = start,
+        durationMillis = 3 * 3_600_000L, targetAdCount = 6,
+        targets = listOf(PromoteTarget(PromoteDestination.TIKTOK, "@fixture_shop", "device", 30 * 60_000L)),
+        status = PromoteStatus.ACTIVE)
+
+    @Test fun expiredUnclaimedWindowIsMissedAtItsExactBoundary() {
+        val before = PromoteProgress.from(campaign, emptyList(), start + 15 * 60_000L - 1)
+        assertEquals(6, before.pending)
+        val after = PromoteProgress.from(campaign, emptyList(), start + 15 * 60_000L)
+        assertEquals(1, after.missed)
+        assertEquals(5, after.pending)
+    }
+
+    @Test fun claimedWorkStaysPendingAndEverySlotIsAccountedFor() {
+        val states = listOf(SlotOutcome.VERIFIED, SlotOutcome.UNCERTAIN, SlotOutcome.FAILED, SlotOutcome.HELD, SlotOutcome.CLAIMED)
+        val receipts = states.mapIndexed { index, state -> PromoteSlotReceipt(index, "target", start, state, "") }
+        val p = PromoteProgress.from(campaign, receipts, campaign.endsAtMillis)
+        assertEquals(6, p.planned)
+        assertEquals(1, p.verified)
+        assertEquals(1, p.uncertain)
+        assertEquals(1, p.failed)
+        assertEquals(1, p.held)
+        assertEquals(1, p.missed)
+        assertEquals(1, p.pending)
+    }
+
+    @Test fun draftHasNoMissedDeliveriesBeforeActivation() {
+        val p = PromoteProgress.from(campaign.copy(status = PromoteStatus.DRAFT), emptyList(), campaign.endsAtMillis + 1)
+        assertEquals(0, p.missed)
+        assertEquals(6, p.pending)
+    }
+}

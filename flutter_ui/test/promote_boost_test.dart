@@ -1,0 +1,269 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/screens/promote/promote_screen.dart';
+import '../lib/widgets/friendly_error.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('com.sanaa.agent/core');
+  late List<Map<String, dynamic>> campaigns;
+  late List<MethodCall> writes;
+  bool unavailable = false;
+  Completer<void>? activation;
+  final boundary = GlobalKey();
+
+  setUp(() {
+    campaigns = [];
+    writes = [];
+    unavailable = false;
+    activation = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'promoteCampaigns':
+              if (unavailable) {
+                throw PlatformException(
+                  code: 'SERVER',
+                  message: 'private-token raw stack',
+                );
+              }
+              return campaigns;
+            case 'promoteTargets':
+              return [
+                {
+                  'id': 'tiktok',
+                  'name': 'TikTok',
+                  'ready': true,
+                  'allowed': true,
+                  'destination': 'TIKTOK',
+                  'intervalMinutes': 30,
+                },
+                {
+                  'id': 'group',
+                  'name': 'Group',
+                  'ready': false,
+                  'allowed': false,
+                  'destination': 'WHATSAPP_GROUP',
+                },
+              ];
+            case 'promoteCatalog':
+              return [
+                {
+                  'id': 'cards',
+                  'title': 'Business Cards',
+                  'description': 'Printed cards',
+                  'priceUgx': 30000,
+                  'type': 'PRODUCT',
+                  'imageAvailable': true,
+                },
+              ];
+            case 'createPromoteCampaign':
+              writes.add(call);
+              return {'id': 'new'};
+            case 'setPromoteCampaignStatus':
+              writes.add(call);
+              if (activation != null) await activation!.future;
+              campaigns = campaigns
+                  .map(
+                    (c) => {...c, 'status': (call.arguments as Map)['status']},
+                  )
+                  .toList();
+              return {'status': (call.arguments as Map)['status']};
+          }
+          return null;
+        });
+  });
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+
+  Future<void> open(WidgetTester tester, {double scale = 1}) async {
+    if (Platform.environment['AMARA_BOOST_PREVIEW_DIR'] != null) {
+      await tester.runAsync(() async {
+        final fonts = {
+          'Roboto':
+              '/opt/flutter/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
+          'MaterialIcons':
+              '/opt/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+          'packages/cupertino_icons/CupertinoIcons':
+              '/root/.pub-cache/hosted/pub.dev/cupertino_icons-1.0.8/assets/CupertinoIcons.ttf',
+        };
+        for (final entry in fonts.entries) {
+          final bytes = await File(entry.value).readAsBytes();
+          await (FontLoader(
+            entry.key,
+          )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+        }
+      });
+    }
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          theme: ThemeData.dark(useMaterial3: true),
+          home: const PromoteScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> capture(WidgetTester tester, String name) async {
+    final directory = Platform.environment['AMARA_BOOST_PREVIEW_DIR'];
+    if (directory == null) return;
+    await tester.runAsync(() async {
+      final render =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await render.toImage(pixelRatio: 2);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      await File(
+        '$directory/$name.png',
+      ).writeAsBytes(data!.buffer.asUint8List());
+      image.dispose();
+    });
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  }
+
+  Map<String, dynamic> fixture(String status) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return {
+      'id': 'boost',
+      'name': 'Business Cards boost',
+      'primaryListingId': 'cards',
+      'status': status,
+      'startsAtMillis': now,
+      'endsAtMillis': now + 10800000,
+      'durationMillis': 10800000,
+      'targetAdCount': 6,
+      'verified': 2,
+      'pending': 4,
+      'receipts': [
+        {
+          'index': 0,
+          'outcome': 'VERIFIED',
+          'destination': 'TIKTOK',
+          'targetId': 'tiktok',
+        },
+      ],
+    };
+  }
+
+  testWidgets(
+    'new boost defaults to three hours and excludes unavailable destinations',
+    (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Choose an item'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 hours'), findsOneWidget);
+      expect(find.text('Make it yours'), findsOneWidget);
+      expect(find.byType(CupertinoSwitch), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await capture(tester, 'new-boost');
+      await tester.tap(find.text('Create boost'));
+      await tester.pumpAndSettle();
+      final args = writes.single.arguments as Map;
+      expect(args['durationHours'], 3);
+      expect(args['targetAdCount'], 6);
+      expect(args['primaryListingId'], 'cards');
+      expect(args['targetIds'], ['tiktok']);
+      expect(args['name'], 'Business Cards boost');
+      await close(tester);
+    },
+  );
+  testWidgets('progress shows only verified ads as live and fits a phone', (
+    tester,
+  ) async {
+    campaigns = [fixture('ACTIVE')];
+    await open(tester);
+    expect(find.text('2 of 6 live'), findsOneWidget);
+    expect(find.text('Pause'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await capture(tester, 'boost-progress');
+    await close(tester);
+  });
+  testWidgets('load error hides backend details and retry recovers', (
+    tester,
+  ) async {
+    unavailable = true;
+    await open(tester);
+    expect(find.textContaining('private-token'), findsNothing);
+    expect(find.text('Try again'), findsOneWidget);
+    unavailable = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose an item'), findsOneWidget);
+    await close(tester);
+  });
+  testWidgets('start requires confirmation and only submits once', (
+    tester,
+  ) async {
+    campaigns = [fixture('DRAFT')];
+    activation = Completer<void>();
+    await open(tester);
+    await tester.tap(find.text('Start boost'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CupertinoAlertDialog), findsOneWidget);
+    expect(writes, isEmpty);
+    await tester.tap(find.text('Start boost').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(writes.length, 1);
+    activation!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Pause'), findsOneWidget);
+    await close(tester);
+  });
+  testWidgets('boost controls fit large accessibility text', (tester) async {
+    campaigns = [fixture('ACTIVE')];
+    await open(tester, scale: 1.6);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('New boost'));
+    await tester.pumpAndSettle();
+    expect(find.text('Create boost'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await capture(tester, 'new-boost-large-text');
+    await close(tester);
+  });
+  test('friendly errors keep actionable guidance and hide raw details', () {
+    expect(
+      friendlyError(
+        PlatformException(
+          code: 'X',
+          message: 'signed shop unavailable in Terminal',
+        ),
+      ),
+      contains('Open Terminal'),
+    );
+    expect(
+      friendlyError(TimeoutException('private trace')),
+      isNot(contains('private trace')),
+    );
+    expect(
+      friendlyError(
+        PlatformException(code: 'X', message: 'daily cap exceeded'),
+      ),
+      contains('fewer ads'),
+    );
+  });
+}

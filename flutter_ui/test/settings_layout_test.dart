@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
@@ -35,7 +36,12 @@ void main() {
       matching: find.byType(SwitchListTile),
     );
     await tester.tap(
-      find.descendant(of: control, matching: find.byType(Switch)),
+      find.descendant(
+        of: control,
+        matching: find.byWidgetPredicate(
+          (w) => w is Switch || w is CupertinoSwitch,
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     expect(writes.single.arguments, {'key': 'amaraOn', 'value': false});
@@ -83,10 +89,15 @@ void main() {
               if (call.method == 'adPublishingPaused') return false;
               if (call.method == 'adStudioTemplates') return '[]';
               if (call.method == 'adStudioSample') {
-                return base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==');
+                return base64Decode(
+                  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
+                );
               }
               if (call.method == 'adStudio') {
-                throw PlatformException(code: 'SHOP_OFFLINE', message: 'Terminal is offline');
+                throw PlatformException(
+                  code: 'SHOP_OFFLINE',
+                  message: 'Terminal is offline',
+                );
               }
               writes.add(call);
               return true;
@@ -177,10 +188,10 @@ void main() {
           'Market Intelligence',
           'General',
         ]) {
-          await tester.scrollUntilVisible(find.text(panel), 180);
-          await Scrollable.ensureVisible(tester.element(find.text(panel)), alignment: 0.25);
+          await tester.ensureVisible(find.byType(TextField));
+          await tester.enterText(find.byType(TextField), panel);
           await tester.pumpAndSettle();
-          await tester.tap(find.text(panel));
+          await tester.tap(find.text(panel, skipOffstage: true).last);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: panel);
           if (panel == 'Ad Studio 360') {
@@ -192,20 +203,15 @@ void main() {
             continue;
           }
           if (panel == 'WhatsApp Autopilot') await capture('whatsapp');
-          await Scrollable.ensureVisible(tester.element(find.text(panel)), alignment: 0.25);
-          await tester.pumpAndSettle();
-          await tester.tap(find.text(panel));
+          await tester.tap(find.byTooltip('Back to settings'));
           await tester.pumpAndSettle();
         }
-        await tester.scrollUntilVisible(find.text('WhatsApp'), -300);
-        await Scrollable.ensureVisible(tester.element(find.text('WhatsApp').first), alignment: 0.2);
+        await tester.enterText(find.byType(TextField), 'WhatsApp Autopilot');
         await tester.pumpAndSettle();
-        await tester.tap(find.text('WhatsApp').first);
+        await tester.tap(find.text('WhatsApp Autopilot').last);
         await tester.pumpAndSettle();
         expect(find.text('Soko Access'), findsNothing);
         expect(find.text('Customer replies and contacts'), findsOneWidget);
-        await Scrollable.ensureVisible(tester.element(find.text('WhatsApp Autopilot')), alignment: 0.1);
-        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         await capture('whatsapp-focused');
         expect(

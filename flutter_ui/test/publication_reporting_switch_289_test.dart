@@ -36,6 +36,8 @@ void main() {
         scrollable: find.byType(Scrollable).first,
         maxScrolls: 40,
       );
+      await tester.ensureVisible(section);
+      await tester.pumpAndSettle();
       await tester.tap(section);
       await tester.pumpAndSettle();
       final title = find.text('Publication reporting');

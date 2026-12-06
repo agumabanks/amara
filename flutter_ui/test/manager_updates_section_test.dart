@@ -44,14 +44,26 @@ void main() {
       });
       await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('WhatsApp Autopilot'), 300);
+      await tester.scrollUntilVisible(
+        find.text('WhatsApp Autopilot'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.tap(find.text('WhatsApp Autopilot'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Manager reports'), 180);
+      await tester.scrollUntilVisible(
+        find.text('Manager reports'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Manager reports'));
       await tester.tap(find.text('Manager reports'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Saved manager updates'), 300);
+      await tester.scrollUntilVisible(
+        find.text('Saved manager updates'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('1 saved updates'), findsOneWidget);
       details.completeError(PlatformException(code: 'UNRELATED_DETAILS'));
       await tester.pumpAndSettle();

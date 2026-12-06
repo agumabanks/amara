@@ -18,16 +18,27 @@ void main() {
 
     await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('WhatsApp Autopilot'), 250);
-    await Scrollable.ensureVisible(tester.element(find.text('WhatsApp Autopilot')),alignment: 0.25);
+    await tester.scrollUntilVisible(
+      find.text('WhatsApp Autopilot'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(
+      tester.element(find.text('WhatsApp Autopilot')),
+      alignment: 0.25,
+    );
     await tester.pumpAndSettle();
-    expect(find.text('WhatsApp Autopilot').hitTestable(),findsOneWidget);
+    expect(find.text('WhatsApp Autopilot').hitTestable(), findsOneWidget);
     await tester.tap(find.text('WhatsApp Autopilot'));
     await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Customer replies and contacts'), 180);
-      await tester.ensureVisible(find.text('Customer replies and contacts'));
-      await tester.tap(find.text('Customer replies and contacts'));
-      await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Customer replies and contacts'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Customer replies and contacts'));
+    await tester.tap(find.text('Customer replies and contacts'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Reply wait'));
     expect(find.text('30 sec'), findsOneWidget);
     await tester.ensureVisible(find.text('30 sec'));

@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -39,7 +40,7 @@ void main() {
       });
       await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
       await tester.pumpAndSettle();
-      expect(find.text('Posting plan'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.text('Refreshing activity…'), findsOneWidget);
       expect(reads.first['summaryOnly'], true);
@@ -50,7 +51,14 @@ void main() {
         of: find.text('Amara is on'),
         matching: find.byType(SwitchListTile),
       );
-      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.tap(
+        find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (w) => w is Switch || w is CupertinoSwitch,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(ownerOn, false);
       expect(find.text('Amara is off'), findsOneWidget);
@@ -81,16 +89,21 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
       await tester.pumpAndSettle();
       expect(find.text('Activity details unavailable'), findsOneWidget);
-      expect(find.text('Posting plan'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Module activity and statistics'),
         300,
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.ensureVisible(find.text('Module activity and statistics'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Module activity and statistics'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Activity unavailable. Refresh to try again.').first, 150);
+      await tester.scrollUntilVisible(
+        find.text('Activity unavailable. Refresh to try again.').first,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       expect(
         find.text('Activity unavailable. Refresh to try again.'),
@@ -120,10 +133,13 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
       await tester.pumpAndSettle();
       expect(find.text('Could not load settings.'), findsOneWidget);
-      expect(find.byType(Switch), findsNothing);
+      expect(
+        find.byWidgetPredicate((w) => w is Switch || w is CupertinoSwitch),
+        findsNothing,
+      );
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
-      expect(find.text('Posting plan'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
       expect(attempts, 2);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -180,7 +196,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Activity details unavailable'), findsOneWidget);
       expect(find.text('Amara is off'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.refresh_rounded));
+      await tester.tap(find.byTooltip('Refresh settings'));
       await tester.pumpAndSettle();
       expect(details, 2);
       expect(find.text('Activity details unavailable'), findsNothing);
@@ -198,12 +214,17 @@ void main() {
     },
   );
   for (final fail in [false, true]) {
-    testWidgets('activity completion preserves panel position: failure=$fail', (tester) async {
+    testWidgets('activity completion preserves panel position: failure=$fail', (
+      tester,
+    ) async {
       final details = Completer<Map<String, dynamic>>();
       var writes = 0;
-      messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
         if (call.method == 'amaraSettings') {
-          if ((call.arguments as Map)['detailsOnly'] == true) return details.future;
+          if ((call.arguments as Map)['detailsOnly'] == true)
+            return details.future;
           return {'amaraOn': false};
         }
         if (call.method == 'setAmaraSetting') writes++;
@@ -211,7 +232,11 @@ void main() {
       });
       await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Soko Access'), 250);
+      await tester.scrollUntilVisible(
+        find.text('Soko Access'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       final before = tester.getTopLeft(find.text('Soko Access')).dy;
       if (fail) {
@@ -226,5 +251,4 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
-
 }

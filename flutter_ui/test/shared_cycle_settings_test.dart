@@ -36,22 +36,44 @@ void main() {
       );
       await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('TikTok'), 180);
+      await tester.scrollUntilVisible(
+        find.text('TikTok'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('TikTok'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.scrollUntilVisible(find.text('Posting interval'), 180);
+      await tester.scrollUntilVisible(
+        find.text('Posting interval'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       expect(find.text('19 min'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('YouTube Shorts'), 180);
+      await tester.tap(find.byTooltip('Back to settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('YouTube Shorts'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('YouTube Shorts'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Shared cycle interval'), 180);
+      await tester.scrollUntilVisible(
+        find.text('Shared cycle interval'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       expect(find.text('Follows TikTok: 38 min'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Daily Shorts cap'), 180);
+      await tester.scrollUntilVisible(
+        find.text('Daily Shorts cap'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(writes, isEmpty);
