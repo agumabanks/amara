@@ -95,7 +95,7 @@ class BoundMediaCleanupPolicy(
         withReferences { transactions, rows ->
             val candidates = snapshot(transactions, rows, archivedVerifiedCutoff = System.currentTimeMillis() - 86_400_000L, candidateLimit = 4).candidates
                 .sortedWith(compareBy<Candidate> { if(it.store == directory.name) 0 else 1 }.thenBy { it.file.lastModified() })
-            var freed = 0L
+            var freed = ObsoleteScreenCaptures.reclaim(root, System.currentTimeMillis(), neededBytes).bytes
             for(name in listOf("tiktok-bound-video", "youtube-bound-video")) {
                 if(freed < neededBytes) freed += reclaimClosedPreparations(File(root,name), neededBytes - freed)
             }
@@ -173,15 +173,11 @@ class BoundMediaCleanupPolicy(
     /** Retain a full day of review media; reclaim only proven terminal bindings, including shared failed/verified media. */
     fun reclaimOldVerified(now: Long = System.currentTimeMillis()): Map<String, Any> = synchronized(BoundTikTokMedia) {
         withReferences { transactions, rows ->
-            val byHash = transactions.associateBy { BoundTikTokMedia.sha256(it.idempotencyKey.toByteArray()) }
             val cutoff = now - 86_400_000L
             var bytes = 0L
             var count = 0
-            for (candidate in snapshot(transactions, rows, archivedVerifiedCutoff = cutoff, candidateLimit = 4).candidates) {
-                if (candidate.file.lastModified() > cutoff || candidate.bindings.any { hash ->
-                    val effect = byHash[hash]
-                    effect == null || (effect.state !in safeStates && !memory.ownerArchived(effect)) || effect.updatedAt > cutoff
-                }) continue
+            for (candidate in snapshot(transactions, rows, archivedVerifiedCutoff = cutoff,
+                candidateLimit = 4, retentionCutoff = cutoff).candidates) {
                 if (BoundTikTokMedia.reclaim(candidate.file.parentFile!!, candidate.file, candidate.bindings, candidate.digest)) {
                     bytes += candidate.bytes
                     count++
@@ -191,9 +187,12 @@ class BoundMediaCleanupPolicy(
             if(memory.maintenanceMediaRetentionEnabled()) bytes += reclaimRetiredStorage(now)
             val cache = File(root, "amara-creative-library")
             if(cache.isDirectory) bytes += ReusableCreativeCache.reclaim(cache, Long.MAX_VALUE, cutoff)
-            mapOf("reclaimedBytes" to bytes, "removedCount" to count,
+            val captures = ObsoleteScreenCaptures.reclaim(root, now)
+            val budget = AdaptiveMediaStorage.read(File(root, "tiktok-bound-media"))
+            mapOf("reclaimedBytes" to bytes + captures.bytes, "removedCount" to count,
+                "obsoleteCaptureBytes" to captures.bytes, "obsoleteCaptureCount" to captures.count,
                 "automaticCleanup" to true, "deviceFreeBytes" to root.usableSpace,
-                "mediaAllowanceBytes" to AdaptiveMediaStorage.read(File(root,"tiktok-bound-media")).totalAllowance)
+                "deviceReserveBytes" to budget.reserve, "mediaAllowanceBytes" to budget.totalAllowance)
         }
     }
 
@@ -255,7 +254,13 @@ class BoundMediaCleanupPolicy(
             }
         }
 
-    private fun snapshot(transactions: List<SideEffectTransaction>, rows: List<WorkQueue.MediaCleanupReference>, archivedVerifiedCutoff: Long? = null, candidateLimit: Int = Int.MAX_VALUE): Snapshot {
+    private fun snapshot(
+        transactions: List<SideEffectTransaction>,
+        rows: List<WorkQueue.MediaCleanupReference>,
+        archivedVerifiedCutoff: Long? = null,
+        candidateLimit: Int = Int.MAX_VALUE,
+        retentionCutoff: Long? = null,
+    ): Snapshot {
         var validatedCandidates=0
         val transactionsByHash = transactions.groupBy { BoundTikTokMedia.sha256(it.idempotencyKey.toByteArray()) }.toMutableMap()
         // Instagram preparation keys differ from the permanent publication key.
@@ -305,6 +310,8 @@ class BoundMediaCleanupPolicy(
                     if (hashes.isEmpty() || bytes !in 1..40L * 1024 * 1024) return@mapNotNull null
                     val relatedTransactions = hashes.flatMap { transactionsByHash[it].orEmpty() }
                     if (hashes.any { transactionsByHash[it]?.size != 1 }) return@mapNotNull null
+                    if (retentionCutoff != null && (file.lastModified() !in 1..retentionCutoff ||
+                            relatedTransactions.any { it.updatedAt > retentionCutoff })) return@mapNotNull null
                     // Every binding must map to a proven-safe TikTok transaction. A
                     // VERIFIED or UNCERTAIN transaction keeps the caption+digest proof
                     // requirement; FAILED/CANCELLED/EXPIRED attempts never dispatched,

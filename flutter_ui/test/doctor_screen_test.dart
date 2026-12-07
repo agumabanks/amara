@@ -11,6 +11,32 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  testWidgets(
+    'storage cleanup reports freed space and the remaining shortfall',
+    (tester) async {
+      const mib = 1024 * 1024;
+      var cleanups = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method != 'runStorageCleanup') return <String, dynamic>{};
+            cleanups++;
+            return {
+              'reclaimedBytes': 8 * mib,
+              'deviceFreeBytes': 900 * mib,
+              'deviceReserveBytes': 1024 * mib,
+            };
+          });
+      await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Free up space'));
+      await tester.pumpAndSettle();
+
+      expect(cleanups, 1);
+      expect(find.textContaining('8.0 MiB freed'), findsOneWidget);
+      expect(find.textContaining('124.0 MiB more'), findsOneWidget);
+    },
+  );
+
   testWidgets('group repair refreshes the observed issue list', (tester) async {
     var repaired = false;
     var reads = 0;

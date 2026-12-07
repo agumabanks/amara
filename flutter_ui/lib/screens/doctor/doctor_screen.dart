@@ -20,6 +20,7 @@ class _DoctorScreenState extends State<DoctorScreen>
   bool reviewingMedia = false;
   String? error;
   String? summary;
+  String? storageSummary;
   @override
   void initState() {
     super.initState();
@@ -140,6 +141,44 @@ class _DoctorScreenState extends State<DoctorScreen>
 
   String mediaSize(num bytes) =>
       '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+
+  Future<void> freeUpSpace() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final result = await channel.invokeMapMethod<String, dynamic>(
+        'runStorageCleanup',
+      );
+      if (!mounted) return;
+      final reclaimed = result?['reclaimedBytes'] as num? ?? 0;
+      final free = result?['deviceFreeBytes'] as num? ?? 0;
+      final reserve = result?['deviceReserveBytes'] as num? ?? 0;
+      final storage = free < reserve
+          ? ' The phone needs ${mediaSize(reserve - free)} more to reach its storage reserve.'
+          : ' ${mediaSize(free)} free on this phone.';
+      setState(() {
+        storageSummary = result == null
+            ? 'Storage cleanup couldn’t finish. Try again.'
+            : result['deferred'] == true
+            ? 'Storage cleanup will be available when current work finishes.'
+            : (reclaimed > 0
+                      ? '${mediaSize(reclaimed)} freed.'
+                      : 'No old files were ready to clear.') +
+                  storage;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => storageSummary = 'Storage cleanup couldn’t finish. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   Future<void> reviewMediaCleanup() async {
     if (busy) return;
@@ -271,10 +310,12 @@ class _DoctorScreenState extends State<DoctorScreen>
 
   Widget action(String reason) {
     final text = reason.toLowerCase();
-    if (text.contains('media evidence store full')) {
+    if (text.contains('media evidence store full') ||
+        text.contains('phone storage reserve') ||
+        text.contains('media allowance full')) {
       return TextButton(
-        onPressed: busy ? null : reviewMediaCleanup,
-        child: const Text('Review retained media'),
+        onPressed: busy ? null : freeUpSpace,
+        child: const Text('Free up space'),
       );
     }
     if (text.contains('timezone') || text.contains('commercial policy')) {
@@ -385,6 +426,13 @@ class _DoctorScreenState extends State<DoctorScreen>
               Text(
                 'Last checked: ${DateTime.fromMillisecondsSinceEpoch((health['lastCheckAt'] as num).toInt()).toLocal()}',
               ),
+            OutlinedButton.icon(
+              onPressed: busy ? null : freeUpSpace,
+              icon: const Icon(Icons.storage),
+              label: const Text('Free up space'),
+            ),
+            if (storageSummary != null)
+              Semantics(liveRegion: true, child: Text(storageSummary!)),
             const SizedBox(height: 16),
             if (issues.any(
               (issue) =>

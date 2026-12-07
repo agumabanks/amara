@@ -1857,6 +1857,24 @@ class MainActivity : FlutterActivity() {
                             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 8104)
                     }
                 }
+                "runStorageCleanup" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        runtime.awaitReady()
+                        runtime.queue.withExclusiveDeviceAction {
+                            if (runtime.workQueue.activeClaimCount(System.currentTimeMillis()) > 0) {
+                                mapOf<String, Any>("deferred" to true)
+                            } else {
+                                mediaCleanup.reclaimOldVerified().also {
+                                    runtime.evaluation.record("verified_media_cleanup",
+                                        fields = org.json.JSONObject(it).put("source", "doctor"))
+                                }
+                            }
+                        }
+                    }.fold(
+                        onSuccess = { withContext(Dispatchers.Main) { result.success(it) } },
+                        onFailure = { withContext(Dispatchers.Main) { result.error("MEDIA_CLEANUP_FAILED", null, null) } },
+                    )
+                }
                 "previewMediaCleanup" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching { mediaCleanup.previewMediaCleanup() }.fold(
                         onSuccess = { withContext(Dispatchers.Main) { result.success(it) } },

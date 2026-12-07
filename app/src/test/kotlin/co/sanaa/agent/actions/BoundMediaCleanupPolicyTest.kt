@@ -93,6 +93,52 @@ class BoundMediaCleanupPolicyTest {
         assertFalse(file.exists());assertEquals(2,memory.allSideEffectTransactions().size)
     }
 
+    @Test fun oldMediaWithRecentReceiptsCannotUseTheCleanupBudget() {
+        val now = 1_800_000_000_000L
+        val recentReceipts = (1..4).map { i ->
+            val key = "recent-receipt-$i"
+            val file = binding(key, bytes = byteArrayOf(i.toByte()))
+            memory.writableDatabase.execSQL("UPDATE side_effect_transactions SET updated_at=? WHERE idempotency_key=?",
+                arrayOf(now - 3_600_000L, key))
+            assertTrue(file.setLastModified(now - 3 * 86_400_000L))
+            file
+        }
+        val eligible = binding("eligible-receipt", bytes = byteArrayOf(21))
+        assertTrue(eligible.setLastModified(now - 2 * 86_400_000L))
+
+        assertEquals(1, policy.reclaimOldVerified(now)["removedCount"])
+        assertFalse(eligible.exists())
+        assertTrue(recentReceipts.all { it.exists() })
+    }
+
+    @Test fun automaticCleanupReclaimsOnlyObsoletePreparationAndOcrCaptures() {
+        val now = 1_800_000_000_000L
+        val old = now - 8 * 86_400_000L
+        val directory = File(root, "evidence/screenshots").apply { mkdirs() }
+        fun capture(timestamp: Long, label: String, modified: Long = timestamp) =
+            File(directory, "${timestamp}_$label.png").apply {
+                writeBytes(byteArrayOf(1, 2, 3))
+                assertTrue(setLastModified(modified))
+            }
+
+        val duplicate = capture(old, "tiktok_composer_0123456789ab")
+        val latest = capture(old + 1000, "tiktok_composer_0123456789ab")
+        val ocr = capture(old, "local_text")
+        val current = capture(now, "local_text")
+        val restored = capture(old + 1000, "local_text", now)
+        val unconfirmed = capture(old, "tiktok_story_unconfirmed")
+        val policyNotice = capture(old, "youtube_policy_notice")
+        val unique = capture(old, "tiktok_story_composer_ab0123456789")
+
+        val result = policy.reclaimOldVerified(now)
+        assertEquals(2, result["obsoleteCaptureCount"])
+        assertEquals(6L, result["reclaimedBytes"])
+        assertFalse(duplicate.exists())
+        assertFalse(ocr.exists())
+        assertTrue(listOf(latest, current, restored, unconfirmed, policyNotice, unique).all { it.exists() })
+        assertEquals(0L, policy.reclaimOldVerified(now)["reclaimedBytes"])
+    }
+
     @Test fun periodicCleanupRetainsRecentUncertainAndPendingMedia() {
         val old = binding("old-verified")
         val recent = binding("recent", bytes = byteArrayOf(4))
