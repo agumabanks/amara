@@ -46,7 +46,11 @@ class WhatsAppGroupSettingsBackoffTest {
         settings.recoveryChecked(entry)
         assertTrue(settings.due(entry)>clock)
         clock+=1000;settings.requestRecovery(entry)
-        assertEquals(clock,settings.due(entry))
+        val requestedAt = clock
+        clock += 1000
+        val reopened = WhatsAppGroupSettings(context) { clock }
+        reopened.requestRecovery(entry)
+        assertEquals(requestedAt, settings.due(entry))
         assertEquals(true,settings.row(entry)["paused"])
         assertEquals("known-attempt",settings.row(entry)["lastWorkKey"])
         assertEquals("FAILED",settings.row(entry)["lastDispatchState"])

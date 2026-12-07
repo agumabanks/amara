@@ -146,6 +146,8 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
     @Synchronized fun requestRecovery(entry: DirectoryEntry) {
         val data = JSONObject(prefs.getString(entry.id, "{}")!!)
         if (!data.optBoolean("paused")) return
+        val pending = data.optLong("recoveryRequestedAt")
+        if (pending > data.optLong("lastRecoveryCheck") && pending >= data.optLong("lastAttempt")) return
         data.put("recoveryRequestedAt", now())
         check(prefs.edit().putString(entry.id, data.toString()).commit())
     }
