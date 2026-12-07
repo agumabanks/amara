@@ -496,6 +496,22 @@ class AgentChannel {
     return [for (final item in items ?? []) Map<String, dynamic>.from(item as Map)];
   }
 
+  static Future<void> openPromoteTerminal() async { await _channel.invokeMethod<bool>('openPromoteTerminal'); }
+
+  static Future<Map<String, dynamic>> promoteMediaInfo(
+    String uri, {
+    String aspect = 'portrait',
+    int design = 0,
+    double atSeconds = 0,
+  }) async =>
+      (await _channel.invokeMapMethod<String, dynamic>('promoteMediaInfo', {
+        'uri': uri,
+        'aspect': aspect,
+        'design': design,
+        'atSeconds': atSeconds,
+      })) ??
+      {};
+
   static Future<String?> reviewOfferMovie(Map<String, dynamic> recipe) =>
       _channel.invokeMethod<String>('reviewOfferMovie', recipe);
 

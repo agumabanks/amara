@@ -47,4 +47,45 @@ class OfferDesignerTest {
         }
         assertEquals(20,hashes.distinct().size)
     }
+    @Test fun composedLayoutsMatchTheServerContractAndRenderAllRatios() {
+        val contract=org.json.JSONObject(javaClass.classLoader!!.getResourceAsStream("promote-layouts.json")!!.bufferedReader().readText())
+        val context=RuntimeEnvironment.getApplication()
+        val authority="${context.packageName}.files"
+        FileProvider().attachInfo(context,context.packageManager.resolveContentProvider(authority,android.content.pm.PackageManager.GET_META_DATA)!!)
+        val directory=File(context.cacheDir,"agent-creatives").apply {mkdirs()}
+        val file=File(directory,"composed.png")
+        val original=System.getenv("AMARA_OFFER_PREVIEW_SOURCE")
+        if(original!=null) File(original).copyTo(file,overwrite=true) else {
+            val bitmap=Bitmap.createBitmap(80,120,Bitmap.Config.ARGB_8888);bitmap.eraseColor(Color.BLUE)
+            file.outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
+        }
+        val uri=FileProvider.getUriForFile(context,authority,file).toString()
+        val logo=System.getenv("AMARA_OFFER_PREVIEW_LOGO")?.let { path ->
+            val target=File(directory,"brand.jpg");File(path).copyTo(target,overwrite=true);FileProvider.getUriForFile(context,authority,target).toString()
+        }
+        val recipe=mapOf("layoutVersion" to 2,"sources" to listOf(uri),"brand" to if(logo==null)"SKOOLIES" else "", "logo" to logo,
+            "title" to "Find your next pair", "price" to "UGX 45,000", "description" to "A closer look at your next favourite pair.","cta" to "Ask for details", "align" to "left")
+        for(aspect in listOf("portrait","feed","square","landscape")) {
+            val hashes=(0..19).map { index ->
+                val layout=OfferLayout.create(aspect,index%5);val expected=contract.getJSONArray(aspect).getJSONArray(index%5)
+                assertEquals(expected.getInt(0),layout.width);assertEquals(expected.getInt(1),layout.height)
+                val rect=expected.getJSONArray(2)
+                assertEquals((0..3).map(rect::getInt),listOf(layout.hero.x,layout.hero.y,layout.hero.w,layout.hero.h))
+                for(b in listOfNotNull(layout.hero,layout.copy,layout.footer)) {
+                    assertTrue(b.w>0 && b.h>0 && b.x>=0 && b.y>=0 && b.x+b.w<=layout.width && b.y+b.h<=layout.height)
+                }
+                if(aspect=="portrait") for(b in listOfNotNull(layout.copy,layout.footer))
+                    assertTrue("Essential portrait content must stay inside the social safe area",b.x>=48 && b.x+b.w<=672 && b.y>=180 && b.y+b.h<=832)
+                fun overlaps(a:OfferBox,b:OfferBox)=a.x<b.x+b.w && b.x<a.x+a.w && a.y<b.y+b.h && b.y<a.y+a.h
+                assertFalse(overlaps(layout.hero,layout.copy));layout.footer?.let {assertFalse(overlaps(layout.hero,it))}
+                val bytes=OfferDesigner(context,recipe+mapOf("aspect" to aspect,"design" to index)).render()
+                val image=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+                assertEquals(layout.width*3/2,image.width);assertEquals(layout.height*3/2,image.height);image.recycle()
+                System.getenv("AMARA_DESIGN_PREVIEW_DIR")?.let {out ->File(out).mkdirs();File(out,"$aspect-$index.jpg").writeBytes(bytes)}
+                bytes.contentHashCode()
+            }
+            assertEquals(20,hashes.distinct().size)
+        }
+    }
+
 }

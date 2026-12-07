@@ -16,7 +16,9 @@ void main() {
   late List<Map<String, dynamic>> campaigns;
   late List<MethodCall> writes;
   late List<MethodCall> reviews;
+  late List<Map<String, dynamic>> pickedMedia;
   bool unavailable = false;
+  bool declinePortraitOnce = false;
   Completer<void>? activation;
   Completer<void>? creation;
   final boundary = GlobalKey();
@@ -25,7 +27,20 @@ void main() {
     campaigns = [];
     writes = [];
     reviews = [];
+    pickedMedia = [
+      {
+        'uri': 'content://fixture/a',
+        'name': 'Shoe front',
+        'mimeType': 'image/jpeg',
+      },
+      {
+        'uri': 'content://fixture/b',
+        'name': 'Shoe back',
+        'mimeType': 'image/jpeg',
+      },
+    ];
     unavailable = false;
+    declinePortraitOnce = false;
     activation = null;
     creation = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -95,28 +110,32 @@ void main() {
                     ],
                   }),
               };
+            case 'promoteMediaInfo':
+              return {
+                'thumbnail': base64Decode(
+                  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+                ),
+                'width': 96,
+                'height': 64,
+                'frameRatio': 1.5,
+                'duration': call.arguments['uri'] == 'content://fixture/clip'
+                    ? 12.0
+                    : 0.0,
+              };
             case 'reviewOfferMovie':
               reviews.add(call);
+              if (call.arguments['previewLabel'] == 'Portrait version' &&
+                  declinePortraitOnce) {
+                declinePortraitOnce = false;
+                return null;
+              }
               return 'content://fixture/review.mp4';
             case 'previewOfferDesign':
               return base64Decode(
                 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
               );
             case 'pickAttachment':
-              if (call.arguments['multiple'] == true) {
-                return [
-                  {
-                    'uri': 'content://fixture/a',
-                    'name': 'Shoe front',
-                    'mimeType': 'image/jpeg',
-                  },
-                  {
-                    'uri': 'content://fixture/b',
-                    'name': 'Shoe back',
-                    'mimeType': 'image/jpeg',
-                  },
-                ];
-              }
+              if (call.arguments['multiple'] == true) return pickedMedia;
               expect(call.arguments, {'mediaOnly': true});
               return {
                 'uri': 'content://fixture/poster',
@@ -268,7 +287,7 @@ void main() {
       await tap(find.text('Center'));
       await tap(find.text('Preview designs'));
       await tap(find.byTooltip('Previous design'));
-      expect(find.text('Design 20 of 20'), findsOneWidget);
+      expect(find.text('Bold · 20 of 20'), findsOneWidget);
       expect(writes, isEmpty);
       expect(find.text('Start boost'), findsNothing);
       await tap(find.text('Review video'));
@@ -334,6 +353,104 @@ void main() {
     expect(writes.single.arguments['photoSeconds'], 4.0);
   });
 
+  testWidgets(
+    'framing and canvas edits require both approved exports and survive into the brief',
+    (tester) async {
+      await open(tester);
+      tester.view.physicalSize = const Size(320, 800);
+      Future<void> tap(Finder f) async {
+        expect(f, findsOneWidget, reason: 'Missing control: $f');
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Bring your own ad'));
+      await tap(find.text('Create with Amara'));
+      await tap(find.text('Add campaign media'));
+      await tap(find.text('Portrait · 9:16'));
+      await tap(find.text('Landscape · 16:9').last);
+      await tester.ensureVisible(find.byType(ReorderableListView));
+      await tester.pumpAndSettle();
+      await tap(find.byTooltip('Edit scene 1'));
+      await tap(find.text('Fill frame'));
+      await tap(find.text('Rotate · 0°'));
+      final zoom = tester.widget<Slider>(find.byType(Slider).first);
+      zoom.onChanged!(1.4);
+      await tester.pumpAndSettle();
+      await tap(find.text('Apply edits'));
+      await tap(find.text('Preview designs'));
+      await tap(find.text('Review video'));
+      expect(writes, isEmpty);
+      expect(find.text('Review portrait version'), findsOneWidget);
+      await tap(find.text('Review portrait version'));
+      expect(reviews[0].arguments['aspect'], 'landscape');
+      expect(reviews[1].arguments['aspect'], 'portrait');
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == 'Call to action',
+        ),
+        'Message us',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Start boost'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tap(find.text('Preview designs'));
+      await tap(find.text('Review video'));
+      await tap(find.text('Review portrait version'));
+      await tap(find.text('Start boost'));
+      final brief = writes.single.arguments;
+      expect(brief['layoutVersion'], 2);
+      expect(brief['aspect'], 'landscape');
+      expect(brief['reviewedPortrait'], isNotNull);
+      expect(brief['media'][0]['rotate'], 90);
+      expect(brief['media'][0]['fit'], 'cover');
+      expect(brief['media'][0]['zoom'], 1.4);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a supplied video can be trimmed before its required movie review',
+    (tester) async {
+      pickedMedia = [
+        {
+          'uri': 'content://fixture/clip',
+          'name': 'Product clip',
+          'mimeType': 'video/mp4',
+        },
+      ];
+      await open(tester);
+      Future<void> tap(Finder f) async {
+        expect(f, findsOneWidget, reason: 'Missing control: $f');
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Bring your own ad'));
+      await tap(find.text('Create with Amara'));
+      await tap(find.text('Add campaign media'));
+      await tap(find.byTooltip('Edit scene 1'));
+      tester.widget<RangeSlider>(find.byType(RangeSlider)).onChanged!(
+        const RangeValues(2, 7),
+      );
+      await tester.pumpAndSettle();
+      await tap(find.text('Apply edits'));
+      await tap(find.text('Preview designs'));
+      await tap(find.text('Review video'));
+      await tap(find.text('Start boost'));
+      expect(writes.single.arguments['media'][0]['trimStart'], 2);
+      expect(writes.single.arguments['media'][0]['trimEnd'], 7);
+    },
+  );
+
   testWidgets('copying a launched design opens an independent brief', (
     tester,
   ) async {
@@ -348,7 +465,10 @@ void main() {
     await tester.ensureVisible(find.text('Preview designs'));
     await tester.tap(find.text('Preview designs'));
     await tester.pumpAndSettle();
-    expect(find.text('Design 4 of 5'), findsOneWidget);
+    expect(find.text('Gallery · 4 of 5'), findsOneWidget);
+    await tester.ensureVisible(find.text('Review video'));
+    await tester.tap(find.text('Review video'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Start boost'));
     await tester.tap(find.text('Start boost'));
     await tester.pumpAndSettle();
@@ -513,6 +633,7 @@ void main() {
     expect(find.textContaining('private-token'), findsNothing);
     expect(find.text('Try again'), findsOneWidget);
     unavailable = false;
+    declinePortraitOnce = false;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('Choose an item'), findsOneWidget);

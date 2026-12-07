@@ -185,7 +185,7 @@ class PromoteCampaignStore(context: Context) :
         .also { root -> campaign.uploadedOffer?.let { offer ->
             root.put("uploadedOffer", JSONObject().put("id",offer.id).put("original",offer.originalDigest)
                 .put("portrait",offer.portraitDigest).put("mime",offer.mime).put("caption",offer.caption)
-                .put("shortDigest",offer.shortDigest).put("studioRevision",offer.studioRevision))
+                .put("shortDigest",offer.shortDigest).put("statusDigest",offer.statusDigest).put("studioRevision",offer.studioRevision))
         } }
         .also { root -> campaign.discount?.let { root.put("discount", JSONObject().put("label", it.label).put("amount", it.amount)
             .put("startsAtMillis", it.startsAtMillis ?: JSONObject.NULL).put("endsAtMillis", it.endsAtMillis ?: JSONObject.NULL)) } }
@@ -202,7 +202,7 @@ class PromoteCampaignStore(context: Context) :
         status = PromoteStatus.valueOf(root.getString("status")), createdAtMillis = root.optLong("createdAtMillis"),
         shopScope = root.optString("shopScope"), startOnActivation = root.optBoolean("startOnActivation"),
         uploadedOffer = root.optJSONObject("uploadedOffer")?.let { UploadedOffer(it.getString("id"),it.getString("original"),
-            it.getString("portrait"),it.getString("mime"),it.getString("caption"),it.getLong("studioRevision"),it.optString("shortDigest")) },
+            it.getString("portrait"),it.getString("mime"),it.getString("caption"),it.getLong("studioRevision"),it.optString("shortDigest"),it.optString("statusDigest",it.getString("original"))) },
         primaryTitle = root.optString("primaryTitle"), primaryImageUrl = root.optString("primaryImageUrl"),
     )
 

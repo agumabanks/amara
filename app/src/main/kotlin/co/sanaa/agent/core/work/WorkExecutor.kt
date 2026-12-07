@@ -1195,7 +1195,7 @@ class WorkExecutor(
             val file = runtime.backend.boundPromoteMedia(shop.scope,upload,"whatsapp_status",item.dedupeKey,"whatsapp-bound-media",true)
             val uri = androidx.core.content.FileProvider.getUriForFile(context,"${context.packageName}.files",file)
             val outcome = sideEffects.execute(capabilityId=CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,workKey=item.dedupeKey,
-                idempotencyKey=item.dedupeKey,target="status",content="${upload.caption}\nmedia-sha256:${upload.originalDigest}",
+                idempotencyKey=item.dedupeKey,target="status",content="${upload.caption}\nmedia-sha256:${upload.statusDigest}",
                 inputs=mapOf("mediaUri" to uri.toString(),"mimeType" to upload.mime,"caption" to upload.caption,"shop_scope" to shop.scope),
                 initiator=co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
                 preflight={ if (ready() && runtime.currentShopScope()==shop.scope) null else "Status settings changed" },

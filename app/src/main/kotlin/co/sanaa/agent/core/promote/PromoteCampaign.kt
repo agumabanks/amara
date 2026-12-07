@@ -76,10 +76,10 @@ data class PromoteCampaign(
 }
 
 data class UploadedOffer(val id: String, val originalDigest: String, val portraitDigest: String,
-    val mime: String, val caption: String, val studioRevision: Long, val shortDigest: String = "") {
+    val mime: String, val caption: String, val studioRevision: Long, val shortDigest: String = "", val statusDigest:String=originalDigest) {
     fun valid() = id.matches(Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) &&
         (shortDigest.isEmpty() || shortDigest.matches(Regex("[a-f0-9]{64}"))) &&
-        listOf(originalDigest,portraitDigest).all { it.matches(Regex("[a-f0-9]{64}")) } &&
+        listOf(originalDigest,portraitDigest,statusDigest).all { it.matches(Regex("[a-f0-9]{64}")) } &&
         mime in setOf("image/jpeg","image/png","image/webp","video/mp4") && caption.isNotBlank() && studioRevision >= 0
 }
 

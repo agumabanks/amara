@@ -23,7 +23,7 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
     val movieY = listOf(0, 144, 280, 56, 216)[family] * 2
     private val palette = colors[(family + index / 5) % colors.size].map { Color.parseColor(it) }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private fun image(raw: String): Bitmap {
+    internal fun image(raw: String, atSeconds:Double=0.0, resolution:Int=900): Bitmap {
         val uri = Uri.parse(raw)
         require(uri.scheme == "content") { "Choose your media again." }
         val resolver = context.contentResolver
@@ -34,23 +34,22 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
                 val width = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
                 val height = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
                 require(width > 0 && height > 0 && width.toLong()*height <= 24_000_000)
-                val scale = minOf(1f, 900f/maxOf(width,height))
-                return (if (Build.VERSION.SDK_INT >= 27) reader.getScaledFrameAtTime(0,
-                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC, (width*scale).toInt().coerceAtLeast(1), (height*scale).toInt().coerceAtLeast(1))
-                    else reader.getFrameAtTime(0)) ?: error("Choose a readable MP4.")
+                return (if (Build.VERSION.SDK_INT >= 27) reader.getScaledFrameAtTime((atSeconds*1_000_000).toLong(),
+                    MediaMetadataRetriever.OPTION_CLOSEST, resolution, resolution)
+                    else reader.getFrameAtTime((atSeconds*1_000_000).toLong())) ?: error("Choose a readable MP4.")
             } finally { reader.release() }
         }
         if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
             val size = info.size
             require(size.width.toLong()*size.height in 1..24_000_000L) { "Choose an image up to 24 megapixels." }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.setTargetSampleSize(((maxOf(size.width,size.height)+899)/900).coerceAtLeast(1))
+            decoder.setTargetSampleSize(((maxOf(size.width,size.height)+resolution-1)/resolution).coerceAtLeast(1))
         }
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) }
         require(opts.outWidth > 0 && opts.outHeight > 0 && opts.outWidth.toLong()*opts.outHeight <= 24_000_000L) { "Choose a readable image up to 24 megapixels." }
         opts.inJustDecodeBounds = false
-        opts.inSampleSize = Integer.highestOneBit((maxOf(opts.outWidth,opts.outHeight)/900).coerceAtLeast(1))
+        opts.inSampleSize = Integer.highestOneBit((maxOf(opts.outWidth,opts.outHeight)/resolution).coerceAtLeast(1))
         val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
             ?: error("Choose a readable image.")
         val orientation = runCatching {
@@ -76,8 +75,32 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
         }
     }
 
-    private fun photo(canvas: Canvas, uri: String, box: RectF, contain: Boolean = false) {
-        val bitmap = image(uri)
+    /** Remove only a uniform outer logo canvas; source files are never modified. */
+    private fun trimBrandPadding(bitmap:Bitmap):Bitmap {
+        val w=bitmap.width;val h=bitmap.height
+        val pixels=IntArray(w*h);bitmap.getPixels(pixels,0,w,0,0,w,h)
+        val background=pixels[0]
+        fun distance(a:Int,b:Int)=kotlin.math.abs(Color.red(a)-Color.red(b))+kotlin.math.abs(Color.green(a)-Color.green(b))+kotlin.math.abs(Color.blue(a)-Color.blue(b))
+        val transparent=Color.alpha(background)<32
+        if(!transparent && listOf(pixels[w-1],pixels[(h-1)*w],pixels.last()).any {distance(it,background)>48})return bitmap
+        var left=w;var right=-1;var top=h;var bottom=-1
+        for(y in 0 until h step 2) for(x in 0 until w step 2) {
+            val colour=pixels[y*w+x]
+            if(Color.alpha(colour)>32 && (transparent || distance(colour,background)>72)) {
+                left=minOf(left,x);right=maxOf(right,x);top=minOf(top,y);bottom=maxOf(bottom,y)
+            }
+        }
+        if(right<=left || bottom<=top)return bitmap
+        val pad=(maxOf(right-left,bottom-top)*.04f).toInt().coerceAtLeast(2)
+        left=(left-pad).coerceAtLeast(0);right=(right+pad+2).coerceAtMost(w)
+        top=(top-pad).coerceAtLeast(0);bottom=(bottom+pad+2).coerceAtMost(h)
+        return Bitmap.createBitmap(bitmap,left,top,right-left,bottom-top)
+    }
+
+    private fun photo(canvas: Canvas, uri: String, box: RectF, contain: Boolean = false, trimBrand:Boolean = false) {
+        val original = image(uri)
+        val bitmap=if(trimBrand) trimBrandPadding(original) else original
+        if(bitmap!==original)original.recycle()
         try {
             val sx = box.width()/bitmap.width
             val sy = box.height()/bitmap.height
@@ -93,6 +116,11 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
     }
 
     fun render(): ByteArray {
+        if ((recipe["layoutVersion"] as? Number)?.toInt() == 2) return renderComposed()
+        return renderLegacy()
+    }
+
+    private fun renderLegacy(): ByteArray {
         val sources = (recipe["sources"] as? List<*>)?.filterIsInstance<String>().orEmpty()
         require(sources.size in 1..5)
         val output = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
@@ -172,4 +200,131 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
             }
         } finally { output.recycle() }
     }
+    val heroMatte:String get() = "%06x".format((if(family==1 || family==3) Color.rgb(235,232,224) else palette[0]) and 0xffffff)
+
+    val composedLayout: OfferLayout get() = OfferLayout.create(recipe["aspect"] as? String ?: "portrait",family)
+
+    fun mediaInfo(uri:String,atSeconds:Double=0.0):Map<String,Any> {
+        require(atSeconds.isFinite() && atSeconds in 0.0..3600.0)
+        val bitmap=image(uri,atSeconds)
+        try {
+            val bytes=ByteArrayOutputStream().use { out -> bitmap.compress(if(bitmap.hasAlpha())Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,82,out);out.toByteArray() }
+            val duration=if(context.contentResolver.getType(Uri.parse(uri))=="video/mp4") {
+                val reader=MediaMetadataRetriever()
+                try { reader.setDataSource(context,Uri.parse(uri));(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0)/1000.0 }
+                finally { reader.release() }
+            } else 0.0
+            return mapOf("thumbnail" to bytes,"width" to bitmap.width,"height" to bitmap.height,"duration" to duration,"matteColor" to ((Color.parseColor("#$heroMatte").toLong()) and 0xffffffffL),"frameRatio" to composedLayout.hero.w.toDouble()/composedLayout.hero.h)
+        } finally { bitmap.recycle() }
+    }
+
+    private fun renderComposed():ByteArray {
+        val sources=(recipe["sources"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+        require(sources.size in 1..5)
+        val layout=composedLayout
+        val output=Bitmap.createBitmap(layout.width*3/2,layout.height*3/2,Bitmap.Config.ARGB_8888)
+        val canvas=Canvas(output).apply {scale(1.5f,1.5f)}
+        val ink=palette[1];val accent=palette[2];val background=palette[0]
+        fun box(b:OfferBox)=RectF(b.x.toFloat(),b.y.toFloat(),(b.x+b.w).toFloat(),(b.y+b.h).toFloat())
+        val settings=(recipe["media"] as? List<*>)?.filterIsInstance<Map<*,*>>()?.firstOrNull { it["uri"]==sources.first() }.orEmpty()
+        fun number(key:String,default:Float,range:ClosedFloatingPointRange<Float>):Float {
+            val n=(settings[key] as? Number)?.toFloat() ?: default
+            require(n.isFinite() && n in range) { "Choose valid image framing." };return n
+        }
+        var source=image(sources.first(),(settings["trimStart"] as? Number)?.toDouble() ?: 0.0,1600)
+        try {
+            val rotation=(settings["rotate"] as? Number)?.toInt() ?: 0
+            require(rotation in listOf(0,90,180,270))
+            if(rotation!=0) {
+                val rotated=Bitmap.createBitmap(source,0,0,source.width,source.height,Matrix().apply { postRotate(rotation.toFloat()) },true)
+                if(rotated!==source)source.recycle();source=rotated
+            }
+            canvas.drawColor(background)
+            // Low-detail ambient colour fills the social UI margins; essential content stays central.
+            if(layout.height==1280) {
+                val ambient=Bitmap.createScaledBitmap(source,(source.width*48f/maxOf(source.width,source.height)).toInt().coerceAtLeast(1),
+                    (source.height*48f/maxOf(source.width,source.height)).toInt().coerceAtLeast(1),true)
+                val scale=maxOf(layout.width.toFloat()/ambient.width,layout.height.toFloat()/ambient.height)
+                val aw=ambient.width*scale;val ah=ambient.height*scale
+                canvas.drawBitmap(ambient,null,RectF((layout.width-aw)/2,(layout.height-ah)/2,(layout.width+aw)/2,(layout.height+ah)/2),paint)
+                ambient.recycle();paint.color=background;paint.alpha=235
+                canvas.drawRect(0f,0f,layout.width.toFloat(),layout.height.toFloat(),paint);paint.alpha=255
+            }
+            val hero=box(layout.hero)
+            val fit=settings["fit"] as? String ?: "contain"
+            require(fit in listOf("contain","cover"))
+            val scale=(if(fit=="contain") minOf(hero.width()/source.width,hero.height()/source.height)
+                else maxOf(hero.width()/source.width,hero.height()/source.height))*number("zoom",1f,1f..2f)
+            val w=source.width*scale;val h=source.height*scale
+            val x=hero.left+(hero.width()-w)*number("focalX",.5f,0f..1f)
+            val y=hero.top+(hero.height()-h)*number("focalY",.5f,0f..1f)
+            canvas.save();canvas.clipRect(hero)
+            paint.color=if(family==1 || family==3) Color.rgb(235,232,224) else background
+            canvas.drawRect(hero,paint)
+            canvas.drawBitmap(source,null,RectF(x,y,x+w,y+h),paint)
+            canvas.restore()
+            // Flat editorial framing, matching the everyday ad system's restrained rules.
+            if(family==1 || family==3) {
+                paint.color=accent;canvas.drawRect(hero.left,hero.bottom+8,hero.left+72,hero.bottom+12,paint)
+            }
+            val align=when(recipe["align"]) { "center"->Layout.Alignment.ALIGN_CENTER;"right"->Layout.Alignment.ALIGN_OPPOSITE;else->Layout.Alignment.ALIGN_NORMAL }
+            fun text(value:String,area:RectF,max:Float,min:Float,lines:Int,color:Int,bold:Boolean):Float {
+                if(value.isBlank() || area.height()<min || area.width()<1)return 0f
+                val tp=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    typeface=Typeface.create(if(bold)"sans-serif-condensed" else "sans-serif",if(bold)Typeface.BOLD else Typeface.NORMAL)
+                    this.color=color;textSize=max
+                }
+                fun build()=StaticLayout.Builder.obtain(value,0,value.length,tp,area.width().toInt()).setAlignment(align)
+                    .setIncludePad(false).setLineSpacing(2f,1f).setMaxLines(minOf(lines,(area.height()/(tp.fontMetrics.descent-tp.fontMetrics.ascent+2)).toInt().coerceAtLeast(1)))
+                    .setEllipsize(android.text.TextUtils.TruncateAt.END).build()
+                var result=build()
+                while((result.height>area.height() || result.getEllipsisCount(result.lineCount-1)>0) && tp.textSize>min) {tp.textSize-=2;result=build()}
+                if(result.height>area.height())return 0f
+                canvas.save();canvas.clipRect(area);canvas.translate(area.left,area.top);result.draw(canvas);canvas.restore()
+                return minOf(result.height.toFloat(),area.height())
+            }
+            val copy=box(layout.copy);var yCopy=copy.top
+            val logo=recipe["logo"] as? String
+            val brand=(recipe["brand"] as? String).orEmpty().trim().take(60)
+            if(logo!=null || brand.isNotBlank()) {
+                val brandPaint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {textSize=22f;typeface=Typeface.create("sans-serif",Typeface.NORMAL)}
+                val logoSpace=if(logo!=null)136f else 0f
+                val brandWidth=if(brand.isNotBlank()) minOf(copy.width()-logoSpace,brandPaint.measureText(brand.uppercase())+4) else 0f
+                val stripWidth=if(brand.isBlank() && logo!=null)120f else logoSpace+brandWidth
+                val bx=when(align) {Layout.Alignment.ALIGN_CENTER->copy.centerX()-stripWidth/2;Layout.Alignment.ALIGN_OPPOSITE->copy.right-stripWidth;else->copy.left}
+                if(logo!=null) photo(canvas,logo,RectF(bx,yCopy,bx+120,yCopy+40),true,true)
+                if(brand.isNotBlank()) text(brand.uppercase(),RectF(bx+logoSpace,yCopy+6,bx+stripWidth,yCopy+34),22f,18f,1,ink,false)
+                yCopy+=50
+            }
+            val price=(recipe["price"] as? String).orEmpty().trim()
+            val separateFooter=layout.footer!=null
+            val reserve=(if(price.isNotBlank())60f else 0f)+(if(separateFooter)0f else 56f)
+            val titleMax=minOf(copy.height()*.48f,(copy.bottom-yCopy-reserve-12).coerceAtLeast(36f))
+            val titleSize=if(copy.width()<400)52f else 66f
+            yCopy+=text((recipe["title"] as? String).orEmpty(),RectF(copy.left,yCopy,copy.right,yCopy+titleMax),titleSize,34f,2,ink,true)+16
+            if(price.isNotBlank()) {
+                val tp=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {color=background;typeface=Typeface.DEFAULT_BOLD;textSize=32f}
+                while(tp.measureText(price)>copy.width()-36 && tp.textSize>22)tp.textSize-=1
+                require(tp.measureText(price)<=copy.width()-36) {"Shorten the price label; keep full pricing terms in details."}
+                val label=price
+                val pw=minOf(copy.width(),tp.measureText(label)+36)
+                val px=when(align) {Layout.Alignment.ALIGN_CENTER->copy.centerX()-pw/2;Layout.Alignment.ALIGN_OPPOSITE->copy.right-pw;else->copy.left}
+                paint.color=accent
+                canvas.drawRoundRect(RectF(px,yCopy,px+pw,yCopy+46),10f,10f,paint)
+                canvas.drawText(label,px+18,yCopy+32,tp);yCopy+=60
+            }
+            val footer=layout.footer?.let(::box) ?: RectF(copy.left,yCopy,copy.right,copy.bottom)
+            val cta=(recipe["cta"] as? String ?: "Ask for details").trim().take(60)
+            val ctaHeight=if(cta.isBlank())0f else 42f
+            val details=(recipe["description"] as? String).orEmpty().trim()
+            val detailHeight=text(details,RectF(footer.left,footer.top,footer.right,footer.bottom-ctaHeight-14),28f,24f,if(separateFooter)3 else 2,ink,false)
+            val ctaBottom=if(!separateFooter && copy.height()>400) minOf(footer.bottom,footer.top+detailHeight+ctaHeight+32) else footer.bottom
+            if(cta.isNotBlank()) {
+                paint.color=accent;canvas.drawRect(footer.left,ctaBottom-ctaHeight-10,footer.right,ctaBottom-ctaHeight-8,paint)
+                text(cta,RectF(footer.left,ctaBottom-ctaHeight,footer.right,ctaBottom),32f,26f,1,ink,true)
+            }
+            return ByteArrayOutputStream().use {out ->output.compress(Bitmap.CompressFormat.JPEG,94,out);out.toByteArray()}
+        } finally {source.recycle();output.recycle()}
+    }
+
 }

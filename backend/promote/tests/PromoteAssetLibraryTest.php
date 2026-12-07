@@ -6,6 +6,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
 require_once __DIR__.'/../app/Services/PromoteAssetLibrary.php';
+require_once __DIR__.'/../app/Services/PromoteFrame.php';
 require_once __DIR__.'/../app/Services/PromoteCreativePreparation.php';
 
 final class PromoteAssetLibraryTest extends TestCase

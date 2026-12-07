@@ -106,7 +106,7 @@ final class PromoteAssetLibrary
             }
             if (! $previous) {
                 $this->db->prepare('INSERT INTO briefs VALUES(?,?,?,?,?)')->execute([$shop, $id, $digest, $json, time()]);
-                $channels = ['whatsapp_groups' => $digest, 'whatsapp_status' => $digest, 'tiktok' => $portraitDigest,
+                $channels = ['whatsapp_groups' => $digest, 'whatsapp_status' => ($details['responsive_portrait'] ?? false) ? $portraitDigest : $digest, 'tiktok' => $portraitDigest,
                     'instagram_reels' => $portraitDigest];
                 if ($shortDigest) {
                     $channels['youtube_shorts'] = $shortDigest;
@@ -122,9 +122,11 @@ final class PromoteAssetLibrary
             $prepared = $this->db->prepare("SELECT digest FROM renditions WHERE shop=? AND brief=? AND channel='youtube_shorts'");
             $prepared->execute([$shop, $id]);
             $boundShort = $prepared->fetchColumn() ?: '';
+            $prepared = $this->db->prepare("SELECT digest FROM renditions WHERE shop=? AND brief=? AND channel='whatsapp_status'");
+            $prepared->execute([$shop,$id]);$boundStatus = $prepared->fetchColumn();
             $this->db->exec('COMMIT');
 
-            return ['brief_id' => $id, 'state' => 'saved', 'original_digest' => $digest, 'portrait_digest' => $boundPortrait, 'short_digest' => $boundShort, 'mime' => $mime, 'used_bytes' => $used, 'limit_bytes' => $this->limit];
+            return ['brief_id' => $id, 'state' => 'saved', 'original_digest' => $digest, 'portrait_digest' => $boundPortrait, 'status_digest' => $boundStatus, 'short_digest' => $boundShort, 'mime' => $mime, 'used_bytes' => $used, 'limit_bytes' => $this->limit];
         } catch (\Throwable $e) {
             $this->db->exec('ROLLBACK');
             throw $e;

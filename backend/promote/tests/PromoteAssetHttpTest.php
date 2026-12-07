@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use Tests\TestCase;
 
 require_once __DIR__.'/../app/Services/PromoteAssetLibrary.php';
+require_once __DIR__.'/../app/Services/PromoteFrame.php';
 require_once __DIR__.'/../app/Services/PromoteCreativePreparation.php';
 require_once __DIR__.'/../app/Http/Controllers/Api/PromoteAssetController.php';
 
@@ -112,6 +113,28 @@ final class PromoteAssetHttpTest extends TestCase
         foreach ([100 => 0, 400 => 2, 1000 => 0] as $y => $channel) {
             self::assertGreaterThan(220, ord($pixels[($y*720+360)*3+$channel]));
         }
+    }
+
+    public function test_responsive_exports_retain_exact_approved_bytes_for_each_bound_channel(): void
+    {
+        $wide=$this->dir.'/wide.mp4';$portrait=$this->dir.'/portrait.mp4';
+        foreach([[$wide,'1440x810','blue'],[$portrait,'1080x1920','red']] as [$path,$size,$colour]) {
+            (new \Symfony\Component\Process\Process(['ffmpeg','-v','error','-f','lavfi','-i',"color=$colour:s=$size:r=24",'-t','0.5',
+                '-c:v','libx264','-threads','1','-pix_fmt','yuv420p',$path]))->mustRun();
+        }
+        $id=(string)Str::uuid();$uri='/fixture/promote-assets';
+        $data=['device_id'=>'fixture','brief_id'=>$id,'title'=>'Sample offer','hours'=>1,
+            'asset'=>new UploadedFile($wide,'wide.mp4',null,null,true),'portrait_asset'=>new UploadedFile($portrait,'portrait.mp4',null,null,true)];
+        $saved=$this->post($uri,$data,$this->headers(18))->assertOk()->assertJsonPath('portrait_approved',true);
+        $saved->assertJsonPath('original_digest',hash_file('sha256',$wide))->assertJsonPath('portrait_digest',hash_file('sha256',$portrait))
+            ->assertJsonPath('status_digest',hash_file('sha256',$portrait));
+        foreach(['whatsapp_groups'=>$wide,'whatsapp_status'=>$portrait,'tiktok'=>$portrait,'instagram_reels'=>$portrait] as $channel=>$file) {
+            $bytes=$this->get("$uri/$id/$channel?device_id=fixture",$this->headers(18))->assertOk()->getContent();
+            self::assertSame(file_get_contents($file),$bytes);
+        }
+        $this->post($uri,$data,$this->headers(18))->assertOk();
+        $data['brief_id']=(string)Str::uuid();$data['portrait_asset']=new UploadedFile($wide,'wrong-aspect.mp4',null,null,true);
+        $this->post($uri,$data,$this->headers(18))->assertUnprocessable();
     }
 
     public function test_authenticated_shop_uploads_and_retrieves_all_five_outputs(): void

@@ -25,6 +25,25 @@ class PromoteLifecycleTest {
         startsAtMillis=System.currentTimeMillis()-10*60_000L,durationMillis=3*3_600_000L,targetAdCount=6,
         targets=listOf(PromoteTarget(PromoteDestination.TIKTOK,"@example_shop","device",19*60_000L)),
         shopScope=shop.scope,startOnActivation=true)
+    @Test fun approvedStatusBindingSurvivesReopenAndLegacyReadsDoNotRewriteStoredOffers() {
+        val offer=UploadedOffer("00000000-0000-0000-0000-000000000001","a".repeat(64),"b".repeat(64),
+            "video/mp4","Public offer",0,statusDigest="b".repeat(64))
+        val c=campaign().copy(primaryListingId="",uploadedOffer=offer)
+        PromoteCampaignStore(context).use {assertTrue(it.save(c))}
+        PromoteCampaignStore(context).use {store ->
+            assertEquals(offer,store.campaign(c.id)!!.uploadedOffer)
+            val old=store.readableDatabase.rawQuery("SELECT payload FROM campaigns WHERE id=?",arrayOf(c.id)).use {
+                assertTrue(it.moveToFirst());org.json.JSONObject(it.getString(0))
+            }
+            old.getJSONObject("uploadedOffer").remove("statusDigest")
+            val bytes=old.toString()
+            store.writableDatabase.execSQL("UPDATE campaigns SET payload=? WHERE id=?",arrayOf(bytes,c.id))
+            assertEquals(offer.originalDigest,store.campaign(c.id)!!.uploadedOffer!!.statusDigest)
+            store.readableDatabase.rawQuery("SELECT payload FROM campaigns WHERE id=?",arrayOf(c.id)).use {
+                assertTrue(it.moveToFirst());assertEquals(bytes,it.getString(0))
+            }
+        }
+    }
     @Test fun activationAnchorsOnceAndPauseResumeRetainsDatesAndReceipts() {
         PromoteCampaignStore(context).use { store ->
             val c=campaign();assertTrue(store.save(c));assertTrue(store.setStatus(c.id,PromoteStatus.ACTIVE))

@@ -49,6 +49,11 @@ final class PromoteAssetController extends Controller
         [$library, $shop] = $this->account($request);
         if ($request->boolean('render_preview')) {
             $data = $request->validate([
+                'layout_version' => ['nullable','integer','in:2'],
+                'aspect' => ['required_with:layout_version','in:portrait,feed,square,landscape'],
+                'family' => ['required_with:layout_version','integer','min:0','max:4'],
+                'scene_edits' => ['required_with:layout_version','json','max:8192'],
+                'matte' => ['required_with:layout_version','regex:/^[a-f0-9]{6}$/i'],
                 'photo_seconds' => ['nullable', 'numeric', 'in:1.5,2.5,4,6'],
                 'slides' => ['required', 'array', 'min:1', 'max:5'],
                 'slides.*' => ['required', 'file', 'max:1024', 'mimetypes:image/jpeg'],
@@ -60,7 +65,10 @@ final class PromoteAssetController extends Controller
                 $bytes = (new PromoteCreativePreparation)->motionPreview(
                     array_map(fn ($slide) => $slide->getRealPath(), array_values($data['slides'])),
                     (int) $data['movie_y'], $request->file('clip')?->getRealPath(),
-                    (int) ($data['clip_index'] ?? -1), (float) ($data['photo_seconds'] ?? 2.5));
+                    (int) ($data['clip_index'] ?? -1), (float) ($data['photo_seconds'] ?? 2.5), isset($data['layout_version']) ? [
+                        'aspect'=>$data['aspect'], 'family'=>(int)$data['family'],
+                        'edits'=>json_decode($data['scene_edits'], true, 16, JSON_THROW_ON_ERROR), 'matte'=>$data['matte'],
+                    ] : []);
                 return response($bytes)->withHeaders(['Content-Type' => 'video/mp4',
                     'Content-Length' => strlen($bytes), 'Cache-Control' => 'private, no-store', 'X-Content-SHA256' => hash('sha256', $bytes)]);
             } catch (\UnexpectedValueException $error) {
@@ -71,6 +79,7 @@ final class PromoteAssetController extends Controller
             'brief_id' => ['required', 'uuid'], 'title' => ['required', 'string', 'max:140'],
             'description' => ['nullable', 'string', 'max:778'], 'price' => ['nullable', 'string', 'max:80'],
             'hours' => ['required', 'integer', 'in:1,3,6,12,24'],
+            'portrait_asset' => ['nullable','file','max:40960','mimetypes:video/mp4'],
             'poster' => ['nullable', 'required_with:movie_y', 'file', 'max:768', 'mimetypes:image/jpeg'],
             'movie_y' => ['nullable', 'required_with:poster', 'integer', 'in:0,288,560,112,432'],
             'asset' => ['required', 'file', 'max:40960', 'mimetypes:image/jpeg,image/png,image/webp,video/mp4'],
@@ -83,10 +92,24 @@ final class PromoteAssetController extends Controller
             $mime = $file->getMimeType();
             $prepare = new PromoteCreativePreparation;
             $poster = $request->file('poster')?->getRealPath();
+            $approvedPortrait = $request->file('portrait_asset')?->getRealPath();
+            if ($approvedPortrait !== null) {
+                if ($mime !== 'video/mp4' || $poster !== null || filesize($approvedPortrait)+filesize($path)>41943040)
+                    throw new \UnexpectedValueException('Shorten the video so both formats fit within 40 MiB.');
+                $prepare->checkExport($approvedPortrait,true);
+                if(hash_file('sha256',$path)!==hash_file('sha256',$approvedPortrait)) $prepare->checkExport($path);
+                $details['responsive_portrait'] = true;
+                $details['approved_portrait'] = hash_file('sha256',$approvedPortrait);
+            }
+            if ($approvedPortrait !== null) {
+                $saved=$prepare->offerCard($details['title'],$details['price'],
+                    fn(?string $short)=>$library->save($shop,$data['brief_id'],$details,$path,$mime,$approvedPortrait,$short));
+            } else {
             $saved = $prepare->prepare($path, $mime,
                 fn (string $portrait) => $prepare->offerCard($details['title'], $details['price'],
-                    fn (?string $short) => $library->save($shop, $data['brief_id'], $details, $poster ? $portrait : $path, $mime, $portrait, $short)),
+                    fn (?string $short) => $library->save($shop, $data['brief_id'], $details, $poster ? $portrait : $path, $mime, $approvedPortrait ?? $portrait, $short)),
                 $poster, (int) ($data['movie_y'] ?? 0));
+            }
         } catch (\UnexpectedValueException|\LengthException $e) {
             return response()->json(['error' => 'unsupported_media', 'message' => $e->getMessage()], 422);
         } catch (\OverflowException $e) {
@@ -95,6 +118,6 @@ final class PromoteAssetController extends Controller
             return response()->json(['error' => 'brief_conflict'], 409);
         }
 
-        return response()->json($saved + ['design_applied' => $poster !== null])->header('Cache-Control', 'no-store');
+        return response()->json($saved + ['design_applied' => $poster !== null, 'portrait_approved' => $approvedPortrait !== null])->header('Cache-Control', 'no-store');
     }
 }

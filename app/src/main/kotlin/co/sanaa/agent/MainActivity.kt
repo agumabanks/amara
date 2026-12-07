@@ -1096,6 +1096,20 @@ class MainActivity : FlutterActivity() {
                         { withContext(Dispatchers.Main) { result.success(it) } },
                         { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_ASSET", error.message, null) } })
                 }
+                "openPromoteTerminal" -> {
+                    val launch=packageManager.getLaunchIntentForPackage(AgentRuntime.SOKO_TERMINAL_PACKAGE)
+                    if(launch==null)result.error("PROMOTE_TERMINAL","Open Terminal to your shop before preparing this ad.",null)
+                    else {startActivity(launch);result.success(true)}
+                }
+                "promoteMediaInfo" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val designer=co.sanaa.agent.core.promote.OfferDesigner(applicationContext,call.arguments as Map<*,*>)
+                        val layout=designer.composedLayout
+                        val info=designer.mediaInfo(call.argument<String>("uri").orEmpty(),call.argument<Number>("atSeconds")?.toDouble() ?: 0.0) +
+                            mapOf("frameRatio" to layout.hero.w.toDouble()/layout.hero.h)
+                        withContext(Dispatchers.Main) {result.success(info)}
+                    } catch(error:Exception) {withContext(Dispatchers.Main) {result.error("PROMOTE_MEDIA","Choose a readable photo or video.",null)}}
+                }
                 "reviewOfferMovie" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching { runtime.backend.renderPromotePreview(call.arguments as Map<*, *>) }.fold({ uri ->
                         withContext(Dispatchers.Main) {
@@ -1104,7 +1118,7 @@ class MainActivity : FlutterActivity() {
                             val controls = android.widget.MediaController(this@MainActivity)
                             video.setMediaController(controls)
                             val dialog = android.app.AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Your ad").setView(video)
+                                .setTitle(if(call.argument<String>("previewLabel")=="Portrait version")"Portrait version" else "Your ad").setView(video)
                                 .setNegativeButton("Keep editing") { _, _ -> result.success(null) }
                                 .setPositiveButton("Use this video") { _, _ -> result.success(uri.toString()) }
                                 .setOnCancelListener { result.success(null) }.create()
@@ -1138,16 +1152,19 @@ class MainActivity : FlutterActivity() {
                                 co.sanaa.agent.core.promote.OfferDesigner(applicationContext, call.arguments as Map<*, *>)
                             }
                             val sources = call.argument<List<String>>("sources").orEmpty()
-                            val motion = designer != null && (sources.size > 1 || sources.any { contentResolver.getType(Uri.parse(it)) == "video/mp4" })
-                            val reviewed = if (motion) Uri.parse(requireNotNull(call.argument<String>("reviewedMovie")) { "Review this video before starting." }).also {
-                                val scope = runtime.currentShopScope().replace(':', '-')
-                                require(it.authority == "$packageName.files" && it.pathSegments.size == 3 &&
-                                    it.pathSegments.take(2) == listOf("agent_creatives", "promote-$scope") && it.lastPathSegment.orEmpty().endsWith(".mp4"))
-                            } else null
+                            val motion = designer != null && ((call.argument<Number>("layoutVersion")?.toInt()==2) || sources.size > 1 || sources.any { contentResolver.getType(Uri.parse(it)) == "video/mp4" })
+                            fun approvedMovie(key:String):Uri = Uri.parse(requireNotNull(call.argument<String>(key)) {"Review this video before starting."}).also {
+                                val scope=runtime.currentShopScope().replace(':','-')
+                                require(it.authority=="$packageName.files" && it.pathSegments.size==3 &&
+                                    it.pathSegments.take(2)==listOf("agent_creatives","promote-$scope") && it.lastPathSegment.orEmpty().endsWith(".mp4"))
+                            }
+                            val reviewed=if(motion)approvedMovie("reviewedMovie") else null
+                            val portrait=if(motion && call.argument<Number>("layoutVersion")?.toInt()==2)
+                                if(call.argument<String>("aspect")=="portrait")reviewed else approvedMovie("reviewedPortrait") else null
                             val saved = runtime.backend.savePromoteAsset(reviewed ?: Uri.parse(call.argument<String>("uri").orEmpty()),
                                 call.argument<String>("scope").orEmpty(), call.argument<String>("briefId").orEmpty(),
                                 call.argument<String>("title").orEmpty(), call.argument<String>("description").orEmpty(),
-                                call.argument<String>("price").orEmpty(), call.argument<Int>("hours") ?: 6, designer?.takeUnless { motion }?.let { requireNotNull(call.argument<ByteArray>("approvedArtwork")) { "Preview this design before starting." } }, designer?.movieY ?: 0)
+                                call.argument<String>("price").orEmpty(), call.argument<Int>("hours") ?: 6, designer?.takeUnless { motion }?.let { requireNotNull(call.argument<ByteArray>("approvedArtwork")) { "Preview this design before starting." } }, designer?.movieY ?: 0,portrait)
                             val scope = call.argument<String>("scope").orEmpty()
                             val title = call.argument<String>("title").orEmpty().trim()
                             val description = call.argument<String>("description").orEmpty().trim()
@@ -1158,7 +1175,7 @@ class MainActivity : FlutterActivity() {
                             }
                             val studio = co.sanaa.agent.core.AdStudioSettings(applicationContext).read(scope)
                             val offer = UploadedOffer(saved.getString("brief_id"),saved.getString("original_digest"),
-                                saved.getString("portrait_digest"),saved.getString("mime"),caption,studio.getLong("revision"),saved.optString("short_digest"))
+                                saved.getString("portrait_digest"),saved.getString("mime"),caption,studio.getLong("revision"),saved.optString("short_digest"),saved.optString("status_digest",saved.getString("original_digest")))
                             check(scope == runtime.currentShopScope()) { "Shop changed after upload. Switch back to start this boost." }
                             val campaign = runtime.promoteCampaigns.campaign(offer.id) ?: run {
                                 val targets = uploadedTargets(scope, offer)
@@ -1183,7 +1200,7 @@ class MainActivity : FlutterActivity() {
                                     runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated",campaign.id))
                             }
                             if (designer != null) {
-                                copies.edit().putString(scope+"/"+offer.id, org.json.JSONObject((call.arguments as Map<*, *>).filterKeys { it != "approvedArtwork" && it != "reviewedMovie" }).toString()).apply()
+                                copies.edit().putString(scope+"/"+offer.id, org.json.JSONObject((call.arguments as Map<*, *>).filterKeys { it != "approvedArtwork" && it != "reviewedMovie" && it != "reviewedPortrait" }).toString()).apply()
                             }
                             runtime.flushPromoteObservations()
                             mapOf("active" to (runtime.promoteCampaigns.campaign(offer.id)?.status == PromoteStatus.ACTIVE),

@@ -108,7 +108,7 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         binding: String, directory: String, original: Boolean = false): java.io.File {
         val shop = TerminalShopIdentity.readFresh(context)
         check(shop.scope == scope && config.ownerAllowsWork() && config.configSyncEnabled && offer.valid())
-        val digest = if (channel == "youtube_shorts") offer.shortDigest else if (original) offer.originalDigest else offer.portraitDigest
+        val digest = if (channel == "youtube_shorts") offer.shortDigest else if(channel=="whatsapp_status") offer.statusDigest else if (original) offer.originalDigest else offer.portraitDigest
         val extension = if (!original || offer.mime == "video/mp4") "mp4" else when (offer.mime) {
             "image/png" -> "png"
             "image/webp" -> "webp"
@@ -170,6 +170,21 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         val photoSeconds = (recipe["photoSeconds"] as? Number)?.toDouble() ?: 2.5
         require(photoSeconds in listOf(1.5, 2.5, 4.0, 6.0)) { "Choose a supported photo pace." }
         form.addFormDataPart("photo_seconds", photoSeconds.toString())
+        val modern=(recipe["layoutVersion"] as? Number)?.toInt()==2
+        if(modern) {
+            val designer=co.sanaa.agent.core.promote.OfferDesigner(context,recipe)
+            val edits=(recipe["media"] as? List<*>)?.filterIsInstance<Map<*,*>>().orEmpty()
+            val ordered=org.json.JSONArray().also { rows -> sources.forEach { source ->
+                val edit=edits.firstOrNull { it["uri"]==source }.orEmpty()
+                rows.put(org.json.JSONObject().also { row ->
+                    for(key in listOf("fit","zoom","focalX","focalY","rotate","trimStart","trimEnd"))
+                        edit[key]?.let { row.put(key,it) }
+                })
+            } }
+            form.addFormDataPart("layout_version","2").addFormDataPart("aspect",recipe["aspect"] as? String ?: "portrait")
+                .addFormDataPart("family",((recipe["design"] as? Int ?: 0)%5).toString())
+                .addFormDataPart("scene_edits",ordered.toString()).addFormDataPart("matte",designer.heroMatte)
+        }
         var hasClip = false
         sources.forEachIndexed { index, source ->
             val uri = android.net.Uri.parse(source)
@@ -206,13 +221,23 @@ class BackendSync(private val context: Context, private val config: SecureConfig
     }
 
     suspend fun savePromoteAsset(uri: android.net.Uri, expectedScope: String, briefId: String,
-        title: String, description: String, price: String, hours: Int, design: ByteArray? = null, movieY: Int = 0): JSONObject {
+        title: String, description: String, price: String, hours: Int, design: ByteArray? = null, movieY: Int = 0, portraitUri:android.net.Uri?=null): JSONObject {
         require(config.configSyncEnabled && config.ownerAllowsWork()) { "Connect Amara to Cards first." }
         require(uri.scheme == "content") { "Choose your asset again." }
         val shop = TerminalShopIdentity.readFresh(context)
         require(shop.scope == expectedScope) { "Your shop changed. Reopen the offer in the correct shop." }
         val resolver = context.contentResolver
         val body = mediaBody(uri)
+        val approvedDigest=portraitUri?.let { portrait ->
+            require(portrait.scheme=="content")
+            val size=resolver.openFileDescriptor(uri,"r")!!.use {it.statSize}
+            val verticalSize=resolver.openFileDescriptor(portrait,"r")!!.use {it.statSize}
+            require(size>0 && verticalSize>0 && size+verticalSize<=40L*1024*1024) {"Shorten the video so both formats fit within 40 MiB."}
+            resolver.openInputStream(portrait)!!.use {co.sanaa.agent.actions.BoundTikTokMedia.sha256(it.readBytes())}
+        }
+        val approvedOriginalDigest=portraitUri?.let {
+            resolver.openInputStream(uri)!!.use { input -> co.sanaa.agent.actions.BoundTikTokMedia.sha256(input.readBytes()) }
+        }
         val poster = design?.toRequestBody("image/jpeg".toMediaType())
         val movie = poster != null && resolver.getType(uri) == "video/mp4"
         val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
@@ -221,6 +246,7 @@ class BackendSync(private val context: Context, private val config: SecureConfig
             .addFormDataPart("price", price).addFormDataPart("hours", hours.toString())
             .addFormDataPart("asset", "creative", if (movie) body else poster ?: body)
             .apply {
+                if(portraitUri!=null)addFormDataPart("portrait_asset","portrait.mp4",mediaBody(portraitUri))
                 if (movie) {
                     addFormDataPart("poster", "layout.jpg", requireNotNull(poster))
                     addFormDataPart("movie_y", movieY.toString())
@@ -229,6 +255,8 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         return request(Request.Builder().url(url("promote-assets")).post(form)
             .header("Accept", "application/json").header("X-Terminal-Identity", shop.assertion)
             .authenticated().build(), uploadClient).also { response ->
+                check(portraitUri==null || response.optBoolean("portrait_approved") && response.optString("portrait_digest")==approvedDigest) {"Review the portrait version again."}
+                check(portraitUri==null || response.optString("original_digest")==approvedOriginalDigest) {"Review the exported video again."}
                 check(!movie || response.optBoolean("design_applied")) { "Cards could not confirm the selected video design." }
             }
     }

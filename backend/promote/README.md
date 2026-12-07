@@ -21,3 +21,12 @@ The Cards controller lives under `app/`. Load `asset-routes.php` inside the auth
 Each signed seller has a 2 GB allowance. The verified seller ID determines the storage account, and the verified shop ID partitions offers. Set `amara.promote_storage_by_seller.<seller ID>` in trusted server configuration to change an entitlement. The app cannot set quotas. Lowering a quota preserves existing files and prevents additional media from exceeding the limit. The totals cover logical media bytes.
 
 Run the HTTP and media tests from the Cards Laravel root with its PHPUnit configuration and pass the absolute path to this directory’s `tests` folder. Fixtures have independent identities, temporary directories and an in-memory application database.
+
+
+## Version 2 reviewed exports
+
+Deploy `PromoteFrame.php` alongside `PromoteCreativePreparation.php`, `PromoteAssetLibrary.php` and the controller before installing build 451. `layout_version=2` selects the fixed geometry contract and validated per-scene framing/trim. Omitted version fields retain the legacy renderer. The native and PHP geometry contract is checked by tests against `app/src/test/resources/promote-layouts.json`.
+
+Modern uploads include `portrait_asset` and the primary approved MP4, with a combined 40 MiB bound. Both exports are decoded and checked; they are stored without re-encoding. Groups bind to the primary bytes; Status, TikTok and Reels bind to the approved portrait bytes. Shorts still uses the separate link-free title/price card. The response includes `portrait_approved` and the actual `status_digest`. No schema migration or historical rendition rewrite is required. Old offers and installed clients keep their existing bindings.
+
+Preview requests do not create an offer or campaign. Background removal is not enabled in this increment; the provider's server-side authentication contract must be verified first.
