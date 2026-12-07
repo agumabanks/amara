@@ -26,6 +26,7 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
     private val legacyDispatchTimes: (String,String) -> List<Long> = { _, _ -> emptyList() }) {
     private val journal=EvaluationJournal(context)
     // Excludes this transaction's ACTING reservation: a reservation is not its own prior dispatch.
+    internal var tikTokProfilePinned: (String, String) -> Boolean = { _, _ -> false }
     internal var intervalPolicy: () -> Pair<Long,Int>? = { null }
     internal var intervalDispatchTimes: (String,String,String) -> List<Long> = { platform,handle,_ -> legacyDispatchTimes(platform,handle) }
     companion object {
@@ -68,6 +69,7 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         val old=storedSettingsAccount("tiktok",previous) ?: return false
         if(old.shop!=shop)return false
         if(previous.equals(observed,true))return true
+        if(tikTokProfilePinned(previous, shop))return false
         val next=PostingAccount("tiktok",observed,shop)
         val existing=db.rawQuery("SELECT 1 FROM posting_configs WHERE account_key=?",arrayOf(next.key)).use {it.moveToFirst()}
         if(!existing)db.execSQL("INSERT OR IGNORE INTO posting_configs(account_key,config) VALUES(?,?)",

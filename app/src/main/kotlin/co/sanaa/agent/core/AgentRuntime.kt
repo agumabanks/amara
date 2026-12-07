@@ -538,6 +538,10 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         // Legacy TikTok receipts lack account handles. Conservatively count this
         // phone's recent TikTok dispatches instead of guessing they were another account.
     }).also { store ->
+        store.tikTokProfilePinned = { account, shop ->
+            co.sanaa.agent.core.promote.PromoteFocusPolicy.pinsTikTokProfile(
+                promoteCampaigns.campaigns(), backend.pairingDeviceId(), account, shop, System.currentTimeMillis())
+        }
         store.intervalPolicy = { config.tikTokPostIntervalMinutes to config.tikTokDailyCap }
         store.intervalDispatchTimes = { platform,handle,key -> memory.legacyPostingDispatchTimes(
             if(platform == "tiktok") CapabilityIds.POST_TIKTOK else CapabilityIds.POST_YOUTUBE_SHORT,

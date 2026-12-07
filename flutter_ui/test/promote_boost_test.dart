@@ -283,6 +283,26 @@ void main() {
     expect(find.text('Pause'), findsOneWidget);
     await close(tester);
   });
+  testWidgets('active boost identifies the account needed to continue', (
+    tester,
+  ) async {
+    campaigns = [
+      {
+        ...fixture('ACTIVE'),
+        'neededTikTokAccount': '@shop',
+        'nextAdAt': DateTime.now().millisecondsSinceEpoch,
+      },
+    ];
+    await open(tester);
+    expect(
+      find.text('Switch TikTok to @shop to continue this boost.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Next ad'), findsNothing);
+    expect(writes, isEmpty);
+    await close(tester);
+  });
+
   testWidgets('boost controls fit large accessibility text', (tester) async {
     campaigns = [fixture('ACTIVE')];
     await open(tester, scale: 1.6);

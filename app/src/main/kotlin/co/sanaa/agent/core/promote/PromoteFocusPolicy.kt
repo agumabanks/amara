@@ -48,6 +48,15 @@ object PromoteFocusPolicy {
         }.maxOrNull()
     }
 
+    fun pinsTikTokProfile(campaigns: List<PromoteCampaign>, deviceId: String,
+        account: String, shopScope: String, now: Long): Boolean =
+        deviceId.isNotBlank() && account.isNotBlank() && shopScope.isNotBlank() && campaigns.any { campaign ->
+            campaign.status == PromoteStatus.ACTIVE && campaign.shopScope == shopScope &&
+                now < campaign.endsAtMillis && campaign.validationError() == null &&
+                campaign.targets.any { it.destination == PromoteDestination.TIKTOK && it.deviceId == deviceId &&
+                    it.targetId.equals(account, ignoreCase = true) }
+        }
+
     fun candidates(campaigns: List<PromoteCampaign>, deviceId: String, account: String,
         now: Long, hasExistingTransaction: Boolean = false): List<PromoteCampaign> {
         if (hasExistingTransaction || deviceId.isBlank() || account.isBlank()) return emptyList()

@@ -302,6 +302,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
     final held = (campaign['held'] as num?)?.toInt() ?? 0;
     final missed = (campaign['missed'] as num?)?.toInt() ?? 0;
     final blocker = campaign['activationBlocker']?.toString().trim() ?? '';
+    final neededAccount = campaign['neededTikTokAccount']?.toString() ?? '';
     final receipts = (campaign['receipts'] as List? ?? const []).cast<Map>();
     final listing = _listings
         .where(
@@ -419,7 +420,13 @@ class _PromoteScreenState extends State<PromoteScreen> {
                 style: const TextStyle(color: Colors.white54, fontSize: 12),
               ),
           ],
-          if (state == 'ACTIVE' && campaign['nextAdAt'] is num) ...[
+          if (state == 'ACTIVE' && neededAccount.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Switch TikTok to $neededAccount to continue this boost.',
+              style: const TextStyle(color: Colors.orangeAccent, fontSize: 13),
+            ),
+          ] else if (state == 'ACTIVE' && campaign['nextAdAt'] is num) ...[
             const SizedBox(height: 8),
             Text(
               'Next ad ${_date(DateTime.fromMillisecondsSinceEpoch((campaign['nextAdAt'] as num).toInt()).toLocal())}',

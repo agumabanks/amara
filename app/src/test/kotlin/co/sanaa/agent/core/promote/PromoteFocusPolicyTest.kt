@@ -14,6 +14,18 @@ class PromoteFocusPolicyTest {
         owned: Set<String> = setOf("current-item"), now: Long = start,
         existing: Boolean = false) = PromoteFocusPolicy.regularPostingResumesAt(campaigns, device, account, owned, now, existing)
 
+    @Test fun activeScopedBoostPinsOnlyItsAssignedAccount() {
+        val campaign = boost.copy(shopScope = "3:4")
+        fun pinned(device: String = "owner-phone", account: String = "@current_shop",
+            shop: String = "3:4", now: Long = start) =
+            PromoteFocusPolicy.pinsTikTokProfile(listOf(campaign), device, account, shop, now)
+        assertTrue(pinned())
+        assertFalse(pinned(device = "other-phone"))
+        assertFalse(pinned(account = "@other_shop"))
+        assertFalse(pinned(shop = "3:5"))
+        assertFalse(pinned(now = campaign.endsAtMillis))
+    }
+
     @Test fun activeOwnerBoostReservesItsPostingWindow() {
         assertEquals(start + 15 * 60_000L, resume())
         assertEquals(start + 15 * 60_000L, resume(account = "@CURRENT_SHOP"))

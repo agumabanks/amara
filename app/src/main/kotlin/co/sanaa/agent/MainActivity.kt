@@ -1152,6 +1152,14 @@ class MainActivity : FlutterActivity() {
                         val progress = co.sanaa.agent.core.promote.PromoteProgress.from(campaign, receipts)
                         val admission = if(campaign.status in setOf(co.sanaa.agent.core.promote.PromoteStatus.DRAFT,
                             co.sanaa.agent.core.promote.PromoteStatus.PAUSED)) promoteAdmission(campaign) else null
+                        val selectedAccount = runtime.dailyPosting.tikTokHandle()
+                        val neededTikTokAccount = if (campaign.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) {
+                            campaign.targets.firstOrNull {
+                                it.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK &&
+                                    it.deviceId == runtime.backend.pairingDeviceId() &&
+                                    !it.targetId.equals(selectedAccount, ignoreCase = true)
+                            }?.targetId
+                        } else null
                         val now = System.currentTimeMillis()
                         val nextAd = if(campaign.status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE && campaign.validationError()==null)
                             co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).firstOrNull {
@@ -1165,6 +1173,7 @@ class MainActivity : FlutterActivity() {
                             "activationBlocker" to admission?.blocker.orEmpty(),
                             "activationStartAt" to (admission?.startsAt ?: campaign.startsAtMillis),
                             "remainingToday" to admission?.remainingToday,
+                            "neededTikTokAccount" to neededTikTokAccount,
                             "nextAdAt" to nextAd, "startOnActivation" to campaign.startOnActivation,
                             "verified" to progress.verified,
                             "uncertain" to progress.uncertain,
