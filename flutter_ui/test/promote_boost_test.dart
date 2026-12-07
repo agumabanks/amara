@@ -37,6 +37,14 @@ void main() {
                 );
               }
               return campaigns;
+            case 'promoteAssetLibrary':
+              return jsonEncode({
+                'used_bytes': 12000000,
+                'limit_bytes': 2000000000,
+                'offers': [
+                  {'title': 'Shoe launch', 'hours': 6},
+                ],
+              });
             case 'promoteTargets':
               return [
                 {
@@ -393,6 +401,38 @@ void main() {
     await capture(tester, 'boost-progress');
     await close(tester);
   });
+  testWidgets('saved offers display the shop quota and saved duration', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('Saved offers'));
+    await tester.pumpAndSettle();
+    expect(find.text('12.0 MB used of 2.00 GB'), findsOneWidget);
+    expect(find.text('Shoe launch'), findsOneWidget);
+    expect(find.text('Saved · 6-hour brief'), findsOneWidget);
+    expect(writes, isEmpty);
+  });
+
+  testWidgets('pause, decline resume, resume and stop preserve user intent', (tester) async {
+    campaigns = [fixture('ACTIVE')];
+    await open(tester);
+    Future<void> tap(Finder control) async {
+      await tester.ensureVisible(control);
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+    await tap(find.text('Pause'));
+    expect(writes.last.arguments['status'], 'PAUSED');
+    await tap(find.text('Resume'));
+    await tap(find.text('Not now'));
+    expect(writes, hasLength(1));
+    expect(find.text('Resume'), findsOneWidget);
+    await tap(find.text('Resume'));
+    await tap(find.text('Start boost').last);
+    expect(writes.last.arguments['status'], 'ACTIVE');
+    await tap(find.byTooltip('Stop boost'));
+    expect(writes.map((c) => c.arguments['status']), ['PAUSED', 'ACTIVE', 'CANCELLED']);
+    expect(find.text('Pause'), findsNothing);
+  });
+
   testWidgets('load error hides backend details and retry recovers', (
     tester,
   ) async {
