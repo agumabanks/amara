@@ -2826,9 +2826,14 @@ class MainActivity : FlutterActivity() {
             val claimed=runtime.promoteCampaigns.claimedIndexes(other.id)
             co.sanaa.agent.core.promote.PromoteSchedule.slots(other).filter { it.index !in claimed && it.scheduledAtMillis>=now }
         }
+        val battery = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val percent = if (level >= 0 && scale > 0) level * 100 / scale else null
         val plan=co.sanaa.agent.core.promote.PromoteAdmission.plan(campaign,now,times,reserved,
             runtime.promoteCampaigns.claimedIndexes(campaign.id),availability?.dispatchTimes.orEmpty(),availability?.dailyCap,
-            availability?.timezone ?: "Africa/Kampala",config.quietHoursStart,config.quietHoursEnd,java.time.ZoneId.systemDefault().id)
+            availability?.timezone ?: "Africa/Kampala",config.quietHoursStart,config.quietHoursEnd,java.time.ZoneId.systemDefault().id,percent,
+            co.sanaa.agent.core.work.BatteryWorkHold(applicationContext).isHeld())
         return when {
             campaign.shopScope.isBlank() -> plan.copy(blocker="Create a new boost for the current shop.")
             tikTok!=null && runtime.memory.hasInFlightPublication(co.sanaa.agent.core.CapabilityIds.POST_TIKTOK,tikTok.targetId) ->

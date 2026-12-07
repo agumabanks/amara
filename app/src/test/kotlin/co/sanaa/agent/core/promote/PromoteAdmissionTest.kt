@@ -9,6 +9,13 @@ class PromoteAdmissionTest {
     private val target=PromoteTarget(PromoteDestination.TIKTOK,"@example_shop","device",19*60_000L)
     private fun campaign()=PromoteCampaign("new-boost","Example item","item",startsAtMillis=now-20*60_000L,
         durationMillis=3*3_600_000L,targetAdCount=6,targets=listOf(target),shopScope="1:2",startOnActivation=true)
+    @Test fun batteryAdmissionMatchesTheRuntimeHoldAndDoesNotTreatChargingAsReady() {
+        for (percent in listOf(0, 8, 15))
+            assertNotNull(PromoteAdmission.plan(campaign(),now,emptyMap(),batteryPercent=percent).blocker)
+        assertNotNull(PromoteAdmission.plan(campaign(),now,emptyMap(),batteryHeld=true).blocker)
+        assertNull(PromoteAdmission.plan(campaign(),now,emptyMap(),batteryPercent=16,batteryHeld=true).blocker)
+        assertNull(PromoteAdmission.plan(campaign(),now,emptyMap(),batteryPercent=80).blocker)
+    }
     @Test fun delayedDraftStartsWithItsFullWindowAfterAccountCooldown() {
         val eligible=now+19*60_000L
         val plan=PromoteAdmission.plan(campaign(),now,mapOf(PromoteAdmission.key(target) to eligible))

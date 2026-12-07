@@ -15,6 +15,7 @@ void main() {
   const channel = MethodChannel('com.sanaa.agent/core');
   late List<Map<String, dynamic>> campaigns;
   late List<MethodCall> writes;
+  late List<MethodCall> reviews;
   bool unavailable = false;
   Completer<void>? activation;
   Completer<void>? creation;
@@ -23,6 +24,7 @@ void main() {
   setUp(() {
     campaigns = [];
     writes = [];
+    reviews = [];
     unavailable = false;
     activation = null;
     creation = null;
@@ -94,7 +96,7 @@ void main() {
                   }),
               };
             case 'reviewOfferMovie':
-              expect(call.arguments['sources'], ['content://fixture/a','content://fixture/b']);
+              reviews.add(call);
               return 'content://fixture/review.mp4';
             case 'previewOfferDesign':
               return base64Decode(
@@ -103,8 +105,16 @@ void main() {
             case 'pickAttachment':
               if (call.arguments['multiple'] == true) {
                 return [
-                  {'uri': 'content://fixture/a', 'name': 'Shoe front', 'mimeType': 'image/jpeg'},
-                  {'uri': 'content://fixture/b', 'name': 'Shoe back', 'mimeType': 'image/jpeg'},
+                  {
+                    'uri': 'content://fixture/a',
+                    'name': 'Shoe front',
+                    'mimeType': 'image/jpeg',
+                  },
+                  {
+                    'uri': 'content://fixture/b',
+                    'name': 'Shoe back',
+                    'mimeType': 'image/jpeg',
+                  },
                 ];
               }
               expect(call.arguments, {'mediaOnly': true});
@@ -264,12 +274,65 @@ void main() {
       await tap(find.text('Review video'));
       expect(writes, isEmpty);
       await tap(find.text('Start boost'));
-      expect(writes.single.arguments['reviewedMovie'], 'content://fixture/review.mp4');
+      expect(
+        writes.single.arguments['reviewedMovie'],
+        'content://fixture/review.mp4',
+      );
       expect(writes.single.arguments['design'], 19);
       expect(writes.single.arguments['align'], 'center');
       expect(writes.single.arguments['logo'], 'content://fixture/poster');
     },
   );
+
+  testWidgets('scene reorder and pacing invalidate the approved movie', (
+    tester,
+  ) async {
+    await open(tester);
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Bring your own ad'));
+    await tap(find.text('Create with Amara'));
+    await tap(find.text('Add campaign media'));
+    await tap(find.text('Preview designs'));
+    await tap(find.text('Review video'));
+    expect(reviews.single.arguments['sources'], [
+      'content://fixture/a',
+      'content://fixture/b',
+    ]);
+    expect(find.text('Start boost'), findsOneWidget);
+    await tap(find.byTooltip('Move scene 2 earlier'));
+    expect(
+      find.text('Start boost'),
+      findsOneWidget,
+    ); // Disabled until a new preview.
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Start boost'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(find.text('2.5 seconds per photo'));
+    await tap(find.text('4.0 seconds per photo').last);
+    await tap(find.text('Preview designs'));
+    await tap(find.text('Review video'));
+    expect(reviews.last.arguments['sources'], [
+      'content://fixture/b',
+      'content://fixture/a',
+    ]);
+    expect(reviews.last.arguments['photoSeconds'], 4.0);
+    await tap(find.text('Start boost'));
+    expect(writes.single.arguments['sources'], [
+      'content://fixture/b',
+      'content://fixture/a',
+    ]);
+    expect(writes.single.arguments['photoSeconds'], 4.0);
+  });
 
   testWidgets('copying a launched design opens an independent brief', (
     tester,
@@ -401,7 +464,9 @@ void main() {
     await capture(tester, 'boost-progress');
     await close(tester);
   });
-  testWidgets('saved offers display the shop quota and saved duration', (tester) async {
+  testWidgets('saved offers display the shop quota and saved duration', (
+    tester,
+  ) async {
     await open(tester);
     await tester.tap(find.byTooltip('Saved offers'));
     await tester.pumpAndSettle();
@@ -411,7 +476,9 @@ void main() {
     expect(writes, isEmpty);
   });
 
-  testWidgets('pause, decline resume, resume and stop preserve user intent', (tester) async {
+  testWidgets('pause, decline resume, resume and stop preserve user intent', (
+    tester,
+  ) async {
     campaigns = [fixture('ACTIVE')];
     await open(tester);
     Future<void> tap(Finder control) async {
@@ -419,6 +486,7 @@ void main() {
       await tester.tap(control);
       await tester.pumpAndSettle();
     }
+
     await tap(find.text('Pause'));
     expect(writes.last.arguments['status'], 'PAUSED');
     await tap(find.text('Resume'));
@@ -429,7 +497,11 @@ void main() {
     await tap(find.text('Start boost').last);
     expect(writes.last.arguments['status'], 'ACTIVE');
     await tap(find.byTooltip('Stop boost'));
-    expect(writes.map((c) => c.arguments['status']), ['PAUSED', 'ACTIVE', 'CANCELLED']);
+    expect(writes.map((c) => c.arguments['status']), [
+      'PAUSED',
+      'ACTIVE',
+      'CANCELLED',
+    ]);
     expect(find.text('Pause'), findsNothing);
   });
 

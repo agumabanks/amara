@@ -22,6 +22,8 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   int hours = 6, count = 5, design = 0;
   bool busy = false, scratch = false, detailsOpen = false;
   String suggestedTitle = '';
+  double photoSeconds = 2.5;
+  String? preparation;
   String? reviewedMovie;
   bool get motion =>
       scratch &&
@@ -65,6 +67,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         align = copy['align'];
         design = copy['design'];
         count = copy['count'];
+        photoSeconds = (copy['photoSeconds'] as num?)?.toDouble() ?? 2.5;
         media.addAll(
           (copy['media'] as List).map((v) => Map<String, dynamic>.from(v)),
         );
@@ -116,6 +119,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     if (busy) return;
     setState(() {
       busy = true;
+      preparation = 'Preparing your ad…';
       error = null;
     });
     try {
@@ -128,7 +132,11 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       if (mounted)
         setState(() => error = 'Couldn’t open this creative. Try again.');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted)
+        setState(() {
+          busy = false;
+          preparation = null;
+        });
     }
   }
 
@@ -188,6 +196,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       'align': align,
       'media': media,
       'badge': logo,
+      'photoSeconds': photoSeconds,
       'sources': media.map((v) => v['uri']).toList(),
       'logo': logo?['uri'],
     },
@@ -203,7 +212,10 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       if (previews.containsKey(next)) continue;
       final bytes = await AgentChannel.previewOfferDesign(brief(next));
       if (!mounted) return;
-      setState(() => previews[next] = bytes);
+      setState(() {
+        previews[next] = bytes;
+        preparation = 'Preparing designs · ${previews.length} of $count';
+      });
     }
   });
   Future<void> save() => run(() async {
@@ -272,17 +284,67 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               onTap: busy ? null : () => pick(),
             ),
           if (scratch) ...[
-            for (final item in media)
+            for (var i = 0; i < media.length; i++)
               ListTile(
                 dense: true,
-                title: Text(item['name'] ?? 'Asset'),
-                trailing: IconButton(
-                  tooltip: 'Remove asset',
-                  icon: const Icon(Icons.close),
-                  onPressed: busy
-                      ? null
-                      : () => change(() => media.remove(item)),
+                leading: CircleAvatar(child: Text('${i + 1}')),
+                title: Text(media[i]['name'] ?? 'Asset'),
+                subtitle: Text(
+                  media[i]['mimeType'] == 'video/mp4'
+                      ? 'Video · original duration and audio'
+                      : 'Photo · $photoSeconds seconds',
                 ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Move scene ${i + 1} earlier',
+                      icon: const Icon(Icons.arrow_upward),
+                      onPressed: busy || i == 0
+                          ? null
+                          : () => change(() {
+                              final item = media.removeAt(i);
+                              media.insert(i - 1, item);
+                            }),
+                    ),
+                    IconButton(
+                      tooltip: 'Move scene ${i + 1} later',
+                      icon: const Icon(Icons.arrow_downward),
+                      onPressed: busy || i == media.length - 1
+                          ? null
+                          : () => change(() {
+                              final item = media.removeAt(i);
+                              media.insert(i + 1, item);
+                            }),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove asset',
+                      icon: const Icon(Icons.close),
+                      onPressed: busy
+                          ? null
+                          : () => change(() => media.removeAt(i)),
+                    ),
+                  ],
+                ),
+              ),
+            if (media.any((item) => item['mimeType'] != 'video/mp4'))
+              DropdownButtonFormField<double>(
+                isExpanded: true,
+                initialValue: photoSeconds,
+                decoration: const InputDecoration(labelText: 'Photo pacing'),
+                items: [1.5, 2.5, 4.0, 6.0]
+                    .map(
+                      (n) => DropdownMenuItem(
+                        value: n,
+                        child: Text('$n seconds per photo'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: busy
+                    ? null
+                    : (v) {
+                        if (v != null) change(() => photoSeconds = v);
+                      },
               ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -480,6 +542,13 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
+          if (busy) ...[
+            const LinearProgressIndicator(),
+            Semantics(
+              liveRegion: true,
+              child: Text(preparation ?? 'Preparing your ad…'),
+            ),
+          ],
           FilledButton(
             onPressed: !scratch && finished == null && !busy
                 ? () => pick()

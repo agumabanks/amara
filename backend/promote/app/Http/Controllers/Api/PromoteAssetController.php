@@ -49,6 +49,7 @@ final class PromoteAssetController extends Controller
         [$library, $shop] = $this->account($request);
         if ($request->boolean('render_preview')) {
             $data = $request->validate([
+                'photo_seconds' => ['nullable', 'numeric', 'in:1.5,2.5,4,6'],
                 'slides' => ['required', 'array', 'min:1', 'max:5'],
                 'slides.*' => ['required', 'file', 'max:1024', 'mimetypes:image/jpeg'],
                 'clip' => ['nullable', 'file', 'max:40960', 'mimetypes:video/mp4'],
@@ -59,7 +60,7 @@ final class PromoteAssetController extends Controller
                 $bytes = (new PromoteCreativePreparation)->motionPreview(
                     array_map(fn ($slide) => $slide->getRealPath(), array_values($data['slides'])),
                     (int) $data['movie_y'], $request->file('clip')?->getRealPath(),
-                    (int) ($data['clip_index'] ?? -1));
+                    (int) ($data['clip_index'] ?? -1), (float) ($data['photo_seconds'] ?? 2.5));
                 return response($bytes)->withHeaders(['Content-Type' => 'video/mp4',
                     'Content-Length' => strlen($bytes), 'Cache-Control' => 'private, no-store', 'X-Content-SHA256' => hash('sha256', $bytes)]);
             } catch (\UnexpectedValueException $error) {

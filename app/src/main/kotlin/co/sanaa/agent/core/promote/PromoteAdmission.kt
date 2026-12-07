@@ -12,8 +12,11 @@ object PromoteAdmission {
         reserved: List<PromoteSlot> = emptyList(), claimed: Set<Int> = emptySet(),
         dispatchTimes: List<Long> = emptyList(), dailyCap: Int? = null, timezone: String = "Africa/Kampala",
         quietStart: String? = null, quietEnd: String? = null, quietTimezone: String = timezone,
+        batteryPercent: Int? = null, batteryHeld: Boolean = false,
     ): Plan {
         fun result(start: Long, blocker: String?, remaining: Int? = null) = Plan(start,start+campaign.durationMillis,blocker,remaining)
+        if (batteryPercent != null && batteryPercent in 0..15 || batteryHeld && (batteryPercent == null || batteryPercent < 16))
+            return result(campaign.startsAtMillis,"Charge this phone to at least 16% before starting or resuming a boost.")
         campaign.validationError()?.let { return result(campaign.startsAtMillis,it) }
         val quick=campaign.status==PromoteStatus.DRAFT && campaign.startOnActivation
         val interval=campaign.durationMillis/campaign.targetAdCount

@@ -86,6 +86,18 @@ final class PromoteAssetHttpTest extends TestCase
                 '-frames:v', '1', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', '-']);
             self::assertGreaterThan(220, ord($pixel[$dominant]));
         }
+        $paced = $this->post('/fixture/promote-assets', ['device_id' => 'fixture', 'render_preview' => '1',
+            'movie_y' => 288, 'photo_seconds' => 4, 'clip_index' => 1,
+            'clip' => new UploadedFile($movie, 'clip.mp4', null, null, true),
+            'slides' => [new UploadedFile($poster, 'first.jpg', null, null, true), new UploadedFile($poster, 'second.jpg', null, null, true)]],
+            $this->headers(18))->assertOk();
+        file_put_contents($review, $paced->getContent());
+        $meta = json_decode($run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'json', $review]), true);
+        self::assertEqualsWithDelta(5.0, (float) $meta['format']['duration'], 0.1);
+        $this->post('/fixture/promote-assets', ['device_id' => 'fixture', 'render_preview' => '1',
+            'movie_y' => 288, 'photo_seconds' => 99,
+            'slides' => [new UploadedFile($poster, 'first.jpg', null, null, true)]],
+            $this->headers(18))->assertUnprocessable();
         $id = (string) Str::uuid();
         $uri = '/fixture/promote-assets';
         $this->post($uri, ['device_id' => 'fixture', 'brief_id' => $id, 'title' => 'Demo', 'hours' => 1,

@@ -57,10 +57,13 @@ final class PromoteCreativePreparation
     }
 
     /** Each slide is the selected template redrawn with that item in its hero window. */
-    public function motionPreview(array $slides, int $y, ?string $clip, int $clipIndex): string
+    public function motionPreview(array $slides, int $y, ?string $clip, int $clipIndex, float $photoSeconds = 2.5): string
     {
         if (count($slides) < 1 || count($slides) > 5 || !in_array($y, [0, 288, 560, 112, 432], true)) {
             throw new \UnexpectedValueException('Choose up to five slides and a portrait design.');
+        }
+        if (!in_array($photoSeconds, [1.5, 2.5, 4.0, 6.0], true)) {
+            throw new \UnexpectedValueException('Choose a supported photo pace.');
         }
         $inputs = [];
         $filters = [];
@@ -77,8 +80,8 @@ final class PromoteCreativePreparation
             $video = array_values(array_filter($streams, fn ($s) => $s['codec_type'] === 'video'))[0] ?? [];
             $pixels = ($video['width'] ?? 0) * ($video['height'] ?? 0);
             if (!isset($slides[$clipIndex]) || !$probe->isSuccessful() || $pixels < 1 || $pixels > 24000000 ||
-                $clipDuration <= 0 || $clipDuration + (count($slides)-1)*2.5 > 60) {
-                throw new \UnexpectedValueException('Keep the finished video under 60 seconds, including 2.5 seconds per photo.');
+                $clipDuration <= 0 || $clipDuration + (count($slides)-1)*$photoSeconds > 60) {
+                throw new \UnexpectedValueException('Keep the finished video under 60 seconds, including the selected photo pacing.');
             }
             $audio = in_array('audio', array_column($streams, 'codec_type'), true);
         }
@@ -94,7 +97,7 @@ final class PromoteCreativePreparation
         $sequence = '';
         foreach (array_keys($slides) as $i) {
             $isClip = $clip !== null && $i === $clipIndex;
-            $duration = $isClip ? $clipDuration : 2.5;
+            $duration = $isClip ? $clipDuration : $photoSeconds;
             if ($isClip) {
                 $filters[] = "[{$n}:v:0]fps=24,scale=720:560:force_original_aspect_ratio=increase,crop=720:560,setsar=1[hero$i]";
                 $filters[] = "[$i:v][hero$i]overlay=0:$y:shortest=1";

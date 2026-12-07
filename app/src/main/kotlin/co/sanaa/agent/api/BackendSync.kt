@@ -167,6 +167,9 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         require(sources.size in 1..5 && sources.distinct().size == sources.size)
         val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("device_id", pairingDeviceId()).addFormDataPart("render_preview", "1")
+        val photoSeconds = (recipe["photoSeconds"] as? Number)?.toDouble() ?: 2.5
+        require(photoSeconds in listOf(1.5, 2.5, 4.0, 6.0)) { "Choose a supported photo pace." }
+        form.addFormDataPart("photo_seconds", photoSeconds.toString())
         var hasClip = false
         sources.forEachIndexed { index, source ->
             val uri = android.net.Uri.parse(source)
