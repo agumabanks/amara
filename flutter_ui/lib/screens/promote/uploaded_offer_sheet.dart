@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../bridge/agent_channel.dart';
+import '../../widgets/friendly_error.dart';
 
 class UploadedOfferSheet extends StatefulWidget {
   const UploadedOfferSheet({super.key, this.copyId});
@@ -60,6 +61,36 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     super.dispose();
   }
 
+  String _uploadError(PlatformException failure) {
+    final message = (failure.message ?? '').toLowerCase();
+    if (message.contains('storage_full') ||
+        message.contains('storage is full')) {
+      return 'Your ad storage is full. Free some space before adding this ad.';
+    }
+    if (message.contains('brief_conflict')) {
+      return 'This offer was already saved. Close it and create a new campaign for your changes.';
+    }
+    if (message.contains('40 mib') || message.contains('413')) {
+      return 'Choose a file up to 40 MiB.';
+    }
+    if (message.contains('60 seconds'))
+      return 'Choose a video up to 60 seconds.';
+    if (message.contains('megapixels'))
+      return 'Choose an image up to 24 megapixels.';
+    if (message.contains('unsupported_media') ||
+        message.contains('readable') ||
+        message.contains('decode') ||
+        message.contains('file not found') ||
+        message.contains('filenotfound') ||
+        message.contains('permission denial')) {
+      return 'Choose this media again. Use JPG, PNG, WebP or MP4.';
+    }
+    return friendlyError(
+      failure,
+      fallback: 'Couldn’t prepare this ad. Try again.',
+    );
+  }
+
   Future<void> run(Future<void> Function() action) async {
     if (busy) return;
     setState(() {
@@ -69,7 +100,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     try {
       await action();
     } on PlatformException catch (e) {
-      if (mounted) setState(() => error = e.message ?? 'Try again.');
+      if (mounted) setState(() => error = _uploadError(e));
     } on StateError catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (_) {

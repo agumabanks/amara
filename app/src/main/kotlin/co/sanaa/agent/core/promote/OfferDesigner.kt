@@ -3,6 +3,7 @@ package co.sanaa.agent.core.promote
 import android.content.Context
 import android.graphics.*
 import android.media.MediaMetadataRetriever
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.text.Layout
@@ -50,7 +51,29 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
         require(opts.outWidth > 0 && opts.outHeight > 0 && opts.outWidth.toLong()*opts.outHeight <= 24_000_000L) { "Choose a readable image up to 24 megapixels." }
         opts.inJustDecodeBounds = false
         opts.inSampleSize = Integer.highestOneBit((maxOf(opts.outWidth,opts.outHeight)/900).coerceAtLeast(1))
-        return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) } ?: error("Choose a readable image.")
+        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: error("Choose a readable image.")
+        val orientation = runCatching {
+            resolver.openInputStream(uri)?.use { input ->
+                ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            }
+        }.getOrNull()
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.setRotate(270f); matrix.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(270f)
+        }
+        if (matrix.isIdentity) return bitmap
+        return try {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private fun photo(canvas: Canvas, uri: String, box: RectF, contain: Boolean = false) {

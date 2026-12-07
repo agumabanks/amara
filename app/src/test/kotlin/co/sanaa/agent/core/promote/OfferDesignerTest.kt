@@ -34,6 +34,10 @@ class OfferDesignerTest {
         val hashes = (0..19).map { design ->
             val renderer = OfferDesigner(context, recipe + ("design" to design))
             val bytes = renderer.render()
+            System.getenv("AMARA_DESIGN_PREVIEW_DIR")?.let { output ->
+                File(output).mkdirs()
+                File(output, "design-$design.jpg").writeBytes(bytes)
+            }
             val image = BitmapFactory.decodeByteArray(bytes,0,bytes.size)
             assertEquals(720,image.width)
             assertEquals(1280,image.height)
