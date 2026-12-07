@@ -2057,6 +2057,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     private suspend fun openWhatsAppSearch(searchChats: Boolean = false): Boolean {
         groupChatProof = null
+        // The app can reopen on the existing contact picker after a prior check.
+        if (whatsappPickerReady()) return openWhatsAppPickerSearch()
         if (!ensureWhatsAppHome()) return false
         // Search existing chats directly instead of depending on contact-picker membership.
         if (searchChats) return WhatsAppSearchTransition.withFallback(
@@ -2076,16 +2078,19 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return openWhatsAppPickerSearch()
     }
 
+    private fun whatsappPickerReady(): Boolean {
+        val root = foregroundRoot() ?: return false
+        if (root.packageName?.toString() != "com.whatsapp" || !root.refresh()) return false
+        fun hasControl(id: String) = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {
+            it.isVisibleToUser && it.isEnabled && it.windowId == root.windowId
+        }
+        return hasControl("menuitem_new_group_row") && hasControl("menuitem_search")
+    }
+
     private suspend fun openWhatsAppPickerSearch(): Boolean {
         if(whatsappSearchSurfaceReady()) return true
-        fun pickerReady(): Boolean {
-            val root=foregroundRoot() ?: return false
-            return root.packageName?.toString()=="com.whatsapp" &&
-                root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/menuitem_new_group_row").any { it.isVisibleToUser } &&
-                root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/menuitem_search").any { it.isVisibleToUser && it.isEnabled }
-        }
         val opened=WhatsAppSearchTransition.open(
-            ready={ whatsappSearchSurfaceReady() || pickerReady() },
+            ready={ whatsappSearchSurfaceReady() || whatsappPickerReady() },
             foreground={ snapshot().packageName=="com.whatsapp" },
             click={ clickExactLabel("New chat") },settle={ delay(250) },
             recover={ recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.NEW_CHAT) })
@@ -2097,7 +2102,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private fun whatsappSearchSurfaceReady(): Boolean {
-        val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val root = foregroundRoot() ?: return false
+        if (!root.refresh()) return false
         val editorIds = setOf(
             "com.whatsapp:id/search_input",
             "com.whatsapp:id/search_view_edit_text",
