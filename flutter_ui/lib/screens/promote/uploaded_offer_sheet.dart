@@ -327,7 +327,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                   ],
                 ),
               ),
-            if (media.any((item) => item['mimeType'] != 'video/mp4'))
+            if (motion && media.any((item) => item['mimeType'] != 'video/mp4'))
               DropdownButtonFormField<double>(
                 isExpanded: true,
                 initialValue: photoSeconds,
