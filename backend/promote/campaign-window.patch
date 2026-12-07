@@ -1,0 +1,63 @@
+--- a/app/Services/AmaraControlCenter.php
++++ b/app/Services/AmaraControlCenter.php
+@@ -161,26 +161,35 @@
+         }
+         $parent='branch:'.$device->id.':'.$branch;
+         if($branch==='promote') {
+-            $expression=DB::connection()->getQueryGrammar()->wrap('facts->campaign_id');
++            $grammar=DB::connection()->getQueryGrammar();
++            $expression=$grammar->wrap('facts->campaign_id');
++            $start=$grammar->wrap('facts->starts_at_ms');
++            $end=$grammar->wrap('facts->ends_at_ms');
+             $rows=$events()->whereNotNull('facts->campaign_id')->select('installation_id')
+                 ->selectRaw($expression.' as campaign_key, MAX(id) as last_id, MAX(sequence) as last_sequence, COUNT(*) as event_count')
++                ->selectRaw("MAX(CASE WHEN $start IS NOT NULL AND $end IS NOT NULL THEN sequence END) as window_sequence")
+                 ->groupBy('installation_id')->groupByRaw($expression)->orderByDesc('last_id')->offset($offset)->limit(self::PAGE_SIZE+1)->get();
+             $more=$rows->count()>self::PAGE_SIZE;
+             // Device sequence orders observations even when an older upload arrives later.
+             $candidates=$rows->isEmpty() ? collect() : $events()->where(function ($query) use ($rows) {
+                 foreach($rows->take(self::PAGE_SIZE) as $row) $query->orWhere(function ($one) use ($row) {
+-                    $one->where('installation_id',$row->installation_id)->where('sequence',$row->last_sequence)
++                    $one->where('installation_id',$row->installation_id)->whereIn('sequence',array_filter([$row->last_sequence,$row->window_sequence],fn($v)=>$v!==null))
+                         ->where('facts->campaign_id',$row->campaign_key);
+                 });
+             })->orderBy('id')->get()->keyBy(fn ($e) => $e->installation_id.':'.(json_decode($e->facts,true)['campaign_id']??'').':'.$e->sequence);
+             foreach($rows->take(self::PAGE_SIZE) as $row) {
+                 $e=$candidates[$row->installation_id.':'.$row->campaign_key.':'.$row->last_sequence];$f=$this->eventNode($e)['facts'];
++                $schedule=array_intersect_key($f,array_flip(['starts_at_ms','ends_at_ms','next_ad_at_ms']));
++                if ($row->window_sequence!==null) {
++                    $window=$candidates[$row->installation_id.':'.$row->campaign_key.':'.$row->window_sequence];
++                    $schedule=array_replace($schedule,array_intersect_key($this->eventNode($window)['facts'],array_flip(['starts_at_ms','ends_at_ms'])));
++                }
+                 $id='campaign:'.$device->id.':'.$row->installation_id.':'.$row->campaign_key;
+                 $nodes[]=['id'=>$id,'kind'=>'campaign','label'=>'Campaign '.substr($row->campaign_key,0,8),
+                     'device_id'=>$device->id,'campaign_id'=>$row->campaign_key,'installation_id'=>$row->installation_id,
+                     'status'=>$f['campaign_status']??'reported','at'=>$this->iso($e->occurred_at),'received_at'=>$this->iso($e->received_at),
+                     'metrics'=>array_intersect_key($f,array_flip(['planned_count','verified_count','uncertain_count','failed_count','held_count','missed_count','pending_count'])),
+-                    'schedule'=>array_intersect_key($f,array_flip(['starts_at_ms','ends_at_ms','next_ad_at_ms'])),
++                    'schedule'=>$schedule,
+                     'event_count'=>$row->event_count,'expandable'=>true,'branch'=>'campaign','source'=>'promote_campaign']+$this->campaignProgress($f);
+                 $edges[]=['from'=>$parent,'to'=>$id];
+             }
+--- a/tests/Feature/AmaraControlCenterTest.php
++++ b/tests/Feature/AmaraControlCenterTest.php
+@@ -147,7 +147,7 @@
+         $device=$this->device();$installation=(string)Str::uuid();$campaign=(string)Str::uuid();
+         $facts=['campaign_id'=>$campaign,'planned_count'=>6,'verified_count'=>6,'uncertain_count'=>0,
+             'failed_count'=>0,'held_count'=>0,'missed_count'=>0,'pending_count'=>0,'campaign_status'=>'completed'];
+-        foreach([[10,$facts],[9,array_replace($facts,['campaign_status'=>'active','verified_count'=>2,'pending_count'=>4])]] as [$sequence,$snapshot]) {
++        foreach([[10,$facts],[9,array_replace($facts,['campaign_status'=>'active','verified_count'=>2,'pending_count'=>4,'starts_at_ms'=>1000,'ends_at_ms'=>9000,'next_ad_at_ms'=>5000])]] as [$sequence,$snapshot]) {
+             DB::table('agent_events')->insert(['agent_device_id'=>$device->id,'installation_id'=>$installation,
+                 'event_id'=>(string)Str::uuid(),'binding_revision'=>1,'sequence'=>$sequence,'seller_id'=>1,'shop_id'=>1,
+                 'event_type'=>'campaign.progress','status'=>'completed','app_build'=>440,'occurred_at'=>now()->subMinute(),
+@@ -155,7 +155,9 @@
+         }
+         $this->getJson('/admin/amara-control-center/device/'.$device->id.'/children?branch=promote&range=24h')
+             ->assertOk()->assertJsonCount(1,'nodes')->assertJsonPath('nodes.0.status','completed')
+-            ->assertJsonPath('nodes.0.progress_label','6 of 6 live')->assertJsonPath('nodes.0.metrics.pending_count',0);
++            ->assertJsonPath('nodes.0.progress_label','6 of 6 live')->assertJsonPath('nodes.0.metrics.pending_count',0)
++            ->assertJsonPath('nodes.0.schedule.starts_at_ms',1000)->assertJsonPath('nodes.0.schedule.ends_at_ms',9000)
++            ->assertJsonMissingPath('nodes.0.schedule.next_ad_at_ms');
+         $this->assertSame(2,DB::table('agent_events')->count());
+     }
+ 
