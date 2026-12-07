@@ -9,6 +9,16 @@ import co.sanaa.agent.core.promote.PromoteSlot
 import co.sanaa.agent.core.promote.SlotOutcome
 
 /** Only the slot's own publication transaction can establish its delivery. */
+internal fun finishExpiredPromoteRetry(result: WorkResult, now: Long, recovery: () -> RecoveryDecision): WorkResult {
+    val failure = result.failure ?: return result
+    val deadline = result.item.deadline ?: return result
+    if (result.status != WorkStatus.FAILED || !failure.recoverable || result.yieldedBeforeDispatch ||
+        result.item.payload.optString("promote_campaign_id").isBlank()) return result
+    val retry = recovery()
+    if (retry is RecoveryDecision.Requeue && now < deadline && retry.delayMs < deadline - now) return result
+    return result.copy(failure = failure.copy(recoverable = false, retryAfterMs = null))
+}
+
 internal fun promoteSlotOutcome(slot: PromoteSlot, result: WorkResult, effect: SideEffectTransaction?): SlotOutcome? {
     val item = result.item
     if (result.yieldedBeforeDispatch || item.dedupeKey != PromoteSchedule.workKey(slot)) return null

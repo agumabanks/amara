@@ -24,6 +24,19 @@ class PromoteSlotOutcomeTest {
     private val verified = SideEffectTransaction(key, CapabilityIds.POST_TIKTOK, "@MERCHANT", "hash", null,
         SideEffectState.VERIFIED, 1000, 2000, "fixture")
 
+    @Test fun expiredRetryRecordsPreparationFailureAndPreservesOriginalDispatchEvidence() {
+        val tracked = item.copy(deadline = 1000L, payload = JSONObject().put("promote_campaign_id", "campaign"))
+        val failed = WorkResult(tracked, WorkStatus.FAILED, failure = FailureInfo(FailureClass.APP_STATE, "Profile unavailable", true))
+        assertSame(failed, finishExpiredPromoteRetry(failed, 900L) { RecoveryDecision.Requeue(99) })
+        val terminal = finishExpiredPromoteRetry(failed, 900L) { RecoveryDecision.Requeue(100) }
+        assertFalse(terminal.failure!!.recoverable)
+        assertEquals(SlotOutcome.FAILED, promoteSlotOutcome(slot, terminal, null))
+        assertEquals(SlotOutcome.UNCERTAIN, promoteSlotOutcome(slot, terminal, verified.copy(state = SideEffectState.ACTING)))
+        assertEquals(SlotOutcome.VERIFIED, promoteSlotOutcome(slot, terminal, verified))
+        val ordinary = failed.copy(item = item.copy(deadline = 1000L))
+        assertSame(ordinary, finishExpiredPromoteRetry(ordinary, 1000L) { error("Ordinary work") })
+    }
+
     @Test fun genericCompletionCannotProvePublication() {
         assertEquals(SlotOutcome.UNCERTAIN, promoteSlotOutcome(slot, result, null))
         assertEquals(SlotOutcome.HELD, promoteSlotOutcome(slot, result.copy(noExternalAction = true), null))

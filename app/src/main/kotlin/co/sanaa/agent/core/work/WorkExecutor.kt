@@ -59,7 +59,7 @@ class WorkExecutor(
                 else if(schedule.mode(platform)=="daily") "Unscheduled publishing held while daily mode is selected; choose interval mode for a manual override" else null
             if(reason!=null) return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
         }
-        val result = try {
+        val attempted = try {
             co.sanaa.agent.core.AgentRuntime.get(context).modeManager.forWork(item.kind.name)
             val checkpointRuntime = co.sanaa.agent.core.AgentRuntime.get(context)
             IncomingReplyCheckpoint.yield(item, checkpointRuntime.workQueue,
@@ -134,6 +134,9 @@ class WorkExecutor(
                 failure = FailureInfo(classifyPreparationException(e), e.message ?: "Unknown error", recoverable = true),
                 screenSecondsUsed = 0,
             )
+        }
+        val result = finishExpiredPromoteRetry(attempted, System.currentTimeMillis()) {
+            decideRecovery(item, attempted, item.attempt + 1)
         }
         val promoteId = item.payload.optString("promote_campaign_id")
         val promoteIndex = item.payload.optInt("promote_slot_index", -1)
