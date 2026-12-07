@@ -62,6 +62,22 @@ void main() {
                   'destination': 'WHATSAPP_GROUP',
                 },
               ];
+            case 'promoteUploadContext':
+              return {'scope': '8:3', 'briefId': 'fake-brief'};
+            case 'pickAttachment':
+              expect(call.arguments, {'mediaOnly': true});
+              return {
+                'uri': 'content://fixture/poster',
+                'name': 'Poster',
+                'mimeType': 'image/png',
+              };
+            case 'savePromoteAsset':
+              writes.add(call);
+              return {
+                'active': true,
+                'usedBytes': 50,
+                'limitBytes': 2000000000,
+              };
             case 'promoteCatalog':
               return [
                 {
@@ -180,6 +196,25 @@ void main() {
       ],
     };
   }
+
+  testWidgets('uploaded poster starts a boost from offer details alone', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.text('Bring your own ad'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose a photo or video'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Salon booking');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Start boost'));
+    await tester.tap(find.text('Start boost'));
+    await tester.pumpAndSettle();
+    expect(writes.single.method, 'savePromoteAsset');
+    expect(writes.single.arguments['scope'], '8:3');
+    expect(writes.single.arguments['hours'], 6);
+    expect(writes.single.arguments['title'], 'Salon booking');
+  });
 
   testWidgets(
     'new boost defaults to three hours and excludes unavailable destinations',

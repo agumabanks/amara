@@ -32,14 +32,18 @@ internal fun promoteSlotOutcome(slot: PromoteSlot, result: WorkResult, effect: S
             if (item.kind != WorkKind.WA_BROADCAST) return null
             CapabilityIds.BROADCAST_GROUP_WHATSAPP
         }
-        else -> return null
+        PromoteDestination.YOUTUBE -> if (item.kind == WorkKind.YOUTUBE_SHORT_PUBLISH) CapabilityIds.POST_YOUTUBE_SHORT else return null
+        PromoteDestination.INSTAGRAM -> if (item.kind == WorkKind.INSTAGRAM_PUBLISH) CapabilityIds.POST_INSTAGRAM else return null
+        PromoteDestination.WHATSAPP_STATUS -> if (item.kind == WorkKind.WA_BROADCAST && item.payload.optBoolean("status_media")) CapabilityIds.POST_WHATSAPP_MEDIA_STATUS else return null
     }
     if (effect != null) {
         val targetMatches = when (slot.target.destination) {
             PromoteDestination.TIKTOK -> slot.target.targetId.equals(effect.target, ignoreCase = true)
             PromoteDestination.WHATSAPP_GROUPS -> item.payload.optString("group_id") == slot.target.targetId &&
                 effect.target.isNotBlank() && effect.target == item.payload.optString("group_target")
-            else -> false
+            PromoteDestination.YOUTUBE -> item.payload.optString("youtube_channel") == slot.target.targetId && effect.target == slot.target.targetId
+            PromoteDestination.INSTAGRAM -> item.payload.optString("instagram_account") == slot.target.targetId && effect.target == slot.target.targetId
+            PromoteDestination.WHATSAPP_STATUS -> slot.target.targetId == "status" && effect.target == "status"
         }
         if (effect.idempotencyKey != item.dedupeKey || effect.capability != capability || !targetMatches) {
             return SlotOutcome.UNCERTAIN

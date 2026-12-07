@@ -1,0 +1,76 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AgentDevice;
+use App\Services\PromoteAssetLibrary;
+use App\Services\PromoteCreativePreparation;
+use App\Services\VerifiedTerminalIdentity;
+use Illuminate\Http\Request;
+
+final class PromoteAssetController extends Controller
+{
+    private function account(Request $request): array
+    {
+        $device = AgentDevice::where('device_id', $request->input('device_id'))->first();
+        $token = $request->bearerToken();
+        abort_unless($token && $device && hash_equals($device->agent_token_hash, hash('sha256', $token)), 401);
+        $identity = app(VerifiedTerminalIdentity::class)->verify((string) $request->header('X-Terminal-Identity'));
+        abort_unless($device->shopBindings()->where('revision', $device->binding_revision)
+            ->whereNull('ended_at')->where('seller_id', $identity['seller_id'])->where('shop_id', $identity['shop_id'])->exists(),
+            403, 'Reconnect the current shop in Amara');
+        $limit = config('amara.promote_storage_by_seller.'.$identity['seller_id'],
+            config('amara.promote_storage_bytes', PromoteAssetLibrary::DEFAULT_BYTES));
+
+        return [new PromoteAssetLibrary(config('amara.promote_storage_root', storage_path('app/private/promote')), $identity['seller_id'], (int) $limit), $identity['shop_id']];
+    }
+
+    public function index(Request $request)
+    {
+        [$library, $shop] = $this->account($request);
+
+        return response()->json($library->overview($shop))->header('Cache-Control', 'no-store');
+    }
+
+    public function media(Request $request, string $brief, string $channel)
+    {
+        [$library, $shop] = $this->account($request);
+        $asset = $library->rendition($shop, $brief, $channel);
+        abort_if(! $asset, 404);
+
+        return response($asset['content'])->withHeaders(['Content-Type' => $asset['mime'],
+            'Content-Length' => (string) $asset['bytes'], 'X-Content-SHA256' => $asset['digest'],
+            'Content-Disposition' => 'attachment', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
+    public function store(Request $request)
+    {
+        [$library, $shop] = $this->account($request);
+        $data = $request->validate([
+            'brief_id' => ['required', 'uuid'], 'title' => ['required', 'string', 'max:140'],
+            'description' => ['nullable', 'string', 'max:778'], 'price' => ['nullable', 'string', 'max:80'],
+            'hours' => ['required', 'integer', 'in:1,3,6,12,24'],
+            'asset' => ['required', 'file', 'max:40960', 'mimetypes:image/jpeg,image/png,image/webp,video/mp4'],
+        ]);
+        $file = $data['asset'];
+        $details = ['title' => $data['title'], 'description' => $data['description'] ?? '', 'price' => $data['price'] ?? '',
+            'hours' => (int) $data['hours'], 'distribution' => 'all_enabled_destinations'];
+        try {
+            $path = $file->getRealPath();
+            $mime = $file->getMimeType();
+            $prepare = new PromoteCreativePreparation;
+            $saved = $prepare->prepare($path, $mime,
+                fn (string $portrait) => $prepare->offerCard($details['title'], $details['price'],
+                    fn (?string $short) => $library->save($shop, $data['brief_id'], $details, $path, $mime, $portrait, $short)));
+        } catch (\UnexpectedValueException|\LengthException $e) {
+            return response()->json(['error' => 'unsupported_media', 'message' => $e->getMessage()], 422);
+        } catch (\OverflowException $e) {
+            return response()->json(['error' => 'storage_full'], 507);
+        } catch (\DomainException $e) {
+            return response()->json(['error' => 'brief_conflict'], 409);
+        }
+
+        return response()->json($saved)->header('Cache-Control', 'no-store');
+    }
+}

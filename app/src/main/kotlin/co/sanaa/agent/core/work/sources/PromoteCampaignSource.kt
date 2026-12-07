@@ -100,7 +100,8 @@ class PromoteTikTokCampaignSource(
                         deadline = slot.scheduledAtMillis + (campaign.durationMillis / campaign.targetAdCount / 2).coerceAtMost(30 * 60_000L),
                         urgencyHalfLifeHours = 1.0,
                         estimatedScreenSeconds = 180,
-                        requires = setOf(Capability.SCREEN, Capability.NETWORK, Capability.GROQ, Capability.CONSENT_TIER_2),
+                        requires = if (campaign.uploadedOffer == null) setOf(Capability.SCREEN, Capability.NETWORK, Capability.GROQ, Capability.CONSENT_TIER_2)
+                                else setOf(Capability.SCREEN, Capability.NETWORK, Capability.CONSENT_TIER_2),
                         riskTier = RiskTier.MEDIUM,
                         createdAt = currentTime,
                     )

@@ -28,6 +28,7 @@ data class PromoteCampaign(
     val startOnActivation: Boolean = false,
     val primaryTitle: String = "",
     val primaryImageUrl: String = "",
+    val uploadedOffer: UploadedOffer? = null,
 ) {
     val endsAtMillis: Long get() = startsAtMillis + durationMillis
 
@@ -37,7 +38,8 @@ data class PromoteCampaign(
     fun draftValidationError(): String? = when {
         id.isBlank() || id.length > 100 -> "Campaign needs a valid ID."
         name.isBlank() || name.length > 100 -> "Campaign name must be 1–100 characters."
-        primaryListingId.isBlank() -> "Choose a primary product or service from the catalogue."
+        uploadedOffer != null && (!uploadedOffer.valid() || primaryListingId.isNotEmpty() || supportingListingIds.isNotEmpty()) -> "Invalid uploaded offer."
+        uploadedOffer == null && primaryListingId.isBlank() -> "Choose a primary product or service from the catalogue."
         supportingListingIds.any(String::isBlank) -> "Supporting listings must have valid catalogue IDs."
         primaryListingId in supportingListingIds -> "The primary listing cannot also be a supporting listing."
         supportingListingIds.distinct().size != supportingListingIds.size -> "Choose each supporting listing only once."
@@ -71,6 +73,14 @@ data class PromoteCampaign(
         const val MIN_DURATION_MILLIS = 60 * 60 * 1000L
         const val MAX_DURATION_MILLIS = 30 * 24 * 60 * 60 * 1000L
     }
+}
+
+data class UploadedOffer(val id: String, val originalDigest: String, val portraitDigest: String,
+    val mime: String, val caption: String, val studioRevision: Long, val shortDigest: String = "") {
+    fun valid() = id.matches(Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) &&
+        (shortDigest.isEmpty() || shortDigest.matches(Regex("[a-f0-9]{64}"))) &&
+        listOf(originalDigest,portraitDigest).all { it.matches(Regex("[a-f0-9]{64}")) } &&
+        mime in setOf("image/jpeg","image/png","image/webp","video/mp4") && caption.isNotBlank() && studioRevision >= 0
 }
 
 enum class PromoteDestination { WHATSAPP_GROUPS, WHATSAPP_STATUS, TIKTOK, YOUTUBE, INSTAGRAM }

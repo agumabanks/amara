@@ -55,7 +55,7 @@ class BusinessActivityCycle(context:Context,private val intervalMinutes:()->Long
         fun lane(item:WorkItem):String? = when(item.kind) {
             // Owner boosts keep their own durable slots and account limits.
             WorkKind.TIKTOK_POST_PUBLISH -> "tiktok".takeIf { item.payload.optString("promote_campaign_id").isBlank() }
-            WorkKind.YOUTUBE_SHORT_PUBLISH -> "youtube".takeUnless { item.payload.optBoolean("prepare_only") }
+            WorkKind.YOUTUBE_SHORT_PUBLISH -> "youtube".takeUnless { item.payload.optBoolean("prepare_only") || item.payload.optString("promote_campaign_id").isNotBlank() }
             WorkKind.TIKTOK_STORY_PUBLISH -> "tiktok_story"
             WorkKind.TIKTOK_COMMENT_REPLY -> if(item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check")) null else "community"
             WorkKind.WA_BROADCAST -> when {

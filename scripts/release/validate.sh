@@ -18,6 +18,7 @@ python3 -m unittest discover -s scripts/learning -p 'test_*.py' -v > "$TASK_OUTP
 # This never deploys the controller or executes a production migration.
 /var/www/cards.sanaa.ug/vendor/bin/phpunit -c backend/publication/phpunit.xml --log-junit "$TASK_OUTPUT/backend.xml" > "$TASK_OUTPUT/backend.log" 2>&1
 /var/www/cards.sanaa.ug/vendor/bin/phpunit -c backend/learning/phpunit.xml --log-junit "$TASK_OUTPUT/learning-backend.xml" > "$TASK_OUTPUT/learning-backend.log" 2>&1
+(cd /var/www/cards.sanaa.ug && vendor/bin/phpunit --do-not-cache-result --log-junit "$TASK_OUTPUT/promote-backend.xml" "$TASK_REPO/backend/promote/tests") > "$TASK_OUTPUT/promote-backend.log" 2>&1
 flutter --version --machine > "$TASK_OUTPUT/flutter.json" 2>&1
 (cd flutter_ui && flutter pub get --offline && flutter analyze --no-pub && flutter test --no-pub --machine) > "$TASK_OUTPUT/flutter-tests.jsonl" 2> "$TASK_OUTPUT/flutter-tests.stderr"
 # Both variants must actually execute. Known test defects may make Gradle return 1.

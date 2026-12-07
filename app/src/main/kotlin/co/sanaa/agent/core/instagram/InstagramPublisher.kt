@@ -20,6 +20,30 @@ class InstagramPublisher(private val context:Context,private val actions:Accessi
         }
         if(!InstagramSettings.validAccount(account) || account!=settings.account)return held("Instagram account changed; no publication attempted")
         val runtime=AgentRuntime.get(context);val source=item.payload.optString("source_post_key")
+        val boost = item.payload.optString("promote_campaign_id").takeIf(String::isNotBlank)?.let(runtime.promoteCampaigns::campaign)
+        val upload = boost?.uploadedOffer
+        if (upload != null) {
+            val scope = boost.shopScope
+            fun ready() = settings.enabled && settings.mode != "post" && settings.account == account &&
+                co.sanaa.agent.core.promote.PromoteDispatchPolicy.allows(runtime.promoteCampaigns.campaign(boost.id),item.dedupeKey)
+            if (!ready() || scope != runtime.currentShopScope() ||
+                runtime.memory.latestVerifiedSideEffectAt(CapabilityIds.POST_INSTAGRAM,account) + 3_600_000L > System.currentTimeMillis() ||
+                runtime.memory.unresolvedSideEffectTransactions(CapabilityIds.POST_INSTAGRAM,account).isNotEmpty() ||
+                runtime.memory.hasInFlightPublication(CapabilityIds.POST_INSTAGRAM,account))
+                return held("Instagram account or previous delivery needs attention")
+            val file = runtime.backend.boundPromoteMedia(scope,upload,"instagram_reels",item.dedupeKey,"tiktok-bound-video")
+            val surface = InstagramDeviceSurface(context,actions)
+            if (!surface.prepare(file,upload.caption,account,true)) return held("Instagram stopped at ${surface.lastStage}")
+            val content = "${upload.caption}\nmedia-sha256:${upload.portraitDigest}"
+            val outcome = effects.execute(capabilityId=CapabilityIds.POST_INSTAGRAM,workKey=item.dedupeKey,
+                idempotencyKey=item.dedupeKey,target=account,content=content,
+                inputs=mapOf("shop_scope" to scope,"target" to account,"message" to content),initiator=Initiator.RECURRING_SCHEDULE,
+                preflight={ if (ready() && runtime.currentShopScope()==scope) null else "Boost or Instagram account changed" },
+                act={ ready() && actions.transacted { publishInstagram(account,upload.caption) } },
+                verify={ surface.verify(account,upload.caption) })
+            if (WorkExecutor.verifiedEffect(outcome)) return WorkResult(item,WorkStatus.DONE)
+            return held("Instagram needs delivery review")
+        }
         val receipt=runtime.memory.findSideEffectTransaction(source) ?: return held("Public source receipt is missing")
         if(receipt.state!=SideEffectState.VERIFIED || receipt.capability!=item.payload.optString("source_capability"))return held("Source publication is not verified")
         val sourceRow=runtime.workQueue.readableDatabase.rawQuery("SELECT kind,payload FROM work_items WHERE dedupe_key=? AND status='COMPLETED'",arrayOf(source)).use { c ->

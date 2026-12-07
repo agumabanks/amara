@@ -104,6 +104,75 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         return request(Request.Builder().url(endpoint).get().authenticated().build())
     }
 
+    fun boundPromoteMedia(scope: String, offer: co.sanaa.agent.core.promote.UploadedOffer, channel: String,
+        binding: String, directory: String, original: Boolean = false): java.io.File {
+        val shop = TerminalShopIdentity.readFresh(context)
+        check(shop.scope == scope && config.ownerAllowsWork() && config.configSyncEnabled && offer.valid())
+        val digest = if (channel == "youtube_shorts") offer.shortDigest else if (original) offer.originalDigest else offer.portraitDigest
+        val extension = if (!original || offer.mime == "video/mp4") "mp4" else when (offer.mime) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
+        }
+        val limit = 40 * 1024 * 1024
+        return co.sanaa.agent.actions.BoundTikTokMedia.prepare(java.io.File(context.filesDir, directory),binding,extension,limit) {
+            val address = url("promote-assets").toHttpUrl().newBuilder().addPathSegment(offer.id).addPathSegment(channel)
+                .addQueryParameter("device_id",pairingDeviceId()).build()
+            val request = Request.Builder().url(address).header("X-Terminal-Identity",shop.assertion).authenticated().build()
+            client.newCall(request).execute().use { response ->
+                check(response.isSuccessful && response.header("X-Content-SHA256") == digest) { "Saved media could not be verified." }
+                val content = checkNotNull(response.body)
+                check(content.contentLength() in 1..limit.toLong())
+                val bytes = content.bytes()
+                check(co.sanaa.agent.actions.BoundTikTokMedia.sha256(bytes) == digest)
+                bytes
+            }
+        }.also { check(co.sanaa.agent.actions.BoundTikTokMedia.sha256(it) == digest) }
+    }
+
+    suspend fun promoteAssetLibrary(): JSONObject {
+        require(config.configSyncEnabled && config.ownerAllowsWork()) { "Connect Amara to Cards first." }
+        val shop = TerminalShopIdentity.readFresh(context)
+        val address = url("promote-assets").toHttpUrl().newBuilder()
+            .addQueryParameter("device_id", pairingDeviceId()).build()
+        return request(Request.Builder().url(address).get().header("Accept", "application/json")
+            .header("X-Terminal-Identity", shop.assertion).authenticated().build())
+    }
+
+    suspend fun savePromoteAsset(uri: android.net.Uri, expectedScope: String, briefId: String,
+        title: String, description: String, price: String, hours: Int): JSONObject {
+        require(config.configSyncEnabled && config.ownerAllowsWork()) { "Connect Amara to Cards first." }
+        require(uri.scheme == "content") { "Choose your asset again." }
+        val shop = TerminalShopIdentity.readFresh(context)
+        require(shop.scope == expectedScope) { "Your shop changed. Reopen the offer in the correct shop." }
+        val resolver = context.contentResolver
+        val body = object : okhttp3.RequestBody() {
+            override fun contentType() = (resolver.getType(uri) ?: "application/octet-stream").toMediaType()
+            override fun writeTo(sink: okio.BufferedSink) {
+                val input = resolver.openInputStream(uri) ?: error("Choose your asset again.")
+                input.use {
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = it.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 40L * 1024 * 1024) throw IOException("Choose a file up to 40 MiB.")
+                        sink.write(buffer, 0, count)
+                    }
+                }
+            }
+        }
+        val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("device_id", pairingDeviceId()).addFormDataPart("brief_id", briefId)
+            .addFormDataPart("title", title).addFormDataPart("description", description)
+            .addFormDataPart("price", price).addFormDataPart("hours", hours.toString())
+            .addFormDataPart("asset", "creative", body).build()
+        return request(Request.Builder().url(url("promote-assets")).post(form)
+            .header("Accept", "application/json").header("X-Terminal-Identity", shop.assertion)
+            .authenticated().build(), uploadClient)
+    }
+
     /** Report only the shop named in Terminal's signed, short-lived assertion. */
     suspend fun observeTerminalShop(shop: TerminalShopIdentity): Boolean {
         if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return false
@@ -278,10 +347,12 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         return request(builder.build())
     }
 
-    private suspend fun request(request: Request): JSONObject = suspendCancellableCoroutine { continuation ->
+    private val uploadClient by lazy { client.newBuilder().callTimeout(4,TimeUnit.MINUTES).readTimeout(2,TimeUnit.MINUTES).build() }
+
+    private suspend fun request(request: Request, http: OkHttpClient = client): JSONObject = suspendCancellableCoroutine { continuation ->
         val requestId = UUID.randomUUID().toString()
         val correlated = request.newBuilder().header("X-Amara-Request-ID", requestId).build()
-        val call = client.newCall(correlated)
+        val call = http.newCall(correlated)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -294,6 +365,8 @@ class BackendSync(private val context: Context, private val config: SecureConfig
                     try {
                         val body = response.body?.string().orEmpty()
                         if (!response.isSuccessful) throw IllegalStateException(when (response.code) {
+                            507 -> "Your Promote storage is full."
+                            413 -> "The upload exceeds the server limit."
                             401 -> "Cards connection needs pairing. Open Settings → Connect to Cards admin."
                             429 -> "Cards is receiving too many requests. Try again in a minute."
                             else -> "Cards could not complete the request (HTTP ${response.code}; reference $requestId). Try again shortly."

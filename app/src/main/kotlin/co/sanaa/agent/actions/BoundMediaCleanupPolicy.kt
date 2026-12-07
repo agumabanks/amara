@@ -214,7 +214,7 @@ class BoundMediaCleanupPolicy(
                 val files=store.listFiles()?.toList().orEmpty()
                 val bindings=files.filter { it.extension=="binding" && it.isFile && it.canonicalFile==it.absoluteFile && it.length()==64L }
                     .mapNotNull { file -> file.readText().takeIf(hashPattern::matches)?.let { file.nameWithoutExtension to it } }.toMap()
-                for(file in files.filter { it.extension in setOf("jpg","mp4") }.sortedBy { it.lastModified() }) {
+                for(file in files.filter { it.extension in setOf("jpg","mp4","png","webp") }.sortedBy { it.lastModified() }) {
                     if(freed>=neededBytes || removed>=4) break
                     if(file.canonicalFile!=file.absoluteFile || !file.isFile || !hashPattern.matches(file.nameWithoutExtension) || file.length() !in 1..40L*1024*1024) continue
                     val digest=file.nameWithoutExtension
@@ -292,7 +292,7 @@ class BoundMediaCleanupPolicy(
             val usedBytes = files.sumOf { it.length() }
             val storeCandidates = runCatching {
                 check(files.all { it.isFile && it.canonicalFile == it.absoluteFile })
-                check(files.all { Regex("[a-f0-9]{64}\\.(binding|reclaimed|jpg|mp4)").matches(it.name) })
+                check(files.all { Regex("[a-f0-9]{64}\\.(binding|reclaimed|jpg|mp4|png|webp)").matches(it.name) })
                 val bindings = files.filter { it.extension == "binding" }.associate { file ->
                     check(file.length() == 64L)
                     val digest = file.readText(Charsets.US_ASCII)
@@ -302,7 +302,7 @@ class BoundMediaCleanupPolicy(
                 files.filter { it.extension == "reclaimed" }.forEach { file ->
                     check(file.length() == 64L && file.readText(Charsets.US_ASCII) == bindings[file.nameWithoutExtension])
                 }
-                files.filter { it.extension in setOf("jpg", "mp4") }.sortedBy { it.lastModified() }.mapNotNull { file ->
+                files.filter { it.extension in setOf("jpg", "mp4", "png", "webp") }.sortedBy { it.lastModified() }.mapNotNull { file ->
                     if(validatedCandidates>=candidateLimit) return@mapNotNull null
                     val digest = file.nameWithoutExtension
                     val hashes = bindings.filterValues { it == digest }.keys.sorted()

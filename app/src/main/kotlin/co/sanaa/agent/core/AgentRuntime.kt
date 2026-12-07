@@ -1,5 +1,7 @@
 package co.sanaa.agent.core
 
+import co.sanaa.agent.core.work.WorkKind
+import co.sanaa.agent.core.work.Domain
 import android.content.Context
 import kotlinx.coroutines.launch
 import co.sanaa.agent.actions.AccessibilityActions
@@ -641,6 +643,15 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             unfinished={ scope, now -> co.sanaa.agent.core.work.UnfinishedWhatsAppRecovery(workQueue).next(scope,now) }),
         SokoWorkSource(enabled={ config.sokoAutoSync || config.proactiveReadOnlyAudits },
             managerAvailable={ config.managerWhatsApp.isNotBlank() }),
+        co.sanaa.agent.core.work.sources.UploadedChannelSource(Domain.INSTAGRAM,
+            co.sanaa.agent.core.promote.PromoteDestination.INSTAGRAM,WorkKind.INSTAGRAM_PUBLISH,promoteCampaigns,
+            { TerminalShopIdentity.observedScopeHint(context) }, { backend.pairingDeviceId() }),
+        co.sanaa.agent.core.work.sources.UploadedChannelSource(Domain.YOUTUBE,
+            co.sanaa.agent.core.promote.PromoteDestination.YOUTUBE,WorkKind.YOUTUBE_SHORT_PUBLISH,promoteCampaigns,
+            { TerminalShopIdentity.observedScopeHint(context) }, { backend.pairingDeviceId() }),
+        co.sanaa.agent.core.work.sources.UploadedChannelSource(Domain.WHATSAPP,
+            co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_STATUS,WorkKind.WA_BROADCAST,promoteCampaigns,
+            { TerminalShopIdentity.observedScopeHint(context) }, { backend.pairingDeviceId() }),
         PromoteTikTokCampaignSource(
             store = promoteCampaigns,
             deviceId = { backend.pairingDeviceId() },

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'uploaded_offer_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -144,6 +146,43 @@ class _PromoteScreenState extends State<PromoteScreen> {
     if (created == true) _load();
   }
 
+  Future<void> _openLibrary() async {
+    try {
+      final result =
+          jsonDecode(await AgentChannel.promoteAssetLibrary()) as Map;
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(
+                title: const Text('Saved offers'),
+                subtitle: Text(
+                  '${(result['used_bytes'] / 1000000).toStringAsFixed(1)} MB used of ${(result['limit_bytes'] / 1000000000).toStringAsFixed(2)} GB',
+                ),
+              ),
+              if ((result['offers'] as List).isEmpty)
+                const ListTile(title: Text('No saved offers yet')),
+              for (final offer in result['offers'])
+                ListTile(
+                  title: Text(offer['title']),
+                  subtitle: Text("Saved · ${offer['hours']}-hour brief"),
+                ),
+            ],
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted)
+        _snack(
+          friendlyError(error, fallback: 'Couldn’t open your saved offers.'),
+        );
+    }
+  }
+
   Future<void> _syncProgress(Map<String, dynamic> campaign) async {
     final id = campaign['id'].toString();
     if (_changing.contains(id)) return;
@@ -241,6 +280,11 @@ class _PromoteScreenState extends State<PromoteScreen> {
         ),
       ),
       actions: [
+        IconButton(
+          icon: const Icon(CupertinoIcons.folder),
+          tooltip: 'Saved offers',
+          onPressed: _openLibrary,
+        ),
         if (_overviewLoaded && _campaigns.isNotEmpty)
           IconButton(
             onPressed: _newCampaign,
@@ -263,6 +307,30 @@ class _PromoteScreenState extends State<PromoteScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          ListTile(
+            leading: const Icon(CupertinoIcons.photo_on_rectangle),
+            title: const Text('Bring your own ad'),
+            subtitle: const Text('Poster, photo or video'),
+            trailing: const Icon(CupertinoIcons.chevron_right),
+            onTap: () async {
+              final saved = await showModalBottomSheet<bool>(
+                context: context,
+                isScrollControlled: true,
+                useSafeArea: true,
+                showDragHandle: true,
+                builder: (_) => const UploadedOfferSheet(),
+              );
+              if (saved != null && mounted) {
+                await _load();
+                if (mounted)
+                  _snack(
+                    saved
+                        ? 'Boost started.'
+                        : 'Offer saved. Check your boost for scheduling details.',
+                  );
+              }
+            },
+          ),
           if (_loading) const _LoadingCard(message: 'Getting your boosts…'),
           if (_error != null && !_overviewLoaded)
             _stateMessage(
@@ -359,7 +427,14 @@ class _PromoteScreenState extends State<PromoteScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      listing?['title']?.toString() ??
+                      (campaign['uploadedDestinations'] is List &&
+                                  (campaign['uploadedDestinations'] as List)
+                                      .isNotEmpty
+                              ? (campaign['uploadedDestinations'] as List).join(
+                                  ' · ',
+                                )
+                              : null) ??
+                          listing?['title']?.toString() ??
                           (campaign['primaryTitle']?.toString().isNotEmpty ==
                                   true
                               ? campaign['primaryTitle'].toString()

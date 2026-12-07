@@ -482,10 +482,27 @@ class AgentChannel {
                 MapEntry(key.toString(), value is num ? value.toInt() : 0),
           );
 
-  static Future<Map<String, dynamic>?> pickAttachment() async =>
-      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'pickAttachment',
-      ))?.cast<String, dynamic>();
+  static Future<Map<String, dynamic>?> pickAttachment({
+    bool mediaOnly = false,
+  }) async => (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+    'pickAttachment',
+    mediaOnly ? {'mediaOnly': true} : null,
+  ))?.cast<String, dynamic>();
+
+  static Future<String> promoteAssetLibrary() async =>
+      (await _channel.invokeMethod<String>('promoteAssetLibrary'))!;
+
+  static Future<Map<String, dynamic>> promoteUploadContext() async =>
+      (await _channel.invokeMapMethod<String, dynamic>(
+        'promoteUploadContext',
+      ))!;
+
+  static Future<Map<String, dynamic>> savePromoteAsset(
+    Map<String, dynamic> brief,
+  ) async => (await _channel.invokeMapMethod<String, dynamic>(
+    'savePromoteAsset',
+    brief,
+  ))!;
 
   static Future<bool> sendWhatsAppAttachment({
     required String uri,

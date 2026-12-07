@@ -738,7 +738,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     private var mediaStatusSentAt = 0L
 
     @RequiresTransaction(reason = "public media Status publish")
-    private suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String = ""): Boolean {
+    private suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String = "", canSend: () -> Boolean = { true }): Boolean {
         mediaStatusSentAt = 0L
         if (!isAvailable()) return false
         val started = runCatching {
@@ -809,7 +809,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 accepted
             },
             sendFinal = {
-                fun permitted()=co.sanaa.agent.core.OwnerPower(context).isOn() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
+                fun permitted()=canSend() && co.sanaa.agent.core.OwnerPower(context).isOn() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
                 val ready=awaitWhatsAppFinalComposer(permitted=::permitted)
                 val root=ready?.surface
                 val frame=ready?.frame
@@ -835,7 +835,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                             it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable &&
                                 it.viewIdResourceName == "com.whatsapp:id/send" && it.contentDescription?.toString() == "Send"
                         } ?: return@publish statusPreparationFailed("final_send_control_unavailable",caption)
-                        val accepted = finalButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        val accepted = permitted() && finalButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                         if (accepted) mediaStatusSentAt = System.currentTimeMillis()
                         co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_final_send",
                             fields = org.json.JSONObject().put("acknowledged", accepted).put("publication_confirmed", false))
@@ -1856,7 +1856,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return true
     }
 
-    suspend fun verifyCaptionedPhoto(target: String, caption: String): co.sanaa.agent.core.VerificationEvidence {
+    suspend fun verifyCaptionedPhoto(target: String, caption: String, video: Boolean = false): co.sanaa.agent.core.VerificationEvidence {
         // Give the just-sent preview time to return to its exact chat. Relaunching immediately
         // loses the newest outgoing row in busy groups before its delivery marker settles.
         for (attempt in 0 until 16) {
@@ -1909,7 +1909,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     val photoRow = container.parent?.viewIdResourceName == "com.whatsapp:id/conversation_row_image"
                     val wrappedImageRow = container.parent?.parent?.viewIdResourceName == "com.whatsapp:id/conversation_row_image" &&
                         container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/image").isNotEmpty()
-                    photoSeen = media != null || photoRow || wrappedImageRow
+                    photoSeen = if (video) {
+                        val videoRow = "com.whatsapp:id/conversation_row_video"
+                        container.parent?.viewIdResourceName == videoRow || container.parent?.parent?.viewIdResourceName == videoRow
+                    } else media != null || photoRow || wrappedImageRow
                     val status = container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status")
                         .firstOrNull { it.isVisibleToUser }?.contentDescription?.toString()?.lowercase()
                     delivery = if (status == "seen") "read" else status?.takeIf { it in setOf("sent", "delivered", "read") }
@@ -3704,6 +3707,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         suspend fun sendInCurrentChat(message: String): Boolean
         suspend fun postWhatsAppTextStatus(message: String): Boolean
         suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String): Boolean
+        suspend fun postScheduledWhatsAppStatus(uri: Uri, mimeType: String, caption: String, canSend: () -> Boolean): Boolean = false
         suspend fun publishInstagram(account:String,caption:String):Boolean
         suspend fun publishYouTubeShort(channel: String, title: String, description: String): Boolean
         suspend fun postTikTokStory(imageUrl: String, caption: String, mediaBindingKey: String): Boolean
@@ -3736,6 +3740,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             this@AccessibilityActions.sendInCurrentChat(message)
         override suspend fun postWhatsAppTextStatus(message: String): Boolean =
             this@AccessibilityActions.postWhatsAppTextStatus(message)
+        override suspend fun postScheduledWhatsAppStatus(uri: Uri, mimeType: String, caption: String, canSend: () -> Boolean): Boolean =
+            this@AccessibilityActions.postWhatsAppMediaStatus(uri,mimeType,caption,canSend)
         override suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String): Boolean =
             this@AccessibilityActions.postWhatsAppMediaStatus(uri, mimeType, caption)
         override suspend fun publishYouTubeShort(channel: String, title: String, description: String): Boolean =

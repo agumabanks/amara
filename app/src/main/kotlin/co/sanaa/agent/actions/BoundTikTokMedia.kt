@@ -37,7 +37,7 @@ object BoundTikTokMedia {
     @Synchronized
     fun prepare(directory: File, bindingKey: String, extension: String = "jpg", maxBytes: Int = 15 * 1024 * 1024, storeLimitBytes: Long = -1L, reclaimSpace: (store: File, neededBytes: Long) -> Long = { _, _ -> 0L }, download: () -> ByteArray): File {
         require(bindingKey.isNotBlank())
-        require(extension in setOf("jpg", "mp4") && maxBytes in 1..40 * 1024 * 1024)
+        require((extension in setOf("jpg", "mp4") || (directory.name == "whatsapp-bound-media" && extension in setOf("png", "webp"))) && maxBytes in 1..40 * 1024 * 1024)
         require(storeLimitBytes == -1L || storeLimitBytes in 1..LIMIT_BYTES) { "Invalid explicit media store capacity" }
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create TikTok media store" }
         val bindingHash = sha256(bindingKey.toByteArray())

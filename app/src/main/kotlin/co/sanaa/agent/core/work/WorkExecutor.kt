@@ -53,7 +53,7 @@ class WorkExecutor(
         if(item.kind in setOf(WorkKind.TIKTOK_POST_PUBLISH,WorkKind.YOUTUBE_SHORT_PUBLISH) && !item.payload.optBoolean("prepare_only")) {
             val schedule=co.sanaa.agent.core.AgentRuntime.get(context).dailyPosting
             val platform=if(item.kind==WorkKind.TIKTOK_POST_PUBLISH) "tiktok" else "youtube"
-            val isPromoteSlot = item.kind == WorkKind.TIKTOK_POST_PUBLISH && item.payload.optString("promote_campaign_id").isNotBlank()
+            val isPromoteSlot = item.payload.optString("promote_campaign_id").isNotBlank()
             val reason=if(item.payload.optString("daily_plan").isNotBlank()) schedule.permit(item)
                 else if(isPromoteSlot) null
                 else if(schedule.mode(platform)=="daily") "Unscheduled publishing held while daily mode is selected; choose interval mode for a manual override" else null
@@ -71,6 +71,17 @@ class WorkExecutor(
                     WorkKind.TIKTOK_POST_PUBLISH, WorkKind.TIKTOK_COMMENT_REPLY, WorkKind.TIKTOK_STORY_PUBLISH, WorkKind.SOKO_AUDIT,
                     WorkKind.SOKO_INVENTORY_CHECK, WorkKind.SOKO_PRICE_ADJUST, WorkKind.SOKO_ORDER_CONFIRM)) {
                 recoverTerminalShop()
+            }
+            val boost = item.payload.optString("promote_campaign_id").takeIf { it.isNotBlank() }?.let(checkpointRuntime.promoteCampaigns::campaign)
+            if (boost?.uploadedOffer != null) {
+                val slot = PromoteSchedule.slots(boost).getOrNull(item.payload.optInt("promote_slot_index",-1))
+                if (slot == null || !promoteRunning(item,checkpointRuntime) || System.currentTimeMillis() >= boost.endsAtMillis ||
+                    slot.target.deviceId != checkpointRuntime.backend.pairingDeviceId() || boost.shopScope != checkpointRuntime.currentShopScope() ||
+                    PromoteSchedule.workKey(slot) != item.dedupeKey || !matchesUploadDestination(slot.target,item))
+                    return WorkResult(item,WorkStatus.SKIPPED)
+                val claimed = checkpointRuntime.promoteCampaigns.slots(boost.id).singleOrNull { it.index == slot.index }
+                if ((claimed == null && !checkpointRuntime.promoteCampaigns.claim(slot)) ||
+                    (claimed != null && claimed.outcome !in setOf(SlotOutcome.CLAIMED,SlotOutcome.QUEUED))) return WorkResult(item,WorkStatus.SKIPPED)
             }
             val boostWait = regularTikTokBoostWait(item, checkpointRuntime)
             if (boostWait != null) boostWait else when (item.kind) {
@@ -1176,6 +1187,23 @@ class WorkExecutor(
             failure = FailureInfo(FailureClass.APP_STATE, "Signed Terminal shop is unavailable; no Status attempted", false)) }
         val audience = "wa-status:${shop.scope}"
         val excluded=co.sanaa.agent.core.OwnerStatusCampaignRestart(context).exclusions(shop.scope)
+        val boost = item.payload.optString("promote_campaign_id").takeIf(String::isNotBlank)?.let(runtime.promoteCampaigns::campaign)
+        boost?.uploadedOffer?.let { upload ->
+            fun ready() = allowed() && promoteRunning(item,runtime) && uploadedReady(boost,"status")
+            if (!ready() || boost.shopScope != shop.scope || co.sanaa.agent.core.ContentHashing.hash(upload.caption) in excluded.second)
+                return WorkResult(item,WorkStatus.SKIPPED)
+            val file = runtime.backend.boundPromoteMedia(shop.scope,upload,"whatsapp_status",item.dedupeKey,"whatsapp-bound-media",true)
+            val uri = androidx.core.content.FileProvider.getUriForFile(context,"${context.packageName}.files",file)
+            val outcome = sideEffects.execute(capabilityId=CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,workKey=item.dedupeKey,
+                idempotencyKey=item.dedupeKey,target="status",content="${upload.caption}\nmedia-sha256:${upload.originalDigest}",
+                inputs=mapOf("mediaUri" to uri.toString(),"mimeType" to upload.mime,"caption" to upload.caption,"shop_scope" to shop.scope),
+                initiator=co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
+                preflight={ if (ready() && runtime.currentShopScope()==shop.scope) null else "Status settings changed" },
+                act={ ready() && actions.transacted { postScheduledWhatsAppStatus(uri,upload.mime,upload.caption,::ready) } },
+                verify={ runtime.targetVerifiers.verifyWhatsAppMediaStatus(upload.caption) })
+            return if (verifiedEffect(outcome)) WorkResult(item,WorkStatus.DONE) else WorkResult(item,WorkStatus.ESCALATED,
+                failure=FailureInfo(FailureClass.UNKNOWN,"Status needs delivery review",false))
+        }
         var caption = item.payload.optString("message")
         var imageUrl = item.payload.optString("image_url")
         var ad = item.payload.optJSONObject("ad")?.let(co.sanaa.agent.modules.AmaraAdSpec::fromJson)
@@ -1448,6 +1476,12 @@ class WorkExecutor(
         var message = item.payload.optString("message")
         var imageUrl = item.payload.optString("image_url")
         var groupAd = item.payload.optJSONObject("ad")?.let(co.sanaa.agent.modules.AmaraAdSpec::fromJson)
+        val upload = promoteCampaign?.uploadedOffer
+        if (upload != null) {
+            if (shop.scope != promoteCampaign.shopScope || !runtime.groupSettings.acceptsUploadedOffer(groupEntry, upload.caption))
+                return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Shop or group topics changed", false))
+            message = upload.caption
+        }
         if (message.isBlank()) {
             val offerings = try { runtime.soko.promotableOfferings().filter {
                 runtime.groupSettings.acceptsOffer(groupEntry, it) &&
@@ -1530,7 +1564,10 @@ class WorkExecutor(
             }
         }
         IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
-        val media = if (imageUrl.isNotBlank()) actions.prepareBoundWhatsAppPhoto(imageUrl, item.dedupeKey, groupAd,
+        val media = if (upload != null) {
+            val file = runtime.backend.boundPromoteMedia(shop.scope,upload,"whatsapp_groups",item.dedupeKey,"whatsapp-bound-media",true)
+            androidx.core.content.FileProvider.getUriForFile(context,"${context.packageName}.files",file) to upload.originalDigest
+        } else if (imageUrl.isNotBlank()) actions.prepareBoundWhatsAppPhoto(imageUrl, item.dedupeKey, groupAd,
             IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null}) else null
         IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
         if(media==null) return WorkResult(item,WorkStatus.FAILED,
@@ -1548,13 +1585,14 @@ class WorkExecutor(
             inputs = mapOf("target" to target, "content" to message, "shop_scope" to shop.scope),
             initiator = co.sanaa.agent.core.Initiator.INTERNAL_RUNTIME,
             preflight = { if(!promoteRunning(item,runtime)) "Boost paused or stopped before group dispatch"
+                else if (upload != null && !uploadedReady(promoteCampaign, "groups")) "Boost or studio settings changed"
                 else if (!allowed()) "Group permission was revoked"
                 else if (runtime.currentShopScope() != shop.scope) "Verified shop changed during group preparation" else
                 co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) },
             act = { actions.transacted {
-                sendWhatsAppAttachment(target, media.first, "image/jpeg", message, ::allowed).also { photoBlocker=actions.lastWhatsAppPhotoBlocker }
+                sendWhatsAppAttachment(target, media.first, upload?.mime ?: "image/jpeg", message) { allowed() && (upload == null || (uploadedReady(promoteCampaign,"groups") && runtime.groupSettings.acceptsUploadedOffer(groupEntry,message))) }.also { photoBlocker=actions.lastWhatsAppPhotoBlocker }
             } },
-            verify = { actions.verifyCaptionedPhoto(target, message) },
+            verify = { actions.verifyCaptionedPhoto(target, message, video = upload?.mime == "video/mp4") },
         )
         val success = verifiedEffect(outcome)
         runtime.growthStore.outcome(item.dedupeKey, when (outcome) {
@@ -1744,6 +1782,26 @@ class WorkExecutor(
     }
 
     /** Defer only NEW ordinary ads; never interrupt or replay a bound transaction. */
+    private fun matchesUploadDestination(target: co.sanaa.agent.core.promote.PromoteTarget,item: WorkItem): Boolean {
+        return when (target.destination) {
+            co.sanaa.agent.core.promote.PromoteDestination.YOUTUBE -> item.kind == WorkKind.YOUTUBE_SHORT_PUBLISH &&
+                item.payload.optString("youtube_channel") == target.targetId
+            co.sanaa.agent.core.promote.PromoteDestination.INSTAGRAM -> item.kind == WorkKind.INSTAGRAM_PUBLISH &&
+                item.payload.optString("instagram_account") == target.targetId
+            co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_STATUS -> item.kind == WorkKind.WA_BROADCAST &&
+                item.payload.optBoolean("status_media") && item.payload.optString("group_target").isEmpty() && target.targetId == "status"
+            co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS -> item.kind == WorkKind.WA_BROADCAST &&
+                item.payload.optString("group_id") == target.targetId && item.payload.optString("group_target").isNotBlank()
+            co.sanaa.agent.core.promote.PromoteDestination.TIKTOK -> item.kind == WorkKind.TIKTOK_POST_PUBLISH &&
+                item.payload.optString("posting_account").equals(target.targetId,true)
+        }
+    }
+
+    private fun uploadedReady(campaign: co.sanaa.agent.core.promote.PromoteCampaign, channel: String): Boolean {
+        val settings = co.sanaa.agent.core.AdStudioSettings(context).read(campaign.shopScope)
+        return settings.getLong("revision") == campaign.uploadedOffer?.studioRevision &&
+            settings.getJSONObject("channels").getJSONObject(channel).getBoolean("enabled")
+    }
     private fun promoteRunning(item: WorkItem, runtime: co.sanaa.agent.core.AgentRuntime): Boolean {
         val id=item.payload.optString("promote_campaign_id")
         return id.isBlank() || co.sanaa.agent.core.promote.PromoteDispatchPolicy.allows(runtime.promoteCampaigns.campaign(id),item.dedupeKey)
@@ -1919,6 +1977,26 @@ class WorkExecutor(
             if(refreshed.scope!=item.payload.optString("posting_shop"))
                 return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Terminal shop changed during account inspection; no post dispatched",false))
             stage("account_check_ready")
+        }
+        promoteCampaign?.uploadedOffer?.let { upload ->
+            val account = item.payload.getString("posting_account")
+            val scope = promoteCampaign.shopScope
+            fun ready() = runtime.config.tikTokTestMode && promoteRunning(item,runtime) && uploadedReady(promoteCampaign,"tiktok") &&
+                runtime.dailyPosting.tikTokHandle().equals(account,true) && runtime.dailyPosting.storedSettingsAccount("tiktok",account)?.shop == scope
+            if (!ready() || !runtime.dailyPosting.promoteTikTokReady(account) || scope != runtime.currentShopScope() || runtime.memory.unresolvedSideEffectTransactions(CapabilityIds.POST_TIKTOK,account).isNotEmpty()) return WorkResult(item,WorkStatus.SKIPPED,
+                failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Upload destination or studio settings changed",false))
+            runtime.backend.boundPromoteMedia(scope,upload,"tiktok",item.dedupeKey,"tiktok-bound-video")
+            val content = "${upload.caption}\nmedia-sha256:${upload.portraitDigest}"
+            val outcome = sideEffects.execute(capabilityId=CapabilityIds.POST_TIKTOK,workKey=item.dedupeKey,
+                idempotencyKey=item.dedupeKey,target=account,content=content,
+                inputs=mapOf("shop_scope" to scope,"target" to account,"message" to content),
+                initiator=co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
+                preflight={ if (ready() && runtime.currentShopScope() == scope) null else "Boost settings changed" },
+                act={ actions.transacted { postScheduledTikTok(upload.id,upload.caption,item.dedupeKey) {
+                    ready() && runtime.dailyPosting.permit(item,dispatch=true)==null } } },
+                verify={ runtime.targetVerifiers.verifyTikTokPost(upload.caption,account) })
+            return if (verifiedEffect(outcome)) WorkResult(item,WorkStatus.DONE) else WorkResult(item,WorkStatus.ESCALATED,
+                failure=FailureInfo(FailureClass.UNKNOWN,"TikTok upload needs receipt review",false))
         }
         stage("catalogue_started")
         val listings = runtime.soko.promotableOfferings()

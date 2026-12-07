@@ -39,7 +39,7 @@ object PromoteFocusPolicy {
         shopScope: String, ownedOfferingIds: Set<String>, now: Long, hasExistingTransaction: Boolean = false): Long? {
         if(hasExistingTransaction || shopScope.isBlank() || deviceId.isBlank() || groupId.isBlank()) return null
         return campaigns.filter { it.status==PromoteStatus.ACTIVE && it.shopScope==shopScope &&
-            it.primaryListingId in ownedOfferingIds && it.validationError()==null && now<it.endsAtMillis }.flatMap { campaign ->
+            (it.uploadedOffer != null || it.primaryListingId in ownedOfferingIds) && it.validationError()==null && now<it.endsAtMillis }.flatMap { campaign ->
             val late=(campaign.durationMillis/campaign.targetAdCount/2).coerceAtMost(30*60_000L)
             PromoteSchedule.slots(campaign).filter { slot -> slot.target.destination==PromoteDestination.WHATSAPP_GROUPS &&
                 slot.target.deviceId==deviceId && slot.target.targetId==groupId &&
@@ -68,6 +68,6 @@ object PromoteFocusPolicy {
         account: String, ownedOfferingIds: Set<String>, now: Long,
         hasExistingTransaction: Boolean = false): Long? =
         candidates(campaigns, deviceId, account, now, hasExistingTransaction)
-            .filter { it.primaryListingId in ownedOfferingIds }
+            .filter { it.uploadedOffer != null || it.primaryListingId in ownedOfferingIds }
             .flatMap { reservationEnds(it, deviceId, account, now) }.maxOrNull()
 }

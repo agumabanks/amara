@@ -15,7 +15,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         var sharedClaim:SharedPublicationClaim?=null
         try {
         val settings=ShortsSettings(context)
-        val source=item.payload.optString("source_post_key")
+        val source=item.payload.optString("source_post_key").ifBlank { item.dedupeKey }
         val prepareOnly = item.payload.optBoolean("prepare_only")
         fun held(reason: String): WorkResult {
             if (prepareOnly) {
@@ -54,9 +54,22 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             settings.status("Previous upload $state; no new upload dispatched")
             return WorkResult(item,WorkStatus.SKIPPED)
         }
+        val boost = item.payload.optString("promote_campaign_id").takeIf(String::isNotBlank)?.let(runtime.promoteCampaigns::campaign)
+        val upload = boost?.uploadedOffer
+        fun boostReady(): Boolean {
+            if (boost == null) return true
+            val studio = AdStudioSettings(context).read(boost.shopScope)
+            return upload != null && upload.shortDigest.isNotBlank() && studio.getLong("revision")==upload.studioRevision &&
+                studio.getJSONObject("channels").getJSONObject("youtube").getBoolean("enabled") &&
+                co.sanaa.agent.core.promote.PromoteDispatchPolicy.allows(runtime.promoteCampaigns.campaign(boost.id),item.dedupeKey)
+        }
+        if (!boostReady()) return held("Boost or Shorts treatment changed")
+        if (upload != null && ShortsCadence.nextAt(transactions,channel,settings.intervalMinutes,
+                context.getSharedPreferences("youtube_shorts",Context.MODE_PRIVATE).getLong("next_at",0)) > System.currentTimeMillis())
+            return held("YouTube posting interval is not due")
         val original = item.payload.optBoolean("catalogue_cycle") &&
             item.dedupeKey.startsWith("youtube-original:")
-        if(!original && runtime.memory.findSideEffectTransaction(source)?.let { it.capability==CapabilityIds.POST_TIKTOK && it.state==SideEffectState.VERIFIED } != true)
+        if(!original && upload == null && runtime.memory.findSideEffectTransaction(source)?.let { it.capability==CapabilityIds.POST_TIKTOK && it.state==SideEffectState.VERIFIED } != true)
             return held("Source TikTok publication is not verified")
         fun rateCapReached():Boolean {
             val blocked=ShortsCadence.rateCapReached(runtime.memory.allSideEffectTransactions(),channel,
@@ -81,7 +94,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             settle={delay(1000)}).ensure()
         if(scope.isBlank() || scope!=shop.scope) return held("Shorts source belongs to a different Terminal shop")
         var originalListingId=""
-        if(!original) return held("LINK_BLOCKED: Existing video pixels have no link-free media review; export reuse is unavailable")
+        if(!original && upload == null) return held("LINK_BLOCKED: Existing video pixels have no link-free media review; export reuse is unavailable")
         val originalContent=if(original) {
             val listings=runtime.soko.promotableOfferings().filter { it.raw.optString("shop_scope")==scope }
             val prepared=co.sanaa.agent.modules.AdOfferingPreparation.choose(listings,"",
@@ -111,10 +124,10 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         } else null
         val youtubeAd=originalContent?.ad?.let(YouTubeLinkPolicy::artwork)
         val mediaBindingKey = "${item.dedupeKey}:$artworkRevision"
-        val sourceCaption=originalContent?.caption ?: item.payload.optString("caption")
+        val sourceCaption=upload?.caption ?: originalContent?.caption ?: item.payload.optString("caption")
         val caption=YouTubeLinkPolicy.clean(sourceCaption,
             YouTubeLinkPolicy.Surface.DESCRIPTION, settings.linksEnabled)
-        val title=YouTubeLinkPolicy.clean(originalContent?.ad?.headline ?: item.payload.optJSONObject("ad")?.optString("headline").orEmpty(),
+        val title=YouTubeLinkPolicy.clean(boost?.primaryTitle ?: originalContent?.ad?.headline ?: item.payload.optJSONObject("ad")?.optString("headline").orEmpty(),
             YouTubeLinkPolicy.Surface.TITLE).take(100)
         if(title.isBlank()) return held("Source ad title is missing")
         if(originalContent!=null) {
@@ -124,18 +137,19 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             if(!runtime.workQueue.bindShortsPayload(item.dedupeKey,payload)) return held("Could not retain original Short before upload")
             if(ShortsQueue(context).use { it.offer(source,payload,"catalogue_variant") } == ShortsQueue.Admission.FULL) return held("Shorts preparation queue is full; no upload dispatched")
         }
-        settings.status(if(original) "Preparing original catalogue video" else "Retrieving verified TikTok video and soundtrack")
+        settings.status(when { upload != null -> "Preparing your offer for Shorts"; original -> "Preparing original catalogue video"; else -> "Retrieving verified TikTok video and soundtrack" })
         IncomingReplyCheckpoint.yield(item, runtime.workQueue,
             { runtime.memory.findSideEffectTransaction(it) != null })?.let { yieldedPreparation=true;return it }
         val file=try { if(originalContent!=null) actions.prepareBoundTikTokAd(originalContent.imageUrl,mediaBindingKey,youtubeAd!!,mediaStore="youtube-bound-video",ensureActive=
             IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null})
+            else if (upload != null) runtime.backend.boundPromoteMedia(scope,upload,"youtube_shorts",mediaBindingKey,"youtube-bound-video")
             else TikTokFinishedExport(context,actions).capture(sourceCaption,source) }
             catch(e: Exception) { if(e is kotlinx.coroutines.CancellationException) throw e;return held(e.message ?: "TikTok export failed") }
         if(original) originalMedia=file
-        val normalizationSource=if(original) java.io.File(java.io.File(context.cacheDir,"agent-creatives").apply { mkdirs() },"youtube-${BoundTikTokMedia.sha256(item.dedupeKey.toByteArray())}.mp4").also { file.copyTo(it,overwrite=true);temporaryMedia.add(it) } else file
-        val normalized=try { ShortsAudioNormalizer.normalize(normalizationSource, allowSilentOriginal=original) }
+        val normalizationSource=if(original || upload != null) java.io.File(java.io.File(context.cacheDir,"agent-creatives").apply { mkdirs() },"youtube-${BoundTikTokMedia.sha256(item.dedupeKey.toByteArray())}.mp4").also { file.copyTo(it,overwrite=true);temporaryMedia.add(it) } else file
+        val normalized=try { ShortsAudioNormalizer.normalize(normalizationSource, allowSilentOriginal=original || upload != null) }
             catch(e: Exception) { if(e is kotlinx.coroutines.CancellationException) throw e;return held(e.message ?: "Audio normalization failed") }
-        if(original) temporaryMedia.add(normalized)
+        if(original || upload != null) temporaryMedia.add(normalized)
         IncomingReplyCheckpoint.yield(item, runtime.workQueue,
             { runtime.memory.findSideEffectTransaction(it) != null })?.let { yieldedPreparation=true;return it }
         val refreshedShop=ShopSessionRecovery(read={TerminalShopIdentity.readFresh(context)},
@@ -158,7 +172,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
             if(!runtime.workQueue.bindShortsPayload(item.dedupeKey,payload)) return held("Could not retain upload media proof")
         }
         if(!prepareOnly) {
-            val identity=YouTubeIsolationPolicy.identity(scope,if(original)originalListingId else item.payload.optString("listing_id"),title,caption)
+            val identity=YouTubeIsolationPolicy.identity(scope,upload?.id ?: if(original)originalListingId else item.payload.optString("listing_id"),title,caption)
             val claim=SharedPublicationClaim(runtime.backend,channel,scope,item.dedupeKey,digest,context,identity)
             sharedClaim=claim
             val acquired=try { claim.acquire() } catch(e:Exception) {
@@ -204,7 +218,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         val surface=ShortsDeviceSurface(context,actions)
         settings.status("Preparing Short for $channel")
         var retriedPreparation=false
-        var prepared=surface.prepare(normalized,title,caption,channel,visibility,madeForKids,allowSilentOriginal=original)
+        var prepared=surface.prepare(normalized,title,caption,channel,visibility,madeForKids,allowSilentOriginal=original || upload != null)
         if(!prepared) {
             val failedStage=surface.lastStage
             val closed=surface.discardPreparation()
@@ -219,7 +233,7 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
                 // path after an upload, uncertainty, unknown editor or owner takeover.
                 retriedPreparation=true
                 if(!preparationIdentityReady()) return held("Fresh same-shop preparation proof unavailable before the bounded retry; no upload dispatched")
-                prepared=surface.prepare(normalized,title,caption,channel,visibility,madeForKids,allowSilentOriginal=original)
+                prepared=surface.prepare(normalized,title,caption,channel,visibility,madeForKids,allowSilentOriginal=original || upload != null)
                 recovery.complete(channel,scope,failedStage,prepared)
                 runtime.evaluation.record("youtube_preparation_recovery_result",item.dedupeKey,org.json.JSONObject()
                     .put("stage",failedStage).put("prepared",prepared).put("publication_attempted",false))
@@ -261,12 +275,12 @@ class ShortsPublisher(private val context: Context, private val actions: Accessi
         val outcome=effects.execute(capabilityId=CapabilityIds.POST_YOUTUBE_SHORT,
             inputs=mapOf("shop_scope" to scope,"target" to channel,"message" to "$title\n$caption\n$digest"),
             workKey=item.dedupeKey,idempotencyKey=item.dedupeKey,target=channel,content="$title\n$caption\n$digest",initiator=Initiator.RECURRING_SCHEDULE,
-            preflight={ co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) ?: if(!contentReserved()) "DUPLICATE_CONTENT" else if(rateCapReached()) "RATE_CAP: YouTube daily cap reached" else if(!settings.enabled || settings.channel!=channel || !settings.audioCleared ||
+            preflight={ if (!boostReady()) "Boost stopped or changed" else co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) ?: if(!contentReserved()) "DUPLICATE_CONTENT" else if(rateCapReached()) "RATE_CAP: YouTube daily cap reached" else if(!settings.enabled || settings.channel!=channel || !settings.audioCleared ||
                 settings.visibility!=visibility || settings.madeForKids!=madeForKids) "YouTube settings changed" else null },
             act={
                 // The server fences both devices before the single local trigger.
                 if(sharedClaim?.arm()!=true) false else actions.transacted {
-                    publishScheduledYouTubeShort(channel,title,caption) { !rateCapReached() && AgentRuntime.get(context).dailyPosting.permit(item,dispatch=true)==null }
+                    publishScheduledYouTubeShort(channel,title,caption) { boostReady() && !rateCapReached() && AgentRuntime.get(context).dailyPosting.permit(item,dispatch=true)==null }
                 }
             },verify={
                 val native=surface.verify(title,channel)

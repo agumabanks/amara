@@ -267,6 +267,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
     }
     fun acceptsOffer(entry: DirectoryEntry, listing: co.sanaa.agent.api.SokoListing): Boolean =
         matches(entry.id, "offerKeywords", "${listing.title} ${listing.category}")
+    fun acceptsUploadedOffer(entry: DirectoryEntry, caption: String) = matches(entry.id, "offerKeywords", caption)
     fun acceptsReply(entry: DirectoryEntry, message: String): Boolean = matches(entry.id, "replyKeywords", message)
     fun context(id: String): String {
         val data = JSONObject(prefs.getString(id, "{}")!!)

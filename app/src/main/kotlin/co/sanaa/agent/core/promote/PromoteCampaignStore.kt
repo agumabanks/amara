@@ -88,8 +88,13 @@ class PromoteCampaignStore(context: Context) :
     ).use { c -> buildList { while(c.moveToNext()) add(decode(JSONObject(c.getString(0)))) } }
 
     @Synchronized
-    fun setStatus(id: String, status: PromoteStatus, activationAt: Long? = null): Boolean = transaction { db ->
-        val campaign = campaign(id) ?: return@transaction false
+    fun setStatus(id: String, status: PromoteStatus, activationAt: Long? = null, initialTargets: List<PromoteTarget>? = null): Boolean = transaction { db ->
+        val stored = campaign(id) ?: return@transaction false
+        val campaign = if (initialTargets == null) stored else {
+            if (stored.uploadedOffer == null || stored.status != PromoteStatus.DRAFT || stored.targets.isNotEmpty() ||
+                status != PromoteStatus.ACTIVE || initialTargets.isEmpty()) return@transaction false
+            stored.copy(targets=initialTargets,targetAdCount=initialTargets.size)
+        }
         val allowed = when(campaign.status) {
             PromoteStatus.DRAFT -> status in setOf(PromoteStatus.ACTIVE, PromoteStatus.CANCELLED)
             PromoteStatus.ACTIVE -> status in setOf(PromoteStatus.PAUSED, PromoteStatus.COMPLETED, PromoteStatus.CANCELLED)
@@ -177,6 +182,11 @@ class PromoteCampaignStore(context: Context) :
         .put("status", campaign.status.name).put("createdAtMillis", campaign.createdAtMillis)
         .put("shopScope", campaign.shopScope).put("startOnActivation", campaign.startOnActivation)
         .put("primaryTitle", campaign.primaryTitle).put("primaryImageUrl", campaign.primaryImageUrl)
+        .also { root -> campaign.uploadedOffer?.let { offer ->
+            root.put("uploadedOffer", JSONObject().put("id",offer.id).put("original",offer.originalDigest)
+                .put("portrait",offer.portraitDigest).put("mime",offer.mime).put("caption",offer.caption)
+                .put("shortDigest",offer.shortDigest).put("studioRevision",offer.studioRevision))
+        } }
         .also { root -> campaign.discount?.let { root.put("discount", JSONObject().put("label", it.label).put("amount", it.amount)
             .put("startsAtMillis", it.startsAtMillis ?: JSONObject.NULL).put("endsAtMillis", it.endsAtMillis ?: JSONObject.NULL)) } }
 
@@ -191,6 +201,8 @@ class PromoteCampaignStore(context: Context) :
         widgets = root.optJSONArray("widgets").objects().map { PromoteWidget(PromoteWidget.Type.valueOf(it.getString("type")), it.getString("value")) },
         status = PromoteStatus.valueOf(root.getString("status")), createdAtMillis = root.optLong("createdAtMillis"),
         shopScope = root.optString("shopScope"), startOnActivation = root.optBoolean("startOnActivation"),
+        uploadedOffer = root.optJSONObject("uploadedOffer")?.let { UploadedOffer(it.getString("id"),it.getString("original"),
+            it.getString("portrait"),it.getString("mime"),it.getString("caption"),it.getLong("studioRevision"),it.optString("shortDigest")) },
         primaryTitle = root.optString("primaryTitle"), primaryImageUrl = root.optString("primaryImageUrl"),
     )
 

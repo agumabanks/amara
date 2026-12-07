@@ -68,6 +68,28 @@ In results, show counts for creative versions and posting slots separately. A cr
 
 Reach, enquiries, orders and sales appear only when corresponding evidence is available. Label missing measurements “Unavailable”. Any channel-specific reach data requires actual attribution to that campaign or post.
 
+## Design the boost around the seller’s goal
+
+After import, show the original immediately. Ask “What should customers do?” and offer goals the business can fulfill, such as “Message me”, “Visit my product page” or “Request a quote”. Use the goal to suggest a response route, caption and template. An owner with a finished poster can confirm the facts, keep the original and proceed directly to the plan. Show variation controls on demand. A saved offer can be boosted again after confirming its current price, dates, assets and destinations. Each run gets a new campaign identity.
+
+For example, a salon uploads a braiding poster for UGX 45,000, selects “Message me” and chooses six hours. Show the extracted price next to the poster for confirmation. Offer a square WhatsApp group preview with “Message us to book” and, if the renderer and account are ready, a portrait TikTok preview that keeps the price visible. Show the actual group names, account, times and expected post count before launch. The seller can remove TikTok and immediately see the revised schedule. This example provides illustrative offer facts. The product must use the seller’s actual facts and live capacity.
+
+When the requested plan cannot fit, show the specific constraint and recalculate feasible choices from admission. For example, if a saved group’s interval leaves one slot in six hours, show the one-post plan and the earliest longer window that admits the requested count, if one exists within the supported range. Display the business-local end time before the owner confirms a change. Recheck availability on activation. A changed destination, longer window or reduced commitment needs a revised review before first dispatch.
+
+## Show what the boost achieved
+
+Save the launch commitment, including its original slot count and approved destinations. The closing summary answers three questions in order. Where did the ad appear? What customer response could be measured? What is worth trying next? Link each verified post to destination, creative and timestamp using the existing receipt. Display a post link only when one is available. Preserve original planned totals for stopped and partially delivered campaigns.
+
+For the first release, delivery can be proven even when customer response is unavailable. Later, an owner can opt into a campaign-specific response link or booking code where the channel supports it. Preview the exact link or code before approval. Count a click, an inbound enquiry and a confirmed booking separately and only when a corresponding event is attributable. Deduplicate repeated ingestion of the same event. Display the measurement period and distinguish an observed zero from unavailable tracking. Cross-channel comparisons require comparable measurement. Sparse evidence can support a suggestion for the next run, such as trying a different opening, without declaring a winning creative.
+
+### Product acceptance walkthrough
+
+- From a fresh poster and a saved business contact, complete an original-only draft without typing the same visible facts twice. Verify every extracted fact remains editable and that skipping variations avoids generation work.
+- Change a six-hour plan from two destinations to one. Confirm the preview, scheduled slots and launch commitment all reflect that change. Simulate a capacity loss between review and activation and verify the owner sees the revised plan before dispatch.
+- Finish a four-slot fixture with three verified deliveries and one uncertain outcome. Both phone and Cards must show 3/4 verified with the unresolved destination identifiable. Reconcile a late receipt and confirm the same campaign becomes 4/4 without another dispatch.
+- In the later measurement stage, replay a response event and confirm it is counted once. Disconnect tracking and confirm the results show unavailable coverage for that period.
+- Repeat an expired offer. Keep the saved artwork, flag the expired dates, require review and preserve the original campaign’s results.
+
 ## Amara’s creative brain
 
 1. Inspect the selected media locally for type, dimensions, orientation, duration, audio presence and decode support. Extract candidate text from an image through available OCR. Extraction produces suggestions for the editable brief.
@@ -134,3 +156,11 @@ Imported media enters the ordinary claim, prepare, dispatch, verify and finalize
 | Device trial | Complete fresh campaigns on TPS and OPPO with approved uploaded inputs, recorded free storage and per-channel receipts |
 
 A successful initial pilot needs every planned slot accounted for, exact-target evidence for each claimed delivery and zero duplicate dispatches. Report the verified/planned ratio with holds, misses and uncertainty visible. Broader reliability claims need repeated campaigns across supported media types and channels.
+
+## Uploaded offer implementation, December 7
+
+The default path accepts one asset and the seller’s offer details. “Start boost” prepares and schedules eligible destinations from the shop’s existing settings. Each admitted destination gets one slot within the chosen window. The seller can inspect the resulting schedule and use the existing pause and stop controls. This supersedes mandatory per-creative and per-destination review in the initial mission. The first implementation preserves the original for WhatsApp, fits it in a portrait video for TikTok and Instagram Reels, and generates a separate text-based offer card for YouTube Shorts. Existing channel restrictions, signed shop checks and receipt requirements apply.
+
+The VPS is the library of record. The default allowance is 2,000,000,000 media bytes per signed seller across shops and devices. A transaction admits the original and its renditions together. Identical renditions within the same shop count once. File access is scoped to the paired device’s current signed shop. Device copies use the existing local storage reserve. Cards can override an individual seller’s allowance. Automatic billing-plan synchronization, a visual template picker and per-creative conversion attribution remain later work.
+
+Acceptance requires separate results for media preparation, scheduling and verified publication. An HTTP retrieval or a successfully rendered Short is preparation evidence. A public delivery needs its own device receipt for the scheduled account or group.
