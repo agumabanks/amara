@@ -29,6 +29,22 @@ class TikTokActiveProfileStoreTest {
    assertTrue(it.moveToFirst());(0..4).map { n->it.getString(n) } }
   assertEquals(before,after);q.close()
  }
+ @Test fun activeBoostKeepsItsAccountWhenTikTokChangesProfile() {
+  val (queue, store) = store()
+  queue.use {
+   val account = PostingAccount("tiktok", "@campaign.owner", "1:2")
+   store.setTikTokHandle(account.handle)
+   store.save(account, DailyPostingConfig.defaults("tiktok"))
+   store.tikTokProfilePinned = { handle, shop -> handle == account.handle && shop == account.shop }
+   assertFalse(store.followObservedTikTokProfile(account.handle, "@other.owner", account.shop))
+   assertEquals(account.handle, store.tikTokHandle())
+   assertNull(store.storedSettingsAccount("tiktok", "@other.owner"))
+   assertTrue(store.followObservedTikTokProfile(account.handle, account.handle, account.shop))
+   store.tikTokProfilePinned = { _, _ -> false }
+   assertTrue(store.followObservedTikTokProfile(account.handle, "@other.owner", account.shop))
+   assertEquals("@other.owner", store.tikTokHandle())
+  }
+ }
  @Test fun returningProfileKeepsItsExistingOwnerLimits() {
   val(q,s)=store();val old=PostingAccount("tiktok","@old.owner","1:2");val other=old.copy(handle="@other.owner")
   val cfg=DailyPostingConfig.defaults("tiktok");s.save(other,cfg.copy(dailyMin=10,dailyMax=20,dailyCeiling=20))
