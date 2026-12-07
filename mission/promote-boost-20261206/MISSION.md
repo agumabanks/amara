@@ -83,3 +83,9 @@ The existing YouTube implementation publishes Shorts and verifies their publicat
 4. In Cards, distinguish eligible comments, approved drafts, attempted replies, verified replies and unresolved outcomes. Report reply reliability against approved eligible replies. Track enquiries and orders only when the corresponding business records establish attribution.
 
 For paid-client acceptance, exercise two different supported phones, a lost connection, interrupted submission and duplicate discovery. Record verified replies, unresolved outcomes and duplicate publications. A Shorts upload or queue completion cannot serve as reply evidence.
+
+### Account continuity during a boost
+
+The second field run exposed a selected TikTok account change outside the campaign. The original account binding prevented the scheduler from sending the printer campaign to the other profile. An ordinary post on the other profile produced its own verified receipt. Prevent automatic profile-follow updates while the selected account belongs to an active boost on this phone and shop. The campaign card should name the required account if the selected account differs. Keep original receipts tied to their dispatch account.
+
+A visible “Continue editing this post?” panel can cover the TikTok profile header while the Profile tab remains selected. Detect the observed panel and ask the owner to resolve it. Cards should record a coded draft blocker and search navigation blocker so an owner can distinguish them from publication uncertainty.
