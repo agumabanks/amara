@@ -566,8 +566,26 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return saved
     }
 
-    suspend fun profile(allowDraftRecovery: Boolean = true): JSONObject? =
-        readOwnProfile(allowDraftRecovery,allowWindowRefresh=true)
+    var draftNeedsOwner = false
+        private set
+
+    suspend fun profile(allowDraftRecovery: Boolean = true): JSONObject? {
+        draftNeedsOwner = false
+        return readOwnProfile(allowDraftRecovery, allowWindowRefresh = true)
+    }
+
+    private fun ownerDraftBlocksProfile(): Boolean {
+        val service = AccessibilityAgentService.instance ?: return false
+        if (root() == null) return false
+        val prompts = service.windows.orEmpty().filter { window ->
+            window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+        }.mapNotNull { window -> window.root?.let(actions::tikTokSoundFrame) }
+            .count(TikTokDraftResume::needsOwner)
+        if (prompts != 1) return false
+        draftNeedsOwner = true
+        recordProfileTransition("draft_needs_owner", true)
+        return true
+    }
 
     /** Keep selected-tab/header account proof intact. An inconsistent tree may
      * leave the public profile once, then must pass the original proof anew. */
@@ -625,6 +643,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             // Feed captions often contain @mentions. They are not profile identity
             // and must never stop navigation before owner controls are present.
             if(allowDraftRecovery && draftRecoveries < 3 && saveObservedResumeDraft()) { draftRecoveries++; continue }
+            if (ownerDraftBlocksProfile()) return null
             val current = visible()
             if(nativeComposerDismissAttempts<2 && dismissEmptyNativeCommentComposer()) {
                 nativeComposerDismissAttempts++;delay(250);refreshProfileTree();continue
@@ -695,6 +714,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 draftRecoveries++
                 continue
             }
+            if (ownerDraftBlocksProfile()) return null
             profileNodes=visible()
             if (profileNavigationHeld(profileNodes)) return null
             handle = ownerHeaderHandle(profileNodes)

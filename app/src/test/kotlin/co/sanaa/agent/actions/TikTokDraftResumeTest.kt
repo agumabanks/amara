@@ -10,6 +10,16 @@ class TikTokDraftResumeTest {
             n("umo","Continue editing this post?",10),n("v9g","Save draft",180),n("umk","Edit",436)))
     }
     @Test fun selectsOnlyExactSaveDraft() { assertEquals("Save draft",TikTokDraftResume.save(frame())?.text) }
+    @Test fun currentDraftPromptCanBeReportedWithoutOfferingAnAutomaticSave() {
+        val roles = mapOf("umo" to "ur3", "v9g" to "vci", "umk" to "uqz")
+        val original = frame()
+        val frame = original.copy(nodes = original.nodes.map { node ->
+            node.copy(id = "$pkg:id/${roles.getValue(node.path)}")
+        })
+        assertTrue(TikTokDraftResume.needsOwner(frame))
+        assertNull(TikTokDraftResume.save(frame))
+        assertFalse(TikTokDraftResume.needsOwner(frame.copy(nodes = frame.nodes.dropLast(1))))
+    }
     @Test fun ambiguousForeignDisabledAndEditorSurfacesRemainHeld() {
         val f=frame()
         assertNull(TikTokDraftResume.save(f.copy(packageName="other")))

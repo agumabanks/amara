@@ -1899,14 +1899,17 @@ class WorkExecutor(
                 }
             }
         }
+        val profileReader = co.sanaa.agent.actions.TikTokSocialSurface(actions)
         suspend fun checkDailyIdentity(scope: String): String? = DailyPostingIdentity.blocker(
             item.payload.optString("posting_account"),item.payload.optString("posting_shop"),scope,
-            observeHandle={ co.sanaa.agent.actions.TikTokSocialSurface(actions).profile(allowDraftRecovery=false)?.optString("handle") },
+            observeHandle={ profileReader.profile(allowDraftRecovery=false)?.optString("handle") },
             settle={ kotlinx.coroutines.delay(600) })
         if(item.payload.optString("daily_plan").isNotBlank() || item.payload.optString("posting_account").isNotBlank()) {
             stage("account_check_started")
             checkDailyIdentity(runtime.currentShopScope())?.let { reason ->
                 stage("account_check_held")
+                if (profileReader.draftNeedsOwner) return WorkResult(item, WorkStatus.ESCALATED,
+                    failure = FailureInfo(FailureClass.POLICY_BLOCKED, co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE, false))
                 return TikTokPreparationRecovery.failure(item,reason,
                     runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null)
             }
