@@ -17,6 +17,7 @@ import '../../widgets/whatsapp_reply_health_card.dart';
 import '../../widgets/youtube_policy_review_tile.dart';
 import '../commercial/commercial_screen.dart';
 import '../contacts/contact_permissions_screen.dart';
+import '../permissions/phone_access_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, this.active = true});
@@ -909,6 +910,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                               value: _settings['amaraOn'] != false,
                               onChanged: (value) =>
                                   _updateSetting('amaraOn', value),
+                            ),
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(CupertinoIcons.device_phone_portrait),
+                              title: const Text('Phone access'),
+                              subtitle: const Text('Screen lock and permissions'),
+                              trailing: const Icon(CupertinoIcons.chevron_right, size: 16),
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(builder: (_) => const PhoneAccessScreen()),
+                              ),
                             ),
                             ListTile(
                               contentPadding: EdgeInsets.zero,
@@ -2157,7 +2168,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             category: 'Business & system',
             icon: Icons.devices,
             color: const Color(0xFF007AFF),
-            terms: 'pair copilot consent timezone',
+            terms: 'phone access screen lock sleep permissions pair copilot consent timezone',
           ),
           (
             title: 'Soko Access',
