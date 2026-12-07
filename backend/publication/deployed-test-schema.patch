@@ -1,0 +1,10 @@
+--- a/tests/Feature/AmaraPublicationCoordinationTest.php
++++ b/tests/Feature/AmaraPublicationCoordinationTest.php
+@@ -11,6 +11,7 @@
+   parent::setUp();config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:','cache.default'=>'array']);DB::purge('sqlite');
+   (require database_path('migrations/2026_08_20_053000_create_agent_tables.php'))->up();
+   (require database_path('migrations/2026_10_19_000001_add_amara_publication_coordination.php'))->up();
++  (require database_path('migrations/2026_10_20_000001_add_youtube_uncertainty_identity.php'))->up();
+   Route::post('/_test/publication',[AgentPublicationController::class,'coordinate']);
+   $channel=DB::table('amara_publication_channels')->insertGetId(['handle'=>'@catalogue']);
+   foreach(['a','b','unapproved'] as $id) {
