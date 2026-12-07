@@ -22,6 +22,7 @@ class OwnerPostQueueTest {
             queue.offer(item("owner", JSONObject().put("owner_command", true)))
             queue.offer(item("prepared", JSONObject().put("listing_id", "42")))
             queue.offer(item("retry", attempt = 1))
+            queue.offer(item("uploaded-ad", JSONObject().put("promote_campaign_id", "seller-boost")))
             queue.offer(item("routine-old"))
             queue.offer(item("routine-new"))
         }
@@ -29,7 +30,7 @@ class OwnerPostQueueTest {
             val keys = queue.readableDatabase.rawQuery("SELECT dedupe_key FROM work_items WHERE status='PENDING'", null).use {
                 buildSet { while (it.moveToNext()) add(it.getString(0)) }
             }
-            assertEquals(setOf("owner", "prepared", "retry", "routine-new"), keys)
+            assertEquals(setOf("owner", "prepared", "retry", "uploaded-ad", "routine-new"), keys)
             assertEquals(WorkQueue.OfferResult.DEDUPED, queue.offer(item("owner", JSONObject().put("owner_command", true))))
         }
     }

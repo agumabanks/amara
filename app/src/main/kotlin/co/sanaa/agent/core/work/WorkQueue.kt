@@ -312,6 +312,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                     }
                     val sameFamily=item.kind!=WorkKind.INTERNAL_HEALTH_CHECK || scanFamily(payload)==scanFamily(item.payload)
                     if (sameFamily && !payload.optBoolean("owner_command") && !payload.optBoolean("owner_canary") &&
+                        payload.optString("promote_campaign_id").isBlank() &&
                         payload.optString("listing_id").isBlank() && rows.getInt(2) == 0) add(rows.getLong(0))
                 }
             } }
