@@ -58,6 +58,34 @@ final class PromoteAssetHttpTest extends TestCase
         return ['Authorization' => 'Bearer test-token', 'X-Terminal-Identity' => $claims.'.'.$base($signature), 'Accept' => 'application/json'];
     }
 
+    public function test_movie_design_preserves_audio_and_places_motion_inside_the_selected_poster(): void
+    {
+        $movie = $this->dir.'/source.mp4';
+        $poster = $this->dir.'/design.jpg';
+        $run = function (array $command) {
+            $process = new \Symfony\Component\Process\Process($command);
+            $process->mustRun();
+            return $process->getOutput();
+        };
+        $run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=96x64:r=12',
+            '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '1', '-threads', '1', '-c:v', 'libx264', '-c:a', 'aac', $movie]);
+        $run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=720x1280', '-frames:v', '1', '-threads', '1', $poster]);
+        $id = (string) Str::uuid();
+        $uri = '/fixture/promote-assets';
+        $this->post($uri, ['device_id' => 'fixture', 'brief_id' => $id, 'title' => 'Demo', 'hours' => 1,
+            'movie_y' => 288, 'asset' => new UploadedFile($movie, 'clip.mp4', null, null, true),
+            'poster' => new UploadedFile($poster, 'layout.jpg', null, null, true)], $this->headers(18))->assertOk()->assertJsonPath('design_applied', true);
+        $bytes = $this->get("$uri/$id/whatsapp_groups?device_id=fixture", $this->headers(18))->assertOk()->getContent();
+        $out = $this->dir.'/result.mp4';
+        file_put_contents($out, $bytes);
+        self::assertStringContainsString('audio', $run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type', $out]));
+        $pixels = $run(['ffmpeg', '-v', 'error', '-i', $out, '-frames:v', '1', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', '-']);
+        self::assertSame(720*1280*3, strlen($pixels));
+        foreach ([100 => 0, 400 => 2, 1000 => 0] as $y => $channel) {
+            self::assertGreaterThan(220, ord($pixels[($y*720+360)*3+$channel]));
+        }
+    }
+
     public function test_authenticated_shop_uploads_and_retrieves_all_five_outputs(): void
     {
         $uri = '/fixture/promote-assets';

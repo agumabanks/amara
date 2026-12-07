@@ -140,7 +140,7 @@ class BackendSync(private val context: Context, private val config: SecureConfig
     }
 
     suspend fun savePromoteAsset(uri: android.net.Uri, expectedScope: String, briefId: String,
-        title: String, description: String, price: String, hours: Int): JSONObject {
+        title: String, description: String, price: String, hours: Int, design: ByteArray? = null, movieY: Int = 0): JSONObject {
         require(config.configSyncEnabled && config.ownerAllowsWork()) { "Connect Amara to Cards first." }
         require(uri.scheme == "content") { "Choose your asset again." }
         val shop = TerminalShopIdentity.readFresh(context)
@@ -163,14 +163,24 @@ class BackendSync(private val context: Context, private val config: SecureConfig
                 }
             }
         }
+        val poster = design?.toRequestBody("image/jpeg".toMediaType())
+        val movie = poster != null && resolver.getType(uri) == "video/mp4"
         val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("device_id", pairingDeviceId()).addFormDataPart("brief_id", briefId)
             .addFormDataPart("title", title).addFormDataPart("description", description)
             .addFormDataPart("price", price).addFormDataPart("hours", hours.toString())
-            .addFormDataPart("asset", "creative", body).build()
+            .addFormDataPart("asset", "creative", if (movie) body else poster ?: body)
+            .apply {
+                if (movie) {
+                    addFormDataPart("poster", "layout.jpg", requireNotNull(poster))
+                    addFormDataPart("movie_y", movieY.toString())
+                }
+            }.build()
         return request(Request.Builder().url(url("promote-assets")).post(form)
             .header("Accept", "application/json").header("X-Terminal-Identity", shop.assertion)
-            .authenticated().build(), uploadClient)
+            .authenticated().build(), uploadClient).also { response ->
+                check(!movie || response.optBoolean("design_applied")) { "Cards could not confirm the selected video design." }
+            }
     }
 
     /** Report only the shop named in Terminal's signed, short-lived assertion. */

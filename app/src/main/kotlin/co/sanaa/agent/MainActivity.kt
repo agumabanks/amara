@@ -1096,15 +1096,25 @@ class MainActivity : FlutterActivity() {
                         { withContext(Dispatchers.Main) { result.success(it) } },
                         { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_ASSET", error.message, null) } })
                 }
-                "promoteUploadContext", "savePromoteAsset" -> CoroutineScope(Dispatchers.IO).launch {
+                "promoteUploadContext", "previewOfferDesign", "savePromoteAsset" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
-                        if (call.method == "promoteUploadContext") mapOf("scope" to runtime.currentShopScope(),
-                            "briefId" to java.util.UUID.randomUUID().toString())
-                        else {
+                        val copies = getSharedPreferences("promote_designs", MODE_PRIVATE)
+                        if (call.method == "promoteUploadContext") {
+                            val scope = runtime.currentShopScope()
+                            val previous = call.argument<String>("copyId")?.let { copies.getString("$scope/$it", null) }
+                            mapOf("scope" to scope, "briefId" to java.util.UUID.randomUUID().toString(), "recipe" to previous)
+                        } else if (call.method == "previewOfferDesign") {
+                            require(runtime.currentShopScope() == call.argument<String>("scope")) { "Reopen the offer in your current shop." }
+                            co.sanaa.agent.core.promote.OfferDesigner(applicationContext, call.arguments as Map<*, *>).render()
+                        } else {
+                            require(runtime.currentShopScope() == call.argument<String>("scope")) { "Reopen the offer in your current shop." }
+                            val designer = call.argument<Int>("design")?.let {
+                                co.sanaa.agent.core.promote.OfferDesigner(applicationContext, call.arguments as Map<*, *>)
+                            }
                             val saved = runtime.backend.savePromoteAsset(Uri.parse(call.argument<String>("uri").orEmpty()),
                                 call.argument<String>("scope").orEmpty(), call.argument<String>("briefId").orEmpty(),
                                 call.argument<String>("title").orEmpty(), call.argument<String>("description").orEmpty(),
-                                call.argument<String>("price").orEmpty(), call.argument<Int>("hours") ?: 6)
+                                call.argument<String>("price").orEmpty(), call.argument<Int>("hours") ?: 6, designer?.let { requireNotNull(call.argument<ByteArray>("approvedArtwork")) { "Preview this design before starting." } }, designer?.movieY ?: 0)
                             val scope = call.argument<String>("scope").orEmpty()
                             val title = call.argument<String>("title").orEmpty().trim()
                             val description = call.argument<String>("description").orEmpty().trim()
@@ -1138,6 +1148,9 @@ class MainActivity : FlutterActivity() {
                                 if (plan.blocker == null && campaign.targets.isNotEmpty() &&
                                     runtime.promoteCampaigns.setStatus(campaign.id,PromoteStatus.ACTIVE,plan.startsAt))
                                     runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated",campaign.id))
+                            }
+                            if (designer != null) {
+                                copies.edit().putString(scope+"/"+offer.id, org.json.JSONObject((call.arguments as Map<*, *>).filterKeys { it != "approvedArtwork" }).toString()).apply()
                             }
                             runtime.flushPromoteObservations()
                             mapOf("active" to (runtime.promoteCampaigns.campaign(offer.id)?.status == PromoteStatus.ACTIVE),
@@ -1229,6 +1242,7 @@ class MainActivity : FlutterActivity() {
                             "supportingListingIds" to campaign.supportingListingIds, "startsAtMillis" to campaign.startsAtMillis,
                             "endsAtMillis" to campaign.endsAtMillis, "durationMillis" to campaign.durationMillis,
                             "targetAdCount" to campaign.targetAdCount, "targetCount" to campaign.targets.size,
+                            "canCopyDesign" to getSharedPreferences("promote_designs", MODE_PRIVATE).contains(campaign.shopScope+"/"+campaign.id),
                             "uploadedDestinations" to campaign.uploadedOffer?.let { campaign.targets.map { target ->
                                 when(target.destination) {
                                     PromoteDestination.WHATSAPP_GROUPS -> runtime.contacts.byId(target.targetId)?.displayName ?: "WhatsApp group"

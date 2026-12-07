@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
@@ -63,7 +64,31 @@ void main() {
                 },
               ];
             case 'promoteUploadContext':
-              return {'scope': '8:3', 'briefId': 'fake-brief'};
+              return {
+                'scope': '8:3',
+                'briefId': 'fake-brief',
+                if (call.arguments?['copyId'] != null)
+                  'recipe': jsonEncode({
+                    'title': 'Copied ad',
+                    'price': 'UGX 500',
+                    'description': 'Details',
+                    'hours': 3,
+                    'align': 'left',
+                    'design': 3,
+                    'count': 5,
+                    'media': [
+                      {
+                        'uri': 'content://fixture/img',
+                        'name': 'Original',
+                        'mimeType': 'image/png',
+                      },
+                    ],
+                  }),
+              };
+            case 'previewOfferDesign':
+              return base64Decode(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+              );
             case 'pickAttachment':
               expect(call.arguments, {'mediaOnly': true});
               return {
@@ -196,6 +221,56 @@ void main() {
       ],
     };
   }
+
+  testWidgets(
+    'create with Amara previews choices and starts only the approved design',
+    (tester) async {
+      await open(tester);
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Bring your own ad'));
+      await tap(find.text('Create with Amara'));
+      await tap(find.text('Add campaign media'));
+      await tap(find.text('Add logo (optional)'));
+      await tester.enterText(find.byType(TextField).first, 'Handmade bags');
+      await tap(find.text('20 designs'));
+      await tap(find.text('Center'));
+      await tap(find.text('Preview designs'));
+      await tap(find.byTooltip('Previous design'));
+      expect(find.text('Design 20 of 20'), findsOneWidget);
+      expect(writes, isEmpty);
+      await tap(find.text('Start boost'));
+      expect(writes.single.arguments['design'], 19);
+      expect(writes.single.arguments['align'], 'center');
+      expect(writes.single.arguments['logo'], 'content://fixture/poster');
+    },
+  );
+
+  testWidgets('copying a launched design opens an independent brief', (
+    tester,
+  ) async {
+    campaigns = [
+      {...fixture('ACTIVE'), 'canCopyDesign': true},
+    ];
+    await open(tester);
+    await tester.ensureVisible(find.text('Create a copy'));
+    await tester.tap(find.text('Create a copy'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copied ad'), findsOneWidget);
+    await tester.ensureVisible(find.text('Preview designs'));
+    await tester.tap(find.text('Preview designs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Design 4 of 5'), findsOneWidget);
+    await tester.ensureVisible(find.text('Start boost'));
+    await tester.tap(find.text('Start boost'));
+    await tester.pumpAndSettle();
+    expect(writes.single.arguments['briefId'], 'fake-brief');
+    expect(campaigns.single['id'], 'boost');
+  });
 
   testWidgets('uploaded poster starts a boost from offer details alone', (
     tester,

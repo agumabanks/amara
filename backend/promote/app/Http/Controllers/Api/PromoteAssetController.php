@@ -51,6 +51,8 @@ final class PromoteAssetController extends Controller
             'brief_id' => ['required', 'uuid'], 'title' => ['required', 'string', 'max:140'],
             'description' => ['nullable', 'string', 'max:778'], 'price' => ['nullable', 'string', 'max:80'],
             'hours' => ['required', 'integer', 'in:1,3,6,12,24'],
+            'poster' => ['nullable', 'required_with:movie_y', 'file', 'max:768', 'mimetypes:image/jpeg'],
+            'movie_y' => ['nullable', 'required_with:poster', 'integer', 'in:0,288,560,112,432'],
             'asset' => ['required', 'file', 'max:40960', 'mimetypes:image/jpeg,image/png,image/webp,video/mp4'],
         ]);
         $file = $data['asset'];
@@ -60,9 +62,11 @@ final class PromoteAssetController extends Controller
             $path = $file->getRealPath();
             $mime = $file->getMimeType();
             $prepare = new PromoteCreativePreparation;
+            $poster = $request->file('poster')?->getRealPath();
             $saved = $prepare->prepare($path, $mime,
                 fn (string $portrait) => $prepare->offerCard($details['title'], $details['price'],
-                    fn (?string $short) => $library->save($shop, $data['brief_id'], $details, $path, $mime, $portrait, $short)));
+                    fn (?string $short) => $library->save($shop, $data['brief_id'], $details, $poster ? $portrait : $path, $mime, $portrait, $short)),
+                $poster, (int) ($data['movie_y'] ?? 0));
         } catch (\UnexpectedValueException|\LengthException $e) {
             return response()->json(['error' => 'unsupported_media', 'message' => $e->getMessage()], 422);
         } catch (\OverflowException $e) {
@@ -71,6 +75,6 @@ final class PromoteAssetController extends Controller
             return response()->json(['error' => 'brief_conflict'], 409);
         }
 
-        return response()->json($saved)->header('Cache-Control', 'no-store');
+        return response()->json($saved + ['design_applied' => $poster !== null])->header('Cache-Control', 'no-store');
     }
 }

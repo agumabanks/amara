@@ -492,10 +492,13 @@ class AgentChannel {
   static Future<String> promoteAssetLibrary() async =>
       (await _channel.invokeMethod<String>('promoteAssetLibrary'))!;
 
-  static Future<Map<String, dynamic>> promoteUploadContext() async =>
+  static Future<Map<String, dynamic>> promoteUploadContext({String? copyId}) async =>
       (await _channel.invokeMapMethod<String, dynamic>(
-        'promoteUploadContext',
+        'promoteUploadContext', copyId == null ? null : {'copyId': copyId},
       ))!;
+
+  static Future<Uint8List> previewOfferDesign(Map<String, dynamic> recipe) async =>
+      (await _channel.invokeMethod<Uint8List>('previewOfferDesign', recipe))!;
 
   static Future<Map<String, dynamic>> savePromoteAsset(
     Map<String, dynamic> brief,

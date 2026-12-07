@@ -56,7 +56,7 @@ final class PromoteCreativePreparation
         }
     }
 
-    public function prepare(string $path, string $mime, callable $consume): mixed
+    public function prepare(string $path, string $mime, callable $consume, ?string $poster = null, int $movieY = 0): mixed
     {
         $video = $mime === 'video/mp4';
         $probe = new Process(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file', '-f',
@@ -80,10 +80,20 @@ final class PromoteCreativePreparation
         }
         try {
             $input = $video ? ['-f', 'mov'] : ['-f', 'image2', '-pattern_type', 'none', '-loop', '1', '-framerate', '24'];
+            $visual = ['-map', '0:v:0', '-filter_threads', '1', '-vf', 'fps=24,scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p'];
+            if ($poster !== null) {
+                if (! $video || ! in_array($movieY, [0, 288, 560, 112, 432], true) ||
+                    array_slice(getimagesize($poster) ?: [], 0, 2) !== [720, 1280]) {
+                    throw new \UnexpectedValueException('Choose a valid portrait design for this clip.');
+                }
+                $visual = ['-f', 'image2', '-pattern_type', 'none', '-loop', '1', '-framerate', '24', '-i', $poster,
+                    '-filter_complex_threads', '1', '-filter_complex',
+                    "[0:v]fps=24,scale=720:560:force_original_aspect_ratio=increase,crop=720:560,setsar=1[clip];[1:v][clip]overlay=0:$movieY:shortest=1,format=yuv420p[out]",
+                    '-map', '[out]'];
+            }
             $encode = new Process(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file',
-                '-threads', '2', ...$input, '-i', $path, '-map', '0:v:0', '-map', '0:a:0?',
+                '-threads', '2', ...$input, '-i', $path, ...$visual, '-map', '0:a:0?',
                 '-map_metadata', '-1', '-map_chapters', '-1', '-t', $video ? (string) $duration : '6',
-                '-filter_threads', '1', '-vf', 'fps=24,scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p',
                 '-threads', '2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-maxrate', '2400k', '-bufsize', '4800k',
                 '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-f', 'mp4', $out]);
             $encode->setTimeout(90);

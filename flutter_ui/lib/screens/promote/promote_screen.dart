@@ -262,6 +262,25 @@ class _PromoteScreenState extends State<PromoteScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
   }
 
+  Future<void> _openUpload([String? copyId]) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => UploadedOfferSheet(copyId: copyId),
+    );
+    if (saved != null && mounted) {
+      await _load();
+      if (mounted)
+        _snack(
+          saved
+              ? 'Boost started.'
+              : 'Offer saved. Check your boost for scheduling details.',
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Theme.of(context).brightness == Brightness.dark
@@ -310,26 +329,9 @@ class _PromoteScreenState extends State<PromoteScreen> {
           ListTile(
             leading: const Icon(CupertinoIcons.photo_on_rectangle),
             title: const Text('Bring your own ad'),
-            subtitle: const Text('Poster, photo or video'),
+            subtitle: const Text('Upload a finished ad or create with Amara'),
             trailing: const Icon(CupertinoIcons.chevron_right),
-            onTap: () async {
-              final saved = await showModalBottomSheet<bool>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                showDragHandle: true,
-                builder: (_) => const UploadedOfferSheet(),
-              );
-              if (saved != null && mounted) {
-                await _load();
-                if (mounted)
-                  _snack(
-                    saved
-                        ? 'Boost started.'
-                        : 'Offer saved. Check your boost for scheduling details.',
-                  );
-              }
-            },
+            onTap: _openUpload,
           ),
           if (_loading) const _LoadingCard(message: 'Getting your boosts…'),
           if (_error != null && !_overviewLoaded)
@@ -458,6 +460,11 @@ class _PromoteScreenState extends State<PromoteScreen> {
             ],
           ),
           const SizedBox(height: 20),
+          if (campaign['canCopyDesign'] == true)
+            TextButton(
+              onPressed: () => _openUpload(campaign['id'].toString()),
+              child: const Text('Create a copy'),
+            ),
           Text(
             '$verified of $planned live',
             style: const TextStyle(

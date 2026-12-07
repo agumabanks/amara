@@ -1,22 +1,56 @@
+import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../bridge/agent_channel.dart';
 
 class UploadedOfferSheet extends StatefulWidget {
-  const UploadedOfferSheet({super.key});
+  const UploadedOfferSheet({super.key, this.copyId});
+  final String? copyId;
   @override
   State<UploadedOfferSheet> createState() => _UploadedOfferSheetState();
 }
 
 class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
-  final title = TextEditingController();
-  final description = TextEditingController();
-  final price = TextEditingController();
-  Map<String, dynamic>? asset, identity;
+  final title = TextEditingController(),
+      description = TextEditingController(),
+      price = TextEditingController();
+  Map<String, dynamic>? identity, finished, logo;
+  final media = <Map<String, dynamic>>[];
+  final previews = <int, Uint8List>{};
+  int hours = 6, count = 5, design = 0;
+  bool busy = false, scratch = false;
+  String align = 'left';
   String? error;
-  int hours = 6;
-  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.copyId != null) {
+      scratch = true;
+      run(() async {
+        final shop = await AgentChannel.promoteUploadContext(
+          copyId: widget.copyId,
+        );
+        if (shop['recipe'] == null)
+          throw StateError('Open this design in its original shop.');
+        final copy = jsonDecode(shop.remove('recipe') as String) as Map;
+        identity = shop;
+        title.text = copy['title'];
+        price.text = copy['price'];
+        description.text = copy['description'];
+        hours = copy['hours'];
+        align = copy['align'];
+        design = copy['design'];
+        count = copy['count'];
+        media.addAll(
+          (copy['media'] as List).map((v) => Map<String, dynamic>.from(v)),
+        );
+        if (copy['badge'] != null)
+          logo = Map<String, dynamic>.from(copy['badge']);
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -27,6 +61,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   }
 
   Future<void> run(Future<void> Function() action) async {
+    if (busy) return;
     setState(() {
       busy = true;
       error = null;
@@ -35,105 +70,313 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       await action();
     } on PlatformException catch (e) {
       if (mounted) setState(() => error = e.message ?? 'Try again.');
+    } on StateError catch (e) {
+      if (mounted) setState(() => error = e.message);
     } catch (_) {
       if (mounted)
-        setState(() => error = 'Couldn’t save the offer. Try again.');
+        setState(() => error = 'Couldn’t open this creative. Try again.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
-  Future<void> pick() => run(() async {
+  Future<void> pick({bool badge = false}) => run(() async {
     final shop = await AgentChannel.promoteUploadContext();
+    if (identity != null && identity!['scope'] != shop['scope'])
+      throw StateError('Your shop changed. Reopen this offer.');
     final selected = await AgentChannel.pickAttachment(mediaOnly: true);
-    if (mounted && selected != null) {
-      setState(() {
-        asset = selected;
-        identity = shop;
-      });
-    }
+    if (!mounted || selected == null) return;
+    identity ??= shop..remove('recipe');
+    final movie = selected['mimeType'] == 'video/mp4';
+    if (badge && movie) throw StateError('Choose an image for your logo.');
+    if (scratch && !badge && media.any((v) => v['uri'] == selected['uri']))
+      return;
+    if (scratch && movie && media.any((v) => v['mimeType'] == 'video/mp4'))
+      throw StateError('Use one clip per design.');
+    setState(() {
+      previews.clear();
+      if (!scratch) {
+        finished = selected;
+      } else if (badge) {
+        logo = selected;
+      } else if (movie) {
+        media.insert(0, selected);
+      } else {
+        media.add(selected);
+      }
+    });
   });
 
+  Map<String, dynamic> brief(int index) => {
+    ...identity!,
+    'uri': scratch ? media.first['uri'] : finished!['uri'],
+    'title': title.text.trim(),
+    'description': description.text.trim(),
+    'price': price.text.trim(),
+    'hours': hours,
+    if (scratch) ...{
+      'design': index,
+      'count': count,
+      'align': align,
+      'media': media,
+      'badge': logo,
+      'sources': media.map((v) => v['uri']).toList(),
+      'logo': logo?['uri'],
+    },
+  };
+
+  Future<void> preview(int index) => run(() async {
+    setState(() => design = index);
+    for (var offset = 0; offset < count; offset++) {
+      final next = (index + offset) % count;
+      if (previews.containsKey(next)) continue;
+      final bytes = await AgentChannel.previewOfferDesign(brief(next));
+      if (!mounted) return;
+      setState(() => previews[next] = bytes);
+    }
+  });
   Future<void> save() => run(() async {
     final result = await AgentChannel.savePromoteAsset({
-      ...identity!,
-      'uri': asset!['uri'],
-      'title': title.text.trim(),
-      'description': description.text.trim(),
-      'price': price.text.trim(),
-      'hours': hours,
+      ...brief(design),
+      if (scratch) 'approvedArtwork': previews[design]!,
     });
     if (mounted) Navigator.of(context).pop(result['active'] == true);
   });
+  void change(VoidCallback update) => setState(() {
+    update();
+    previews.clear();
+    error = null;
+  });
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: EdgeInsets.fromLTRB(
-      20,
-      0,
-      20,
-      MediaQuery.viewInsetsOf(context).bottom + 24,
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('Your ad', style: Theme.of(context).textTheme.headlineSmall),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(CupertinoIcons.photo),
-          title: Text(asset?['name']?.toString() ?? 'Choose a photo or video'),
-          subtitle: const Text(
-            'JPG, PNG, WebP or MP4 · 40 MiB · video up to 60s',
+  Widget build(BuildContext context) {
+    final ready =
+        !busy &&
+        (scratch ? media.isNotEmpty : finished != null) &&
+        title.text.trim().isNotEmpty;
+    final selected = previews[design];
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        0,
+        20,
+        MediaQuery.viewInsetsOf(context).bottom + 24,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Your ad', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          CupertinoSlidingSegmentedControl<bool>(
+            groupValue: scratch,
+            children: const {
+              false: Text('Finished ad'),
+              true: Text('Create with Amara'),
+            },
+            onValueChanged: (v) {
+              if (!busy && v != null) change(() => scratch = v);
+            },
           ),
-          onTap: busy ? null : pick,
-        ),
-        TextField(
-          controller: title,
-          enabled: !busy,
-          maxLength: 140,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(labelText: 'Offer title'),
-        ),
-        TextField(
-          controller: description,
-          enabled: !busy,
-          maxLength: 778,
-          maxLines: 2,
-          decoration: const InputDecoration(labelText: 'Details (optional)'),
-        ),
-        TextField(
-          controller: price,
-          enabled: !busy,
-          maxLength: 80,
-          decoration: const InputDecoration(
-            labelText: 'Price and currency (optional)',
-          ),
-        ),
-        DropdownButton<int>(
-          value: hours,
-          isExpanded: true,
-          items: [1, 3, 6, 12, 24]
-              .map(
-                (n) => DropdownMenuItem(value: n, child: Text('$n-hour boost')),
+          if (!scratch || media.length < 4)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(CupertinoIcons.photo),
+              title: Text(
+                scratch
+                    ? (media.isEmpty
+                          ? 'Add campaign media'
+                          : 'Add another asset')
+                    : finished?['name']?.toString() ??
+                          'Choose a photo or video',
+              ),
+              subtitle: Text(
+                scratch
+                    ? 'Up to four assets, including one MP4'
+                    : 'JPG, PNG, WebP or MP4 · 40 MiB · video up to 60s',
+              ),
+              onTap: busy ? null : () => pick(),
+            ),
+          if (scratch) ...[
+            for (final item in media)
+              ListTile(
+                dense: true,
+                title: Text(item['name'] ?? 'Asset'),
+                trailing: IconButton(
+                  tooltip: 'Remove asset',
+                  icon: const Icon(Icons.close),
+                  onPressed: busy
+                      ? null
+                      : () => change(() => media.remove(item)),
+                ),
+              ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.branding_watermark_outlined),
+              title: Text(logo?['name'] ?? 'Add logo (optional)'),
+              onTap: busy ? null : () => pick(badge: true),
+              trailing: logo == null
+                  ? null
+                  : IconButton(
+                      tooltip: 'Remove logo',
+                      icon: const Icon(Icons.close),
+                      onPressed: busy ? null : () => change(() => logo = null),
+                    ),
+            ),
+          ],
+          for (final field in [
+            (title, 'Offer title', 140),
+            (
+              description,
+              scratch
+                  ? 'Features and details (optional)'
+                  : 'Details (optional)',
+              778,
+            ),
+            (price, 'Price and currency (optional)', 80),
+          ])
+            TextField(
+              controller: field.$1,
+              enabled: !busy,
+              maxLength: field.$3,
+              maxLines: field.$1 == description ? 2 : 1,
+              onChanged: (_) => change(() {}),
+              decoration: InputDecoration(labelText: field.$2),
+            ),
+          if (scratch) ...[
+            CupertinoSlidingSegmentedControl<int>(
+              groupValue: count,
+              children: {
+                for (final n in [5, 10, 20]) n: Text('$n designs'),
+              },
+              onValueChanged: (v) {
+                if (!busy && v != null)
+                  change(() {
+                    count = v;
+                    design = design % count;
+                  });
+              },
+            ),
+            const SizedBox(height: 10),
+            CupertinoSlidingSegmentedControl<String>(
+              groupValue: align,
+              children: const {
+                'left': Text('Left'),
+                'center': Text('Center'),
+                'right': Text('Right'),
+              },
+              onValueChanged: (v) {
+                if (!busy && v != null) change(() => align = v);
+              },
+            ),
+            if (selected == null)
+              OutlinedButton(
+                onPressed: ready ? () => preview(design) : null,
+                child: const Text('Preview designs'),
               )
-              .toList(),
-          onChanged: busy ? null : (value) => setState(() => hours = value!),
-        ),
-        if (error != null)
-          Text(
-            error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+            else ...[
+              const SizedBox(height: 12),
+              Image.memory(
+                selected,
+                height: 320,
+                fit: BoxFit.contain,
+                semanticLabel: 'Selected ad design',
+              ),
+              SizedBox(
+                height: 76,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: count,
+                  separatorBuilder: (_, _) => const SizedBox(width: 4),
+                  itemBuilder: (context, i) {
+                    final art = previews[i];
+                    return SizedBox(
+                      width: 48,
+                      child: Semantics(
+                        button: true,
+                        selected: i == design,
+                        label: 'Select design ${i + 1}',
+                        child: InkWell(
+                          onTap: busy || art == null
+                              ? null
+                              : () => setState(() => design = i),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                width: 2,
+                                color: i == design
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Colors.transparent,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: art == null
+                                  ? const SizedBox()
+                                  : Image.memory(
+                                      art,
+                                      cacheWidth: 96,
+                                      excludeFromSemantics: true,
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'Previous design',
+                    onPressed: busy
+                        ? null
+                        : () => preview((design - 1 + count) % count),
+                    icon: const Icon(CupertinoIcons.chevron_left),
+                  ),
+                  Text('Design ${design + 1} of $count'),
+                  IconButton(
+                    tooltip: 'Next design',
+                    onPressed: busy
+                        ? null
+                        : () => preview((design + 1) % count),
+                    icon: const Icon(CupertinoIcons.chevron_right),
+                  ),
+                ],
+              ),
+            ],
+          ],
+          if (scratch && selected != null)
+            Text(
+              'YouTube Shorts uses a separate title and price card.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          DropdownButton<int>(
+            value: hours,
+            isExpanded: true,
+            items: [1, 3, 6, 12, 24]
+                .map(
+                  (n) =>
+                      DropdownMenuItem(value: n, child: Text('$n-hour boost')),
+                )
+                .toList(),
+            onChanged: busy ? null : (v) => setState(() => hours = v!),
           ),
-        FilledButton(
-          onPressed: busy || asset == null || title.text.trim().isEmpty
-              ? null
-              : save,
-          child: busy
-              ? const CupertinoActivityIndicator()
-              : const Text('Start boost'),
-        ),
-      ],
-    ),
-  );
+          if (error != null)
+            Text(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          FilledButton(
+            onPressed: ready && (!scratch || selected != null) ? save : null,
+            child: busy
+                ? const CupertinoActivityIndicator()
+                : const Text('Start boost'),
+          ),
+        ],
+      ),
+    );
+  }
 }
