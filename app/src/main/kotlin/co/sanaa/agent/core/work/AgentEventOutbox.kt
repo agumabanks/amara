@@ -149,6 +149,8 @@ class AgentEventOutbox(private val context: Context,
             if (reasonCode != null) put("failure_stage", when {
                 reasonCode.startsWith("media_") -> "media"
                 reasonCode == "profile_unavailable" || reasonCode.startsWith("account_") -> "account"
+                reasonCode == "search_navigation_unavailable" -> "navigation"
+                reasonCode == "draft_needs_owner" -> "owner_review"
                 reasonCode.startsWith("shop_") -> "shop_identity"
                 else -> "execution"
             })
@@ -369,6 +371,7 @@ class AgentEventOutbox(private val context: Context,
     }
 
     internal fun safeReasonCode(summary: String?): String? {
+        if (summary == co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE) return "draft_needs_owner"
         val message = summary?.lowercase() ?: return null
         return when {
             "invalid or oversized tiktok image dimensions" in message -> "media_dimensions_invalid"
@@ -378,6 +381,8 @@ class AgentEventOutbox(private val context: Context,
             "shop changed" in message || "different-shop" in message -> "shop_scope_changed"
             "terminal" in message || "shop verification" in message -> "shop_identity_unavailable"
             "profile" in message && ("unavailable" in message || "read" in message) -> "profile_unavailable"
+            "search_surface: search control unavailable" in message ||
+                message == "tiktok search or post navigation did not produce a readable result; no comment dispatched" -> "search_navigation_unavailable"
             "minimum account post interval" in message -> "account_interval_wait"
             "daily account ceiling" in message -> "account_daily_cap"
             "hourly account cap" in message -> "account_hourly_cap"

@@ -176,6 +176,9 @@ class AgentEventOutboxTest {
         assertTrue(restarted.enqueueOutcome(outcome.copy(item = item.copy(attempt = 2))))
         assertTrue(restarted.pending().last().second.getLong("sequence") > pending[1].second.getLong("sequence"))
         assertEquals("media_dimensions_invalid", restarted.safeReasonCode("Invalid or oversized TikTok image dimensions for private customer data"))
+        assertEquals("draft_needs_owner", restarted.safeReasonCode(co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE))
+        assertEquals("search_navigation_unavailable", restarted.safeReasonCode(
+            "Exact group conversation could not be verified: search_surface: search control unavailable after bounded recovery"))
         assertNull(restarted.safeReasonCode("private customer data"))
         restarted.close()
         outbox.close()
