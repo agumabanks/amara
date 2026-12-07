@@ -2955,6 +2955,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         co.sanaa.agent.core.TerminalSessionScreenRecovery.reopen(context,this)
                 },
                 settle = { delay(1000) },
+                awaitRenewal = { co.sanaa.agent.core.TerminalShopIdentity.awaitPreparationRenewal(context, expectedShop)?.scope },
             ).ensure()
         } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
         catch(_:Exception) { return tikTokPreparationFailed("terminal_shop_refresh_unavailable") }

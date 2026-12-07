@@ -2077,6 +2077,7 @@ class WorkExecutor(
             read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context,150L) },
             reopen = { co.sanaa.agent.core.TerminalSessionScreenRecovery.reopen(context,actions) },
             settle = { kotlinx.coroutines.delay(1000) },
+            awaitRenewal = { co.sanaa.agent.core.TerminalShopIdentity.awaitPreparationRenewal(context, shopScope) },
         ).ensure()
         check(freshShop.scope == shopScope) { "Shop changed while rendering the ad; nothing published" }
         stage("shop_revalidated")

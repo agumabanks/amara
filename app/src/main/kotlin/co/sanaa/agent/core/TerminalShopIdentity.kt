@@ -21,6 +21,27 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
             require(minimumSeconds in 30L..150L) { "Invalid shop proof preparation window" }
             return identity.expiresAt-now>minimumSeconds
         }
+        /** The Terminal publisher can renew a valid but short lease on its next refresh. */
+        internal suspend fun awaitPreparationRenewal(context: Context, expectedScope: String): TerminalShopIdentity? =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val renewed = awaitSameShopProof(expectedScope, read = {
+                    if (OwnerPower(context).isOn()) read(context) else null
+                }, settle = { kotlinx.coroutines.delay(3_000) })
+                if (renewed != null) acknowledgeScope(context, renewed)
+                renewed
+            }
+
+        internal suspend fun awaitSameShopProof(expectedScope: String, read: () -> TerminalShopIdentity?,
+            settle: suspend () -> Unit, now: () -> Long = { System.currentTimeMillis() / 1000 }): TerminalShopIdentity? {
+            repeat(16) { attempt ->
+                val proof = try { read() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { return null }
+                if (proof == null || proof.scope != expectedScope || proof.expiresAt <= now()) return null
+                if (hasRemainingLifetime(proof, 150L, now())) return proof
+                if (attempt < 15) settle()
+            }
+            return null
+        }
         @Synchronized fun readFresh(context: Context,minimumRemainingSeconds:Long=30L): TerminalShopIdentity {
             require(minimumRemainingSeconds in 30L..150L) { "Invalid shop proof preparation window" }
             val current = runCatching { read(context) }.getOrNull()

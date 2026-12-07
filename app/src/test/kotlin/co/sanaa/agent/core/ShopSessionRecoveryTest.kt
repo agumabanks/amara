@@ -20,6 +20,29 @@ class ShopSessionRecoveryTest {
         catch(e:IllegalStateException) { assertTrue(e.message!!.contains("No business action attempted")) }
         assertEquals(4,reads)
     }
+    @Test fun shortSignedProofMayRenewAfterNormalPostOpenChecks() = runBlocking {
+        val original = TerminalShopIdentity(1, 2, "Fixture", 1120, "old")
+        val renewed = original.copy(expiresAt = 1190, assertion = "new")
+        var polls = 0
+        val proof = ShopSessionRecovery<TerminalShopIdentity>(read = { error("Lease too short") },
+            reopen = { true }, settle = {}, awaitRenewal = {
+                TerminalShopIdentity.awaitSameShopProof("1:2", read = { if (++polls == 7) renewed else original },
+                    settle = {}, now = { 1000L })
+            }).ensure()
+        assertEquals(renewed, proof)
+        assertEquals(7, polls)
+    }
+
+    @Test fun renewalRejectsChangedMissingExpiredAndPersistentlyShortProof() = runBlocking {
+        val short = TerminalShopIdentity(1, 2, "Fixture", 1150, "old")
+        for (invalid in listOf(null, short.copy(shopId = 3), short.copy(expiresAt = 1000))) {
+            assertNull(TerminalShopIdentity.awaitSameShopProof("1:2", { invalid }, { fail() }, { 1000L }))
+        }
+        var waits = 0
+        assertNull(TerminalShopIdentity.awaitSameShopProof("1:2", { short }, { waits++ }, { 1000L }))
+        assertEquals(15, waits)
+    }
+
     @Test fun cancellationNeverReopensAnApp() = runBlocking {
         try { ShopSessionRecovery<String>(read={throw CancellationException()},reopen={error("Must not open")},settle={}).ensure();fail() }
         catch(_:CancellationException) { }
