@@ -94,7 +94,7 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
 
     fun render(): ByteArray {
         val sources = (recipe["sources"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-        require(sources.size in 1..4)
+        require(sources.size in 1..5)
         val output = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(output)
@@ -149,7 +149,22 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
             y += 13
             val available = end-y-12
             block(recipe["title"].toString(),34f,palette[1],3,true,available*.46f)
-            block(recipe["price"] as? String ?: "",22f,palette[2],2,true,available*.20f)
+            val price = (recipe["price"] as? String).orEmpty().trim()
+            if (price.isNotEmpty() && price.length <= 22) {
+                paint.textSize = 17f
+                paint.typeface = Typeface.DEFAULT_BOLD
+                val width = paint.measureText(price) + 24f
+                val x = when (align) {
+                    Layout.Alignment.ALIGN_CENTER -> (360f-width)/2
+                    Layout.Alignment.ALIGN_OPPOSITE -> 342f-width
+                    else -> 18f
+                }
+                paint.color = palette[2]
+                canvas.drawRoundRect(RectF(x,y,x+width,y+27),13f,13f,paint)
+                paint.color = palette[0]
+                canvas.drawText(price,x+12,y+19,paint)
+                y += 33
+            } else block(price,22f,palette[2],2,true,available*.20f)
             block(recipe["description"] as? String ?: "",16f,palette[1],6,false,(end-y-8).coerceAtLeast(0f))
             return ByteArrayOutputStream().use { out ->
                 output.compress(Bitmap.CompressFormat.JPEG, 89,out)

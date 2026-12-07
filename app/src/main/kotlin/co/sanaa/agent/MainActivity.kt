@@ -1096,6 +1096,32 @@ class MainActivity : FlutterActivity() {
                         { withContext(Dispatchers.Main) { result.success(it) } },
                         { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_ASSET", error.message, null) } })
                 }
+                "reviewOfferMovie" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.backend.renderPromotePreview(call.arguments as Map<*, *>) }.fold({ uri ->
+                        withContext(Dispatchers.Main) {
+                            if (isFinishing || isDestroyed) { result.success(null); return@withContext }
+                            val video = android.widget.VideoView(this@MainActivity)
+                            val controls = android.widget.MediaController(this@MainActivity)
+                            video.setMediaController(controls)
+                            val dialog = android.app.AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Your ad").setView(video)
+                                .setNegativeButton("Keep editing") { _, _ -> result.success(null) }
+                                .setPositiveButton("Use this video") { _, _ -> result.success(uri.toString()) }
+                                .setOnCancelListener { result.success(null) }.create()
+                            dialog.setOnDismissListener { video.stopPlayback() }
+                            dialog.show()
+                            val approve = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                            approve.isEnabled = false
+                            video.setOnPreparedListener { it.isLooping = true; video.start(); approve.isEnabled = true }
+                            video.setOnErrorListener { _, _, _ ->
+                                dialog.dismiss()
+                                result.error("PLAYBACK", "Could not play this preview. Try another clip.", null)
+                                true
+                            }
+                            video.setVideoURI(uri)
+                        }
+                    }, { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_ASSET", error.message, null) } })
+                }
                 "promoteUploadContext", "previewOfferDesign", "savePromoteAsset" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
                         val copies = getSharedPreferences("promote_designs", MODE_PRIVATE)
@@ -1111,10 +1137,17 @@ class MainActivity : FlutterActivity() {
                             val designer = call.argument<Int>("design")?.let {
                                 co.sanaa.agent.core.promote.OfferDesigner(applicationContext, call.arguments as Map<*, *>)
                             }
-                            val saved = runtime.backend.savePromoteAsset(Uri.parse(call.argument<String>("uri").orEmpty()),
+                            val sources = call.argument<List<String>>("sources").orEmpty()
+                            val motion = designer != null && (sources.size > 1 || sources.any { contentResolver.getType(Uri.parse(it)) == "video/mp4" })
+                            val reviewed = if (motion) Uri.parse(requireNotNull(call.argument<String>("reviewedMovie")) { "Review this video before starting." }).also {
+                                val scope = runtime.currentShopScope().replace(':', '-')
+                                require(it.authority == "$packageName.files" && it.pathSegments.size == 3 &&
+                                    it.pathSegments.take(2) == listOf("agent_creatives", "promote-$scope") && it.lastPathSegment.orEmpty().endsWith(".mp4"))
+                            } else null
+                            val saved = runtime.backend.savePromoteAsset(reviewed ?: Uri.parse(call.argument<String>("uri").orEmpty()),
                                 call.argument<String>("scope").orEmpty(), call.argument<String>("briefId").orEmpty(),
                                 call.argument<String>("title").orEmpty(), call.argument<String>("description").orEmpty(),
-                                call.argument<String>("price").orEmpty(), call.argument<Int>("hours") ?: 6, designer?.let { requireNotNull(call.argument<ByteArray>("approvedArtwork")) { "Preview this design before starting." } }, designer?.movieY ?: 0)
+                                call.argument<String>("price").orEmpty(), call.argument<Int>("hours") ?: 6, designer?.takeUnless { motion }?.let { requireNotNull(call.argument<ByteArray>("approvedArtwork")) { "Preview this design before starting." } }, designer?.movieY ?: 0)
                             val scope = call.argument<String>("scope").orEmpty()
                             val title = call.argument<String>("title").orEmpty().trim()
                             val description = call.argument<String>("description").orEmpty().trim()
@@ -1150,7 +1183,7 @@ class MainActivity : FlutterActivity() {
                                     runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated",campaign.id))
                             }
                             if (designer != null) {
-                                copies.edit().putString(scope+"/"+offer.id, org.json.JSONObject((call.arguments as Map<*, *>).filterKeys { it != "approvedArtwork" }).toString()).apply()
+                                copies.edit().putString(scope+"/"+offer.id, org.json.JSONObject((call.arguments as Map<*, *>).filterKeys { it != "approvedArtwork" && it != "reviewedMovie" }).toString()).apply()
                             }
                             runtime.flushPromoteObservations()
                             mapOf("active" to (runtime.promoteCampaigns.campaign(offer.id)?.status == PromoteStatus.ACTIVE),
@@ -2123,13 +2156,15 @@ class MainActivity : FlutterActivity() {
                 "pickAttachment" -> {
                     if (pendingAttachmentResult != null) result.error("PICKER_BUSY", "The attachment picker is already open", null)
                     else {
+                        val multiple = call.argument<Boolean>("multiple") == true
                         pendingAttachmentResult = result
                         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
                             if (call.argument<Boolean>("mediaOnly") == true) putExtra(Intent.EXTRA_MIME_TYPES,
                                 arrayOf("image/jpeg", "image/png", "image/webp", "video/mp4"))
-                        }, PICK_ATTACHMENT)
+                            if (multiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        }, if (multiple) PICK_CAMPAIGN_MEDIA else PICK_ATTACHMENT)
                     }
                 }
                 "sendWhatsAppAttachment" -> {
@@ -2862,25 +2897,34 @@ class MainActivity : FlutterActivity() {
             pending.success(mapOf("name" to name, "number" to number, "id" to contactIdOut))
             return
         }
-        if (requestCode != PICK_ATTACHMENT) return
+        if (requestCode != PICK_ATTACHMENT && requestCode != PICK_CAMPAIGN_MEDIA) return
         val pending = pendingAttachmentResult ?: return
         pendingAttachmentResult = null
-        val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null) {
+        if (resultCode != Activity.RESULT_OK || data == null) {
             pending.success(null)
             return
         }
-        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        var displayName = "Attachment"
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) displayName = cursor.getString(0) ?: displayName
-        }
-        pending.success(mapOf("uri" to uri.toString(), "name" to displayName, "mimeType" to (contentResolver.getType(uri) ?: "application/octet-stream")))
+        runCatching {
+            val clip = data.clipData
+            val uris = if (clip == null) listOfNotNull(data.data)
+                else (0 until clip.itemCount).map { clip.getItemAt(it).uri }.distinct()
+            require(uris.size <= 5) { "Choose up to five items." }
+            val items = uris.map { uri ->
+                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                }
+                mapOf("uri" to uri.toString(), "name" to (name ?: "Attachment"),
+                    "mimeType" to (contentResolver.getType(uri) ?: "application/octet-stream"))
+            }
+            if (requestCode == PICK_CAMPAIGN_MEDIA) items else items.firstOrNull()
+        }.fold(pending::success) { pending.error("PICK_FAILED", it.message, null) }
     }
 
     companion object {
         const val CHANNEL = "com.sanaa.agent/core"
         private const val PICK_ATTACHMENT = 7401
+        private const val PICK_CAMPAIGN_MEDIA = 7403
         private const val PICK_CONTACT = 7402
         private const val CONTACT_WORKER_ID = "contact-directory"
     }

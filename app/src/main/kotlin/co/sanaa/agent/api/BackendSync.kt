@@ -139,14 +139,9 @@ class BackendSync(private val context: Context, private val config: SecureConfig
             .header("X-Terminal-Identity", shop.assertion).authenticated().build())
     }
 
-    suspend fun savePromoteAsset(uri: android.net.Uri, expectedScope: String, briefId: String,
-        title: String, description: String, price: String, hours: Int, design: ByteArray? = null, movieY: Int = 0): JSONObject {
-        require(config.configSyncEnabled && config.ownerAllowsWork()) { "Connect Amara to Cards first." }
-        require(uri.scheme == "content") { "Choose your asset again." }
-        val shop = TerminalShopIdentity.readFresh(context)
-        require(shop.scope == expectedScope) { "Your shop changed. Reopen the offer in the correct shop." }
+    private fun mediaBody(uri: android.net.Uri): okhttp3.RequestBody {
         val resolver = context.contentResolver
-        val body = object : okhttp3.RequestBody() {
+        return object : okhttp3.RequestBody() {
             override fun contentType() = (resolver.getType(uri) ?: "application/octet-stream").toMediaType()
             override fun writeTo(sink: okio.BufferedSink) {
                 val input = resolver.openInputStream(uri) ?: error("Choose your asset again.")
@@ -163,6 +158,58 @@ class BackendSync(private val context: Context, private val config: SecureConfig
                 }
             }
         }
+    }
+
+    fun renderPromotePreview(recipe: Map<*, *>): android.net.Uri {
+        val shop = TerminalShopIdentity.readFresh(context)
+        require(config.configSyncEnabled && config.ownerAllowsWork() && recipe["scope"] == shop.scope)
+        val sources = (recipe["sources"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+        require(sources.size in 1..5 && sources.distinct().size == sources.size)
+        val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("device_id", pairingDeviceId()).addFormDataPart("render_preview", "1")
+        var hasClip = false
+        sources.forEachIndexed { index, source ->
+            val uri = android.net.Uri.parse(source)
+            require(uri.scheme == "content")
+            val scene = recipe.entries.associate { it.key to it.value }.toMutableMap().apply { put("sources", listOf(source) + sources.filter { it != source }) }
+            val designer = co.sanaa.agent.core.promote.OfferDesigner(context, scene)
+            if (index == 0) form.addFormDataPart("movie_y", designer.movieY.toString())
+            form.addFormDataPart("slides[]", "slide.jpg", designer.render().toRequestBody("image/jpeg".toMediaType()))
+            if (context.contentResolver.getType(uri) == "video/mp4") {
+                require(!hasClip) { "Use one clip per design." }
+                hasClip = true
+                form.addFormDataPart("clip_index", index.toString()).addFormDataPart("clip", "clip.mp4", mediaBody(uri))
+            }
+        }
+        val request = Request.Builder().url(url("promote-assets")).post(form.build())
+            .header("Accept", "application/json").header("X-Terminal-Identity", shop.assertion).authenticated().build()
+        return uploadClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val message = runCatching { JSONObject(response.peekBody(4096).string()).optString("message") }.getOrNull()
+                error(message?.takeIf { it.isNotBlank() } ?: "Could not render this video. Try a smaller clip.")
+            }
+            val content = requireNotNull(response.body)
+            check(content.contentType()?.toString() == "video/mp4" && content.contentLength() in 1..40L*1024*1024)
+            val bytes = content.bytes()
+            val digest = co.sanaa.agent.actions.BoundTikTokMedia.sha256(bytes)
+            check(response.header("X-Content-SHA256") == digest)
+            val dir = java.io.File(context.cacheDir, "agent-creatives/promote-" + shop.scope.replace(':', '-'))
+            dir.mkdirs()
+            dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis()-86400000L }?.forEach { it.delete() }
+            val file = java.io.File.createTempFile("review-", ".mp4", dir)
+            file.writeBytes(bytes)
+            androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        }
+    }
+
+    suspend fun savePromoteAsset(uri: android.net.Uri, expectedScope: String, briefId: String,
+        title: String, description: String, price: String, hours: Int, design: ByteArray? = null, movieY: Int = 0): JSONObject {
+        require(config.configSyncEnabled && config.ownerAllowsWork()) { "Connect Amara to Cards first." }
+        require(uri.scheme == "content") { "Choose your asset again." }
+        val shop = TerminalShopIdentity.readFresh(context)
+        require(shop.scope == expectedScope) { "Your shop changed. Reopen the offer in the correct shop." }
+        val resolver = context.contentResolver
+        val body = mediaBody(uri)
         val poster = design?.toRequestBody("image/jpeg".toMediaType())
         val movie = poster != null && resolver.getType(uri) == "video/mp4"
         val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)

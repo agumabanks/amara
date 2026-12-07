@@ -85,11 +85,20 @@ void main() {
                     ],
                   }),
               };
+            case 'reviewOfferMovie':
+              expect(call.arguments['sources'], ['content://fixture/a','content://fixture/b']);
+              return 'content://fixture/review.mp4';
             case 'previewOfferDesign':
               return base64Decode(
                 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
               );
             case 'pickAttachment':
+              if (call.arguments['multiple'] == true) {
+                return [
+                  {'uri': 'content://fixture/a', 'name': 'Shoe front', 'mimeType': 'image/jpeg'},
+                  {'uri': 'content://fixture/b', 'name': 'Shoe back', 'mimeType': 'image/jpeg'},
+                ];
+              }
               expect(call.arguments, {'mediaOnly': true});
               return {
                 'uri': 'content://fixture/poster',
@@ -243,7 +252,11 @@ void main() {
       await tap(find.byTooltip('Previous design'));
       expect(find.text('Design 20 of 20'), findsOneWidget);
       expect(writes, isEmpty);
+      expect(find.text('Start boost'), findsNothing);
+      await tap(find.text('Review video'));
+      expect(writes, isEmpty);
       await tap(find.text('Start boost'));
+      expect(writes.single.arguments['reviewedMovie'], 'content://fixture/review.mp4');
       expect(writes.single.arguments['design'], 19);
       expect(writes.single.arguments['align'], 'center');
       expect(writes.single.arguments['logo'], 'content://fixture/poster');

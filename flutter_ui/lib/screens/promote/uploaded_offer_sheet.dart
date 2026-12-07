@@ -22,6 +22,10 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   int hours = 6, count = 5, design = 0;
   bool busy = false, scratch = false, detailsOpen = false;
   String suggestedTitle = '';
+  String? reviewedMovie;
+  bool get motion =>
+      scratch &&
+      (media.length > 1 || media.any((v) => v['mimeType'] == 'video/mp4'));
 
   String mediaTitle(String name) {
     final words = name
@@ -132,17 +136,27 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     final shop = await AgentChannel.promoteUploadContext();
     if (identity != null && identity!['scope'] != shop['scope'])
       throw StateError('Your shop changed. Reopen this offer.');
-    final selected = await AgentChannel.pickAttachment(mediaOnly: true);
-    if (!mounted || selected == null) return;
-    identity ??= shop..remove('recipe');
-    final movie = selected['mimeType'] == 'video/mp4';
-    if (badge && movie) throw StateError('Choose an image for your logo.');
-    if (scratch && !badge && media.any((v) => v['uri'] == selected['uri']))
-      return;
-    if (scratch && movie && media.any((v) => v['mimeType'] == 'video/mp4'))
+    final batch = scratch && !badge;
+    final items = batch
+        ? await AgentChannel.pickCampaignMedia()
+        : [
+            if (await AgentChannel.pickAttachment(mediaOnly: true)
+                case final item?)
+              item,
+          ];
+    if (!mounted || items.isEmpty) return;
+    final selected = items.first;
+    final merged = {
+      for (final item in [...media, ...items]) item['uri']: item,
+    }.values.toList();
+    if (batch && merged.length > 5)
+      throw StateError('Choose up to five items.');
+    if (batch && merged.where((v) => v['mimeType'] == 'video/mp4').length > 1)
       throw StateError('Use one clip per design.');
-    setState(() {
-      previews.clear();
+    if (badge && selected['mimeType'] == 'video/mp4')
+      throw StateError('Choose an image for your logo.');
+    identity ??= shop..remove('recipe');
+    change(() {
       if (!badge &&
           (!scratch || media.isEmpty) &&
           (title.text.trim().isEmpty || title.text == suggestedTitle)) {
@@ -153,10 +167,10 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         finished = selected;
       } else if (badge) {
         logo = selected;
-      } else if (movie) {
-        media.insert(0, selected);
       } else {
-        media.add(selected);
+        media
+          ..clear()
+          ..addAll(merged);
       }
     });
   });
@@ -180,7 +194,10 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   };
 
   Future<void> preview(int index) => run(() async {
-    setState(() => design = index);
+    setState(() {
+      if (index != design) reviewedMovie = null;
+      design = index;
+    });
     for (var offset = 0; offset < count; offset++) {
       final next = (index + offset) % count;
       if (previews.containsKey(next)) continue;
@@ -192,12 +209,14 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   Future<void> save() => run(() async {
     final result = await AgentChannel.savePromoteAsset({
       ...brief(design),
+      if (motion) 'reviewedMovie': reviewedMovie!,
       if (scratch) 'approvedArtwork': previews[design]!,
     });
     if (mounted) Navigator.of(context).pop(result['active'] == true);
   });
   void change(VoidCallback update) => setState(() {
     update();
+    reviewedMovie = null;
     previews.clear();
     error = null;
   });
@@ -235,7 +254,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               if (!busy && v != null) change(() => scratch = v);
             },
           ),
-          if (scratch && media.length < 4)
+          if (scratch && media.length < 5)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(CupertinoIcons.photo),
@@ -247,7 +266,9 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                     : finished?['name']?.toString() ??
                           'Choose a photo or video',
               ),
-              subtitle: scratch ? const Text('Photos and one video') : null,
+              subtitle: scratch
+                  ? const Text('Select up to five items, including one video')
+                  : null,
               onTap: busy ? null : () => pick(),
             ),
           if (scratch) ...[
@@ -383,7 +404,10 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                         child: InkWell(
                           onTap: busy || art == null
                               ? null
-                              : () => setState(() => design = i),
+                              : () => setState(() {
+                                  reviewedMovie = null;
+                                  design = i;
+                                }),
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               border: Border.all(
@@ -459,6 +483,13 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
           FilledButton(
             onPressed: !scratch && finished == null && !busy
                 ? () => pick()
+                : ready && motion && selected != null && reviewedMovie == null
+                ? () => run(() async {
+                    final uri = await AgentChannel.reviewOfferMovie(
+                      brief(design),
+                    );
+                    if (mounted) setState(() => reviewedMovie = uri);
+                  })
                 : ready && (!scratch || selected != null)
                 ? save
                 : null,
@@ -467,6 +498,8 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                 : Text(
                     !scratch && finished == null
                         ? 'Choose your ad'
+                        : motion && selected != null && reviewedMovie == null
+                        ? 'Review video'
                         : 'Start boost',
                   ),
           ),

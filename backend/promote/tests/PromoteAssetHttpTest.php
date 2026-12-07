@@ -70,6 +70,22 @@ final class PromoteAssetHttpTest extends TestCase
         $run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=96x64:r=12',
             '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '1', '-threads', '1', '-c:v', 'libx264', '-c:a', 'aac', $movie]);
         $run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=720x1280', '-frames:v', '1', '-threads', '1', $poster]);
+        $preview = $this->post('/fixture/promote-assets', ['device_id' => 'fixture', 'render_preview' => '1',
+            'movie_y' => 288, 'clip_index' => 1, 'clip' => new UploadedFile($movie, 'clip.mp4', null, null, true),
+            'slides' => [new UploadedFile($poster, 'first.jpg', null, null, true), new UploadedFile($poster, 'second.jpg', null, null, true)]],
+            $this->headers(18))->assertOk()->assertHeader('Content-Type', 'video/mp4');
+        $this->getJson('/fixture/promote-assets?device_id=fixture', $this->headers(18))->assertJsonCount(0, 'offers');
+        $review = $this->dir.'/review.mp4';
+        file_put_contents($review, $preview->getContent());
+        $preview->assertHeader('X-Content-SHA256', hash_file('sha256', $review));
+        $meta = json_decode($run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type:format=duration', '-of', 'json', $review]), true);
+        self::assertEqualsWithDelta(3.5, (float) $meta['format']['duration'], 0.1);
+        self::assertContains('audio', array_column($meta['streams'], 'codec_type'));
+        foreach (['1' => 0, '3' => 2] as $at => $dominant) {
+            $pixel = $run(['ffmpeg', '-v', 'error', '-ss', (string) $at, '-i', $review, '-vf', 'crop=2:2:360:400',
+                '-frames:v', '1', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', '-']);
+            self::assertGreaterThan(220, ord($pixel[$dominant]));
+        }
         $id = (string) Str::uuid();
         $uri = '/fixture/promote-assets';
         $this->post($uri, ['device_id' => 'fixture', 'brief_id' => $id, 'title' => 'Demo', 'hours' => 1,

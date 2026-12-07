@@ -47,6 +47,25 @@ final class PromoteAssetController extends Controller
     public function store(Request $request)
     {
         [$library, $shop] = $this->account($request);
+        if ($request->boolean('render_preview')) {
+            $data = $request->validate([
+                'slides' => ['required', 'array', 'min:1', 'max:5'],
+                'slides.*' => ['required', 'file', 'max:1024', 'mimetypes:image/jpeg'],
+                'clip' => ['nullable', 'file', 'max:40960', 'mimetypes:video/mp4'],
+                'clip_index' => ['required_with:clip', 'integer', 'min:0', 'max:4'],
+                'movie_y' => ['required', 'integer', 'in:0,288,560,112,432'],
+            ]);
+            try {
+                $bytes = (new PromoteCreativePreparation)->motionPreview(
+                    array_map(fn ($slide) => $slide->getRealPath(), array_values($data['slides'])),
+                    (int) $data['movie_y'], $request->file('clip')?->getRealPath(),
+                    (int) ($data['clip_index'] ?? -1));
+                return response($bytes)->withHeaders(['Content-Type' => 'video/mp4',
+                    'Content-Length' => strlen($bytes), 'Cache-Control' => 'private, no-store', 'X-Content-SHA256' => hash('sha256', $bytes)]);
+            } catch (\UnexpectedValueException $error) {
+                return response()->json(['message' => $error->getMessage()], 422);
+            }
+        }
         $data = $request->validate([
             'brief_id' => ['required', 'uuid'], 'title' => ['required', 'string', 'max:140'],
             'description' => ['nullable', 'string', 'max:778'], 'price' => ['nullable', 'string', 'max:80'],

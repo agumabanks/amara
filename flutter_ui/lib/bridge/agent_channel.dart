@@ -489,6 +489,16 @@ class AgentChannel {
     mediaOnly ? {'mediaOnly': true} : null,
   ))?.cast<String, dynamic>();
 
+  static Future<List<Map<String, dynamic>>> pickCampaignMedia() async {
+    final items = await _channel.invokeListMethod<dynamic>('pickAttachment', {
+      'mediaOnly': true, 'multiple': true,
+    });
+    return [for (final item in items ?? []) Map<String, dynamic>.from(item as Map)];
+  }
+
+  static Future<String?> reviewOfferMovie(Map<String, dynamic> recipe) =>
+      _channel.invokeMethod<String>('reviewOfferMovie', recipe);
+
   static Future<String> promoteAssetLibrary() async =>
       (await _channel.invokeMethod<String>('promoteAssetLibrary'))!;
 

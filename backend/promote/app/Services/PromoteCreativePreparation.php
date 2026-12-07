@@ -56,6 +56,79 @@ final class PromoteCreativePreparation
         }
     }
 
+    /** Each slide is the selected template redrawn with that item in its hero window. */
+    public function motionPreview(array $slides, int $y, ?string $clip, int $clipIndex): string
+    {
+        if (count($slides) < 1 || count($slides) > 5 || !in_array($y, [0, 288, 560, 112, 432], true)) {
+            throw new \UnexpectedValueException('Choose up to five slides and a portrait design.');
+        }
+        $inputs = [];
+        $filters = [];
+        $clipDuration = 0;
+        $audio = false;
+        if ($clip !== null) {
+            $probe = new Process(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov',
+                '-show_entries', 'stream=codec_type,width,height:format=duration', '-of', 'json', $clip]);
+            $probe->setTimeout(8);
+            $probe->run();
+            $meta = json_decode($probe->getOutput(), true);
+            $clipDuration = (float) ($meta['format']['duration'] ?? 0);
+            $streams = $meta['streams'] ?? [];
+            $video = array_values(array_filter($streams, fn ($s) => $s['codec_type'] === 'video'))[0] ?? [];
+            $pixels = ($video['width'] ?? 0) * ($video['height'] ?? 0);
+            if (!isset($slides[$clipIndex]) || !$probe->isSuccessful() || $pixels < 1 || $pixels > 24000000 ||
+                $clipDuration <= 0 || $clipDuration + (count($slides)-1)*2.5 > 60) {
+                throw new \UnexpectedValueException('Keep the finished video under 60 seconds, including 2.5 seconds per photo.');
+            }
+            $audio = in_array('audio', array_column($streams, 'codec_type'), true);
+        }
+        foreach ($slides as $slide) {
+            if (array_slice(getimagesize($slide) ?: [], 0, 2) !== [720, 1280]) {
+                throw new \UnexpectedValueException('Render the selected portrait template again.');
+            }
+            array_push($inputs, '-protocol_whitelist', 'file', '-f', 'image2', '-pattern_type', 'none',
+                '-threads', '1', '-loop', '1', '-framerate', '24', '-i', $slide);
+        }
+        $n = count($slides);
+        if ($clip !== null) array_push($inputs, '-protocol_whitelist', 'file', '-threads', '2', '-f', 'mov', '-i', $clip);
+        $sequence = '';
+        foreach (array_keys($slides) as $i) {
+            $isClip = $clip !== null && $i === $clipIndex;
+            $duration = $isClip ? $clipDuration : 2.5;
+            if ($isClip) {
+                $filters[] = "[{$n}:v:0]fps=24,scale=720:560:force_original_aspect_ratio=increase,crop=720:560,setsar=1[hero$i]";
+                $filters[] = "[$i:v][hero$i]overlay=0:$y:shortest=1";
+            } else {
+                $filters[] = "[$i:v]split[bg$i][still$i]";
+                $filters[] = "[still$i]crop=720:560:0:$y,zoompan=z='1+0.0014*on':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=720x560:fps=24[hero$i]";
+                $filters[] = "[bg$i][hero$i]overlay=0:$y";
+            }
+            $last = array_key_last($filters);
+            $filters[$last] .= ",trim=duration=$duration,setpts=PTS-STARTPTS,setsar=1,format=yuv420p";
+            if ($n > 1) {
+                if ($i > 0) $filters[$last] .= ',fade=in:st=0:d=0.16';
+                if ($i+1 < $n) $filters[$last] .= ',fade=out:st='.max(0, $duration-0.16).':d=0.16';
+            }
+            $filters[$last] .= "[v$i]";
+            $sound = $isClip && $audio ? "[{$n}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad" : 'anullsrc=r=48000:cl=stereo';
+            $filters[] = "$sound,atrim=duration=$duration,asetpts=PTS-STARTPTS[a$i]";
+            $sequence .= "[v$i][a$i]";
+        }
+        $filters[] = $sequence."concat=n=$n:v=1:a=1[out][sound]";
+        $out = tempnam(sys_get_temp_dir(), 'amara-preview-');
+        try {
+            $render = new Process(['ffmpeg', '-v', 'error', '-nostdin', '-y', ...$inputs,
+                '-filter_complex_threads', '1', '-filter_complex', implode(';', $filters),
+                '-map', '[out]', '-map', '[sound]', '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast',
+                '-maxrate', '2400k', '-bufsize', '4800k', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-f', 'mp4', $out]);
+            $render->setTimeout(120);
+            $render->mustRun();
+            return file_get_contents($out);
+        } finally {
+            unlink($out);
+        }
+    }
+
     public function prepare(string $path, string $mime, callable $consume, ?string $poster = null, int $movieY = 0): mixed
     {
         $video = $mime === 'video/mp4';
