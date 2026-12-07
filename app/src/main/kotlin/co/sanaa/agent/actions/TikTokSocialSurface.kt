@@ -579,8 +579,12 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         if (root() == null) return false
         val prompts = service.windows.orEmpty().filter { window ->
             window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
-        }.mapNotNull { window -> window.root?.let(actions::tikTokSoundFrame) }
-            .count(TikTokDraftResume::needsOwner)
+        }.mapNotNull { window ->
+            val current = window.root ?: return@mapNotNull null
+            if (current.packageName?.toString() != PACKAGE ||
+                current.findAccessibilityNodeInfosByText(TikTokDraftResume.PROMPT).none { it.isVisibleToUser }) return@mapNotNull null
+            actions.tikTokSoundFrame(current)
+        }.count(TikTokDraftResume::needsOwner)
         if (prompts != 1) return false
         draftNeedsOwner = true
         recordProfileTransition("draft_needs_owner", true)

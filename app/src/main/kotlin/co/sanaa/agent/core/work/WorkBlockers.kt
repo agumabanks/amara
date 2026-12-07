@@ -265,6 +265,7 @@ class WorkBlockers(private val context: Context) {
         private fun notificationId(key: String) = 0x40000000 or (key.hashCode() and 0x0fffffff)
         private fun label(kind: WorkKind) = kind.name.lowercase().split('_').joinToString(" ").replaceFirstChar { it.uppercase() }
         private fun ownerHelp(reason: String): String? = when {
+            reason == co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE -> "Open TikTok and choose Save draft."
             reason.contains("accessibility", true) -> "Open Phone access and enable Amara's Accessibility service."
             reason.contains("unlock", true) || reason.contains("keyguard", true) -> "Unlock this device so Amara can access the app."
             reason.contains("Terminal", true) && reason.contains("identity", true) || reason.contains("logged-in shop", true) -> "Open Soko Terminal, then verify the logged-in shop in Amara Settings."

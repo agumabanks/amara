@@ -16,6 +16,7 @@ internal object TikTokCommunityObservation {
 
     fun status(outcome: String, blocked: String): WorkStatus = when {
         blocked == "Public interactions are disabled" -> WorkStatus.SKIPPED
+        blocked == co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE -> WorkStatus.ESCALATED
         blocked.isNotBlank() -> WorkStatus.FAILED
         outcome in setOf("NO_RELEVANT_POST", "YIELDED_TO_PRIORITY_WORK") -> WorkStatus.SKIPPED
         outcome in setOf("MODEL_DEFERRED","BUDGET_DEFERRED","RESERVE_FAILED") -> WorkStatus.SKIPPED
@@ -26,6 +27,7 @@ internal object TikTokCommunityObservation {
     }
 
     fun failure(outcome: String, blocked: String, modelFailureKind: String = ""): FailureInfo? = when {
+        blocked == co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE -> FailureInfo(FailureClass.POLICY_BLOCKED, blocked, false)
         blocked == "Public interactions are disabled" -> null
         blocked.isNotBlank() -> FailureInfo(FailureClass.UI_MISMATCH, blocked, true)
         outcome == "MODEL_DEFERRED" && modelFailureKind == "KEY_NOT_CONFIGURED" ->

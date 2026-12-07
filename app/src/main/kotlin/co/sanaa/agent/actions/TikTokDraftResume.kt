@@ -2,6 +2,7 @@ package co.sanaa.agent.actions
 
 /** Exact observed non-publication recovery; never selects Edit or a publishing control. */
 internal object TikTokDraftResume {
+    const val PROMPT = "Continue editing this post?"
     const val OWNER_MESSAGE = "A TikTok draft is open. Save it in TikTok to continue."
 
     // The current overlay has different controls. Recognize it for owner
@@ -23,7 +24,7 @@ internal object TikTokDraftResume {
         val nodes = frame.nodes.filter(frame::usable)
         if (nodes.any { it.editable || it.text.trim() in setOf("Post", "Send", "Your Story", "Discard") }) return null
         val matches = layouts.mapNotNull { (title, save, edit) ->
-            if (nodes.count { it.id=="$pkg:id/$title" && it.text=="Continue editing this post?" }!=1 ||
+            if (nodes.count { it.id=="$pkg:id/$title" && it.text==PROMPT }!=1 ||
                 nodes.count { it.id=="$pkg:id/$edit" && it.text=="Edit" }!=1) return@mapNotNull null
             nodes.singleOrNull { it.id=="$pkg:id/$save" && it.text=="Save draft" && it.clickable }
         }
