@@ -72,3 +72,14 @@ The OPPO and Cards agreed on the finished printer pilot after the owner-facing S
 The seven-hour queue inspection found four pending read-only recovery jobs covering two group destinations. Repeated recovery requests changed the timestamp used in the job key. Preserve the first outstanding request across process restarts and check that another request becomes eligible after the first check resolves. Field acceptance requires one pending recovery per destination and a verified future scheduled delivery. The earlier completed WhatsApp and TikTok comment jobs had no corresponding verified group posts or comments in that interval.
 
 For TikTok, record the first point where a run stops: incoming comment discovery, selection of an eligible comment, editor readback or verification of the original reply. For Settings, exercise Phone access from the ordinary tab and from search, including the busy-device response. Leave screen-control and reinstall tests until the three-hour trial ends so those tests do not alter its delivery rate.
+
+### YouTube community replies
+
+The existing YouTube implementation publishes Shorts and verifies their publication. The source audit found no YouTube comment-reply worker or confirmed reply receipts. Add this as a separate capability.
+
+1. On a seller-owned video, establish the signed-in channel and the exact video and parent comment. Capture whether comments are available and whether the channel has already replied. Exercise disabled comments, switched channels and removed comments against synthetic fixtures.
+2. Present an eligible parent comment and a draft in Work for owner review. Bind approval to the channel, video, parent and draft. A changed parent, changed channel or withdrawn approval invalidates that draft.
+3. Submit an approved reply once. Verify the reply under its original parent after reopening the thread. Retain the original receipt on interruption and offer read-only reconciliation for ambiguous outcomes.
+4. In Cards, distinguish eligible comments, approved drafts, attempted replies, verified replies and unresolved outcomes. Report reply reliability against approved eligible replies. Track enquiries and orders only when the corresponding business records establish attribution.
+
+For paid-client acceptance, exercise two different supported phones, a lost connection, interrupted submission and duplicate discovery. Record verified replies, unresolved outcomes and duplicate publications. A Shorts upload or queue completion cannot serve as reply evidence.
