@@ -4,7 +4,9 @@ Canonical continuation of the December 7 handoff. Preserve shop/account binding,
 
 ## Measured baseline
 
-Both connected phones report installed build 449. OPPO now opens the rendered single-clip video, enables Use this video after player preparation, accepts approval and exposes enabled Start boost. This session did not submit the synthetic campaign. Evidence is private under /tmp/promote-refine/oppo-review.log. This closes the playback/approval subtest, not the entire hardware checklist. The retained editor state was used; fresh picker filename verification and multi-photo acceptance remain outstanding. The decoded approved clip measures 6.176 seconds, 720x1280 with audio. Changing alignment cleared approval; Keep editing returned to Review video.
+Both connected phones have installed build 449 with SHA-256 9454f6c0051bda0c2f78bc86140ca40480a53da01da88ceb936e656472ac1480 verified again in this session. OPPO now passes the fresh two-photo path using exactly 01-test.jpg and 02-test.jpg from AAA-Promote-449: selection, design preview, native video playback and Use this video approval reach Start boost. The decoded output measures exactly 5.000 seconds, 720x1280 with audio. The synthetic campaign remains unsubmitted. Evidence is private under /tmp/promote-refine/oppo-fresh-final.log and oppo-synthetic449.mp4. A retained single clip also passed playback/approval at 6.176 seconds. Changing alignment invalidated its approval; Keep editing returned to Review video. The full hardware checklist remains incomplete.
+
+OPPO auto screen off was temporarily adjusted through Settings to stabilize the test, then restored and verified at its original 15 seconds. The five-minute inspection hold was released. Overlay, agent, accessibility and notification services were confirmed running.
 
 Historical OPPO campaigns still contain 2 verified, 1 held, 6 missed and 3 claimed slots: 2/12 verified (16.7%). Claimed slots retain their evidence and must not be replayed. A completed campaign projects claimed slots as uncertain. This is a delivery-slot sample, not reach or conversion.
 
@@ -22,7 +24,7 @@ TPS current campaign has 3 planned destinations and no recorded claims. Snapshot
 
 | Increment | Acceptance evidence required | State |
 | --- | --- | --- |
-| Fresh OPPO full acceptance | Cancel picker, exact named multi-selection, remove/logo/details, 5/10/20 designs, alignments, render failure/retry, Keep editing, edit invalidation, playback/duration, campaign/library/copy/pause/resume/stop on hardware | Partial; do not call module passed |
+| Fresh OPPO full acceptance | Cancel picker, exact named multi-selection, remove/logo/details, 5/10/20 designs, alignments, render failure/retry, Keep editing, edit invalidation, playback/duration, campaign/library/copy/pause/resume/stop on hardware | Fresh two-photo playback/approval passed on 449; remaining cases unverified |
 | Visual scene strip | Local bounded photo/video thumbnails; drag ordering plus accessible buttons; no overflow at 320px or large text | Ordering implemented; thumbnails and drag pending |
 | Timeline and crop | Per-scene duration, bounded trim and focal point; deterministic rendered order and duration with audio sync | Shared photo pacing implemented; trim/crop pending |
 | Canvas overlays | Safe-area title/price/logo positioning and timing; selected view matches final decoded frames | Pending |
@@ -36,4 +38,4 @@ Score delivery only as verified slots/planned slots with the sample and date. Sc
 
 ## Validation
 
-Focused Flutter Promote suite: 16 tests passed. Backend Promote suite: 6 tests, 61 assertions passed, including decoded duration at custom pacing and rejection of unsupported pacing. Flutter analyze passed. Android focused tests and complete release validation are recorded outside Git. The initial validation for 069e2a7 was superseded before completion after review restricted photo pacing to multi-scene movies; still-artwork output does not use this control. New source is not installed build 449; any distributable artifact must use a new versionCode, committed source and exact release-validated bytes.
+Focused Flutter Promote suite: 17 tests passed, including a battery-held draft with visible charging guidance and disabled Start. Backend Promote suite: 6 tests, 61 assertions passed, including decoded duration at custom pacing and rejection of unsupported pacing. Flutter analyze passed. Android focused Promote tests passed 35/35; full release validation is recorded outside Git. The initial validation for 069e2a7 was superseded before completion after review restricted photo pacing to multi-scene movies; still-artwork output does not use this control. New source is not installed build 449; any distributable artifact must use a new versionCode, committed source and exact release-validated bytes.

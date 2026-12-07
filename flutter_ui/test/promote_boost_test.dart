@@ -600,6 +600,31 @@ void main() {
     expect(tester.takeException(), isNull);
     await close(tester);
   });
+  testWidgets('a battery-held draft explains charging and cannot start', (
+    tester,
+  ) async {
+    campaigns = [
+      {
+        ...fixture('DRAFT'),
+        'activationBlocker':
+            'Charge this phone to at least 16% before starting or resuming a boost.',
+      },
+    ];
+    await open(tester);
+    expect(
+      find.text(
+        'Charge this phone to at least 16% before starting or resuming a boost.',
+      ),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(find.text('Start boost'));
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Start boost'),
+    );
+    expect(button.onPressed, isNull);
+    expect(writes, isEmpty);
+  });
+
   test('friendly errors keep actionable guidance and hide raw details', () {
     expect(
       friendlyError(

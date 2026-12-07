@@ -18,6 +18,8 @@ String friendlyError(
       message.contains('signed shop')) {
     return 'Open Terminal to your shop, then try again.';
   }
+  if (message.contains('charge this phone to at least 16%'))
+    return 'Charge this phone to at least 16% before starting or resuming a boost.';
   if (message.contains('ended') || message.contains('window expired'))
     return 'This boost has ended. Create a new one.';
   if (message.contains('prepare and verify'))
