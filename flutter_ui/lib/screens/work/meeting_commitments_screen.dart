@@ -12,6 +12,7 @@ class MeetingCommitmentsScreen extends StatefulWidget {
 class _MeetingCommitmentsScreenState extends State<MeetingCommitmentsScreen> {
   List<Map<String, dynamic>> items = const [];
   bool busy = false;
+  bool loadFailed = false;
 
   @override
   void initState() {
@@ -23,8 +24,16 @@ class _MeetingCommitmentsScreenState extends State<MeetingCommitmentsScreen> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      final value = await AgentChannel.meetingCommitments();
-      if (mounted) setState(() => items = value);
+      final value = await AgentChannel.meetingCommitments().timeout(
+        const Duration(seconds: 10),
+      );
+      if (mounted)
+        setState(() {
+          items = value;
+          loadFailed = false;
+        });
+    } catch (_) {
+      if (mounted) setState(() => loadFailed = true);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -131,7 +140,7 @@ class _MeetingCommitmentsScreenState extends State<MeetingCommitmentsScreen> {
     );
     if (accepted == true && chosen != null) {
       try {
-        await AgentChannel.confirmMeetingCommitment(
+        final confirmed = await AgentChannel.confirmMeetingCommitment(
           id: '${item['id']}',
           localDateTime:
               '${chosen!.year.toString().padLeft(4, '0')}-${chosen!.month.toString().padLeft(2, '0')}-${chosen!.day.toString().padLeft(2, '0')}T${chosen!.hour.toString().padLeft(2, '0')}:${chosen!.minute.toString().padLeft(2, '0')}:00',
@@ -140,12 +149,17 @@ class _MeetingCommitmentsScreenState extends State<MeetingCommitmentsScreen> {
           remindCustomer: customer,
           reminderMinutes: leadMinutes,
         );
+        if (!confirmed) throw StateError('unconfirmed');
         await refresh();
-      } catch (error) {
+      } catch (_) {
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text('$error')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Couldn’t confirm the meeting. Check the phone, time and time zone.',
+              ),
+            ),
+          );
         }
       }
     }
@@ -161,7 +175,20 @@ class _MeetingCommitmentsScreenState extends State<MeetingCommitmentsScreen> {
         IconButton(onPressed: refresh, icon: const Icon(Icons.refresh)),
       ],
     ),
-    body: items.isEmpty
+    body: loadFailed
+        ? Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Couldn’t load meetings'),
+                TextButton(
+                  onPressed: busy ? null : refresh,
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
+          )
+        : items.isEmpty
         ? Center(
             child: Text(busy ? 'Loading…' : 'No meeting requests recorded'),
           )
@@ -221,10 +248,23 @@ class _MeetingCommitmentsScreenState extends State<MeetingCommitmentsScreen> {
                             ),
                           );
                           if (ok == true) {
-                            await AgentChannel.cancelMeetingCommitment(
-                              '${item['id']}',
-                            );
-                            await refresh();
+                            try {
+                              final cancelled =
+                                  await AgentChannel.cancelMeetingCommitment(
+                                    '${item['id']}',
+                                  );
+                              if (!cancelled) throw StateError('unconfirmed');
+                              await refresh();
+                            } catch (_) {
+                              if (context.mounted)
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Couldn’t confirm cancellation. Refresh to check the reminder.',
+                                    ),
+                                  ),
+                                );
+                            }
                           }
                         },
                       ),
