@@ -1,0 +1,229 @@
+--- a/app/Http/Controllers/Api/AgentEventController.php
++++ b/app/Http/Controllers/Api/AgentEventController.php
+@@ -13,7 +13,7 @@
+ class AgentEventController extends Controller
+ {
+     private const TYPES = [
+-        'work.proposed', 'work.started', 'work.deferred', 'work.outcome',
++        'work.proposed', 'work.started', 'work.deferred', 'work.outcome', 'campaign.progress',
+         'effect.claimed', 'effect.dispatched', 'effect.verified', 'effect.uncertain', 'effect.reconciled',
+         'owner.power_changed', 'process.started', 'process.stopping',
+         'health.changed', 'health.recovered', 'heartbeat', 'config.applied', 'config.rejected',
+@@ -29,7 +29,7 @@
+         'trace_kind', 'trace_step', 'trace_parent', 'message_count', 'channel',
+         'decision', 'confidence', 'learning_key', 'outcome', 'duration_bucket',
+         'campaign_id', 'slot_index', 'campaign_status', 'delivery_outcome', 'planned_count',
+-        'verified_count', 'uncertain_count', 'failed_count', 'held_count', 'missed_count', 'pending_count',
++        'verified_count', 'uncertain_count', 'failed_count', 'held_count', 'missed_count', 'pending_count', 'starts_at_ms', 'ends_at_ms', 'next_ad_at_ms',
+     ];
+ 
+     public function ingest(Request $request): JsonResponse
+@@ -111,7 +111,8 @@
+                 'path' => storage_path('logs/amara-promote.json.log'),
+                 'days' => 14,
+                 'formatter' => \Monolog\Formatter\JsonFormatter::class,
+-            ])->info('promote.outcome', [
++            ])->info($event['event_type']==='campaign.progress' ? 'promote.progress' : 'promote.outcome', [
++                'event_type' => $event['event_type'],
+                 'event_id' => $event['event_id'],
+                 'device_id' => $device->id,
+                 'installation_id' => $event['installation_id'],
+@@ -162,6 +163,16 @@
+         } catch (\Throwable) {
+             return 'invalid_event';
+         }
++        if (($event['operation'] ?? '') === 'search_typing' || ($event['recipe_version'] ?? '') === 'search_typing_1') {
++            $facts = $event['facts'] ?? [];
++            $outcome = $facts['outcome'] ?? '';
++            if ($event['event_type'] !== 'brain.trace' || ($event['recipe_version'] ?? '') !== 'search_typing_1' ||
++                ($event['operation'] ?? '') !== 'search_typing' || !in_array($event['platform'] ?? '', ['whatsapp','tiktok'], true) ||
++                count($facts) !== 4 || ($facts['trace_kind'] ?? '') !== 'device_ui' || ($facts['trace_step'] ?? '') !== 'search_typing' ||
++                !is_string($facts['package_version'] ?? null) || !preg_match('/^[0-9]+(?:[.][0-9]+){1,4}$/D', $facts['package_version']) ||
++                !in_array($outcome, ['refocused','verified','field_unavailable','field_changed','unconfirmed'], true) ||
++                ($event['status'] ?? '') !== (in_array($outcome, ['verified','refocused'], true) ? 'verified' : 'failed')) return 'invalid_search_observation';
++        }
+         foreach ($event['facts'] ?? [] as $key => $value) {
+             if (! is_string($key) || ! in_array($key, self::FACTS, true) ||
+                 (! is_string($value) && ! is_int($value) && ! is_bool($value)) ||
+@@ -169,14 +180,26 @@
+         }
+         $facts=$event['facts']??[];
+         if (isset($facts['campaign_id'])) {
+-            if ($event['event_type']!=='work.outcome' || ! preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/D',(string)$facts['campaign_id'])) return 'invalid_promote_facts';
+-            foreach (['slot_index','planned_count','verified_count','uncertain_count','failed_count','held_count','missed_count','pending_count'] as $field) {
++            if (!in_array($event['event_type'], ['work.outcome','campaign.progress'], true) ||
++                !preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/D',(string)$facts['campaign_id'])) return 'invalid_promote_facts';
++            $counters=['verified_count','uncertain_count','failed_count','held_count','missed_count','pending_count'];
++            foreach (array_merge(['planned_count'],$counters) as $field) {
+                 if (!isset($facts[$field]) || !is_int($facts[$field]) || $facts[$field]<0 || $facts[$field]>100) return 'invalid_promote_facts';
+             }
+-            if ($facts['planned_count']<1 || $facts['slot_index']>=$facts['planned_count'] ||
+-                !in_array($facts['delivery_outcome']??null,['claimed','queued','verified','failed','uncertain','missed','held','pending'],true) ||
++            if ($facts['planned_count']<1 || array_sum(array_intersect_key($facts,array_flip($counters)))!==$facts['planned_count'] ||
+                 !in_array($facts['campaign_status']??null,['draft','active','paused','completed','cancelled'],true)) return 'invalid_promote_facts';
+-        } elseif (array_intersect(array_keys($facts),['slot_index','campaign_status','delivery_outcome','planned_count','verified_count','uncertain_count','failed_count','held_count','missed_count','pending_count'])) return 'invalid_promote_facts';
++            if ($event['event_type']==='work.outcome') {
++                if (!isset($facts['slot_index']) || !is_int($facts['slot_index']) || $facts['slot_index']<0 || $facts['slot_index']>=$facts['planned_count'] ||
++                    !in_array($facts['delivery_outcome']??null,['claimed','queued','verified','failed','uncertain','missed','held','pending'],true)) return 'invalid_promote_facts';
++            } elseif (isset($facts['slot_index']) || isset($facts['delivery_outcome'])) return 'invalid_promote_facts';
++            foreach (['starts_at_ms','ends_at_ms','next_ad_at_ms'] as $field) {
++                if (isset($facts[$field]) && (!is_int($facts[$field]) || $facts[$field]<=0)) return 'invalid_promote_facts';
++            }
++            if (isset($facts['starts_at_ms']) !== isset($facts['ends_at_ms']) ||
++                (isset($facts['ends_at_ms']) && $facts['ends_at_ms']<=$facts['starts_at_ms'])) return 'invalid_promote_facts';
++        } elseif ($event['event_type']==='campaign.progress' || array_intersect(array_keys($facts),[
++            'slot_index','campaign_status','delivery_outcome','planned_count','verified_count','uncertain_count',
++            'failed_count','held_count','missed_count','pending_count','starts_at_ms','ends_at_ms','next_ad_at_ms'])) return 'invalid_promote_facts';
+         return null;
+     }
+ }
+--- a/app/Services/AmaraControlCenter.php
++++ b/app/Services/AmaraControlCenter.php
+@@ -113,7 +113,7 @@
+     private function eventNode(object $e):array {
+         $facts=json_decode($e->facts?:'{}',true)?:[];
+         $safe=array_intersect_key($facts,array_flip(['trace_kind','trace_step','trace_parent','decision','confidence','outcome','duration_bucket','message_count','channel','item_count','retry_count','queue_depth','elapsed_ms','verification_method','failure_stage','failure_category',
+-            'campaign_id','slot_index','campaign_status','delivery_outcome','planned_count','verified_count','uncertain_count','failed_count','held_count','missed_count','pending_count']));
++            'campaign_id','slot_index','campaign_status','delivery_outcome','planned_count','verified_count','uncertain_count','failed_count','held_count','missed_count','pending_count','starts_at_ms','ends_at_ms','next_ad_at_ms']));
+         return ['id'=>'event:'.$e->id,'kind'=>str_starts_with($e->event_type,'effect.')?'effect':(str_starts_with($e->event_type,'brain.')?'trace':'event'),
+             'device_id'=>(int)$e->agent_device_id,'event_type'=>$e->event_type,'label'=>str_starts_with($e->event_type,'brain.') && isset($safe['trace_step']) ? str_replace('_',' ',(string)$safe['trace_step']) : str_replace(['.','_'],' ',$e->event_type),
+             'status'=>$e->status?:'recorded','platform'=>$e->platform,'operation'=>$e->operation,'reason'=>$e->reason_code,
+@@ -158,17 +158,24 @@
+         if($branch==='promote') {
+             $expression=DB::connection()->getQueryGrammar()->wrap('facts->campaign_id');
+             $rows=$events()->whereNotNull('facts->campaign_id')->select('installation_id')
+-                ->selectRaw($expression.' as campaign_key, MAX(id) as last_id, COUNT(*) as event_count')
++                ->selectRaw($expression.' as campaign_key, MAX(id) as last_id, MAX(sequence) as last_sequence, COUNT(*) as event_count')
+                 ->groupBy('installation_id')->groupByRaw($expression)->orderByDesc('last_id')->offset($offset)->limit(self::PAGE_SIZE+1)->get();
+             $more=$rows->count()>self::PAGE_SIZE;
+-            $latest=DB::table('agent_events')->where('agent_device_id',$device->id)->whereIn('id',$rows->take(self::PAGE_SIZE)->pluck('last_id'))->get()->keyBy('id');
++            // Device sequence orders observations even when an older upload arrives later.
++            $candidates=$rows->isEmpty() ? collect() : $events()->where(function ($query) use ($rows) {
++                foreach($rows->take(self::PAGE_SIZE) as $row) $query->orWhere(function ($one) use ($row) {
++                    $one->where('installation_id',$row->installation_id)->where('sequence',$row->last_sequence)
++                        ->where('facts->campaign_id',$row->campaign_key);
++                });
++            })->orderBy('id')->get()->keyBy(fn ($e) => $e->installation_id.':'.(json_decode($e->facts,true)['campaign_id']??'').':'.$e->sequence);
+             foreach($rows->take(self::PAGE_SIZE) as $row) {
+-                $e=$latest[$row->last_id];$f=$this->eventNode($e)['facts'];
++                $e=$candidates[$row->installation_id.':'.$row->campaign_key.':'.$row->last_sequence];$f=$this->eventNode($e)['facts'];
+                 $id='campaign:'.$device->id.':'.$row->installation_id.':'.$row->campaign_key;
+                 $nodes[]=['id'=>$id,'kind'=>'campaign','label'=>'Campaign '.substr($row->campaign_key,0,8),
+                     'device_id'=>$device->id,'campaign_id'=>$row->campaign_key,'installation_id'=>$row->installation_id,
+                     'status'=>$f['campaign_status']??'reported','at'=>$this->iso($e->occurred_at),'received_at'=>$this->iso($e->received_at),
+                     'metrics'=>array_intersect_key($f,array_flip(['planned_count','verified_count','uncertain_count','failed_count','held_count','missed_count','pending_count'])),
++                    'schedule'=>array_intersect_key($f,array_flip(['starts_at_ms','ends_at_ms','next_ad_at_ms'])),
+                     'event_count'=>$row->event_count,'expandable'=>true,'branch'=>'campaign','source'=>'promote_campaign']+$this->campaignProgress($f);
+                 $edges[]=['from'=>$parent,'to'=>$id];
+             }
+@@ -179,7 +186,7 @@
+                 $query->where('installation_id',$installation)->where('facts->campaign_id',$campaign);
+             }
+             $rows=$query->select('installation_id','job_id')
+-                ->selectRaw('MAX(id) as last_id, COUNT(*) as event_count')->groupBy('installation_id','job_id')
++                ->selectRaw('MAX(id) as last_id, MAX(sequence) as last_sequence, COUNT(*) as event_count')->groupBy('installation_id','job_id')
+                 ->orderByDesc('last_id')->offset($offset)->limit(self::PAGE_SIZE+1)->get();$more=$rows->count()>self::PAGE_SIZE;
+             $latest=DB::table('agent_events')->where('agent_device_id',$device->id)->whereIn('id',$rows->take(self::PAGE_SIZE)->pluck('last_id'))->get()->keyBy('id');
+             foreach($rows->take(self::PAGE_SIZE) as $row) {
+@@ -194,7 +201,7 @@
+         } elseif($branch==='thread') {
+             $parent='job:'.$device->id.':'.$installation.':'.$job;
+             $rows=$events()->where('job_id',$job)->where('installation_id',$installation)
+-                ->select('attempt_id')->selectRaw('MAX(id) as last_id, COUNT(*) as event_count')->groupBy('attempt_id')
++                ->select('attempt_id')->selectRaw('MAX(id) as last_id, MAX(sequence) as last_sequence, COUNT(*) as event_count')->groupBy('attempt_id')
+                 ->orderByDesc('last_id')->offset($offset)->limit(self::PAGE_SIZE+1)->get();$more=$rows->count()>self::PAGE_SIZE;
+             foreach($rows->take(self::PAGE_SIZE) as $row) {
+                 $id=$parent.':attempt:'.($row->attempt_id?:'observation');
+--- a/public/js/amara-control-center.js
++++ b/public/js/amara-control-center.js
+@@ -91,12 +91,13 @@
+       const selected=node.id===state.selectedNode?.id;
+       const growthColor=({community:'#b7a5ed',youtube:'#eeae93',promote:'#5eead4'})[node.path||node.branch];
+       const color=dim?'#34443f':warning?'#fb923c':growthColor||colors[node.kind]||'#98ada5';
+-      const subtitle=node.kind==='device'?(labels[node.state]||node.state||'Unknown')
++      let subtitle=node.kind==='device'?(labels[node.state]||node.state||'Unknown')
+         :node.kind==='campaign'?statusText(node.status,node)
+         :node.branch==='promote'&&node.record_count!=null?`${node.record_count} campaigns`
+         :node.kind==='value'?readable(node.value).slice(0,55):node.kind==='evidence'?`${node.evidenceFields.length} received fields`
+         :node.record_count!=null?`${node.record_count} received records`:node.event_count?`${node.event_count} recorded events`
+         :node.status?(verified?'Verified effect':labels[node.status]||node.status.replaceAll('_',' ')):node.expandable?'Select to explore':node.kind;
++      if(node.kind==='campaign')subtitle+=` · ${node.received_at?ago(node.received_at):'No sync time'}`;
+       const title=node.kind==='campaign'&&node.progress_label?node.progress_label:node.label;
+       const tooltip=element('div','acc-graph-tooltip');tooltip.append(element('strong','',title),element('small','',subtitle),element('small','',node.source||node.kind));
+       return {id:node.id,title:tooltip,label:`${String(title||'').slice(0,48)}${subtitle?'\n'+subtitle:''}`,level:node.level||0,
+@@ -288,7 +289,7 @@
+       if(parent){const card=element('div','acc-relationship-card');card.append(element('strong','',parent.label+' / '+node.label),element('span','',relationship(parentEdge)));wrap.append(card);}
+       if(node.kind==='device') {
+         const d=state.detail;if(!d){wrap.append(element('p','acc-hint','Loading the latest received device status…'));return;}
+-        const hero=element('div','acc-inspector-hero');hero.append(badge(d.state),element('h3','',d.label),element('p','',d.shop),element('p','',d.device_key));wrap.append(hero);
++        const hero=element('div','acc-inspector-hero');hero.append(badge(d.state),element('h3','',d.label),element('p','',d.shop),element('p','',d.device_key));wrap.append(hero);if(node.kind==='campaign'){wrap.append(element('p','acc-muted',node.received_at?`Device report · ${ago(node.received_at)}`:'Device report time unknown'));if(node.schedule?.next_ad_at_ms)wrap.append(element('p','acc-muted',`Next planned ad · ${stamp(node.schedule.next_ad_at_ms)}`));}
+         const stats=element('div','acc-mini-stats');for(const [value,label]of [[d.counts.verified_effects,'Verified effects'],[d.counts.uncertain_effects,'Uncertain effects']]){const e=element('div','acc-mini-stat');e.append(element('strong','',value),element('span','',label));stats.append(e);}wrap.append(stats);
+         section(wrap,'Device health');const facts=element('dl','acc-facts');fact(facts,'Last heartbeat',ago(d.last_seen));fact(facts,'App build',d.build);fact(facts,'Phone control',d.control==null?null:d.control?'Connected':'Unavailable');fact(facts,'Battery',d.battery==null?null:d.battery+'%'+(d.charging?' · charging':''));fact(facts,'Network',d.network);fact(facts,'Pending work',d.pending);wrap.append(facts);
+         section(wrap,'Take control');const actions=element('div','acc-action-row');
+--- a/tests/Feature/AmaraControlCenterTest.php
++++ b/tests/Feature/AmaraControlCenterTest.php
+@@ -126,6 +126,23 @@
+         $this->assertSame('active',json_decode(DB::table('agent_events')->value('facts'),true)['campaign_status']);
+     }
+ 
++    public function test_delayed_active_snapshot_cannot_replace_newer_terminal_sequence(): void
++    {
++        $device=$this->device();$installation=(string)Str::uuid();$campaign=(string)Str::uuid();
++        $facts=['campaign_id'=>$campaign,'planned_count'=>6,'verified_count'=>6,'uncertain_count'=>0,
++            'failed_count'=>0,'held_count'=>0,'missed_count'=>0,'pending_count'=>0,'campaign_status'=>'completed'];
++        foreach([[10,$facts],[9,array_replace($facts,['campaign_status'=>'active','verified_count'=>2,'pending_count'=>4])]] as [$sequence,$snapshot]) {
++            DB::table('agent_events')->insert(['agent_device_id'=>$device->id,'installation_id'=>$installation,
++                'event_id'=>(string)Str::uuid(),'binding_revision'=>1,'sequence'=>$sequence,'seller_id'=>1,'shop_id'=>1,
++                'event_type'=>'campaign.progress','status'=>'completed','app_build'=>440,'occurred_at'=>now()->subMinute(),
++                'received_at'=>now(),'facts'=>json_encode($snapshot),'canonical_digest'=>str_repeat('c',64)]);
++        }
++        $this->getJson('/admin/amara-control-center/device/'.$device->id.'/children?branch=promote&range=24h')
++            ->assertOk()->assertJsonCount(1,'nodes')->assertJsonPath('nodes.0.status','completed')
++            ->assertJsonPath('nodes.0.progress_label','6 of 6 live')->assertJsonPath('nodes.0.metrics.pending_count',0);
++        $this->assertSame(2,DB::table('agent_events')->count());
++    }
++
+     public function test_commands_stay_pending_and_a_stale_revision_cannot_issue_again(): void
+     {
+         $device = $this->device();
+--- a/tests/Feature/AmaraEventIngestionTest.php
++++ b/tests/Feature/AmaraEventIngestionTest.php
+@@ -70,6 +70,38 @@
+         $this->send([$event])->assertOk()->assertJsonPath('accepted.0', $event['event_id']);
+         $this->send([$event])->assertOk()->assertJsonPath('duplicates.0', $event['event_id']);
+         $this->assertSame(1, DB::table('agent_events')->count());
++    }
++
++    public function test_campaign_progress_reports_expiration_without_claiming_an_ad_and_replays_identically(): void
++    {
++        $event=$this->event();$event['event_type']='campaign.progress';$event['status']='completed';
++        $event['facts']=['campaign_id'=>(string)Str::uuid(),'campaign_status'=>'completed','planned_count'=>6,
++            'verified_count'=>2,'uncertain_count'=>0,'failed_count'=>0,'held_count'=>1,'missed_count'=>3,'pending_count'=>0];
++        $logger=\Mockery::mock(\Psr\Log\LoggerInterface::class);
++        $logger->shouldReceive('info')->once()->with('promote.progress',\Mockery::on(fn ($c) =>
++            $c['facts']['pending_count']===0 && !isset($c['facts']['slot_index']) && $c['event_type']==='campaign.progress'));
++        \Illuminate\Support\Facades\Log::partialMock()->shouldReceive('build')->once()->andReturn($logger);
++        $this->send([$event])->assertOk()->assertJsonPath('accepted.0',$event['event_id']);
++        $this->send([$event])->assertOk()->assertJsonPath('duplicates.0',$event['event_id']);
++        $stored=DB::table('agent_events')->sole();
++        $this->assertSame('campaign.progress',$stored->event_type);
++        $this->assertSame(254,$stored->seller_id);$this->assertSame(24,$stored->shop_id);
++        $this->assertSame('completed',json_decode($stored->facts,true)['campaign_status']);
++    }
++
++    public function test_campaign_progress_rejects_bad_totals_and_false_slot_claims(): void
++    {
++        $base=$this->event();$base['event_type']='campaign.progress';
++        $facts=['campaign_id'=>(string)Str::uuid(),'campaign_status'=>'completed','planned_count'=>6,
++            'verified_count'=>2,'uncertain_count'=>0,'failed_count'=>0,'held_count'=>1,'missed_count'=>3,'pending_count'=>0];
++        $invalid=[array_replace($facts,['verified_count'=>6]),array_replace($facts,['planned_count'=>'6']),
++            $facts+['slot_index'=>0,'delivery_outcome'=>'verified'],array_diff_key($facts,['campaign_id'=>true]),
++            $facts+['starts_at_ms'=>2000,'ends_at_ms'=>1000]];
++        foreach($invalid as $i=>$bad) {
++            $event=$base;$event['event_id']=(string)Str::uuid();$event['sequence']+=$i;$event['facts']=$bad;
++            $this->send([$event])->assertOk()->assertJsonCount(0,'accepted')->assertJsonPath('rejected.0.code','invalid_promote_facts');
++        }
++        $this->assertSame(0,DB::table('agent_events')->count());
+     }
+ 
+     public function test_log_sink_failure_preserves_the_persisted_event_acknowledgement(): void

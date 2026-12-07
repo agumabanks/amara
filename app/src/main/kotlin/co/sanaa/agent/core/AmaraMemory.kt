@@ -1623,6 +1623,15 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
 
     fun allSideEffectTransactions(): List<SideEffectTransaction> = querySideEffectTransactions(null, null)
 
+    fun hasInFlightPublication(capability: String, target: String): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM side_effect_transactions WHERE capability=? AND target=? COLLATE NOCASE AND state IN ('CLAIMED','ACTING','VERIFICATION_PENDING') LIMIT 1",
+        arrayOf(capability,target),
+    ).use { it.moveToFirst() }
+
+    /** Dashboard windows must not scan unrelated historical evidence. */
+    fun sideEffectTransactionsSince(since: Long): List<SideEffectTransaction> =
+        querySideEffectTransactions("updated_at>=?", arrayOf(since.toString()))
+
     private fun querySideEffectTransactions(selection: String?, args: Array<String>?): List<SideEffectTransaction> = readableDatabase.query(
         "side_effect_transactions",
         arrayOf("idempotency_key", "capability", "target", "content_hash", "approval_id", "state", "created_at", "updated_at", "evidence"),

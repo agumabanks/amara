@@ -1,3 +1,4 @@
+import '../../widgets/friendly_error.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -90,9 +91,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     }
   }
 
-  String _message(Object e) => e is PlatformException
-      ? e.message ?? 'Ad Studio is unavailable.'
-      : 'Could not complete this request. Please try again.';
+  String _message(Object e) => friendlyError(e, fallback: 'Ad Studio is unavailable. Try again.');
   Future<void> _load() async {
     setState(() {
       _busy = true;

@@ -8,6 +8,28 @@ use Illuminate\Support\Facades\DB;
  * authorize actions, exchange owner voice or expose another shop's messages. */
 class AmaraConversationLearning
 {
+    public function searchRefocus(int $sellerId): array
+    {
+        $rows = DB::table('agent_events')->where('seller_id', $sellerId)
+            ->where('event_type', 'brain.trace')->where('operation', 'search_typing')
+            ->where('recipe_version', 'search_typing_1')->whereIn('platform', ['whatsapp', 'tiktok'])
+            ->whereBetween('occurred_at', [now()->subDay(), now()])
+            ->orderByDesc('id')->limit(200)->get(['platform', 'facts', 'status']);
+        $counts = [];
+        foreach ($rows as $row) {
+            $facts = json_decode($row->facts, true);
+            $version = $facts['package_version'] ?? '';
+            if (!is_string($version) || !preg_match('/^[0-9]+(?:[.][0-9]+){1,4}$/D', $version) ||
+                ($facts['trace_step'] ?? '') !== 'search_typing' || ($facts['trace_kind'] ?? '') !== 'device_ui') continue;
+            $key = $row->platform.':'.$version;
+            $counts[$key] ??= [0, 0];
+            $counts[$key][1]++;
+            if ($row->status === 'verified' && ($facts['outcome'] ?? '') === 'refocused') $counts[$key][0]++;
+        }
+        return array_slice(array_keys(array_filter($counts,
+            fn ($count) => $count[0] >= 3 && $count[0] * 2 > $count[1])), 0, 20);
+    }
+
     public function signals(int $sellerId, int $shopId): array
     {
         $base = DB::table('agent_events')

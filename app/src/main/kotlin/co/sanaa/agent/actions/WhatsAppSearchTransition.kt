@@ -12,14 +12,17 @@ internal object WhatsAppSearchTransition {
         ready: () -> Boolean,
         foreground: () -> Boolean,
         click: () -> Boolean,
-        settle: suspend () -> Unit
+        settle: suspend () -> Unit,
+        recover: (() -> Boolean)? = null,
     ): Boolean {
         var clicked = false
-        repeat(20) {
+        var recovered = false
+        repeat(20) { attempt ->
             if (!foreground()) return false
             if (ready()) return true
             // Retry controls that have not mounted, but never double-click after dispatch.
             if (!clicked) clicked = click()
+            if(attempt>=4 && !recovered && recover!=null) { recovered=true; recover() }
             settle()
         }
         return foreground() && ready()

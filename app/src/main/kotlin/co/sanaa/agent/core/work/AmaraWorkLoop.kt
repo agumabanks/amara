@@ -59,6 +59,7 @@ class AmaraWorkLoop(
     private val onReport: suspend (WorkReport) -> Unit = {},
     private val onEscalation: suspend (WorkItem, String) -> Unit = { _, _ -> },
     private val inspectionHold: InspectionHold? = null,
+    private val observeProgress: () -> Unit = {},
 ) {
     private val wakeSignal = Channel<WakeReason>(Channel.CONFLATED)
     @Volatile private var inspectionUntil = 0L
@@ -141,6 +142,8 @@ class AmaraWorkLoop(
                     wake(WakeReason.ScheduledAlarm)
                     continue
                 }
+
+                safelyReport { observeProgress() }
 
                 // SENSING: read world state
                 currentState = LoopState.SENSING
@@ -619,7 +622,9 @@ class AmaraWorkLoop(
                     .put("observed_at", item.payload.optLong("inbound_observed_at")))
 
             // Handle result
-            if (result.status == WorkStatus.DONE) {
+            if (deferPromoteWait(queue,result,System.currentTimeMillis())) {
+                // No dispatch was attempted; retain the occurrence and its retry budget.
+            } else if (result.status == WorkStatus.DONE) {
                 queue.complete(item.dedupeKey)
                 safelyReport { blockers.outcome(result) }
             } else if (result.status == WorkStatus.FAILED || result.status == WorkStatus.SKIPPED || result.status == WorkStatus.PARTIAL) {
@@ -706,6 +711,12 @@ class AmaraWorkLoop(
     }
 
     companion object {
+        internal fun deferPromoteWait(queue: WorkQueue, result: WorkResult, now: Long): Boolean {
+            if(!result.isPromotePreparationWait) return false
+            queue.requeue(result.item.dedupeKey,now+result.failure!!.retryAfterMs!!.coerceAtMost(
+                co.sanaa.agent.core.promote.PromoteCampaign.MAX_DURATION_MILLIS),result.item.attempt)
+            return true
+        }
         internal suspend fun boundedProposal(timeoutMs:Long=15_000, propose:suspend ()->List<WorkItem>):List<WorkItem>? =
             withTimeoutOrNull(timeoutMs) { propose() }
 

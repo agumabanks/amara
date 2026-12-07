@@ -26,6 +26,7 @@ class AgentLearningController extends Controller
 
         return response()->json([
             'schema_version' => 1, 'shop_scope' => $data['shop_scope'], 'ttl_seconds' => 21600,
+            'search_refocus' => (new AmaraConversationLearning)->searchRefocus($binding->seller_id),
             'signals' => (new AmaraConversationLearning)->signals($binding->seller_id, $binding->shop_id),
             'purpose' => 'context_checks_only', 'model_training_performed' => false,
         ])->header('Cache-Control', 'no-store');

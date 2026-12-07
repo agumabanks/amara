@@ -74,7 +74,9 @@ data class WorkResult(
 ) {
     internal val isPromotePreparationWait: Boolean
         get() = deferredForPromote && noExternalAction && status == WorkStatus.SKIPPED &&
-            item.kind == WorkKind.TIKTOK_POST_PUBLISH && item.payload.optString("promote_campaign_id").isBlank() &&
+            (item.kind == WorkKind.TIKTOK_POST_PUBLISH || (item.kind==WorkKind.WA_BROADCAST &&
+                item.payload.optString("group_id").isNotBlank() && item.payload.optString("group_target").isNotBlank())) &&
+            item.payload.optString("promote_campaign_id").isBlank() &&
             failure?.klass == FailureClass.POLICY_BLOCKED && failure.recoverable && (failure.retryAfterMs ?: 0) > 0
 
     val consumesExternalAction: Boolean

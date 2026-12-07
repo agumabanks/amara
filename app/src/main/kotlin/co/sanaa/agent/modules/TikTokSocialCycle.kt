@@ -27,8 +27,12 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
                 runtime.dailyPosting.postImminent(co.sanaa.agent.core.work.PostingAccount("tiktok",it,shopScope))
             } == true
             val shorts=co.sanaa.agent.core.shorts.ShortsSettings(runtime.applicationContext)
-            return tikTok || CommunityTopics.fixedImminent(tikTokAvailable && runtime.config.tikTokTestMode, runtime.dailyPosting.mode("tiktok"),
-                runtime.tikTokCadence.dueAt(runtime.config.tikTokPostIntervalMinutes), System.currentTimeMillis()) || (youtubeAvailable && shorts.enabled && shorts.channel.matches(Regex("@[A-Za-z0-9._-]{2,100}")) &&
+            val fixed=CommunityTopics.fixedImminent(tikTokAvailable && runtime.config.tikTokTestMode, runtime.dailyPosting.mode("tiktok"),
+                runtime.tikTokCadence.dueAt(runtime.config.tikTokPostIntervalMinutes), System.currentTimeMillis())
+            val fixedPriority=co.sanaa.agent.core.promote.PromoteFocusPolicy.communityPostImminent(fixed,
+                runtime.promoteCampaigns.campaigns(),runtime.backend.pairingDeviceId(),runtime.dailyPosting.tikTokHandle(),shopScope,
+                System.currentTimeMillis(),runtime.promoteCampaigns::claimedIndexes)
+            return tikTok || fixedPriority || (youtubeAvailable && shorts.enabled && shorts.channel.matches(Regex("@[A-Za-z0-9._-]{2,100}")) &&
                 runtime.dailyPosting.postImminent(co.sanaa.agent.core.work.PostingAccount("youtube",shorts.channel,shopScope)))
         }
         fun priorityReady()=upcomingPost() || runtime.workQueue.hasReadyCustomerOrPost(

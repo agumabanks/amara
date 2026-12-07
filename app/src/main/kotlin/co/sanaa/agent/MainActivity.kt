@@ -359,6 +359,26 @@ class MainActivity : FlutterActivity() {
                             "Business information could not be loaded or saved. Reload before trying again; your existing records are retained.", null) }
                     }
                 }
+                "restScreen" -> CoroutineScope(Dispatchers.Main).launch {
+                    val screen = co.sanaa.agent.core.ScreenController
+                    val service = co.sanaa.agent.services.AccessibilityAgentService.instance
+                    val outcome = try {
+                        when {
+                            !hasWindowFocus() || !co.sanaa.agent.core.OwnerPower(applicationContext).isOn() -> "unavailable"
+                            co.sanaa.agent.core.DeviceActivityMonitor.automationInProgress() -> "busy"
+                            android.os.Build.VERSION.SDK_INT < 28 || service == null -> "unavailable"
+                            !service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) -> "unavailable"
+                            else -> {
+                                for (attempt in 1..12) {
+                                    if (!screen.isScreenOn(applicationContext)) break
+                                    kotlinx.coroutines.delay(150)
+                                }
+                                if (!screen.isScreenOn(applicationContext)) "asleep" else "unconfirmed"
+                            }
+                        }
+                    } catch (_: RuntimeException) { "unavailable" }
+                    result.success(outcome)
+                }
                 "permissionStatus" -> result.success(permissions.statusMap())
                 "capabilityHealth" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
@@ -366,6 +386,10 @@ class MainActivity : FlutterActivity() {
                         fun installed(packageName: String) = packageManager.getLaunchIntentForPackage(packageName) != null
                         val payload = permissionState + mapOf(
                             "accessibilityBound" to co.sanaa.agent.services.AccessibilityAgentService.isBound(),
+                            "screenAwake" to co.sanaa.agent.core.ScreenController.isScreenOn(applicationContext),
+                            "screenRestAvailable" to (android.os.Build.VERSION.SDK_INT >= 28 &&
+                                co.sanaa.agent.services.AccessibilityAgentService.isBound() &&
+                                co.sanaa.agent.core.OwnerPower(applicationContext).isOn()),
                             "groqConfigured" to config.groqApiKey.isNotBlank(),
                             "sokoTerminalInstalled" to installed("com.soko24.soko_seller_terminal"),
                             "sokoBuyerInstalled" to installed("com.sanaa.soko24u.buyer"),
@@ -1038,6 +1062,8 @@ class MainActivity : FlutterActivity() {
                             co.sanaa.agent.core.work.WorkKind.INTERNAL_HEALTH_CHECK,org.json.JSONObject().put("check_group_id",entry.id).put("contact_id",entry.id),
                             baseValueKes=300.0,urgencyHalfLifeHours=0.5,estimatedScreenSeconds=60,
                             requires=setOf(co.sanaa.agent.core.work.Capability.SCREEN,co.sanaa.agent.core.work.Capability.NETWORK)))
+                        if(offered!=co.sanaa.agent.core.work.WorkQueue.OfferResult.REJECTED_CAP && runtime.groupSettings.row(entry)["paused"]==true)
+                            runtime.groupSettings.requestRecovery(entry)
                         runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("group_doctor",""))
                         if(offered==co.sanaa.agent.core.work.WorkQueue.OfferResult.REJECTED_CAP)
                             result.error("QUEUE_FULL","Work queue is full; try again after queued work completes",null)
@@ -1123,12 +1149,22 @@ class MainActivity : FlutterActivity() {
                     runCatching { runtime.promoteCampaigns.campaigns().map { campaign ->
                         val receipts = runtime.promoteCampaigns.slots(campaign.id)
                         val progress = co.sanaa.agent.core.promote.PromoteProgress.from(campaign, receipts)
+                        val admission = if(campaign.status in setOf(co.sanaa.agent.core.promote.PromoteStatus.DRAFT,
+                            co.sanaa.agent.core.promote.PromoteStatus.PAUSED)) promoteAdmission(campaign) else null
+                        val now = System.currentTimeMillis()
+                        val nextAd = if(campaign.status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE && campaign.validationError()==null)
+                            co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).firstOrNull {
+                                it.index !in runtime.promoteCampaigns.claimedIndexes(campaign.id) && it.scheduledAtMillis>=now
+                            }?.scheduledAtMillis else null
                         mapOf("id" to campaign.id, "name" to campaign.name, "primaryListingId" to campaign.primaryListingId,
                             "supportingListingIds" to campaign.supportingListingIds, "startsAtMillis" to campaign.startsAtMillis,
                             "endsAtMillis" to campaign.endsAtMillis, "durationMillis" to campaign.durationMillis,
                             "targetAdCount" to campaign.targetAdCount, "targetCount" to campaign.targets.size,
-                            "status" to campaign.status.name,
-                            "activationBlocker" to if (campaign.endsAtMillis <= System.currentTimeMillis()) "This boost has ended" else campaign.validationError().orEmpty(),
+                            "status" to campaign.status.name, "primaryTitle" to campaign.primaryTitle, "primaryImageUrl" to campaign.primaryImageUrl,
+                            "activationBlocker" to admission?.blocker.orEmpty(),
+                            "activationStartAt" to (admission?.startsAt ?: campaign.startsAtMillis),
+                            "remainingToday" to admission?.remainingToday,
+                            "nextAdAt" to nextAd, "startOnActivation" to campaign.startOnActivation,
                             "verified" to progress.verified,
                             "uncertain" to progress.uncertain,
                             "failed" to progress.failed,
@@ -1152,6 +1188,22 @@ class MainActivity : FlutterActivity() {
                             android.util.Log.w("AmaraPromote", diagnostic.toString())
                             withContext(Dispatchers.Main) { result.error("PROMOTE_CAMPAIGNS", error.message, null) }
                         })
+                }
+                "syncPromoteCampaignProgress" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val campaign=runtime.promoteCampaigns.campaign(call.argument<String>("id").orEmpty()) ?: error("Boost not found")
+                        val scope=runtime.currentShopScope()
+                        check(campaign.shopScope==scope || (campaign.shopScope.isBlank() && campaign.validationError()==null &&
+                            co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).any { slot ->
+                                val key=co.sanaa.agent.core.promote.PromoteSchedule.workKey(slot)
+                                val payload=runtime.workQueue.boundPayload(key) ?: co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.sourcePayload(key) }
+                                co.sanaa.agent.core.promote.PromoteScopeProof.matches(campaign,slot,scope,runtime.memory.findSideEffectTransaction(key),payload)
+                            })) { "This boost's original shop could not be confirmed" }
+                        check(runtime.promoteCampaigns.queueCurrentProgress(campaign.id,scope))
+                        runtime.flushPromoteObservations()
+                        true
+                    }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
+                        { withContext(Dispatchers.Main) { result.error("PROMOTE_SYNC","Could not sync this boost for the verified shop",null) } })
                 }
                 "createPromoteCampaign" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
@@ -1217,10 +1269,14 @@ class MainActivity : FlutterActivity() {
                             startsAtMillis = (args["startsAtMillis"] as? Number)?.toLong() ?: System.currentTimeMillis(),
                             durationMillis = ((args["durationHours"] as? Number)?.toLong() ?: 24L) * 60 * 60 * 1000,
                             targetAdCount = (args["targetAdCount"] as? Number)?.toInt() ?: 1, targets = targets,
+                            shopScope = runtime.currentShopScope(), startOnActivation = args["startOnActivation"] == true,
+                            primaryTitle = offerings.getValue(primaryId).title.take(240),
+                            primaryImageUrl = offerings.getValue(primaryId).imageUrl.orEmpty().takeIf { it.length<=4096 }.orEmpty(),
                             discount = if (discountLabel.isBlank() && discountAmount.isBlank()) null else
                                 co.sanaa.agent.core.promote.PromoteDiscount(discountLabel, discountAmount), widgets = widgets)
                         check(campaign.draftValidationError() == null) { campaign.draftValidationError().orEmpty() }
                         check(runtime.promoteCampaigns.save(campaign)) { "A campaign with this ID already exists" }
+                        runtime.flushPromoteObservations()
                         mapOf("id" to campaign.id, "status" to campaign.status.name,
                             "slotIntervalMinutes" to (campaign.durationMillis / campaign.targetAdCount / 60_000L),
                             "activationBlocker" to campaign.validationError().orEmpty(),
@@ -1238,9 +1294,13 @@ class MainActivity : FlutterActivity() {
                     runCatching {
                         val id = call.argument<String>("id").orEmpty()
                         val status = co.sanaa.agent.core.promote.PromoteStatus.valueOf(call.argument<String>("status").orEmpty())
-                        val campaign = runtime.promoteCampaigns.campaign(id) ?: error("Campaign was not found")
+                        val original = runtime.promoteCampaigns.campaign(id) ?: error("Campaign was not found")
+                        val admission = if(status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) promoteAdmission(original) else null
+                        if(admission?.blocker!=null) error(admission.blocker.orEmpty())
+                        val campaign = if(admission!=null) original.copy(startsAtMillis=admission.startsAt) else original
                         if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) {
                             check(runtime.config.ownerAllowsWork()) { "Turn Amara on before activating this campaign" }
+                            check(campaign.shopScope==runtime.currentShopScope()) { "This boost belongs to another shop. Create a new one." }
                             val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
                             val primary = offerings[campaign.primaryListingId]?.takeIf {
                                 it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it)
@@ -1302,24 +1362,12 @@ class MainActivity : FlutterActivity() {
                                     "${group.displayName} posting interval changed; create a new schedule for the new cadence"
                                 }
                             }
-                            val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                            val tikTokPublishedToday = runtime.memory.allSideEffectTransactions().count {
-                                it.capability == co.sanaa.agent.core.CapabilityIds.POST_TIKTOK &&
-                                    it.state == co.sanaa.agent.core.SideEffectState.VERIFIED && it.updatedAt >= todayStart
-                            }
-                            val tikTokReservedToday = runtime.promoteCampaigns.campaigns().filter {
-                                it.id != id && it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE
-                            }.sumOf { active -> co.sanaa.agent.core.promote.PromoteSchedule.slots(active).count {
-                                it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK && it.scheduledAtMillis >= todayStart
-                            } }
-                            val tikTokSlotsToday = co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).count {
-                                it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.TIKTOK && it.scheduledAtMillis >= todayStart
-                            }
-                            check(tikTokPublishedToday + tikTokReservedToday + tikTokSlotsToday <= runtime.config.tikTokDailyCap) {
-                                "Campaign exceeds the remaining TikTok daily post cap"
-                            }
+
                         }
-                        check(runtime.promoteCampaigns.setStatus(id, status)) { "Campaign status change is not allowed" }
+                        val finalPlan = if(status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) promoteAdmission(original) else null
+                        check(finalPlan?.blocker==null) { finalPlan?.blocker.orEmpty() }
+                        check(runtime.promoteCampaigns.setStatus(id, status, finalPlan?.startsAt)) { "Campaign status change is not allowed" }
+                        runtime.flushPromoteObservations()
                         if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE)
                             runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated", id))
                         mapOf("id" to id, "status" to status.name)
@@ -1576,14 +1624,20 @@ class MainActivity : FlutterActivity() {
                         "publicationReportingEnabled" to co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled(),
                         "youtubeFailureCaptureEnabled" to (co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled() && applicationContext.getSharedPreferences("publication_diagnostics",Context.MODE_PRIVATE).getBoolean("youtube_failure_capture",false)),
                     )
-                    val details = if (summaryOnly) emptyMap() else mapOf(
-                        "managerPendingUpdates" to settings.managerPendingUpdates(),
-                        "publicationEvidence" to co.sanaa.agent.core.PublicationReportRead.read(applicationContext,countsOnly=false),
-                        "moduleStats" to co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { it.dashboard(runtime.memory.allSideEffectTransactions()) },
-                        "tiktokCommentInbox" to co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() },
-                        "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },
-                        "terminalShop" to co.sanaa.agent.core.SokoTerminalBridge(applicationContext).shopStatus(),
-                    ) + youtubeSettings()
+                    val requested = call.argument<List<String>>("detailKeys")?.toSet()
+                    val details = mutableMapOf<String, Any>()
+                    fun detail(key: String, read: () -> Any) {
+                        if (!summaryOnly && (requested == null || key in requested)) details[key] = read()
+                    }
+                    detail("managerPendingUpdates") { settings.managerPendingUpdates() }
+                    detail("publicationEvidence") { co.sanaa.agent.core.PublicationReportRead.read(applicationContext,countsOnly=false) }
+                    detail("moduleStats") { co.sanaa.agent.core.ModuleActivityStore(applicationContext).use {
+                        it.dashboard(runtime.memory.sideEffectTransactionsSince(System.currentTimeMillis()-86_400_000L)) } }
+                    detail("tiktokCommentInbox") { co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() } }
+                    detail("sokoPinStored") { runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked } }
+                    detail("terminalShop") { co.sanaa.agent.core.SokoTerminalBridge(applicationContext).shopStatus() }
+                    if (!summaryOnly && (requested == null || requested.any { it in setOf("youtubeQueue","youtubeManagement") }))
+                        details.putAll(youtubeSettings())
                     withContext(Dispatchers.Main) { result.success(basic + details) }
                     } catch(e: Exception) { withContext(Dispatchers.Main) { result.error("SETTINGS_READ",e.message,null) } }
                 }
@@ -1632,19 +1686,23 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "autonomousDashboard" -> CoroutineScope(Dispatchers.IO).launch {
-                    val payload = mapOf(
+                    val overviewOnly = call.argument<Boolean>("overviewOnly") == true
+                    val payload = runCatching { mapOf(
                         "loop" to runtime.workLoop.diagnostics(),
                         "queue" to runtime.workQueue.dashboard(),
-                        "sokoBridge" to co.sanaa.agent.core.SokoTerminalBridge(this@MainActivity).status(),
-                        "terminalShop" to co.sanaa.agent.core.SokoTerminalBridge(this@MainActivity).shopStatus(),
+                        "sokoBridge" to if (overviewOnly) mapOf("state" to "not_checked") else co.sanaa.agent.core.SokoTerminalBridge(this@MainActivity).status(),
+                        "terminalShop" to if (overviewOnly) emptyMap<String,Any>() else co.sanaa.agent.core.SokoTerminalBridge(this@MainActivity).shopStatus(),
                         "governor" to runtime.safetyGovernor.dashboard(),
                         "learning" to runtime.learningLoop.dashboard(),
-                        "moduleStats" to co.sanaa.agent.core.ModuleActivityStore(applicationContext).use {
-                            it.dashboard(runtime.memory.allSideEffectTransactions())
+                        "moduleStats" to if (overviewOnly) emptyMap<String,Any>() else co.sanaa.agent.core.ModuleActivityStore(applicationContext).use {
+                            it.dashboard(runtime.memory.sideEffectTransactionsSince(System.currentTimeMillis()-86_400_000L))
                         },
-                        "settings" to co.sanaa.agent.core.AmaraSettings(this@MainActivity).getAll(),
-                    )
-                    withContext(Dispatchers.Main) { result.success(payload) }
+                        "settings" to co.sanaa.agent.core.AmaraSettings(this@MainActivity).getAll(includeManagerUpdates = false),
+                    ) }
+                    withContext(Dispatchers.Main) { payload.fold(result::success) {
+                        android.util.Log.w("AmaraOverview", org.json.JSONObject().put("operation","overview").put("error_class",it.javaClass.simpleName).toString())
+                        result.error("OVERVIEW_UNAVAILABLE","Could not refresh the overview",null)
+                    } }
                 }
                 "acknowledgeHealthAlerts" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching { runtime.health.acknowledgeAlerts() }.fold(
@@ -2539,6 +2597,35 @@ class MainActivity : FlutterActivity() {
         accessibilityPrompt?.dismiss()
         accessibilityPrompt = null
         super.onPause()
+    }
+
+    private fun promoteAdmission(campaign: co.sanaa.agent.core.promote.PromoteCampaign,
+        now: Long = System.currentTimeMillis()): co.sanaa.agent.core.promote.PromoteAdmission.Plan {
+        val times=mutableMapOf<String,Long>()
+        val tikTok=campaign.targets.firstOrNull { it.destination==co.sanaa.agent.core.promote.PromoteDestination.TIKTOK }
+        val availability=tikTok?.let { runtime.dailyPosting.promoteTikTokAvailability(it.targetId,now) }
+        campaign.targets.forEach { target ->
+            times[co.sanaa.agent.core.promote.PromoteAdmission.key(target)]=when(target.destination) {
+                co.sanaa.agent.core.promote.PromoteDestination.TIKTOK -> availability?.nextAt ?: now
+                co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS -> runtime.contacts.byId(target.targetId)?.let(runtime.groupSettings::due) ?: now
+                else -> now
+            }
+        }
+        val reserved=runtime.promoteCampaigns.campaigns().filter { it.id!=campaign.id &&
+            it.status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE && it.validationError()==null }.flatMap { other ->
+            val claimed=runtime.promoteCampaigns.claimedIndexes(other.id)
+            co.sanaa.agent.core.promote.PromoteSchedule.slots(other).filter { it.index !in claimed && it.scheduledAtMillis>=now }
+        }
+        val plan=co.sanaa.agent.core.promote.PromoteAdmission.plan(campaign,now,times,reserved,
+            runtime.promoteCampaigns.claimedIndexes(campaign.id),availability?.dispatchTimes.orEmpty(),availability?.dailyCap,
+            availability?.timezone ?: "Africa/Kampala",config.quietHoursStart,config.quietHoursEnd,java.time.ZoneId.systemDefault().id)
+        return when {
+            campaign.shopScope.isBlank() -> plan.copy(blocker="Create a new boost for the current shop.")
+            tikTok!=null && runtime.memory.hasInFlightPublication(co.sanaa.agent.core.CapabilityIds.POST_TIKTOK,tikTok.targetId) ->
+                plan.copy(blocker="An ad is finishing. Wait for its result before starting this boost.")
+            tikTok!=null && availability==null -> plan.copy(blocker="Check the selected TikTok account before starting.")
+            else -> plan
+        }
     }
 
     override fun onDestroy() {

@@ -1,5 +1,5 @@
+import '../../widgets/friendly_error.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../bridge/agent_channel.dart';
 
 class WhatsAppAiScreen extends StatefulWidget {
@@ -29,9 +29,8 @@ class _WhatsAppAiScreenState extends State<WhatsAppAiScreen> {
     super.dispose();
   }
 
-  String _message(Object e) => e is PlatformException
-      ? e.message ?? 'WhatsApp AI is unavailable.'
-      : 'Could not complete the request.';
+  String _message(Object e) =>
+      friendlyError(e, fallback: 'WhatsApp AI is unavailable. Try again.');
   void _apply(Map<String, dynamic> status) {
     _status = status;
     _mode = status['mode'] as String;

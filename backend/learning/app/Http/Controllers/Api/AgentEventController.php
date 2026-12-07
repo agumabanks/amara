@@ -18,13 +18,13 @@ class AgentEventController extends Controller
         'owner.power_changed', 'process.started', 'process.stopping',
         'health.changed', 'health.recovered', 'heartbeat', 'config.applied', 'config.rejected',
         'pairing.issued', 'pairing.redeemed', 'pairing.revoked', 'command.status',
-        'learning.candidate', 'learning.applied', 'learning.rolled_back',
+        'brain.trace', 'learning.candidate', 'learning.applied', 'learning.rolled_back',
     ];
 
     private const FACTS = [
         'failure_stage', 'failure_category', 'package_version', 'media_digest', 'product_digest',
         'verification_method', 'notice_category', 'reach_count', 'earnings_ugx',
-        'feature_impact', 'item_count', 'retry_count', 'queue_depth', 'elapsed_ms',
+        'trace_kind', 'trace_step', 'outcome', 'feature_impact', 'item_count', 'retry_count', 'queue_depth', 'elapsed_ms',
     ];
 
     public function ingest(Request $request): JsonResponse
@@ -128,6 +128,16 @@ class AgentEventController extends Controller
             if ($occurred->greaterThan(now()->addMinutes(5)) || $occurred->lessThan(now()->subDays(90))) return 'event_time_out_of_range';
         } catch (\Throwable) {
             return 'invalid_event';
+        }
+        if (($event['operation'] ?? '') === 'search_typing' || ($event['recipe_version'] ?? '') === 'search_typing_1') {
+            $facts = $event['facts'] ?? [];
+            $outcome = $facts['outcome'] ?? '';
+            if ($event['event_type'] !== 'brain.trace' || ($event['recipe_version'] ?? '') !== 'search_typing_1' ||
+                ($event['operation'] ?? '') !== 'search_typing' || !in_array($event['platform'] ?? '', ['whatsapp','tiktok'], true) ||
+                count($facts) !== 4 || ($facts['trace_kind'] ?? '') !== 'device_ui' || ($facts['trace_step'] ?? '') !== 'search_typing' ||
+                !is_string($facts['package_version'] ?? null) || !preg_match('/^[0-9]+(?:[.][0-9]+){1,4}$/D', $facts['package_version']) ||
+                !in_array($outcome, ['refocused','verified','field_unavailable','field_changed','unconfirmed'], true) ||
+                ($event['status'] ?? '') !== (in_array($outcome, ['verified','refocused'], true) ? 'verified' : 'failed')) return 'invalid_search_observation';
         }
         foreach ($event['facts'] ?? [] as $key => $value) {
             if (! is_string($key) || ! in_array($key, self::FACTS, true) ||

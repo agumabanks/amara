@@ -337,26 +337,31 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         return null
     }
 
-    /** Read-only campaign admission against the same account interval and daily ceiling as regular TikTok work. */
-    @Synchronized fun promoteTikTokReady(handle: String, now: Long=System.currentTimeMillis()): Boolean {
-        if (!TikTokActiveProfilePolicy.valid(handle) || !handle.equals(tikTokHandle(), true)) return false
-        val account = storedSettingsAccount("tiktok", handle) ?: return false
-        val policy = intervalPolicy() ?: return false
-        val gap = policy.first.coerceIn(10L, 480L) * 60_000L
-        val config = config(account)
-        val zone = ZoneId.of(config.timezone)
-        val local = Instant.ofEpochMilli(now).atZone(zone)
-        val start = local.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
-        val end = local.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val legacy = intervalDispatchTimes("tiktok", handle, "")
-        val latest = db.rawQuery("SELECT MAX(s.dispatched_at) FROM posting_slots s JOIN posting_plans p ON p.plan_key=s.plan_key WHERE p.platform='tiktok' AND p.account=? COLLATE NOCASE AND s.dispatched_at IS NOT NULL",
-            arrayOf(handle)).use { it.moveToFirst(); if (it.isNull(0)) 0L else it.getLong(0) }
-        if (maxOf(latest, legacy.maxOrNull() ?: 0L).let { it > 0L && now - it < gap }) return false
-        val storedToday = db.rawQuery("SELECT COUNT(*) FROM posting_slots s JOIN posting_plans p ON p.plan_key=s.plan_key WHERE p.platform='tiktok' AND p.account=? COLLATE NOCASE AND s.dispatched_at>=? AND s.dispatched_at<?",
-            arrayOf(handle, start.toString(), end.toString())).use { it.moveToFirst(); it.getInt(0) }
-        val legacyToday = legacy.count { it >= start && it < end }
-        return storedToday + legacyToday < policy.second.coerceIn(1, 144)
+    data class PromoteAvailability(val nextAt: Long, val remainingToday: Int, val dailyCap: Int,
+        val timezone: String, val dispatchTimes: List<Long>)
+
+    /** Read the same account-wide dispatch history used by the final publisher guard. */
+    @Synchronized fun promoteTikTokAvailability(handle: String, now: Long=System.currentTimeMillis()): PromoteAvailability? {
+        if(!TikTokActiveProfilePolicy.valid(handle) || !handle.equals(tikTokHandle(),true)) return null
+        val account=storedSettingsAccount("tiktok",handle) ?: return null
+        val policy=intervalPolicy() ?: return null
+        val gap=policy.first.coerceIn(10L,480L)*60_000L
+        val zone=ZoneId.of(config(account).timezone)
+        val local=Instant.ofEpochMilli(now).atZone(zone)
+        val start=local.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        val end=local.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val stored=db.rawQuery("SELECT s.dispatched_at FROM posting_slots s JOIN posting_plans p ON p.plan_key=s.plan_key WHERE p.platform='tiktok' AND p.account=? COLLATE NOCASE AND s.dispatched_at IS NOT NULL",arrayOf(handle))
+            .use { c -> buildList { while(c.moveToNext()) add(c.getLong(0)) } }
+        val times=stored+intervalDispatchTimes("tiktok",handle,"")
+        val cap=policy.second.coerceIn(1,144)
+        val remaining=(cap-times.count { it>=start && it<end }).coerceAtLeast(0)
+        val last=times.maxOrNull() ?: 0L
+        val eligible=maxOf(now,if(last>0) last+gap else now,if(remaining==0) end else now)
+        return PromoteAvailability(eligible,remaining,cap,zone.id,times)
     }
+    @Synchronized fun promoteTikTokReady(handle: String, now: Long=System.currentTimeMillis()): Boolean =
+        promoteTikTokAvailability(handle,now)?.let { it.nextAt<=now && it.remainingToday>0 } == true
+
     /** Idempotent outcome/back-off. Returns notification only when newly paused. */
     @Synchronized fun outcome(item: WorkItem, status: WorkStatus, reason: String, now: Long=System.currentTimeMillis(), postRef: String=""): String? {
         val p=item.payload;val plan=p.optString("daily_plan");val slot=p.optString("daily_slot")

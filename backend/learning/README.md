@@ -38,3 +38,5 @@ used by the isolated tests; no ingestion change is required for these coded even
 
 Run `/var/www/cards.sanaa.ug/vendor/bin/phpunit -c backend/learning/phpunit.xml`.
 The canonical release gate runs this suite as well as the existing publication suite.
+
+The insights response also includes search_refocus, a list of platform and installed version pairs. Each pair requires at least three observed focus recoveries and a majority of attempts among the seller's latest 200 search observations in the last day. Receiving phones can shorten the wait before a single focus retry inside a locally verified search editor. The existing authenticated outbox carries the platform, app version and coded outcome. Input text and screenshots stay on the device.

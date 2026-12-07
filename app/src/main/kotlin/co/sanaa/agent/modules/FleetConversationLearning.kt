@@ -20,8 +20,18 @@ class FleetConversationLearning(context: Context, private val clock: () -> Long 
         require(accepted.all { it in setOf("explicit_correction","identity_question") })
         val row=JSONObject().put("at",clock()).put("ttl",value.getLong("ttl_seconds")*1000)
             .put("backend",ContentHashing.hash(backend)).put("signals",codes)
+            .put("refocus",value.optJSONArray("search_refocus") ?: org.json.JSONArray())
         check(prefs.edit().putString(ContentHashing.hash(scope),row.toString()).commit())
     }
+    fun suggestsRefocus(scope: String, backend: String, platform: String, version: String): Boolean = runCatching {
+        val row = JSONObject(prefs.getString(ContentHashing.hash(scope), null) ?: return false)
+        val ttl = row.getLong("ttl")
+        if (ttl !in 1..21600000 || clock() - row.getLong("at") !in 0 until ttl ||
+            row.getString("backend") != ContentHashing.hash(backend)) return false
+        val hints = row.optJSONArray("refocus") ?: return false
+        hints.length() <= 20 && (0 until hints.length()).any { hints.optString(it) == "$platform:$version" }
+    }.getOrDefault(false)
+
     fun guidance(scope: String, backend: String): String = runCatching {
         val row=JSONObject(prefs.getString(ContentHashing.hash(scope),null) ?: return "")
         val now=clock();val at=row.getLong("at");val ttl=row.getLong("ttl")

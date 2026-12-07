@@ -39,6 +39,20 @@ class ConversationLearningTest extends TestCase
     private function submit(string $device,array $events) {
         return $this->postJson('/_test/events',['device_id'=>$device,'events'=>$events],['Authorization'=>'Bearer token-'.$device]);
     }
+    public function test_search_recovery_hints_require_repeated_recent_verified_readback_for_same_seller(): void
+    {
+        $event = fn () => array_merge($this->event(), [
+            'event_type'=>'brain.trace', 'operation'=>'search_typing', 'recipe_version'=>'search_typing_1',
+            'status'=>'verified', 'facts'=>['trace_kind'=>'device_ui','trace_step'=>'search_typing',
+                'package_version'=>'2.1','outcome'=>'refocused']]);
+        $this->submit('a', [$event(), $event(), $event()])->assertJsonCount(3, 'accepted');
+        $learning = new AmaraConversationLearning;
+        $this->assertSame(['whatsapp:2.1'], $learning->searchRefocus(1));
+        $this->assertSame([], $learning->searchRefocus(2));
+        DB::table('agent_events')->update(['occurred_at'=>now()->subDays(2)]);
+        $this->assertSame([], $learning->searchRefocus(1));
+    }
+
     public function test_authentication_and_current_shop_binding_are_required(): void
     {
         $this->getJson('/_test/insights?device_id=a&shop_scope=1:2')->assertUnauthorized();

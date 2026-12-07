@@ -15,9 +15,11 @@ internal object TikTokAdaptiveNavigation {
     private fun tabs(frame: TikTokSoundSelection.Frame): Map<String,TikTokSoundSelection.Node>? {
         if (!safe(frame)) return null
         val labels = listOf("Home", "Friends", "Create", "Inbox", "Profile")
+        val aliases = mapOf("Friends" to setOf("Friends", "Shop", "Discover"),
+            "Create" to setOf("Create", "Create a video"))
         val nodes = frame.nodes.filter(frame::usable)
         val height = frame.bounds.bottom-frame.bounds.top
-        val tabs = labels.map { wanted -> nodes.singleOrNull { n -> label(n) == wanted && n.clickable &&
+        val tabs = labels.map { wanted -> nodes.singleOrNull { n -> label(n) in (aliases[wanted] ?: setOf(wanted)) && n.clickable &&
             n.bounds.top >= frame.bounds.top+height*3/4 &&
             n.id.startsWith("$PKG:id/") && n.parent != null &&
             n.className in setOf("android.widget.FrameLayout", "android.widget.Button") } ?: return null }

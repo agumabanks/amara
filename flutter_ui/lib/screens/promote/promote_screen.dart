@@ -144,6 +144,26 @@ class _PromoteScreenState extends State<PromoteScreen> {
     if (created == true) _load();
   }
 
+  Future<void> _syncProgress(Map<String, dynamic> campaign) async {
+    final id = campaign['id'].toString();
+    if (_changing.contains(id)) return;
+    setState(() => _changing.add(id));
+    try {
+      final saved = await AgentChannel.syncPromoteCampaignProgress(
+        id,
+      ).timeout(const Duration(seconds: 15));
+      if (!saved) throw PlatformException(code: 'PROMOTE_SYNC');
+      await _load();
+      _snack('Latest progress queued for sync.');
+    } catch (error) {
+      _snack(
+        friendlyError(error, fallback: 'Couldn’t sync progress. Try again.'),
+      );
+    } finally {
+      if (mounted) setState(() => _changing.remove(id));
+    }
+  }
+
   Future<void> _changeStatus(
     Map<String, dynamic> campaign,
     String status,
@@ -156,7 +176,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
         builder: (dialogContext) => CupertinoAlertDialog(
           title: const Text('Start this boost?'),
           content: Text(
-            '${campaign['targetAdCount']} ads over ${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)}.',
+            '${campaign['targetAdCount']} ads over ${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)}.\n${_startForecast(campaign)}',
           ),
           actions: [
             CupertinoDialogAction(
@@ -182,7 +202,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
       ).timeout(const Duration(seconds: 45));
       await _load();
       _snack(switch (status) {
-        'ACTIVE' => 'Your boost is on.',
+        'ACTIVE' => 'Your boost is scheduled.',
         'PAUSED' => 'Boost paused.',
         _ => 'Boost stopped.',
       });
@@ -290,10 +310,18 @@ class _PromoteScreenState extends State<PromoteScreen> {
         )
         .firstOrNull;
     final start = DateTime.fromMillisecondsSinceEpoch(
-      (campaign['startsAtMillis'] as num?)?.toInt() ?? 0,
+      ((state == 'DRAFT' && campaign['startOnActivation'] == true
+                      ? campaign['activationStartAt']
+                      : campaign['startsAtMillis'])
+                  as num?)
+              ?.toInt() ??
+          0,
     ).toLocal();
     final end = DateTime.fromMillisecondsSinceEpoch(
-      (campaign['endsAtMillis'] as num?)?.toInt() ?? 0,
+      state == 'DRAFT' && campaign['startOnActivation'] == true
+          ? start.millisecondsSinceEpoch +
+                ((campaign['durationMillis'] as num?)?.toInt() ?? 0)
+          : (campaign['endsAtMillis'] as num?)?.toInt() ?? 0,
     ).toLocal();
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -309,7 +337,11 @@ class _PromoteScreenState extends State<PromoteScreen> {
         children: [
           Row(
             children: [
-              _CataloguePhoto(url: listing?['imageUrl']?.toString()),
+              _CataloguePhoto(
+                url:
+                    listing?['imageUrl']?.toString() ??
+                    campaign['primaryImageUrl']?.toString(),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -326,9 +358,14 @@ class _PromoteScreenState extends State<PromoteScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      _listingName(
-                        campaign['primaryListingId']?.toString() ?? '',
-                      ),
+                      listing?['title']?.toString() ??
+                          (campaign['primaryTitle']?.toString().isNotEmpty ==
+                                  true
+                              ? campaign['primaryTitle'].toString()
+                              : _listingName(
+                                  campaign['primaryListingId']?.toString() ??
+                                      '',
+                                )),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall,
@@ -337,7 +374,11 @@ class _PromoteScreenState extends State<PromoteScreen> {
                 ),
               ),
               const SizedBox(width: 8),
-              _status(state),
+              _status(
+                state == 'ACTIVE' && start.isAfter(DateTime.now())
+                    ? 'SCHEDULED'
+                    : state,
+              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -366,6 +407,25 @@ class _PromoteScreenState extends State<PromoteScreen> {
             '${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)} · ${_date(start)} – ${_date(end)}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          if (state == 'DRAFT') ...[
+            const SizedBox(height: 8),
+            Text(
+              _startForecast(campaign),
+              style: const TextStyle(color: Colors.white60, fontSize: 13),
+            ),
+            if (campaign['remainingToday'] is num)
+              Text(
+                '${campaign['remainingToday']} TikTok ads available today',
+                style: const TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+          ],
+          if (state == 'ACTIVE' && campaign['nextAdAt'] is num) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Next ad ${_date(DateTime.fromMillisecondsSinceEpoch((campaign['nextAdAt'] as num).toInt()).toLocal())}',
+              style: const TextStyle(color: Colors.white60, fontSize: 13),
+            ),
+          ],
           if (failed + held + uncertain + missed > 0) ...[
             const SizedBox(height: 10),
             Text(
@@ -396,43 +456,52 @@ class _PromoteScreenState extends State<PromoteScreen> {
                 'Activity',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
               ),
-              children: receipts.map((receipt) {
-                final outcome = receipt['outcome']?.toString() ?? '';
-                return ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    outcome == 'VERIFIED'
-                        ? CupertinoIcons.check_mark_circled_solid
-                        : CupertinoIcons.clock,
-                    color: outcome == 'VERIFIED'
-                        ? const Color(0xFF30D158)
-                        : Colors.orangeAccent,
-                    size: 20,
-                  ),
-                  title: Text(
-                    'Ad ${((receipt['index'] as num?)?.toInt() ?? 0) + 1}',
-                  ),
-                  subtitle: Text(
-                    [
-                      _targetName(
-                        receipt['destination']?.toString() ?? '',
-                        receipt['targetId']?.toString() ?? '',
-                      ),
-                      if (_receiptMessage(receipt) case final String message)
-                        message,
-                    ].join('\n'),
-                  ),
-                  trailing: Text(switch (outcome) {
-                    'VERIFIED' => 'Live',
-                    'FAILED' => 'Couldn’t post',
-                    'HELD' => 'Held',
-                    'UNCERTAIN' => 'Check',
-                    'MISSED' => 'Missed',
-                    _ => 'Preparing',
-                  }, style: Theme.of(context).textTheme.bodySmall),
-                );
-              }).toList(),
+              children: [
+                ...receipts.map((receipt) {
+                  final outcome = receipt['outcome']?.toString() ?? '';
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      outcome == 'VERIFIED'
+                          ? CupertinoIcons.check_mark_circled_solid
+                          : CupertinoIcons.clock,
+                      color: outcome == 'VERIFIED'
+                          ? const Color(0xFF30D158)
+                          : Colors.orangeAccent,
+                      size: 20,
+                    ),
+                    title: Text(
+                      'Ad ${((receipt['index'] as num?)?.toInt() ?? 0) + 1}',
+                    ),
+                    subtitle: Text(
+                      [
+                        _targetName(
+                          receipt['destination']?.toString() ?? '',
+                          receipt['targetId']?.toString() ?? '',
+                        ),
+                        if (_receiptMessage(receipt) case final String message)
+                          message,
+                      ].join('\n'),
+                    ),
+                    trailing: Text(switch (outcome) {
+                      'VERIFIED' => 'Live',
+                      'FAILED' => 'Couldn’t post',
+                      'HELD' => 'Held',
+                      'UNCERTAIN' => 'Check',
+                      'MISSED' => 'Missed',
+                      _ => 'Preparing',
+                    }, style: Theme.of(context).textTheme.bodySmall),
+                  );
+                }),
+                TextButton.icon(
+                  onPressed: _changing.contains(id)
+                      ? null
+                      : () => _syncProgress(campaign),
+                  icon: const Icon(CupertinoIcons.arrow_clockwise, size: 16),
+                  label: const Text('Sync progress'),
+                ),
+              ],
             ),
           if (state == 'DRAFT' || state == 'PAUSED' || state == 'ACTIVE') ...[
             const SizedBox(height: 16),
@@ -506,6 +575,15 @@ class _PromoteScreenState extends State<PromoteScreen> {
         .toString();
   }
 
+  String _startForecast(Map<String, dynamic> campaign) {
+    final at = (campaign['activationStartAt'] as num?)?.toInt();
+    if (at == null) return 'Posting limits are checked before starting.';
+    if (at <=
+        DateTime.now().add(const Duration(minutes: 1)).millisecondsSinceEpoch)
+      return 'Ready to start.';
+    return 'Starts ${_date(DateTime.fromMillisecondsSinceEpoch(at).toLocal())}.';
+  }
+
   Widget _status(String value) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
     decoration: BoxDecoration(
@@ -515,6 +593,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
     child: Text(
       switch (value) {
         'ACTIVE' => 'Boosting',
+        'SCHEDULED' => 'Scheduled',
         'DRAFT' => 'Draft',
         'COMPLETED' => 'Finished',
         'CANCELLED' => 'Stopped',
@@ -858,6 +937,7 @@ class _CampaignFormState extends State<_CampaignForm> {
         'supportingListingIds': _supportIds.toList(),
         'targetIds': _targetIds.toList(),
         'startsAtMillis': DateTime.now().millisecondsSinceEpoch,
+        'startOnActivation': true,
         'durationHours': _durationHours,
         'targetAdCount': int.parse(_count.text),
         'discountLabel': _discountLabel.text.trim(),

@@ -209,6 +209,9 @@ class AgentChannel {
             ) ??
             const {},
       );
+  static Future<String> restScreen() async =>
+      await _channel.invokeMethod<String>('restScreen') ?? 'unconfirmed';
+
   static Future<Map<String, bool>> capabilityHealth() async =>
       (await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'capabilityHealth',
@@ -291,6 +294,9 @@ class AgentChannel {
       ((await _channel.invokeMethod<List<dynamic>>('promoteCatalog')) ?? const [])
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList(growable: false);
+  static Future<bool> syncPromoteCampaignProgress(String id) async =>
+      await _channel.invokeMethod<bool>('syncPromoteCampaignProgress', {'id': id}) ?? false;
+
   static Future<List<Map<String, dynamic>>> promoteTargets() async =>
       ((await _channel.invokeMethod<List<dynamic>>('promoteTargets')) ?? const [])
           .map((row) => Map<String, dynamic>.from(row as Map))
@@ -695,11 +701,13 @@ class AgentChannel {
   static Future<Map<String, dynamic>> amaraSettings({
     bool summaryOnly = false,
     bool detailsOnly = false,
+    List<String>? detailKeys,
   }) async =>
       (await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'amaraSettings',
         summaryOnly || detailsOnly
-            ? {'summaryOnly': summaryOnly, 'detailsOnly': detailsOnly}
+            ? {'summaryOnly': summaryOnly, 'detailsOnly': detailsOnly,
+                if (detailKeys != null) 'detailKeys': detailKeys}
             : null,
       ))?.cast<String, dynamic>() ??
       const {};
@@ -764,9 +772,9 @@ class AgentChannel {
       }))?.cast<String, dynamic>() ??
       const {};
 
-  static Future<Map<String, dynamic>> autonomousDashboard() async =>
+  static Future<Map<String, dynamic>> autonomousDashboard({bool overviewOnly = false}) async =>
       (await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'autonomousDashboard',
+        'autonomousDashboard', {'overviewOnly': overviewOnly},
       ))?.cast<String, dynamic>() ??
       const {};
 

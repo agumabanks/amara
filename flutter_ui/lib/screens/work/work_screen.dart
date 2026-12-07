@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import '../../bridge/agent_channel.dart';
 import '../receipts/receipts_screen.dart';
 import 'meeting_commitments_screen.dart';
@@ -39,10 +40,11 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
 
   String _search = '';
   bool _loadFailed = false;
+  bool _planningUnavailable = false;
   DateTime? _lastUpdated;
   bool _matches(Map<String, dynamic> item) {
     final text =
-        '${taskLabel(item['kind']) ?? ''} ${item['conversation'] ?? ''} '
+        '${taskLabel(item['kind'], payload: item['payload'], workKey: item['key']) ?? ''} ${item['conversation'] ?? ''} '
                 '${item['title'] ?? ''} ${item['task'] ?? ''} ${item['name'] ?? ''} ${item['rule'] ?? ''} '
                 '${item['reason'] ?? ''} ${item['domain'] ?? ''} ${item['status'] ?? ''} ${item['payload'] ?? ''}'
             .toLowerCase();
@@ -99,26 +101,38 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
     _refreshing = true;
     try {
       await Future.wait([
-        AgentChannel.autonomousDashboard()
+        AgentChannel.autonomousDashboard(overviewOnly: true)
             .timeout(const Duration(seconds: 10))
             .then((value) {
+              if (value.isEmpty) throw StateError('Overview unavailable');
               if (mounted)
                 setState(() {
                   _autonomy = value;
                   _loading = false;
+                  _loadFailed = false;
+                  _lastUpdated = DateTime.now();
+                });
+            })
+            .catchError((_) {
+              if (mounted)
+                setState(() {
+                  _loading = false;
+                  _loadFailed = true;
                 });
             }),
-        AgentChannel.missionControl().timeout(const Duration(seconds: 10)).then(
-          (value) {
-            if (mounted) setState(() => _mission = value);
-          },
-        ),
+        AgentChannel.missionControl()
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (mounted)
+                setState(() {
+                  _mission = value;
+                  _planningUnavailable = false;
+                });
+            })
+            .catchError((_) {
+              if (mounted) setState(() => _planningUnavailable = true);
+            }),
       ]);
-      if (mounted)
-        setState(() {
-          _loadFailed = false;
-          _lastUpdated = DateTime.now();
-        });
     } catch (_) {
       if (mounted)
         setState(() {
@@ -285,9 +299,15 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
           ? const Color(0xFF000000)
           : const Color(0xFFF2F2F7),
       appBar: AppBar(
+        toolbarHeight: 72,
+        backgroundColor: Colors.transparent,
         title: const Text(
           'Work',
-          style: TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 32,
+            letterSpacing: -.8,
+          ),
         ),
         bottom: PreferredSize(
           preferredSize: Size.fromHeight(
@@ -297,57 +317,86 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final view in const [
-                    'Today',
-                    'Attention',
-                    'Schedules',
-                    'Tools',
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        selected: _view == view,
-                        label: Text(
-                          view == 'Attention' && allReviewItems.isNotEmpty
-                              ? 'Attention (${allReviewItems.length})'
-                              : view,
+              child: SizedBox(
+                width: (MediaQuery.sizeOf(context).width - 36).clamp(
+                  300 * MediaQuery.textScalerOf(context).scale(1),
+                  double.infinity,
+                ),
+                child: CupertinoSlidingSegmentedControl<String>(
+                  groupValue: _view,
+                  backgroundColor: const Color(0xFF1C1C1E),
+                  thumbColor: const Color(0xFF3A3A3C),
+                  onValueChanged: (value) {
+                    if (value != null) _selectView(value);
+                  },
+                  children: {
+                    for (final view in const [
+                      'Today',
+                      'Attention',
+                      'Schedules',
+                      'Tools',
+                    ])
+                      view: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Text(
+                          view,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                        onSelected: (_) => _selectView(view),
                       ),
-                    ),
-                ],
+                  },
+                ),
               ),
             ),
           ),
         ),
         actions: [
           IconButton(
-            tooltip: 'Jobs and analysis',
-            icon: const Icon(Icons.analytics_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const JobsAnalysisScreen()),
-            ),
+            onPressed: _refresh,
+            tooltip: 'Refresh work',
+            icon: const Icon(CupertinoIcons.arrow_clockwise),
           ),
-          IconButton(
-            tooltip: 'All post and send receipts',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ReceiptsScreen()),
-            ),
-            icon: const Icon(Icons.receipt_long_outlined),
-          ),
-          IconButton(
-            tooltip: 'Check for work now',
-            onPressed: () async {
-              await AgentChannel.wakeAutonomousLoop();
-              await _refresh();
+          PopupMenuButton<String>(
+            tooltip: 'More work actions',
+            icon: const Icon(CupertinoIcons.ellipsis_circle),
+            onSelected: (value) async {
+              if (value == 'jobs') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const JobsAnalysisScreen()),
+                );
+              }
+              if (value == 'receipts') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ReceiptsScreen()),
+                );
+              }
+              if (value == 'wake') {
+                try {
+                  await AgentChannel.wakeAutonomousLoop();
+                  await _refresh();
+                } catch (_) {
+                  if (mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Couldn’t check work. Try again.'),
+                      ),
+                    );
+                }
+              }
             },
-            icon: const Icon(Icons.bolt, color: Color(0xFF50E3C2)),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'jobs', child: Text('Jobs and analysis')),
+              PopupMenuItem(
+                value: 'receipts',
+                child: Text('Post and send receipts'),
+              ),
+              PopupMenuItem(value: 'wake', child: Text('Check for work now')),
+            ],
           ),
-          IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh)),
         ],
       ),
       body: RefreshIndicator(
@@ -377,6 +426,14 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
                 ),
               ),
             const SizedBox(height: 16),
+            if (_planningUnavailable && _view != 'Today')
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Some planning details couldn’t refresh.',
+                  style: TextStyle(color: Colors.white54),
+                ),
+              ),
             if (_view != 'Tools') ...[
               const SizedBox(height: 12),
               TextField(
@@ -528,7 +585,11 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
                                                 ?.isNotEmpty ==
                                             true
                                         ? item['conversation'] as String
-                                        : taskLabel(item['kind']) ??
+                                        : taskLabel(
+                                                item['kind'],
+                                                payload: item['payload'],
+                                                workKey: item['key'],
+                                              ) ??
                                               _pretty(item['kind']),
                                   ),
                                   subtitle: Text(_dateTime(item['reviewAt'])),
@@ -721,7 +782,13 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
-              _pill(_pretty(loop['state'] ?? 'Unknown')),
+              _pill(
+                loop['state'] == 'EXECUTING'
+                    ? 'Working'
+                    : loop['ownerOn'] == false
+                    ? 'Paused'
+                    : 'Ready',
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -750,15 +817,22 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
               'Next scheduled work: ${_dateTime(queue['nextDueAt'])}',
               style: const TextStyle(color: Colors.white60, fontSize: 12),
             ),
-          if (loop['lastWakeReason'] != null)
-            Text(
-              'Last wake: ${_pretty(loop['lastWakeReason'])}',
-              style: const TextStyle(color: Colors.white60, fontSize: 12),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text(
+              'Latest check',
+              style: TextStyle(fontSize: 13, color: Colors.white54),
             ),
-          Text(
-            loop['lastSummary']?.toString() ??
-                'I’ll show the latest update here.',
-            style: const TextStyle(color: Colors.white38, fontSize: 12),
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  loop['lastSummary']?.toString() ?? 'No recent check yet.',
+                  style: const TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -819,16 +893,21 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
       onRight: () => _archivePending(item),
       rightLabel: 'Archive',
       child: Card(
-        color: const Color(0xFF121616),
+        color: const Color(0xFF1C1C1E),
         margin: const EdgeInsets.only(bottom: 9),
         child: ExpansionTile(
           leading: const Icon(Icons.pending_actions, color: Color(0xFF50E3C2)),
           title: Text(
-            taskLabel(item['kind']) ?? _pretty(item['kind']),
+            taskLabel(
+                  item['kind'],
+                  payload: item['payload'],
+                  workKey: item['key'],
+                ) ??
+                _pretty(item['kind']),
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           subtitle: Text(
-            '${item['due'] == true ? 'Due now' : 'Scheduled: ${_dateTime(item['notBefore'])}'}\n${_pretty(item['domain'])} • ${_pretty(item['risk'])} risk • attempt ${item['attempt']}',
+            '${item['due'] == true ? 'Ready to start' : 'Scheduled: ${_dateTime(item['notBefore'])}'}',
             style: const TextStyle(color: Colors.white54, fontSize: 12),
           ),
           trailing: const Icon(Icons.expand_more),
@@ -1007,7 +1086,7 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
   }
 
   Widget _templateCard(Map<String, dynamic> template) => Card(
-    color: const Color(0xFF121616),
+    color: const Color(0xFF1C1C1E),
     child: ExpansionTile(
       leading: const Icon(
         Icons.account_tree_outlined,
@@ -1258,7 +1337,7 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
     child: child,
   );
   BoxDecoration _box({bool accent = false}) => BoxDecoration(
-    color: const Color(0xFF121616),
+    color: const Color(0xFF1C1C1E),
     borderRadius: BorderRadius.circular(16),
     border: accent
         ? Border.all(color: const Color(0xFF50E3C2).withValues(alpha: .3))

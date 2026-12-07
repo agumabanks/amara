@@ -928,13 +928,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         fun boundQuery() = queryNode()?.takeIf { it.windowId == queryWindow && it.viewIdResourceName == queryId &&
             it.text?.toString().orEmpty() in setOf(oldText,query) }
         val value = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,query) }
-        val entered = TikTokReadOnlyTransition.await(
-            owned = { boundQuery() != null }, ready = { boundQuery()?.text?.toString() == query },
-            semantic = { boundQuery()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value) == true },
-            gesture = {
+        val entered = actions.enterSearchText("tiktok", query,
+            read={ boundQuery()?.let { it.text?.toString().orEmpty() } },
+            write={ boundQuery()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
+            refocusAndWrite={
                 boundQuery()?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                boundQuery()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value) == true
-            }, settle = { delay(250) })
+                boundQuery()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true
+            })
         AccessibilityAgentService.instance?.applicationContext?.let { context ->
             EvaluationJournal(context).record("tiktok_search_input",fields=JSONObject()
                 .put("query_hash",ContentHashing.hash(query)).put("input_observed",entered).put("publication_attempted",false))

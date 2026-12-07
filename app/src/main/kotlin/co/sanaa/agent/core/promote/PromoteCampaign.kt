@@ -23,6 +23,11 @@ data class PromoteCampaign(
     val widgets: List<PromoteWidget> = emptyList(),
     val status: PromoteStatus = PromoteStatus.DRAFT,
     val createdAtMillis: Long = System.currentTimeMillis(),
+    /** New boosts are explicitly bound to their creating shop. Legacy history stays unchanged. */
+    val shopScope: String = "",
+    val startOnActivation: Boolean = false,
+    val primaryTitle: String = "",
+    val primaryImageUrl: String = "",
 ) {
     val endsAtMillis: Long get() = startsAtMillis + durationMillis
 

@@ -314,7 +314,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             workQueue.sourceHealthBlockers() + dailyPosting.operationalBlockers() + contacts.listAll().filter { it.isGroup && it.canSend }.mapNotNull { entry ->
                 val row = groupSettings.row(entry)
                 if (row["promote"] == true && row["paused"] == true)
-                    "Group schedule held: ${entry.displayName}. ${row["lastReason"]}"
+                    "Group schedule held: ${entry.displayName}. ${row["lastReason"].toString().ifBlank { row["lastCheck"].toString() }}"
                 else null
             }
         },
@@ -757,11 +757,16 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             val tikTok = tikTokAvailable && config.tikTokTestMode && dailyPosting.storedSettingsAccount("tiktok", dailyPosting.tikTokHandle())
                 ?.let { dailyPosting.postImminent(it) } == true
             val shorts = co.sanaa.agent.core.shorts.ShortsSettings(context)
-            !CreativeQualityHold(context).active && (tikTok || co.sanaa.agent.modules.CommunityTopics.fixedImminent(tikTokAvailable && config.tikTokTestMode,
-                dailyPosting.mode("tiktok"), tikTokCadence.dueAt(config.tikTokPostIntervalMinutes), System.currentTimeMillis()) ||
+            val fixed=co.sanaa.agent.modules.CommunityTopics.fixedImminent(tikTokAvailable && config.tikTokTestMode,
+                dailyPosting.mode("tiktok"),tikTokCadence.dueAt(config.tikTokPostIntervalMinutes),System.currentTimeMillis())
+            val selected=dailyPosting.storedSettingsAccount("tiktok",dailyPosting.tikTokHandle())
+            val fixedPriority=co.sanaa.agent.core.promote.PromoteFocusPolicy.communityPostImminent(fixed,promoteCampaigns.campaigns(),
+                backend.pairingDeviceId(),selected?.handle.orEmpty(),selected?.shop.orEmpty(),System.currentTimeMillis(),promoteCampaigns::claimedIndexes)
+            !CreativeQualityHold(context).active && (tikTok || fixedPriority ||
                 (youtubeAvailable && shorts.enabled && dailyPosting.storedSettingsAccount("youtube", shorts.channel)
                 ?.let { dailyPosting.postImminent(it) } == true))
         },
+        observeProgress = { flushPromoteObservations() },
         onOutcome = { result ->
             val tikTokPreparationPending=(co.sanaa.agent.core.work.TikTokPreparationRecovery.retryable(result) || result.isPromotePreparationWait) &&
                 workQueue.allPending().any {it.dedupeKey==result.item.dedupeKey}
@@ -789,7 +794,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 }
             }
             if (config.telemetryOptIn && config.configSyncEnabled) {
-                runCatching { backend.eventOutbox.enqueueOutcome(result) }.onFailure {
+                runCatching { backend.eventOutbox.enqueueOutcome(result); flushPromoteObservations(); requestEventSync() }.onFailure {
                     evaluation.record("event_outbox_enqueue_failed", result.item.dedupeKey,
                         org.json.JSONObject().put("error_class", it.javaClass.simpleName))
                 }
@@ -869,6 +874,27 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     )
     private val backgroundSync = BackgroundSyncRunner(initScope)
     private val healthSync = BackgroundSyncRunner(initScope)
+    private val eventSync = BackgroundSyncRunner(initScope)
+
+    fun requestEventSync(): Boolean = eventSync.request {
+        backend.syncEvents()
+    }
+
+    fun flushPromoteObservations() {
+        try {
+            promoteCampaigns.settleExpired()
+            if(config.telemetryOptIn && config.configSyncEnabled && promoteCampaigns.hasPendingObservations()) {
+                val scope=TerminalShopIdentity.readFresh(context).scope
+                promoteCampaigns.pendingObservations(scope).forEach { row ->
+                    if(backend.eventOutbox.enqueueCampaignObservation(row)) promoteCampaigns.acknowledgeObservation(row.id)
+                }
+            }
+        } catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch(error: Exception) {
+            runCatching { evaluation.record("promote_sync_deferred",fields=org.json.JSONObject().put("error_class",error.javaClass.simpleName)) }
+        }
+        if(config.telemetryOptIn && config.configSyncEnabled) requestEventSync()
+    }
 
     private fun requestHealthSync(snapshot: Map<String, Any>) {
         // Persist before starting a job; even a busy uploader cannot lose this sample.

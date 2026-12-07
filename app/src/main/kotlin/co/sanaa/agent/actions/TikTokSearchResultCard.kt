@@ -14,7 +14,7 @@ internal object TikTokSearchResultCard {
         for(caption in frame.nodes.filter {frame.usable(it) && it.id=="${frame.packageName}:id/desc" && it.text.length>=20}) {
             if (co.sanaa.agent.core.ContentHashing.normalize(caption.text) in visitedCaptions) continue
             val row=control(frame,query,caption.text) ?: continue
-            val creatorId=if(row.id.endsWith("/vqi"))"bgj" else "bir"
+            val creatorId=when(row.id.substringAfter(":id/")) { "vqi" -> "bgj"; "vv9" -> "bo8"; else -> "bir" }
             val creator=frame.nodes.singleOrNull {frame.usable(it) && frame.inside(it,row) &&
                 it.id=="${frame.packageName}:id/$creatorId" && it.text.isNotBlank()}?.text ?: continue
             if(acceptCreator(creator))return Candidate(row,caption.text,creator)
@@ -35,6 +35,7 @@ internal object TikTokSearchResultCard {
             val creatorId=when(row.id.substringAfter(":id/")) {
                 "vqi" -> "bgj"
                 "vq3", "vss" -> "bir"
+                "vv9" -> "bo8"
                 else -> null
             }
             if(creatorId!=null) {
@@ -57,7 +58,7 @@ internal object TikTokSearchResultCard {
         val nodes=frame.nodes.filter(frame::usable)
         val fields=nodes.filter {it.editable}.map {TikTokSearchNavigation.Field(it.id,it.text,it.description,false,it.packageName,it.windowId,it.bounds)}
         if(fields.singleOrNull()?.text!=query || !TikTokSearchNavigation.canLeave(frame,fields))return null
-        return nodes.singleOrNull { it.id=="${frame.packageName}:id/nji" && it.className=="android.widget.GridView" &&
+        return nodes.singleOrNull { it.id in setOf("${frame.packageName}:id/nji","${frame.packageName}:id/njm") && it.className=="android.widget.GridView" &&
             it.bounds.top>fields.single().bounds.bottom && it.bounds.bottom-it.bounds.top>=400 }
     }
 }

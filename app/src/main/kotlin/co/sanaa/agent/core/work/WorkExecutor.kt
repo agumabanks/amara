@@ -1273,7 +1273,7 @@ class WorkExecutor(
                 !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(target) }
             ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
                 FailureClass.POLICY_BLOCKED, "Group destination identity changed or is missing; no send attempted", false))
-        fun allowed() = runtime.config.ownerAllowsWork() && runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled &&
+        fun allowed() = promoteRunning(item,runtime) && runtime.config.ownerAllowsWork() && runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled &&
             runtime.contacts.listAll().filter { it.isGroup }.let { groups ->
                 co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(groupId, target,
                     groups.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) }) &&
@@ -1296,6 +1296,7 @@ class WorkExecutor(
             catch (error: Exception) { return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
                 FailureClass.PRECONDITION_GONE, "Fresh group campaign could not start: ${co.sanaa.agent.core.Redactor.safeDiagnostic(error)}; no send attempted", false)) }
         }
+        regularGroupBoostWait(item,runtime)?.let { return it }
         if(!item.payload.optBoolean("owner_command") && runtime.groupSettings.due(groupEntry)>System.currentTimeMillis()) return WorkResult(item,WorkStatus.SKIPPED,
             failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Group schedule is paused or not due",false))
         val scheduleReassessment=item.payload.optBoolean("schedule_reassessment")
@@ -1543,7 +1544,8 @@ class WorkExecutor(
             idempotencyKey = item.dedupeKey, target = target, content = "$message\nphoto-sha256:${media.second}",
             inputs = mapOf("target" to target, "content" to message, "shop_scope" to shop.scope),
             initiator = co.sanaa.agent.core.Initiator.INTERNAL_RUNTIME,
-            preflight = { if (!allowed()) "Group permission was revoked"
+            preflight = { if(!promoteRunning(item,runtime)) "Boost paused or stopped before group dispatch"
+                else if (!allowed()) "Group permission was revoked"
                 else if (runtime.currentShopScope() != shop.scope) "Verified shop changed during group preparation" else
                 co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) },
             act = { actions.transacted {
@@ -1739,6 +1741,33 @@ class WorkExecutor(
     }
 
     /** Defer only NEW ordinary ads; never interrupt or replay a bound transaction. */
+    private fun promoteRunning(item: WorkItem, runtime: co.sanaa.agent.core.AgentRuntime): Boolean {
+        val id=item.payload.optString("promote_campaign_id")
+        return id.isBlank() || co.sanaa.agent.core.promote.PromoteDispatchPolicy.allows(runtime.promoteCampaigns.campaign(id),item.dedupeKey)
+    }
+
+    private suspend fun regularGroupBoostWait(item: WorkItem, runtime: co.sanaa.agent.core.AgentRuntime): WorkResult? {
+        if(item.payload.optString("promote_campaign_id").isNotBlank() || item.payload.optBoolean("read_only") ||
+            item.payload.optBoolean("recovery_check") || item.payload.optBoolean("schedule_reassessment") ||
+            runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null) return null
+        val campaigns=runtime.promoteCampaigns.campaigns()
+        if(campaigns.none { it.status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE &&
+            it.targets.any { target -> target.destination==co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS && target.targetId==item.payload.optString("group_id") } }) return null
+        val scope=runtime.currentShopScope()
+        val offerings=try { runtime.soko.promotableOfferings() }
+            catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch(_: Exception) { return WorkResult(item,WorkStatus.SKIPPED,noExternalAction=true,
+                failure=FailureInfo(FailureClass.TRANSIENT_NETWORK,"Pre-send catalogue network failure; no send attempted",true,retryAfterMs=60_000L)) }
+        val owned=offerings.filter { it.raw.optString("shop_scope")==scope && it.stock!=0 &&
+            co.sanaa.agent.modules.TikTokProductContent.isEligible(it) }.map { it.id }.toSet()
+        if(runtime.currentShopScope()!=scope) return null
+        val now=System.currentTimeMillis()
+        val resumes=co.sanaa.agent.core.promote.PromoteFocusPolicy.groupPostingResumesAt(campaigns,runtime.backend.pairingDeviceId(),
+            item.payload.optString("group_id"),scope,owned,now) ?: return null
+        return WorkResult(item,WorkStatus.SKIPPED,noExternalAction=true,deferredForPromote=true,
+            failure=FailureInfo(FailureClass.POLICY_BLOCKED,"An owner boost is active; regular group ads wait for its reserved posting window",true,retryAfterMs=resumes-now))
+    }
+
     private suspend fun regularTikTokBoostWait(item: WorkItem, runtime: co.sanaa.agent.core.AgentRuntime): WorkResult? {
         if (item.kind != WorkKind.TIKTOK_POST_PUBLISH || item.payload.optBoolean("prepare_only") ||
             item.payload.optString("promote_campaign_id").isNotBlank()) return null
@@ -1756,7 +1785,7 @@ class WorkExecutor(
             co.sanaa.agent.modules.TikTokProductContent.isEligible(it) }.map { it.id }.toSet()
         val now = System.currentTimeMillis()
         val resumesAt = co.sanaa.agent.core.promote.PromoteFocusPolicy.regularPostingResumesAt(
-            candidates, device, account, ownedIds, now, existing) ?: return null
+            candidates.filter { it.shopScope.isBlank() || it.shopScope==shop }, device, account, ownedIds, now, existing) ?: return null
         return WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true, deferredForPromote = true,
             failure = FailureInfo(FailureClass.POLICY_BLOCKED,
             "An owner boost is active; regular TikTok ads wait for its reserved posting window", recoverable = true,
@@ -2070,10 +2099,11 @@ class WorkExecutor(
             target = item.payload.getString("posting_account"),
             content = "$caption\nmedia-sha256:$mediaDigest",
             initiator = co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
-            preflight = { co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) },
+            preflight = { if(!promoteRunning(item,runtime)) "Boost paused or stopped before TikTok dispatch"
+                else co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) },
             act = {
                 actions.transacted {
-                    postScheduledTikTok(productContent.imageUrl,caption,item.dedupeKey) { runtime.dailyPosting.permit(item,dispatch=true)==null &&
+                    postScheduledTikTok(productContent.imageUrl,caption,item.dedupeKey) { promoteRunning(item,runtime) && runtime.dailyPosting.permit(item,dispatch=true)==null &&
                         co.sanaa.agent.core.AdStudioSettings(context).staleReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload)==null }
                 }
             },

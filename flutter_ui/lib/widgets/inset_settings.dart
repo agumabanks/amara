@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 
 /// Shared inset groups for phone-sized settings and work navigation.
 class InsetGroup extends StatelessWidget {
@@ -94,4 +95,56 @@ class SettingsDestinationRow extends StatelessWidget {
     ),
     onTap: onTap,
   );
+}
+
+/// A time choice is committed only with Done; dismissing keeps the saved value.
+Future<TimeOfDay?> showSettingsTimePicker({
+  required BuildContext context,
+  required TimeOfDay initialTime,
+}) async {
+  final now = DateTime.now();
+  var selected = DateTime(
+    now.year,
+    now.month,
+    now.day,
+    initialTime.hour,
+    initialTime.minute,
+  );
+  final chosen = await showCupertinoModalPopup<DateTime>(
+    context: context,
+    builder: (c) => CupertinoPopupSurface(
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 280,
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  CupertinoButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('Cancel'),
+                  ),
+                  CupertinoButton(
+                    onPressed: () => Navigator.pop(c, selected),
+                    child: const Text('Done'),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: CupertinoDatePicker(
+                  mode: CupertinoDatePickerMode.time,
+                  initialDateTime: selected,
+                  use24hFormat: true,
+                  onDateTimeChanged: (value) => selected = value,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  return chosen == null ? null : TimeOfDay.fromDateTime(chosen);
 }

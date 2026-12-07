@@ -19,6 +19,35 @@ object PromoteFocusPolicy {
         }.map { it.scheduledAtMillis + lateWindow }
     }
 
+    /** A routine ad that is deliberately deferred must not starve community reading.
+     * Real due publications remain covered by the queue and their original transactions. */
+    fun communityPostImminent(fixedImminent: Boolean, campaigns: List<PromoteCampaign>, deviceId: String,
+        account: String, shopScope: String, now: Long, claimed: (String) -> Set<Int> = { emptySet() }): Boolean {
+        if(shopScope.isBlank()) return fixedImminent
+        val owned=campaigns.filter { it.shopScope==shopScope && reservationEnds(it,deviceId,account,now).isNotEmpty() }
+        if(owned.isEmpty()) return fixedImminent
+        return owned.any { campaign ->
+            val taken=claimed(campaign.id)
+            val late=(campaign.durationMillis/campaign.targetAdCount/2).coerceAtMost(30*60_000L)
+            PromoteSchedule.slots(campaign).any { slot -> slot.index !in taken &&
+                slot.target.destination==PromoteDestination.TIKTOK && slot.target.deviceId==deviceId && slot.target.targetId.equals(account,true) &&
+                slot.scheduledAtMillis<=now+ROUTINE_POST_BUDGET && now<slot.scheduledAtMillis+late }
+        }
+    }
+
+    fun groupPostingResumesAt(campaigns: List<PromoteCampaign>, deviceId: String, groupId: String,
+        shopScope: String, ownedOfferingIds: Set<String>, now: Long, hasExistingTransaction: Boolean = false): Long? {
+        if(hasExistingTransaction || shopScope.isBlank() || deviceId.isBlank() || groupId.isBlank()) return null
+        return campaigns.filter { it.status==PromoteStatus.ACTIVE && it.shopScope==shopScope &&
+            it.primaryListingId in ownedOfferingIds && it.validationError()==null && now<it.endsAtMillis }.flatMap { campaign ->
+            val late=(campaign.durationMillis/campaign.targetAdCount/2).coerceAtMost(30*60_000L)
+            PromoteSchedule.slots(campaign).filter { slot -> slot.target.destination==PromoteDestination.WHATSAPP_GROUPS &&
+                slot.target.deviceId==deviceId && slot.target.targetId==groupId &&
+                now>=slot.scheduledAtMillis-slot.target.minIntervalMillis-240_000L && now<slot.scheduledAtMillis+late
+            }.map { it.scheduledAtMillis+late }
+        }.maxOrNull()
+    }
+
     fun candidates(campaigns: List<PromoteCampaign>, deviceId: String, account: String,
         now: Long, hasExistingTransaction: Boolean = false): List<PromoteCampaign> {
         if (hasExistingTransaction || deviceId.isBlank() || account.isBlank()) return emptyList()

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/work/work_screen.dart';
@@ -29,6 +30,20 @@ class SanaaAgentApp extends StatelessWidget {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: _canvas,
       useMaterial3: true,
+      platform: TargetPlatform.iOS,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Color(0xFF050606),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
+      listTileTheme: const ListTileThemeData(
+        minVerticalPadding: 12,
+        subtitleTextStyle: TextStyle(
+          color: Color(0xFF98989D),
+          fontSize: 13,
+          height: 1.35,
+        ),
+      ),
       textTheme: GoogleFonts.outfitTextTheme(ThemeData.dark().textTheme),
       colorScheme: const ColorScheme.dark(
         primary: _accent,
@@ -40,15 +55,17 @@ class SanaaAgentApp extends StatelessWidget {
         error: Color(0xFFFFB4AB),
       ),
       dividerColor: Colors.white.withValues(alpha: .08),
+      expansionTileTheme: const ExpansionTileThemeData(
+        shape: Border(),
+        collapsedShape: Border(),
+        childrenPadding: EdgeInsets.only(bottom: 12),
+      ),
       splashFactory: InkSparkle.splashFactory,
       cardTheme: CardThemeData(
-        color: _surface,
+        color: const Color(0xFF1C1C1E),
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(color: Colors.white.withValues(alpha: .07)),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -68,7 +85,7 @@ class SanaaAgentApp extends StatelessWidget {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFF151818),
+        fillColor: const Color(0xFF2C2C2E),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
@@ -96,6 +113,8 @@ class _RootScreen extends StatelessWidget {
   );
 }
 
+enum AppTab { home, work, market, promote, chat, settings }
+
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -108,8 +127,11 @@ class AppShellState extends State<AppShell> {
 
   final Set<int> _visited = {0};
   void switchTab(int index) {
-    if(index<0 || index>5)return;
-    setState(() { _visited.add(index);_index=index; });
+    if (index < 0 || index > 5) return;
+    setState(() {
+      _visited.add(index);
+      _index = index;
+    });
   }
 
   List<Widget> get _tabs => [
@@ -123,78 +145,63 @@ class AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: IndexedStack(index: _index, children: _tabs.asMap().entries.map((entry) =>
-      _visited.contains(entry.key) ? entry.value : const SizedBox.shrink()).toList()),
-    bottomNavigationBar: Container(
-      decoration: BoxDecoration(
-        color: const Color(0xF20B0D0D),
-        border: Border(
-          top: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
-        ),
+    body: IndexedStack(
+      index: _index,
+      children: _tabs
+          .asMap()
+          .entries
+          .map(
+            (entry) => _visited.contains(entry.key)
+                ? entry.value
+                : const SizedBox.shrink(),
+          )
+          .toList(),
+    ),
+    bottomNavigationBar: CupertinoTabBar(
+      currentIndex: _index,
+      onTap: switchTab,
+      backgroundColor: const Color(0xEB101012),
+      activeColor: SanaaAgentApp._accent,
+      inactiveColor: const Color(0xFF8E8E93),
+      height: 54,
+      iconSize: 23,
+      border: const Border(
+        top: BorderSide(color: Color(0x332C2C2E), width: .5),
       ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _navItem(0, Icons.home_outlined, Icons.home, 'Home'),
-              _navItem(1, Icons.work_outline, Icons.work, 'Work'),
-              _navItem(
-                2,
-                Icons.trending_up_outlined,
-                Icons.trending_up,
-                'Market',
-              ),
-              _navItem(3, Icons.campaign_outlined, Icons.campaign, 'Promote'),
-              _navItem(4, Icons.chat_bubble_outline, Icons.chat_bubble, 'Chat'),
-              _navItem(5, Icons.settings_outlined, Icons.settings, 'Settings'),
-            ],
-          ),
+      items: const [
+        BottomNavigationBarItem(
+          icon: Icon(CupertinoIcons.house),
+          activeIcon: Icon(CupertinoIcons.house_fill),
+          label: 'Home',
         ),
-      ),
+        BottomNavigationBarItem(
+          icon: Icon(CupertinoIcons.briefcase),
+          activeIcon: Icon(CupertinoIcons.briefcase_fill),
+          label: 'Work',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(CupertinoIcons.chart_bar),
+          activeIcon: Icon(CupertinoIcons.chart_bar_fill),
+          label: 'Market',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(CupertinoIcons.speaker_2),
+          activeIcon: Icon(CupertinoIcons.speaker_2_fill),
+          label: 'Promote',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(CupertinoIcons.chat_bubble),
+          activeIcon: Icon(CupertinoIcons.chat_bubble_fill),
+          label: 'Chat',
+        ),
+        BottomNavigationBarItem(
+          icon: Icon(CupertinoIcons.gear),
+          activeIcon: Icon(CupertinoIcons.gear_solid),
+          label: 'Settings',
+        ),
+      ],
     ),
   );
-
-  Widget _navItem(int i, IconData icon, IconData activeIcon, String label) {
-    final active = _index == i;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => switchTab(i),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 9),
-        decoration: BoxDecoration(
-          color: active
-              ? SanaaAgentApp._accent.withValues(alpha: 0.13)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-          border: active
-              ? Border.all(color: SanaaAgentApp._accent.withValues(alpha: .16))
-              : null,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              active ? activeIcon : icon,
-              color: active ? SanaaAgentApp._accent : Colors.white38,
-              size: 20,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 9,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: active ? SanaaAgentApp._accent : Colors.white38,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// Global accessor for tab switching from child screens

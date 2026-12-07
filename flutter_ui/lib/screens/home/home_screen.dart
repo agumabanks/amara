@@ -96,6 +96,9 @@ class _HomeScreenState extends State<HomeScreen>
       .whereType<Map>()
       .map((e) => e.cast<String, dynamic>())
       .toList();
+  bool _healthUnavailable = true;
+  bool _operationalUnavailable = true;
+
   Future<void> _refresh() async {
     if (!widget.active ||
         !mounted ||
@@ -106,50 +109,68 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     _refreshing = true;
     try {
-      var unavailable = false;
-      var revenueUnavailable = false;
-      final v = await Future.wait<Object>([
-        AgentChannel.autonomousDashboard().catchError((_) {
-          unavailable = true;
-          return _autonomy;
-        }),
-        AgentChannel.missionControl().catchError((_) => <String, dynamic>{}),
-        AgentChannel.marketDashboard(
-          summaryOnly: true,
-        ).catchError((_) => <String, dynamic>{}),
-        AgentChannel.capabilityHealth().catchError((_) => <String, bool>{}),
-        AgentChannel.revenueDashboard()
-            .then((e) {
-              revenueUnavailable = e == null || e.isEmpty;
-              return e ?? <String, dynamic>{};
+      await Future.wait([
+        AgentChannel.autonomousDashboard(overviewOnly: true)
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (value.isEmpty) throw StateError('Overview unavailable');
+              if (mounted)
+                setState(() {
+                  _autonomy = value;
+                  _dataUnavailable = false;
+                  _loading = false;
+                });
             })
             .catchError((_) {
-              revenueUnavailable = true;
-              return <String, dynamic>{};
+              if (mounted)
+                setState(() {
+                  _dataUnavailable = true;
+                  _loading = false;
+                });
+            }),
+        AgentChannel.marketDashboard(summaryOnly: true)
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (mounted) setState(() => _market = value);
+            })
+            .catchError((_) {}),
+        AgentChannel.capabilityHealth()
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (mounted)
+                setState(() {
+                  _health = value;
+                  _healthUnavailable = value.isEmpty;
+                });
+            })
+            .catchError((_) {
+              if (mounted) setState(() => _healthUnavailable = true);
+            }),
+        AgentChannel.revenueDashboard()
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (mounted)
+                setState(() {
+                  _revenue = value ?? {};
+                  _revenueUnavailable = value == null || value.isEmpty;
+                });
+            })
+            .catchError((_) {
+              if (mounted) setState(() => _revenueUnavailable = true);
             }),
         AgentChannel.operationalHealth()
-            .then((health) {
-              // Device warnings must not wait for catalogue or revenue reads.
-              if (mounted) setState(() => _operational = health);
-              return health;
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (mounted)
+                setState(() {
+                  _operational = value;
+                  _operationalUnavailable = value.isEmpty;
+                });
             })
             .catchError((_) {
-              unavailable = true;
-              return _operational;
+              if (mounted) setState(() => _operationalUnavailable = true);
             }),
       ]);
-      if (mounted) {
-        setState(() {
-          _dataUnavailable = unavailable;
-          _revenueUnavailable = revenueUnavailable;
-          _autonomy = Map<String, dynamic>.from(v[0] as Map);
-          _market = Map<String, dynamic>.from(v[2] as Map);
-          _health = Map<String, bool>.from(v[3] as Map);
-          _revenue = Map<String, dynamic>.from(v[4] as Map);
-          _operational = Map<String, dynamic>.from(v[5] as Map);
-          _loading = false;
-        });
-      }
     } finally {
       _refreshing = false;
     }
@@ -167,7 +188,12 @@ class _HomeScreenState extends State<HomeScreen>
         (_autonomy['queue'] as Map?)?.cast<String, dynamic>() ?? const {};
     final running = loop['running'] == true;
     final phoneReady = _health['accessibilityBound'] == true;
-    final statusUnknown = _loading || _dataUnavailable;
+    final workUnknown = _loading || _dataUnavailable;
+    final statusUnknown =
+        _loading ||
+        _dataUnavailable ||
+        _healthUnavailable ||
+        _operationalUnavailable;
     final blockers = _maps(loop['blockers']);
     if (_dataUnavailable) {
       blockers.insert(0, {
@@ -206,46 +232,22 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const RadialGradient(
-                        center: Alignment(-.35, -.4),
-                        radius: 1.1,
-                        colors: [
-                          Color(0xFFF1FFFB),
-                          Color(0xFF65E6C4),
-                          Color(0xFF5876E8),
-                          Color(0xFF151B29),
-                        ],
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF65E6C4).withValues(alpha: .2),
-                          blurRadius: 24,
-                          spreadRadius: 2,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
                   const Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Amara',
+                          'Home',
                           style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: .2,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -.8,
                           ),
                         ),
+                        SizedBox(height: 2),
                         Text(
-                          'Your sales & marketing assistant',
-                          style: TextStyle(color: Colors.white54, fontSize: 12),
+                          'Your business, with Amara.',
+                          style: TextStyle(color: Colors.white54, fontSize: 14),
                         ),
                       ],
                     ),
@@ -253,14 +255,14 @@ class _HomeScreenState extends State<HomeScreen>
                   IconButton(
                     onPressed: _refresh,
                     tooltip: 'Refresh your overview',
-                    icon: const Icon(Icons.refresh),
+                    icon: const Icon(Icons.refresh_rounded),
                   ),
                 ],
               ),
               const SizedBox(height: 18),
               DeviceBlockerCards(
                 health: _operational,
-                statusStale: _dataUnavailable,
+                statusStale: _dataUnavailable || _operationalUnavailable,
                 onRetry: _refresh,
               ),
               Container(
@@ -286,14 +288,16 @@ class _HomeScreenState extends State<HomeScreen>
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            statusUnknown
+                            blockers.isNotEmpty && loop['ownerOn'] != false
+                                ? 'I need a little help'
+                                : statusUnknown
                                 ? 'Checking in…'
                                 : loop['ownerOn'] == false
                                 ? 'Taking a pause'
                                 : !phoneReady
                                 ? 'I need a little help'
                                 : running
-                                ? 'Here for your business'
+                                ? 'Ready for your business'
                                 : 'Waiting for a connection',
                             style: const TextStyle(
                               fontSize: 18,
@@ -318,14 +322,16 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      statusUnknown
-                          ? 'I’m checking the latest work. Pull down to refresh if this takes a while.'
+                      blockers.isNotEmpty && loop['ownerOn'] != false
+                          ? 'A few things need your attention.'
+                          : statusUnknown
+                          ? 'Getting your latest work…'
                           : loop['ownerOn'] == false
                           ? 'Resume when you’re ready. Your work and settings are saved.'
                           : blockers.isNotEmpty
-                          ? 'There’s something to review below before I can continue with that work.'
+                          ? 'A few things need your attention.'
                           : running
-                          ? 'See recent work below, or tell me what you’d like to focus on next.'
+                          ? 'Your latest work is below.'
                           : 'I’ll show current progress once the connection returns.',
                       style: const TextStyle(
                         color: Color(0xFFADB7B5),
@@ -365,7 +371,9 @@ class _HomeScreenState extends State<HomeScreen>
                       const SizedBox(height: 12),
                     ],
                     FilledButton.icon(
-                      onPressed: () => getAppShellState(context)?.switchTab(3),
+                      onPressed: () => getAppShellState(
+                        context,
+                      )?.switchTab(AppTab.chat.index),
                       icon: const Icon(Icons.chat_bubble_outline),
                       label: const Text('Talk to Amara'),
                     ),
@@ -375,13 +383,13 @@ class _HomeScreenState extends State<HomeScreen>
                       children: [
                         Expanded(
                           child: _metric(
-                            statusUnknown ? '—' : '$queueCount',
+                            workUnknown ? '—' : '$queueCount',
                             'Tasks ready',
                           ),
                         ),
                         Expanded(
                           child: _metric(
-                            statusUnknown ? '—' : '$reviewCount',
+                            workUnknown ? '—' : '$reviewCount',
                             'Need your review',
                           ),
                         ),
@@ -389,7 +397,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      statusUnknown
+                      workUnknown
                           ? 'Waiting for the latest work overview'
                           : '$scheduledCount tasks planned for later',
                       style: const TextStyle(color: Colors.white60),
@@ -405,7 +413,9 @@ class _HomeScreenState extends State<HomeScreen>
                       Icons.work_outline,
                       'Work',
                       'Plan & progress',
-                      () => getAppShellState(context)?.switchTab(1),
+                      () => getAppShellState(
+                        context,
+                      )?.switchTab(AppTab.work.index),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -413,8 +423,10 @@ class _HomeScreenState extends State<HomeScreen>
                     child: _quick(
                       Icons.radar,
                       'Market',
-                      '${_market['totalListings'] ?? 0} signals',
-                      () => getAppShellState(context)?.switchTab(2),
+                      '${_market['totalListings'] ?? '—'} signals',
+                      () => getAppShellState(
+                        context,
+                      )?.switchTab(AppTab.market.index),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -423,7 +435,9 @@ class _HomeScreenState extends State<HomeScreen>
                       Icons.tune,
                       'Settings',
                       'Your preferences',
-                      () => getAppShellState(context)?.switchTab(4),
+                      () => getAppShellState(
+                        context,
+                      )?.switchTab(AppTab.settings.index),
                     ),
                   ),
                 ],
@@ -554,8 +568,9 @@ class _HomeScreenState extends State<HomeScreen>
       'Reply assistance': _health['groqConfigured'] == true,
       'Soko': _health['sokoTerminalInstalled'] == true,
       'Shop access': _health['sokoPinStored'] == true,
-      'Business connection':
-          (_autonomy['sokoBridge'] as Map?)?['state'] == 'connected',
+      if ((_autonomy['sokoBridge'] as Map?)?['state'] != 'not_checked')
+        'Business connection':
+            (_autonomy['sokoBridge'] as Map?)?['state'] == 'connected',
     };
     return Container(
       padding: const EdgeInsets.all(16),
@@ -627,7 +642,8 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
               TextButton(
-                onPressed: () => getAppShellState(context)?.switchTab(2),
+                onPressed: () =>
+                    getAppShellState(context)?.switchTab(AppTab.market.index),
                 child: const Text('Explore'),
               ),
             ],

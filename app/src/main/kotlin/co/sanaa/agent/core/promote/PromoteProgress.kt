@@ -16,7 +16,7 @@ class PromoteProgress private constructor(val outcomes: List<SlotOutcome?>) {
             val stored = receipts.associateBy { it.index }
             val interval = if (count > 0) campaign.durationMillis / count else 0L
             val window = (interval / 2).coerceAtMost(30 * 60_000L)
-            val accountsForMisses = campaign.status in setOf(PromoteStatus.ACTIVE, PromoteStatus.COMPLETED)
+            val accountsForMisses = campaign.status in setOf(PromoteStatus.ACTIVE, PromoteStatus.PAUSED, PromoteStatus.COMPLETED)
             return PromoteProgress(List(count) { index ->
                 stored[index]?.outcome ?: if (accountsForMisses && interval > 0 &&
                     now >= campaign.startsAtMillis + index * interval + window) SlotOutcome.MISSED else null

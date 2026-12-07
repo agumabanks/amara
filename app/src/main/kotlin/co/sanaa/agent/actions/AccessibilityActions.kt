@@ -2029,6 +2029,32 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return (earlier || later) && exact
     }
 
+    private fun recoverWhatsAppSearchControl(role: WhatsAppSearchControl.Role): Boolean {
+        fun selected(): Pair<AccessibilityNodeInfo,WhatsAppSearchControl.Control>? {
+            val root=foregroundRoot() ?: return null
+            val window=Rect().also(root::getBoundsInScreen)
+            val id=if(role==WhatsAppSearchControl.Role.NEW_CHAT) "com.whatsapp:id/fab" else "com.whatsapp:id/menuitem_search"
+            val controls=root.findAccessibilityNodeInfosByViewId(id).map { node ->
+                val b=Rect().also(node::getBoundsInScreen)
+                node to WhatsAppSearchControl.Control(node.viewIdResourceName.orEmpty(),node.contentDescription?.toString().orEmpty(),
+                    node.packageName?.toString().orEmpty(),node.windowId,WhatsAppSearchControl.Bounds(b.left,b.top,b.right,b.bottom),
+                    node.isVisibleToUser,node.isEnabled,node.isClickable)
+            }
+            val target=WhatsAppSearchControl.target(root.packageName?.toString().orEmpty(),root.windowId,
+                WhatsAppSearchControl.Bounds(window.left,window.top,window.right,window.bottom),
+                root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").any { it.isVisibleToUser },role,controls.map { it.second }) ?: return null
+            return controls.singleOrNull { it.second==target }
+        }
+        if(!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
+        val captured=selected() ?: return false
+        if(!captured.first.refresh() || selected()?.second!=captured.second || !co.sanaa.agent.core.OwnerPower(context).isOn()) return false
+        val b=captured.second.bounds
+        val accepted=tapByPosition((b.left+b.right)/2,(b.top+b.bottom)/2)
+        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_search_navigation_recovery",fields=org.json.JSONObject()
+            .put("role",role.name).put("gesture_accepted",accepted).put("publication_attempted",false))
+        return accepted
+    }
+
     private suspend fun openWhatsAppSearch(searchChats: Boolean = false): Boolean {
         groupChatProof = null
         if (!ensureWhatsAppHome()) return false
@@ -2041,7 +2067,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 clickViewId("com.whatsapp:id/menuitem_search") ||
                     clickViewId("com.whatsapp:id/search_bar_inner_layout") || clickExactLabel("Search")
             },
-            settle = { delay(250) }
+            settle = { delay(250) },
+            recover = { recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.SEARCH) }
         ) },
             foreground = { snapshot().packageName == "com.whatsapp" },
             fallback = { ensureWhatsAppHome() && openWhatsAppPickerSearch() }
@@ -2050,25 +2077,23 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private suspend fun openWhatsAppPickerSearch(): Boolean {
-        // Prefer the contact picker: global search duplicates the same identity
-        // under Chats and Contacts and may retain an earlier Meta AI query.
-        if (whatsappSearchSurfaceReady()) return true
-        repeat(12) {
-            if (snapshot().packageName != "com.whatsapp") return false
-            if (clickExactLabel("New chat")) {
-                repeat(20) {
-                    delay(250)
-                    if (snapshot().packageName != "com.whatsapp") return false
-                    // Some WhatsApp builds open the new-chat picker directly on
-                    // its search editor and do not render a separate Search button.
-                    if (whatsappSearchSurfaceReady()) return true
-                    if (clickExactLabel("Search")) return true
-                }
-                return false
-            }
-            delay(250)
+        if(whatsappSearchSurfaceReady()) return true
+        fun pickerReady(): Boolean {
+            val root=foregroundRoot() ?: return false
+            return root.packageName?.toString()=="com.whatsapp" &&
+                root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/menuitem_new_group_row").any { it.isVisibleToUser } &&
+                root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/menuitem_search").any { it.isVisibleToUser && it.isEnabled }
         }
-        return false
+        val opened=WhatsAppSearchTransition.open(
+            ready={ whatsappSearchSurfaceReady() || pickerReady() },
+            foreground={ snapshot().packageName=="com.whatsapp" },
+            click={ clickExactLabel("New chat") },settle={ delay(250) },
+            recover={ recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.NEW_CHAT) })
+        if(!opened) return false
+        return WhatsAppSearchTransition.open(
+            ready={ whatsappSearchSurfaceReady() },foreground={ snapshot().packageName=="com.whatsapp" },
+            click={ clickViewId("com.whatsapp:id/menuitem_search") || clickExactLabel("Search") },settle={ delay(250) },
+            recover={ recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.SEARCH) })
     }
 
     private fun whatsappSearchSurfaceReady(): Boolean {
@@ -2091,25 +2116,50 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             composerVisible, editors)
     }
 
-    private suspend fun fillWhatsAppSearch(query: String): Boolean {
-        var dispatched = false
-        repeat(24) {
-            val root = AccessibilityAgentService.instance?.rootInActiveWindow
-            if (root?.packageName?.toString() != "com.whatsapp") return false
-            // Never type the search query into a conversation composer.
-            if (root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").any { it.isVisibleToUser }) return false
-            val editors = mutableListOf<AccessibilityNodeInfo>()
-            collectEditable(root, editors)
-            val input = editors.filter { it.isVisibleToUser && it.isEnabled }.singleOrNull()
-            if (WhatsAppPickerSearch.matches(input?.text?.toString(), query)) return true
-            if (input != null && !dispatched) {
-                dispatched = input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
-                })
-            }
-            delay(250)
+    internal suspend fun enterSearchText(
+        platform: String, query: String, read: () -> String?, write: () -> Boolean,
+        refocusAndWrite: () -> Boolean, matches: (String, String) -> Boolean = VerifiedTextEntry::same,
+    ): Boolean {
+        val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
+        val packageName = if (platform == "whatsapp") "com.whatsapp" else TikTokSoundSelection.PACKAGE
+        val version = runCatching { context.packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()
+        val scope = if (runtime.config.telemetryOptIn && runtime.config.configSyncEnabled)
+            runCatching { runtime.currentShopScope() }.getOrNull() else null
+        val fastRecovery = scope != null && version != null && runtime.fleetConversationLearning
+            .suggestsRefocus(scope, runtime.config.backendUrl, platform, version)
+        var refocused = false
+        val outcome = VerifiedTextEntry.enter(query, { read() != null }, read, write, {
+            refocused = true
+            refocusAndWrite()
+        }, { delay(250) }, matches, recoveryAfter = if (fastRecovery) 2 else 4)
+        if (scope != null && version != null) runCatching {
+            val code = if (outcome == VerifiedTextEntry.Outcome.VERIFIED && refocused) "refocused"
+                else outcome.name.lowercase(java.util.Locale.ROOT)
+            if (runtime.backend.eventOutbox.enqueueSearchObservation(scope, platform, version, code))
+                runtime.requestEventSync()
         }
-        return false
+        return outcome == VerifiedTextEntry.Outcome.VERIFIED
+    }
+
+    private suspend fun fillWhatsAppSearch(query: String): Boolean {
+        val first=foregroundRoot() ?: return false
+        val initial=mutableListOf<AccessibilityNodeInfo>();collectEditable(first,initial)
+        val captured=initial.filter { it.isVisibleToUser && it.isEnabled }.singleOrNull() ?: return false
+        val window=first.windowId;val id=captured.viewIdResourceName
+        val bounds=Rect().also(captured::getBoundsInScreen)
+        fun field(): AccessibilityNodeInfo? {
+            val root=foregroundRoot() ?: return null
+            if(root.packageName?.toString()!="com.whatsapp" || root.windowId!=window || !root.refresh() ||
+                !co.sanaa.agent.core.OwnerPower(context).isOn() || !whatsappSearchSurfaceReady()) return null
+            val fields=mutableListOf<AccessibilityNodeInfo>();collectEditable(root,fields)
+            return fields.singleOrNull { it.isVisibleToUser && it.isEnabled && it.isEditable && it.windowId==window &&
+                it.viewIdResourceName==id && Rect().also(it::getBoundsInScreen)==bounds }
+        }
+        fun set(): Boolean=field()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,query) })==true
+        return enterSearchText("whatsapp", query, { field()?.let { it.text?.toString().orEmpty() } }, ::set,
+            { field()?.performAction(AccessibilityNodeInfo.ACTION_FOCUS); set() },
+            matches = { a, b -> WhatsAppPickerSearch.matches(a, b) })
     }
 
     private suspend fun ensureWhatsAppHome(): Boolean {

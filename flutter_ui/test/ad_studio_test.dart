@@ -88,7 +88,7 @@ void main() {
     });
     await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
     await tester.pumpAndSettle();
-    expect(find.text('Open Soko Terminal'), findsOneWidget);
+    expect(find.text('Open Terminal to your shop, then try again.'), findsOneWidget);
     expect(find.text('Template samples'), findsOneWidget);
     await tester.tap(find.text('TikTok'));
     await tester.pumpAndSettle();
@@ -162,7 +162,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Settings changed elsewhere'), findsOneWidget);
+      expect(find.text('Settings changed. Refresh before saving again.'), findsOneWidget);
       expect(find.text('Unsaved'), findsOneWidget);
       expect(
         tester

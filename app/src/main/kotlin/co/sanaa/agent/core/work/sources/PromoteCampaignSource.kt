@@ -75,7 +75,7 @@ class PromoteTikTokCampaignSource(
         val currentTime = now()
         store.settleExpired(currentTime)
         return store.campaigns().asSequence()
-            .filter { it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE }
+            .filter { it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE && (it.shopScope.isBlank() || it.shopScope==posting.shop) }
             .flatMap { campaign ->
                 PromoteSchedule.dueSlots(campaign, currentTime, store.claimedIndexes(campaign.id)) { slot ->
                     slot.target.destination == PromoteDestination.TIKTOK && slot.target.deviceId == localDevice &&

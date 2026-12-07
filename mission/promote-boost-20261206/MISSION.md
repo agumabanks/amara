@@ -56,3 +56,11 @@ Acceptance is evidence based; the pilot's 3.3/10 measures planned publication de
 
 Implementation order: lifecycle/freshness, activation and capacity, then a complete device acceptance run. The rotation fix is implemented and installed; the remaining rows are planned work. Do not extend or replay this completed campaign. A new live trial is a separate bounded campaign, with its own start/end and receipts.
 
+
+## Device recovery and delivery verification
+
+The three-hour printer pilot verified 2 of 6 planned deliveries. One slot was held and three expired. The field score remains 3.3/10 until a fresh campaign finishes. Report each campaign separately and keep every planned slot in its denominator.
+
+On the OPPO, verify that Phone access can lock an idle device, that scheduled work wakes the display, and that secure keyguard hands control back to the owner. Verify search by reading the current editor on both WhatsApp and TikTok. Record which app version needed a focus retry. In Cards, inspect the device trace after an offline interval and reconnect. A second device of the same seller and app version should receive the retry hint after three confirmed recoveries form a majority of recent attempts. Each phone must still verify its own editor.
+
+For WhatsApp, request Check group on each paused, permitted group. Count a new post only after the group and its original receipt have been verified and a future scheduled send has its own receipt. For TikTok, measure discovery, comment entry and verified public comments separately. For Promote, run a new campaign within the owner's quiet hours, cadence and caps. Record planned and verified slots, all holds, misses and uncertain outcomes, and the time when Cards reflects the final totals.

@@ -1,3 +1,5 @@
+import '../../widgets/inset_settings.dart';
+import '../../widgets/friendly_error.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -23,12 +25,12 @@ class _DailyPostingScreenState extends State<DailyPostingScreen> {
   static const _labels = {
     'daily_min': 'Daily minimum',
     'daily_max': 'Daily maximum',
-    'daily_ceiling': 'Daily ceiling',
+    'daily_ceiling': 'Daily limit',
     'quiet_start': 'Quiet from',
     'quiet_end': 'Quiet until',
     'min_gap_minutes': 'Minimum gap · minutes',
     'hourly_cap': 'Maximum per hour',
-    'failure_keep_fraction': 'Keep after failure · 0–1',
+    'failure_keep_fraction': 'Retry target after trouble · 0–1',
     'pause_after_failures': 'Pause after consecutive failures',
     'timezone': 'Timezone',
   };
@@ -61,7 +63,10 @@ class _DailyPostingScreenState extends State<DailyPostingScreen> {
         _weights[i].text = '${weights[i]}';
       }
     } catch (e) {
-      _error = 'Could not load schedule: $e';
+      _error = friendlyError(
+        e,
+        fallback: 'Couldn’t load the schedule. Try again.',
+      );
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -104,6 +109,7 @@ class _DailyPostingScreenState extends State<DailyPostingScreen> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     if (!(_form.currentState?.validate() ?? false)) return;
     for (final key in _labels.keys) {
       final invalid = _validate(key, _fields[key]!.text);
@@ -159,7 +165,13 @@ class _DailyPostingScreenState extends State<DailyPostingScreen> {
         ),
       );
     } catch (e) {
-      if (mounted) setState(() => _error = 'Could not save: $e');
+      if (mounted)
+        setState(
+          () => _error = friendlyError(
+            e,
+            fallback: 'Couldn’t save the schedule. Try again.',
+          ),
+        );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -245,7 +257,24 @@ class _DailyPostingScreenState extends State<DailyPostingScreen> {
     body: _loading
         ? const Center(child: CircularProgressIndicator())
         : _fields.isEmpty
-        ? Center(child: Text(_error))
+        ? Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_error, textAlign: TextAlign.center),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _loading = true;
+                      _error = '';
+                    });
+                    _load();
+                  },
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
+          )
         : Form(
             key: _form,
             child: SingleChildScrollView(
@@ -291,17 +320,23 @@ class _DailyPostingScreenState extends State<DailyPostingScreen> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Plan the times. Create each ad when it is due. Missed times are skipped; changes apply to the next daily plan.',
+                    'Choose how often Amara posts. Changes apply to the next daily plan.',
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    'Posts per day',
-                    style: Theme.of(context).textTheme.titleLarge,
+                  InsetGroup(
+                    title: 'Posts per day',
+                    children: [
+                      for (final key in [
+                        'daily_min',
+                        'daily_max',
+                        'daily_ceiling',
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                          child: _field(key),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  _field('daily_min'),
-                  _field('daily_max'),
-                  _field('daily_ceiling'),
                   const Text(
                     'Use the same minimum and maximum for an exact daily target.',
                   ),
@@ -330,7 +365,7 @@ class _DailyPostingScreenState extends State<DailyPostingScreen> {
                   ExpansionTile(
                     title: const Text('Hourly weights'),
                     subtitle: const Text(
-                      'Higher values favour that hour; zero excludes it.',
+                      'Choose the hours you prefer. Zero skips an hour.',
                     ),
                     children: [
                       Wrap(

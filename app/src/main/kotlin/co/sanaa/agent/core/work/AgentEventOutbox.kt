@@ -27,6 +27,74 @@ class AgentEventOutbox(private val context: Context,
         if (oldVersion < 3) createLearningDedupe(db)
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if(!db.isReadOnly) db.execSQL("CREATE TABLE IF NOT EXISTS promote_observation_seen (observation_id TEXT PRIMARY KEY)")
+    }
+
+    /** A current scoped observation is distinct from a work or delivery claim. */
+    @Synchronized fun enqueueCampaignObservation(row: co.sanaa.agent.core.promote.PromoteCampaignStore.Observation): Boolean {
+        val shop=runCatching { signedShop() }.getOrNull() ?: return false
+        if(row.scope.isBlank() || row.scope!=shop.scope) return false
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            if(db.rawQuery("SELECT 1 FROM promote_observation_seen WHERE observation_id=?",arrayOf(row.id)).use { it.moveToFirst() }) {
+                db.setTransactionSuccessful(); return true
+            }
+            if(db.rawQuery("SELECT COUNT(*) FROM events",null).use { it.moveToFirst();it.getInt(0) }>=MAX_PENDING) return false
+            val installation=binding.getString("installation_id",null) ?: UUID.randomUUID().toString().also {
+                check(binding.edit().putString("installation_id",it).commit()) }
+            val salt=binding.getString("id_salt",null) ?: UUID.randomUUID().toString().also {
+                check(binding.edit().putString("id_salt",it).commit()) }
+            val campaign=UUID.nameUUIDFromBytes("$salt:campaign:${row.campaignId}".toByteArray()).toString()
+            val revision=binding.getLong("revision",0L).takeIf { binding.getString("scope",null)==row.scope } ?: 0L
+            val facts=JSONObject(row.facts.toString()).put("campaign_id",campaign)
+            val status=when(facts.getString("campaign_status")) { "active" -> "started"; "paused" -> "paused";
+                "completed" -> "completed"; "cancelled" -> "skipped"; else -> "prepared" }
+            val event=JSONObject().put("schema_version",1).put("event_id",row.id).put("installation_id",installation)
+                .put("boot_id",BOOT_ID).put("sequence",nextSequence(db)).put("occurred_at",Instant.ofEpochMilli(row.at).toString())
+                .put("monotonic_ms",android.os.SystemClock.elapsedRealtime()).put("event_type","campaign.progress")
+                .put("binding_revision",revision).put("job_id",campaign).put("attempt_id",row.id)
+                .put("operation","promote_progress").put("status",status).put("app_build",BuildConfig.VERSION_CODE).put("facts",facts)
+            db.insertOrThrow("events",null,ContentValues().apply {
+                put("event_id",row.id);put("payload",event.toString());put("local_scope",row.scope)
+                put("state",if(revision>0) "PENDING" else "WAITING_SHOP") })
+            db.insertOrThrow("promote_observation_seen",null,ContentValues().apply { put("observation_id",row.id) })
+            db.setTransactionSuccessful();return true
+        } finally { db.endTransaction() }
+    }
+
+    @Synchronized fun enqueueSearchObservation(scope: String, platform: String, version: String, outcome: String): Boolean {
+        if (platform !in setOf("tiktok", "whatsapp") || !version.matches(Regex("[0-9]+(?:[.][0-9]+){1,4}")) ||
+            outcome !in setOf("verified", "refocused", "field_unavailable", "field_changed", "unconfirmed") ||
+            runCatching { signedShop().scope }.getOrNull() != scope) return false
+        val revision = binding.getLong("revision", 0).takeIf { binding.getString("scope", null) == scope } ?: 0
+        val installation = binding.getString("installation_id", null) ?: UUID.randomUUID().toString().also {
+            check(binding.edit().putString("installation_id", it).commit())
+        }
+        val id = UUID.randomUUID().toString()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (db.rawQuery("SELECT COUNT(*) FROM events", null).use { it.moveToFirst(); it.getInt(0) } >= MAX_PENDING / 2)
+                return false
+            val facts = JSONObject().put("trace_kind", "device_ui").put("trace_step", "search_typing")
+                .put("package_version", version).put("outcome", outcome)
+            val payload = JSONObject().put("schema_version", 1).put("event_id", id).put("installation_id", installation)
+                .put("sequence", nextSequence(db)).put("occurred_at", Instant.now().toString()).put("event_type", "brain.trace")
+                .put("binding_revision", revision).put("platform", platform).put("operation", "search_typing")
+                .put("status", if (outcome in setOf("verified", "refocused")) "verified" else "failed")
+                .put("recipe_version", "search_typing_1").put("app_build", BuildConfig.VERSION_CODE).put("facts", facts)
+            db.insertOrThrow("events", null, ContentValues().apply {
+                put("event_id", id); put("payload", payload.toString()); put("local_scope", scope)
+                put("state", if (revision > 0) "PENDING" else "WAITING_SHOP")
+            })
+            db.setTransactionSuccessful()
+            return true
+        } finally { db.endTransaction() }
+    }
+
     private fun createLearningDedupe(db: SQLiteDatabase) = db.execSQL(
         "CREATE TABLE conversation_signal_seen (event_id TEXT PRIMARY KEY, observed_at INTEGER NOT NULL)")
 

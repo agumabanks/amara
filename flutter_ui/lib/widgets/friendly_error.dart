@@ -9,6 +9,10 @@ String friendlyError(
     return 'That took a little too long. Try again.';
   if (error is! PlatformException) return fallback;
   final message = (error.message ?? '').toLowerCase();
+  if (message.contains('shop changed'))
+    return 'Shop changed. Refresh before saving again.';
+  if (message.contains('settings changed'))
+    return 'Settings changed. Refresh before saving again.';
   if (message.contains('terminal') ||
       message.contains('shop verification') ||
       message.contains('signed shop')) {
@@ -16,7 +20,19 @@ String friendlyError(
   }
   if (message.contains('ended') || message.contains('window expired'))
     return 'This boost has ended. Create a new one.';
-  if (message.contains('daily') && message.contains('cap'))
+  if (message.contains('prepare and verify'))
+    return 'Give Amara more time per ad. Extend the boost or choose fewer ads.';
+  if (message.contains('quiet hours'))
+    return 'This boost overlaps quiet hours. Shorten it or change posting hours in Settings.';
+  if (message.contains('ad is finishing'))
+    return 'An ad is finishing. Wait for its result, then start this boost.';
+  if (message.contains('another boost'))
+    return 'Another boost uses this account. Choose a later start.';
+  if (message.contains('another shop') ||
+      message.contains('new boost for the current shop'))
+    return 'Create a new boost for this shop.';
+  if (message.contains('daily') &&
+      (message.contains('cap') || message.contains('limit')))
     return 'Try fewer ads. Today’s TikTok limit is nearly reached.';
   if (message.contains('interval') ||
       message.contains('posting limits') ||

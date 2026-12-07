@@ -44,6 +44,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   String _category = 'All';
   String? _panel;
   String _search = '';
+  final _sliderDrafts = <String, double>{};
+  String? _draggingSlider;
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
   bool _shows(String category) => _category == category;
@@ -124,6 +126,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         setState(() {
           _settings = {..._settings, ...settings};
           _managerRefreshGeneration++;
+          _sliderDrafts.removeWhere((key, _) => key != _draggingSlider);
           _loading = false;
           _loadFailed = false;
         });
@@ -156,11 +159,6 @@ class _SettingsScreenState extends State<SettingsScreen>
       _detailsFailed = false;
     });
     try {
-      final details = await AgentChannel.amaraSettings(
-        detailsOnly: true,
-      ).timeout(const Duration(seconds: 10));
-      if (!mounted) return;
-      // A delayed read must never overwrite newer owner switches or controls.
       const detailKeys = {
         'publicationEvidence',
         'moduleStats',
@@ -168,14 +166,32 @@ class _SettingsScreenState extends State<SettingsScreen>
         'sokoPinStored',
         'terminalShop',
       };
-      setState(() {
-        _settings = {
-          ..._settings,
-          ...Map.fromEntries(
-            details.entries.where((entry) => detailKeys.contains(entry.key)),
-          ),
-        };
-      });
+      var unavailable = false;
+      await Future.wait(
+        detailKeys.map((key) async {
+          try {
+            final details = await AgentChannel.amaraSettings(
+              detailsOnly: true,
+              detailKeys: [key],
+            ).timeout(const Duration(seconds: 10));
+            if (mounted)
+              setState(() {
+                // A detail read cannot reinstate old owner preferences.
+                _settings = {
+                  ..._settings,
+                  ...Map.fromEntries(
+                    details.entries.where(
+                      (entry) => detailKeys.contains(entry.key),
+                    ),
+                  ),
+                };
+              });
+          } catch (_) {
+            unavailable = true;
+          }
+        }),
+      );
+      if (mounted) setState(() => _detailsFailed = unavailable);
     } catch (_) {
       if (mounted) setState(() => _detailsFailed = true);
     } finally {
@@ -572,6 +588,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (!saved) throw const FormatException('Setting was rejected');
       await _loadSettings();
     } catch (error) {
+      if (mounted) setState(() => _sliderDrafts.clear());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1003,7 +1020,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      e.message ?? 'Folder access failed.',
+                                      friendlyError(
+                                        e,
+                                        fallback:
+                                            'Couldn’t open folder access. Try again.',
+                                      ),
                                     ),
                                   ),
                                 );
@@ -1038,7 +1059,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
-                                      e.message ?? 'Export failed.',
+                                      friendlyError(
+                                        e,
+                                        fallback:
+                                            'Couldn’t export the records. Try again.',
+                                      ),
                                     ),
                                   ),
                                 );
@@ -1464,7 +1489,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                               messenger.showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    e.message ?? 'Could not queue check',
+                                    friendlyError(
+                                      e,
+                                      fallback:
+                                          'Couldn’t queue the check. Try again.',
+                                    ),
                                   ),
                                 ),
                               );
@@ -2389,6 +2418,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         children: [
           Expanded(child: Text(label, style: const TextStyle(fontSize: 15))),
           DropdownButton<int>(
+            underline: const SizedBox.shrink(),
+            icon: const Icon(CupertinoIcons.chevron_up_chevron_down, size: 14),
+            style: const TextStyle(color: Color(0xFF98989D), fontSize: 15),
             value: currentVal,
             dropdownColor: const Color(0xFF121616),
             items: availableOptions
@@ -2433,6 +2465,9 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           const SizedBox(width: 12),
           DropdownButton<int>(
+            underline: const SizedBox.shrink(),
+            icon: const Icon(CupertinoIcons.chevron_up_chevron_down, size: 14),
+            style: const TextStyle(color: Color(0xFF98989D), fontSize: 15),
             value: currentVal,
             dropdownColor: const Color(0xFF121616),
             items: const [
@@ -2458,32 +2493,35 @@ class _SettingsScreenState extends State<SettingsScreen>
     double max,
     ValueChanged<double> onChanged,
   ) {
+    final current = (_sliderDrafts[label] ?? value).clamp(min, max).toDouble();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Expanded(
-                child: Text(label, style: const TextStyle(fontSize: 15)),
+                child: Text(label, style: const TextStyle(fontSize: 16)),
               ),
+              const SizedBox(width: 12),
               Text(
-                value.toInt().toString(),
-                style: const TextStyle(
-                  color: Color(0xFF50E3C2),
-                  fontWeight: FontWeight.w600,
-                ),
+                current.toInt().toString(),
+                style: const TextStyle(color: Color(0xFF98989D), fontSize: 15),
               ),
             ],
           ),
-          Slider(
-            value: value,
+          CupertinoSlider(
+            value: current,
             min: min,
             max: max,
             divisions: (max - min).toInt(),
-            onChanged: onChanged,
-            activeColor: const Color(0xFF50E3C2),
+            onChangeStart: (_) => _draggingSlider = label,
+            onChanged: (v) => setState(() => _sliderDrafts[label] = v),
+            onChangeEnd: (v) {
+              _draggingSlider = null;
+              onChanged(v);
+            },
           ),
         ],
       ),
@@ -2502,9 +2540,12 @@ class _SettingsScreenState extends State<SettingsScreen>
           Expanded(child: Text(label, style: const TextStyle(fontSize: 15))),
           TextButton(
             onPressed: () async {
-              final time = await showTimePicker(
+              final time = await showSettingsTimePicker(
                 context: context,
-                initialTime: TimeOfDay.now(),
+                initialTime: TimeOfDay(
+                  hour: int.tryParse(value.split(':').first) ?? 0,
+                  minute: int.tryParse(value.split(':').last) ?? 0,
+                ),
               );
               if (time != null) {
                 onChanged(
@@ -2545,15 +2586,31 @@ class _SettingsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InsetGroup(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListTile(leading: Icon(icon), subtitle: Text(description)),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Text(
+            description,
+            style: const TextStyle(
+              color: Color(0xFF98989D),
+              fontSize: 13,
+              height: 1.4,
+            ),
           ),
+        ),
+        InsetGroup(
+          children: [
+            for (final child in children)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                child: child,
+              ),
+          ],
         ),
       ],
     );

@@ -12,6 +12,8 @@ object DeviceActivityMonitor {
     @Volatile private var lastExternalInteractionAt: Long = -1
     @Volatile private var automationEndedAtUptime: Long = -1
 
+    fun automationInProgress(): Boolean = automationDepth.get() > 0
+
     fun beginAutomation() { automationDepth.incrementAndGet() }
     fun endAutomation(atUptimeMillis: Long = SystemClock.uptimeMillis()) {
         // Record before releasing the boundary: queued accessibility events may

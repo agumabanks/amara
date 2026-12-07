@@ -72,6 +72,52 @@ void main() {
     },
   );
 
+  testWidgets('a slow activity scan does not hide a ready shop identity', (
+    tester,
+  ) async {
+    final stalled = Completer<Map<String, dynamic>>();
+    final sections = <String>[];
+    messenger.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'amaraSettings') {
+        final args = call.arguments as Map;
+        if (args['detailsOnly'] == true) {
+          final key = (args['detailKeys'] as List).single as String;
+          sections.add(key);
+          if (key == 'moduleStats') return stalled.future;
+          if (key == 'terminalShop')
+            return {
+              'terminalShop': {'verified': true, 'shopName': 'Example shop'},
+            };
+          return <String, dynamic>{};
+        }
+        return {'amaraOn': false};
+      }
+      return <String, dynamic>{};
+    });
+    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+    await tester.pumpAndSettle();
+    expect(sections.toSet(), {
+      'publicationEvidence',
+      'moduleStats',
+      'tiktokCommentInbox',
+      'sokoPinStored',
+      'terminalShop',
+    });
+    await tester.scrollUntilVisible(
+      find.text('Soko Access'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Soko Access'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Verified: Example shop'), findsOneWidget);
+    stalled.complete({});
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'failed history leaves controls available without invented counts',
     (tester) async {
@@ -168,7 +214,7 @@ void main() {
     await tester.pump(const Duration(seconds: 15));
     await tester.pumpAndSettle();
     expect(summaries, 2);
-    expect(details, 1);
+    expect(details, 5);
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets(
@@ -198,7 +244,7 @@ void main() {
       expect(find.text('Amara is off'), findsOneWidget);
       await tester.tap(find.byTooltip('Refresh settings'));
       await tester.pumpAndSettle();
-      expect(details, 2);
+      expect(details, 10);
       expect(find.text('Activity details unavailable'), findsNothing);
       expect(find.text('Refreshing activity…'), findsNothing);
       stalled.complete({
@@ -208,7 +254,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Amara is off'), findsOneWidget);
       expect(find.text('Activity details unavailable'), findsNothing);
-      expect(details, 2);
+      expect(details, 10);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
