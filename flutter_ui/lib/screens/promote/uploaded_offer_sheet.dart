@@ -20,7 +20,24 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   final media = <Map<String, dynamic>>[];
   final previews = <int, Uint8List>{};
   int hours = 6, count = 5, design = 0;
-  bool busy = false, scratch = false;
+  bool busy = false, scratch = false, detailsOpen = false;
+  String suggestedTitle = '';
+
+  String mediaTitle(String name) {
+    final words = name
+        .replaceFirst(RegExp(r'\.[^.]+$'), '')
+        .replaceAll(RegExp(r'[-_]+'), ' ')
+        .trim();
+    if (words.isEmpty ||
+        RegExp(
+          r'^(img|vid|dsc|pxl|screenshot|whatsapp|amara|[0-9])',
+          caseSensitive: false,
+        ).hasMatch(words) ||
+        RegExp(r'[a-f0-9]{12,}', caseSensitive: false).hasMatch(words))
+      return 'Take a look';
+    return words.characters.take(120).toString();
+  }
+
   String align = 'left';
   String? error;
 
@@ -126,6 +143,12 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       throw StateError('Use one clip per design.');
     setState(() {
       previews.clear();
+      if (!badge &&
+          (!scratch || media.isEmpty) &&
+          (title.text.trim().isEmpty || title.text == suggestedTitle)) {
+        suggestedTitle = mediaTitle(selected['name']?.toString() ?? '');
+        title.text = suggestedTitle;
+      }
       if (!scratch) {
         finished = selected;
       } else if (badge) {
@@ -197,7 +220,10 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Your ad', style: Theme.of(context).textTheme.headlineSmall),
+          Text(
+            'What’s your next ad?',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
           const SizedBox(height: 12),
           CupertinoSlidingSegmentedControl<bool>(
             groupValue: scratch,
@@ -209,7 +235,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               if (!busy && v != null) change(() => scratch = v);
             },
           ),
-          if (!scratch || media.length < 4)
+          if (scratch && media.length < 4)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(CupertinoIcons.photo),
@@ -221,11 +247,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                     : finished?['name']?.toString() ??
                           'Choose a photo or video',
               ),
-              subtitle: Text(
-                scratch
-                    ? 'Up to four assets, including one MP4'
-                    : 'JPG, PNG, WebP or MP4 · 40 MiB · video up to 60s',
-              ),
+              subtitle: scratch ? const Text('Photos and one video') : null,
               onTap: busy ? null : () => pick(),
             ),
           if (scratch) ...[
@@ -255,25 +277,56 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                     ),
             ),
           ],
-          for (final field in [
-            (title, 'Offer title', 140),
-            (
-              description,
-              scratch
-                  ? 'Features and details (optional)'
-                  : 'Details (optional)',
-              778,
+          if (!scratch)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                finished == null
+                    ? CupertinoIcons.clock
+                    : CupertinoIcons.check_mark_circled_solid,
+              ),
+              title: Text(
+                finished == null ? 'Boost for $hours hours' : title.text,
+              ),
+              subtitle: Text(
+                finished == null
+                    ? 'Change duration or add details'
+                    : '$hours-hour boost · Edit details',
+              ),
+              trailing: Icon(
+                detailsOpen
+                    ? CupertinoIcons.chevron_up
+                    : CupertinoIcons.chevron_down,
+              ),
+              onTap: busy
+                  ? null
+                  : () => setState(() => detailsOpen = !detailsOpen),
             ),
-            (price, 'Price and currency (optional)', 80),
-          ])
-            TextField(
-              controller: field.$1,
-              enabled: !busy,
-              maxLength: field.$3,
-              maxLines: field.$1 == description ? 2 : 1,
-              onChanged: (_) => change(() {}),
-              decoration: InputDecoration(labelText: field.$2),
+          if (!scratch && detailsOpen && finished != null)
+            TextButton(
+              onPressed: busy ? null : () => pick(),
+              child: const Text('Change photo or video'),
             ),
+          if (scratch || detailsOpen)
+            for (final field in [
+              (title, 'Offer title', 140),
+              (
+                description,
+                scratch
+                    ? 'Features and details (optional)'
+                    : 'Details (optional)',
+                778,
+              ),
+              (price, 'Price and currency (optional)', 80),
+            ])
+              TextField(
+                controller: field.$1,
+                enabled: !busy,
+                maxLength: field.$3,
+                maxLines: field.$1 == description ? 2 : 1,
+                onChanged: (_) => change(() {}),
+                decoration: InputDecoration(labelText: field.$2),
+              ),
           if (scratch) ...[
             CupertinoSlidingSegmentedControl<int>(
               groupValue: count,
@@ -384,27 +437,38 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               'YouTube Shorts uses a separate title and price card.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
-          DropdownButton<int>(
-            value: hours,
-            isExpanded: true,
-            items: [1, 3, 6, 12, 24]
-                .map(
-                  (n) =>
-                      DropdownMenuItem(value: n, child: Text('$n-hour boost')),
-                )
-                .toList(),
-            onChanged: busy ? null : (v) => setState(() => hours = v!),
-          ),
+          if (scratch || detailsOpen)
+            DropdownButton<int>(
+              value: hours,
+              isExpanded: true,
+              items: [1, 3, 6, 12, 24]
+                  .map(
+                    (n) => DropdownMenuItem(
+                      value: n,
+                      child: Text('$n-hour boost'),
+                    ),
+                  )
+                  .toList(),
+              onChanged: busy ? null : (v) => setState(() => hours = v!),
+            ),
           if (error != null)
             Text(
               error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           FilledButton(
-            onPressed: ready && (!scratch || selected != null) ? save : null,
+            onPressed: !scratch && finished == null && !busy
+                ? () => pick()
+                : ready && (!scratch || selected != null)
+                ? save
+                : null,
             child: busy
                 ? const CupertinoActivityIndicator()
-                : const Text('Start boost'),
+                : Text(
+                    !scratch && finished == null
+                        ? 'Choose your ad'
+                        : 'Start boost',
+                  ),
           ),
         ],
       ),

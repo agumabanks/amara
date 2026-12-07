@@ -272,13 +272,31 @@ void main() {
     expect(campaigns.single['id'], 'boost');
   });
 
+  testWidgets('finished ad is ready immediately after picking one file', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.text('Bring your own ad'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose your ad'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Start boost'));
+    await tester.pumpAndSettle();
+    expect(writes.single.arguments['title'], 'Poster');
+    expect(writes.single.arguments['hours'], 6);
+  });
+
   testWidgets('uploaded poster starts a boost from offer details alone', (
     tester,
   ) async {
     await open(tester);
     await tester.tap(find.text('Bring your own ad'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose a photo or video'));
+    await tester.tap(find.text('Choose your ad'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Poster').last);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Salon booking');
     await tester.pumpAndSettle();
