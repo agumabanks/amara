@@ -363,19 +363,20 @@ class MainActivity : FlutterActivity() {
                     val screen = co.sanaa.agent.core.ScreenController
                     val service = co.sanaa.agent.services.AccessibilityAgentService.instance
                     val outcome = try {
-                        when {
-                            !hasWindowFocus() || !co.sanaa.agent.core.OwnerPower(applicationContext).isOn() -> "unavailable"
-                            co.sanaa.agent.core.DeviceActivityMonitor.automationInProgress() -> "busy"
-                            android.os.Build.VERSION.SDK_INT < 28 || service == null -> "unavailable"
-                            !service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) -> "unavailable"
-                            else -> {
-                                for (attempt in 1..12) {
-                                    if (!screen.isScreenOn(applicationContext)) break
-                                    kotlinx.coroutines.delay(150)
+                        runtime.queue.tryWithExclusiveDeviceAction {
+                            when {
+                                !hasWindowFocus() || !co.sanaa.agent.core.OwnerPower(applicationContext).isOn() -> "unavailable"
+                                android.os.Build.VERSION.SDK_INT < 28 || service == null -> "unavailable"
+                                !service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) -> "unavailable"
+                                else -> {
+                                    for (attempt in 1..12) {
+                                        if (!screen.isScreenOn(applicationContext)) break
+                                        kotlinx.coroutines.delay(150)
+                                    }
+                                    if (!screen.isScreenOn(applicationContext)) "asleep" else "unconfirmed"
                                 }
-                                if (!screen.isScreenOn(applicationContext)) "asleep" else "unconfirmed"
                             }
-                        }
+                        } ?: "busy"
                     } catch (_: RuntimeException) { "unavailable" }
                     result.success(outcome)
                 }
