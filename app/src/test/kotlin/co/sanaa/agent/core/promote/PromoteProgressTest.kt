@@ -31,6 +31,22 @@ class PromoteProgressTest {
         assertEquals(1, p.pending)
     }
 
+    @Test fun completedCampaignReportsUnresolvedClaimsForReviewAndAcceptsLateProof() {
+        val ended = campaign.copy(status = PromoteStatus.COMPLETED)
+        val claims = listOf(SlotOutcome.CLAIMED, SlotOutcome.QUEUED).mapIndexed { index, state ->
+            PromoteSlotReceipt(index, "target", start, state, "")
+        }
+        val progress = PromoteProgress.from(ended, claims, ended.endsAtMillis)
+        assertEquals(2, progress.uncertain)
+        assertEquals(4, progress.missed)
+        assertEquals(0, progress.pending)
+        assertEquals(SlotOutcome.CLAIMED, claims.first().outcome)
+        val verified = claims.first().copy(outcome = SlotOutcome.VERIFIED)
+        val corrected = PromoteProgress.from(ended, listOf(verified, claims.last()), ended.endsAtMillis + 1)
+        assertEquals(1, corrected.verified)
+        assertEquals(1, corrected.uncertain)
+    }
+
     @Test fun timelyClaimCanFinishVerificationAfterItsPostingWindow() {
         val late = start + 20 * 60_000L
         val receipt = PromoteSlotReceipt(0, "target", start + 1, SlotOutcome.VERIFIED, "Exact original transaction verified")

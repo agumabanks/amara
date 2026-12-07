@@ -18,8 +18,14 @@ class PromoteProgress private constructor(val outcomes: List<SlotOutcome?>) {
             val window = (interval / 2).coerceAtMost(30 * 60_000L)
             val accountsForMisses = campaign.status in setOf(PromoteStatus.ACTIVE, PromoteStatus.PAUSED, PromoteStatus.COMPLETED)
             return PromoteProgress(List(count) { index ->
-                stored[index]?.outcome ?: if (accountsForMisses && interval > 0 &&
-                    now >= campaign.startsAtMillis + index * interval + window) SlotOutcome.MISSED else null
+                val recorded = stored[index]?.outcome
+                when {
+                    campaign.status == PromoteStatus.COMPLETED &&
+                        (recorded == SlotOutcome.CLAIMED || recorded == SlotOutcome.QUEUED) -> SlotOutcome.UNCERTAIN
+                    recorded != null -> recorded
+                    accountsForMisses && interval > 0 && now >= campaign.startsAtMillis + index * interval + window -> SlotOutcome.MISSED
+                    else -> null
+                }
             })
         }
     }

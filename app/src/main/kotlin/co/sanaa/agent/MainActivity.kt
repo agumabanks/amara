@@ -1173,12 +1173,14 @@ class MainActivity : FlutterActivity() {
                             "missed" to progress.missed,
                             "pending" to progress.pending,
                             "receipts" to receipts.map { receipt ->
-                                val target = campaign.targets.getOrNull(receipt.index % campaign.targets.size)
+                                val target = campaign.targets.takeIf { it.isNotEmpty() }?.let { it.getOrNull(receipt.index % it.size) }
+                                val displayed = progress.outcomes.getOrNull(receipt.index) ?: receipt.outcome
                                 mapOf("index" to receipt.index, "targetKey" to receipt.targetKey,
                                     "destination" to target?.destination?.name.orEmpty(),
                                     "targetId" to target?.targetId.orEmpty(),
                                     "claimedAtMillis" to receipt.claimedAtMillis,
-                                    "outcome" to receipt.outcome.name, "detail" to receipt.detail)
+                                    "outcome" to displayed.name, "detail" to if (displayed != receipt.outcome)
+                                        "Window ended before delivery was confirmed. Last recorded state: ${receipt.outcome.name.lowercase()}." else receipt.detail)
                             },
                             "targets" to campaign.targets.map { mapOf("destination" to it.destination.name, "targetId" to it.targetId) })
                     } }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
