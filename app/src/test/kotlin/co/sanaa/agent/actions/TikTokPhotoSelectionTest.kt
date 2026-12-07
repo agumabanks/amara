@@ -26,9 +26,16 @@ class TikTokPhotoSelectionTest {
         assertEquals(listOf("primary.avif", "gallery.webp", "gallery.jpg"), tried)
     }
 
-    @Test fun noDecodableImageStopsBeforePublication() {
-        assertThrows(IllegalStateException::class.java) {
-            TikTokPhotoSelection.decode("primary.avif", emptyList(), 1) { throw IllegalArgumentException("Unsupported") }
+    @Test fun notEnoughDecodableImagesReportsTheRequiredAndActualCounts() {
+        val rejection = IllegalArgumentException("Unsupported")
+        val failure = assertThrows(TikTokPhotoSelection.InsufficientPhotos::class.java) {
+            TikTokPhotoSelection.decode("primary", listOf("bad", "second"), 3, minimum = 3) {
+                if (it == "bad") throw rejection
+                it
+            }
         }
+        assertEquals(3, failure.required)
+        assertEquals(2, failure.decoded)
+        assertEquals(rejection, failure.cause)
     }
 }

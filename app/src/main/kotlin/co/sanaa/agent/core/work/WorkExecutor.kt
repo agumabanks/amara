@@ -2056,11 +2056,26 @@ class WorkExecutor(
         IncomingReplyCheckpoint.yield(item, runtime.workQueue,
             { runtime.memory.findSideEffectTransaction(it) != null })?.let { return it }
         val incomingPriority=IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null}
-        val adFile = actions.prepareBoundTikTokAd(productContent.imageUrl, item.dedupeKey, productContent.ad) {
-            incomingPriority()
-            preparationContext[kotlinx.coroutines.Job]?.let { job ->
-                if (!job.isActive) throw kotlinx.coroutines.CancellationException("Ad preparation cancelled")
+        val adFile = try {
+            actions.prepareBoundTikTokAd(productContent.imageUrl, item.dedupeKey, productContent.ad) {
+                incomingPriority()
+                preparationContext[kotlinx.coroutines.Job]?.let { job ->
+                    if (!job.isActive) throw kotlinx.coroutines.CancellationException("Ad preparation cancelled")
+                }
             }
+        } catch (missing: co.sanaa.agent.actions.TikTokPhotoSelection.InsufficientPhotos) {
+            // The final creative can have different image requirements from the
+            // candidate preview. Future slots should skip this unchanged listing.
+            if (runtime.memory.findSideEffectTransaction(item.dedupeKey) != null) throw missing
+            if (promoteSlot == null) runtime.growthStore.recordMediaRejection(item.dedupeKey, audience, listing)
+            preparationJournal.record("tiktok_render_photos_unavailable", item.dedupeKey, org.json.JSONObject()
+                .put("required_photos", missing.required)
+                .put("decoded_photos", missing.decoded)
+                .put("dispatch_started", false))
+            return WorkResult(item, WorkStatus.ESCALATED, noExternalAction = true,
+                failure = FailureInfo(FailureClass.PRECONDITION_GONE,
+                    "The selected Soko listing needs ${missing.required} usable photos. Amara could open ${missing.decoded}.",
+                    recoverable = false))
         }
         stage("render_ready")
         IncomingReplyCheckpoint.yield(item, runtime.workQueue,

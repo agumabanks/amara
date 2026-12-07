@@ -2,6 +2,9 @@ package co.sanaa.agent.actions
 
 /** Only try images attached to the same signed Soko listing. */
 object TikTokPhotoSelection {
+    class InsufficientPhotos(val required: Int, val decoded: Int, cause: Exception?) :
+        IllegalStateException("This Soko listing needs $required usable photos; decoded $decoded", cause)
+
     fun <T> decode(primary: String, gallery: List<String>, limit: Int, minimum: Int = 1, decoder: (String) -> T): List<T> {
         require(minimum in 1..limit)
         val images = mutableListOf<T>()
@@ -15,7 +18,7 @@ object TikTokPhotoSelection {
                 lastFailure = error
             }
         }
-        if (images.size < minimum) throw IllegalStateException("This Soko listing needs $minimum usable photos; decoded ${images.size}", lastFailure)
+        if (images.size < minimum) throw InsufficientPhotos(minimum, images.size, lastFailure)
         return images
     }
 }
