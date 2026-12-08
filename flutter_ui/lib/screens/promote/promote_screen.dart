@@ -67,6 +67,16 @@ class _PromoteScreenState extends State<PromoteScreen> {
     }
   }
 
+  Future<void> _loadTargets(int generation) async {
+    try {
+      final rows = await AgentChannel.promoteTargets();
+      if (mounted && generation == _loadGeneration)
+        setState(() => _targets = rows);
+    } catch (_) {
+      // Campaign history is local. Fetch destinations again when creating a boost.
+    }
+  }
+
   Future<void> _load() async {
     final generation = ++_loadGeneration;
     if (mounted)
@@ -76,14 +86,11 @@ class _PromoteScreenState extends State<PromoteScreen> {
         if (!_overviewLoaded) _error = null;
       });
     try {
-      final values = await Future.wait([
-        AgentChannel.promoteCampaigns(),
-        AgentChannel.promoteTargets(),
-      ]);
+      unawaited(_loadTargets(generation));
+      final campaigns = await AgentChannel.promoteCampaigns();
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
-        _campaigns = values[0];
-        _targets = values[1];
+        _campaigns = campaigns;
         _overviewLoaded = true;
         _lastOverviewLoadedAt = DateTime.now();
         _error = null;
@@ -132,13 +139,27 @@ class _PromoteScreenState extends State<PromoteScreen> {
   }
 
   Future<void> _newCampaign() async {
+    List<Map<String, dynamic>> targets;
+    try {
+      targets = await AgentChannel.promoteTargets();
+    } catch (error) {
+      if (mounted)
+        _snack(
+          friendlyError(
+            error,
+            fallback: 'Couldn’t load posting destinations. Try again.',
+          ),
+        );
+      return;
+    }
+    if (!mounted) return;
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (_) => _CampaignCatalogGate(
-        targets: _targets,
+        targets: targets,
         initialListings: _catalogueLoaded ? _listings : null,
         loadCatalogue: _ensureCatalogue,
       ),
@@ -328,8 +349,8 @@ class _PromoteScreenState extends State<PromoteScreen> {
         children: [
           ListTile(
             leading: const Icon(CupertinoIcons.photo_on_rectangle),
-            title: const Text('Bring your own ad'),
-            subtitle: const Text('Upload a finished ad or create with Amara'),
+            title: const Text('Create an ad'),
+            subtitle: const Text('Let AI create it, or use your finished ad'),
             trailing: const Icon(CupertinoIcons.chevron_right),
             onTap: _openUpload,
           ),
@@ -354,8 +375,16 @@ class _PromoteScreenState extends State<PromoteScreen> {
                 child: const Text('Choose an item'),
               ),
             ),
-          ] else if (_overviewLoaded)
+          ] else if (_overviewLoaded) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'Verified posts on this phone · ${_campaigns.fold<int>(0, (total, campaign) => total + ((campaign['verified'] as num?)?.toInt() ?? 0))}',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
             ..._campaigns.map(_campaignCard),
+          ],
         ],
       ),
     ),
@@ -466,7 +495,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
               child: const Text('Create a copy'),
             ),
           Text(
-            '$verified of $planned live',
+            '$verified of $planned verified',
             style: const TextStyle(
               fontSize: 23,
               fontWeight: FontWeight.w600,

@@ -49,11 +49,20 @@ final class PromoteAssetController extends Controller
         [$library, $shop] = $this->account($request);
         if ($request->boolean('render_preview')) {
             $data = $request->validate([
-                'layout_version' => ['nullable','integer','in:2'],
+                'layout_version' => ['nullable','integer','in:2,3'],
                 'aspect' => ['required_with:layout_version','in:portrait,feed,square,landscape'],
                 'family' => ['required_with:layout_version','integer','min:0','max:4'],
                 'scene_edits' => ['required_with:layout_version','json','max:8192'],
                 'matte' => ['required_with:layout_version','regex:/^[a-f0-9]{6}$/i'],
+                'arrangement' => ['required_if:layout_version,3','in:single,collage,pip'],
+                'transition' => ['required_if:layout_version,3','in:dissolve,slide,wipe,cut'],
+                'treatment' => ['required_if:layout_version,3','in:clean,warm,vivid,mono'],
+                'motion' => ['required_if:layout_version,3','in:still,gentle'],
+                'overlays' => ['required_if:layout_version,3','array','min:1','max:5'],
+                'overlays.*' => ['file','max:4096','mimetypes:image/png'],
+                'clips' => ['nullable','array','max:2'],
+                'clips.*' => ['file','max:40960','mimetypes:video/mp4'],
+                'clip_indexes' => ['required_if:layout_version,3','json','max:128'],
                 'photo_seconds' => ['nullable', 'numeric', 'in:1.5,2.5,4,6'],
                 'slides' => ['required', 'array', 'min:1', 'max:5'],
                 'slides.*' => ['required', 'file', 'max:1024', 'mimetypes:image/jpeg'],
@@ -62,7 +71,20 @@ final class PromoteAssetController extends Controller
                 'movie_y' => ['required', 'integer', 'in:0,288,560,112,432'],
             ]);
             try {
-                $bytes = (new PromoteCreativePreparation)->motionPreview(
+                if((int)($data['layout_version'] ?? 0)===3) {
+                    $indexes=json_decode($data['clip_indexes'],true);
+                    $edits=json_decode($data['scene_edits'],true);
+                    if (!is_array($indexes) || !array_is_list($indexes) || !is_array($edits) || !array_is_list($edits))
+                        throw new \UnexpectedValueException('Review the media edits again.');
+                    $bytes=(new \App\Services\PromoteStudioComposition)->render(
+                        array_map(fn($f)=>$f->getRealPath(),array_values($data['slides'])),
+                        array_map(fn($f)=>$f->getRealPath(),array_values($data['overlays'])),
+                        array_map(fn($f)=>$f->getRealPath(),array_values($data['clips'] ?? [])),
+                        $indexes,[
+                            'aspect'=>$data['aspect'],'family'=>(int)$data['family'],'edits'=>$edits,
+                            'matte'=>$data['matte'],'arrangement'=>$data['arrangement'],'transition'=>$data['transition'],
+                            'treatment'=>$data['treatment'],'motion'=>$data['motion'],'photo_seconds'=>(float)($data['photo_seconds'] ?? 2.5)]);
+                } else $bytes = (new PromoteCreativePreparation)->motionPreview(
                     array_map(fn ($slide) => $slide->getRealPath(), array_values($data['slides'])),
                     (int) $data['movie_y'], $request->file('clip')?->getRealPath(),
                     (int) ($data['clip_index'] ?? -1), (float) ($data['photo_seconds'] ?? 2.5), isset($data['layout_version']) ? [

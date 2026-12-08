@@ -11,10 +11,14 @@ class PromoteMediaEditor extends StatefulWidget {
     required this.info,
     required this.aspect,
     required this.design,
+    this.arrangement = 'single',
+    this.assetCount = 1,
   });
   final Map<String, dynamic> item, info;
   final String aspect;
   final int design;
+  final String arrangement;
+  final int assetCount;
   @override
   State<PromoteMediaEditor> createState() => _PromoteMediaEditorState();
 }
@@ -41,6 +45,8 @@ class _PromoteMediaEditorState extends State<PromoteMediaEditor> {
         aspect: widget.aspect,
         design: widget.design,
         atSeconds: at,
+        arrangement: widget.arrangement,
+        assetCount: widget.assetCount,
       );
       if (mounted && ticket == request) setState(() => info = next);
     } catch (_) {

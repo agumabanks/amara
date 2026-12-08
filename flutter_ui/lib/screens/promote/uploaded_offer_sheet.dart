@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'media_edit_sheet.dart';
@@ -15,6 +16,8 @@ class UploadedOfferSheet extends StatefulWidget {
 }
 
 class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
+  final salesBrief = TextEditingController();
+  final sticker = TextEditingController();
   final title = TextEditingController(),
       description = TextEditingController(),
       price = TextEditingController(),
@@ -37,7 +40,19 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     _ => 9 / 16,
   };
   final previews = <int, Uint8List>{};
-  int hours = 6, count = 5, design = 0;
+  Uint8List? previousPreview;
+  int hours = 6, count = 5, design = 4;
+  bool simple = true, aiBusy = false, infoLoading = false, reviewing = false;
+  int revision = 0, aiTicket = 0, ideaIndex = 0;
+  Timer? previewTimer, aiTimer;
+  List<Map<String, dynamic>> ideas = [], ideaAssets = [];
+  String arrangement = 'single',
+      transition = 'dissolve',
+      treatment = 'clean',
+      background = 'ambient',
+      motionStyle = 'gentle';
+  String visualDescription = '', aiNote = '';
+
   bool busy = false, scratch = false, detailsOpen = false;
   String suggestedTitle = '';
   double photoSeconds = 2.5;
@@ -99,18 +114,31 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         design = copy['design'];
         count = copy['count'];
         photoSeconds = (copy['photoSeconds'] as num?)?.toDouble() ?? 2.5;
+        salesBrief.text = copy['description'] ?? '';
+        arrangement = copy['arrangement'] ?? 'single';
+        transition = copy['transition'] ?? 'dissolve';
+        treatment = copy['treatment'] ?? 'clean';
+        background = copy['background'] ?? 'ambient';
+        motionStyle = copy['motion'] ?? 'gentle';
+        visualDescription = copy['visualDescription'] ?? '';
+        sticker.text = copy['sticker'] ?? '';
         media.addAll(
           (copy['media'] as List).map((v) => Map<String, dynamic>.from(v)),
         );
         if (copy['badge'] != null)
           logo = Map<String, dynamic>.from(copy['badge']);
         await loadInfos();
+        if (simple) await refreshFirstPreview();
       });
     }
   }
 
   @override
   void dispose() {
+    previewTimer?.cancel();
+    aiTimer?.cancel();
+    salesBrief.dispose();
+    sticker.dispose();
     title.dispose();
     description.dispose();
     price.dispose();
@@ -192,13 +220,14 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
           ];
     if (!mounted || items.isEmpty) return;
     final selected = items.first;
-    final merged = {
-      for (final item in [...media, ...items]) item['uri']: item,
-    }.values.toList();
+    final merged = [...media];
+    for (final item in items) {
+      if (!merged.any((v) => v['uri'] == item['uri'])) merged.add(item);
+    }
     if (batch && merged.length > 5)
       throw StateError('Choose up to five items.');
-    if (batch && merged.where((v) => v['mimeType'] == 'video/mp4').length > 1)
-      throw StateError('Use one clip per design.');
+    if (batch && merged.where((v) => v['mimeType'] == 'video/mp4').length > 2)
+      throw StateError('Use up to two clips per design.');
     if (badge && selected['mimeType'] == 'video/mp4')
       throw StateError('Choose an image for your logo.');
     identity ??= shop..remove('recipe');
@@ -209,6 +238,8 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         suggestedTitle = mediaTitle(selected['name']?.toString() ?? '');
         title.text = suggestedTitle;
       }
+      ideas.clear();
+      previousPreview = null;
       if (!scratch) {
         finished = selected;
       } else if (badge) {
@@ -216,14 +247,36 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       } else {
         media
           ..clear()
-          ..addAll(merged);
+          ..addAll(
+            merged.map(
+              (v) => {
+                ...v,
+                'sceneId':
+                    v['sceneId'] ??
+                    '${DateTime.now().microsecondsSinceEpoch}-${v['uri']}',
+              },
+            ),
+          );
       }
     });
-    if (scratch) await loadInfos();
+    if (scratch) {
+      if (simple) {
+        await refreshFirstPreview();
+        unawaited(finishInfos());
+      } else {
+        await loadInfos();
+      }
+    } else {
+      try {
+        mediaInfos[selected['uri']] = await AgentChannel.promoteMediaInfo(
+          selected['uri'],
+        );
+      } catch (_) {}
+    }
   });
 
   Future<void> loadInfos() async {
-    for (final item in media) {
+    for (final item in List.of(media)) {
       final uri = item['uri'] as String;
       if (mediaInfos.containsKey(uri)) continue;
       try {
@@ -238,7 +291,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
             (info['duration'] as num? ?? 0) > 0) {
           item['trimStart'] = 0.0;
           item['trimEnd'] = math.min(
-            (info['duration'] as num).toDouble(),
+            math.min(6.0, (info['duration'] as num).toDouble()),
             math.max(
               1.0,
               60 -
@@ -263,6 +316,8 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         aspect: aspect,
         design: design,
         atSeconds: (item['trimStart'] as num?)?.toDouble() ?? 0,
+        arrangement: arrangement,
+        assetCount: media.length,
       );
     });
     if (!mounted || info == null) return;
@@ -276,11 +331,21 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         info: info!,
         aspect: aspect,
         design: design,
+        arrangement: arrangement,
+        assetCount: media.length,
       ),
     );
     if (edited != null && mounted) {
-      final target = media.indexWhere((v) => v['uri'] == item['uri']);
-      if (target >= 0) change(() => media[target] = edited);
+      final target = media.indexWhere(
+        (v) => item['sceneId'] != null
+            ? v['sceneId'] == item['sceneId']
+            : v['uri'] == item['uri'],
+      );
+      if (target >= 0)
+        change(() {
+          media[target] = edited;
+          ideas.clear();
+        });
     }
   }
 
@@ -291,9 +356,17 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     'description': description.text.trim(),
     'price': price.text.trim(),
     'hours': hours,
+    'captionOrder': 'title-price-details',
     if (scratch) ...{
-      'layoutVersion': 2,
+      'layoutVersion': 3,
       'aspect': aspect,
+      'arrangement': arrangement,
+      'transition': transition,
+      'treatment': treatment,
+      'background': background,
+      'motion': motionStyle,
+      'sticker': sticker.text.trim(),
+      if (visualDescription.isNotEmpty) 'visualDescription': visualDescription,
       'brand': brand.text.trim(),
       'cta': cta.text.trim(),
       'design': index,
@@ -335,16 +408,750 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     });
     if (mounted) Navigator.of(context).pop(result['active'] == true);
   });
-  void change(VoidCallback update) => setState(() {
-    update();
-    reviewedMovie = null;
-    reviewedPortrait = null;
-    previews.clear();
-    error = null;
+  void change(VoidCallback update) {
+    revision++;
+    setState(() {
+      update();
+      reviewedMovie = null;
+      reviewedPortrait = null;
+      previews.clear();
+      error = null;
+    });
+    previewTimer?.cancel();
+    if (simple && scratch && media.isNotEmpty) {
+      previewTimer = Timer(const Duration(milliseconds: 180), () {
+        if (mounted && !reviewing) unawaited(refreshFirstPreview());
+      });
+    }
+  }
+
+  Future<void> finishInfos() async {
+    if (mounted) setState(() => infoLoading = true);
+    try {
+      await loadInfos();
+    } finally {
+      if (mounted) setState(() => infoLoading = false);
+    }
+  }
+
+  Future<void> refreshFirstPreview() async {
+    if (media.isEmpty || !scratch || identity == null) return;
+    previewTimer?.cancel();
+    final ticket = revision;
+    final watch = Stopwatch()..start();
+    Uint8List art;
+    try {
+      art = await AgentChannel.previewOfferDesign(brief(design));
+    } catch (failure) {
+      if (mounted && ticket == revision) {
+        setState(
+          () => error = failure is PlatformException
+              ? _uploadError(failure)
+              : 'Couldn’t preview this media. Replace it or adjust the design.',
+        );
+      }
+      return;
+    }
+    if (!mounted || ticket != revision) return;
+    setState(() {
+      previews[design] = art;
+      previousPreview = art;
+    });
+    // Numeric latency only, never merchant text or media paths.
+    debugPrint('PromoteStudio first_preview_ms=${watch.elapsedMilliseconds}');
+  }
+
+  Future<void> askAi() async {
+    if (aiBusy ||
+        !scratch ||
+        media.isEmpty ||
+        salesBrief.text.trim().isEmpty ||
+        identity == null)
+      return;
+    aiTimer?.cancel();
+    final ticket = ++aiTicket, atRevision = revision;
+    final submittedBrief = salesBrief.text.trim();
+    final assets = media.map((v) => Map<String, dynamic>.from(v)).toList();
+    setState(() {
+      aiBusy = true;
+      aiNote = 'Amara is creating three ideas…';
+    });
+    try {
+      final plan = await AgentChannel.planPromoteAd({
+        'scope': identity!['scope'],
+        'brief': submittedBrief,
+        'assets': [
+          for (final item in assets)
+            {
+              'mimeType': item['mimeType'],
+              'width': mediaInfos[item['uri']]?['width'] ?? 0,
+              'height': mediaInfos[item['uri']]?['height'] ?? 0,
+              'duration': mediaInfos[item['uri']]?['duration'] ?? 0,
+            },
+        ],
+      });
+      if (!mounted ||
+          ticket != aiTicket ||
+          atRevision != revision ||
+          reviewing ||
+          reviewedMovie != null)
+        return;
+      ideas = (plan['variants'] as List)
+          .map((v) => Map<String, dynamic>.from(v))
+          .toList();
+      ideaAssets = assets;
+      aiNote = plan['assisted'] == true
+          ? 'Three ideas from your details'
+          : (plan['reason'] ?? 'Instant ideas are ready');
+      applyIdea(0);
+    } catch (_) {
+      if (mounted && ticket == aiTicket)
+        setState(
+          () => aiNote = 'Your draft is ready. AI can retry when connected.',
+        );
+    } finally {
+      if (mounted && ticket == aiTicket) {
+        setState(() => aiBusy = false);
+        if (simple &&
+            !reviewing &&
+            reviewedMovie == null &&
+            submittedBrief != salesBrief.text.trim() &&
+            salesBrief.text.trim().isNotEmpty) {
+          aiTimer?.cancel();
+          aiTimer = Timer(const Duration(milliseconds: 400), askAi);
+        }
+      }
+    }
+  }
+
+  void briefChanged(String value) {
+    change(() {
+      description.text = value.trim();
+      final facts = value
+          .trim()
+          .split(RegExp(r'[\n;]+|(?<=[.!?])\s+'))
+          .map((fact) => fact.trim().replaceFirst(RegExp(r'[.!]+$'), ''))
+          .toList();
+      final currency = RegExp(
+        r'(?:UGX|USD|KES|TZS|EUR|GBP|USh|Shs|\$)\s*[0-9][0-9,.]*',
+        caseSensitive: false,
+      );
+      title.text =
+          facts
+              .where(
+                (fact) =>
+                    fact.isNotEmpty &&
+                    fact.length <= 52 &&
+                    !currency.hasMatch(fact),
+              )
+              .firstOrNull ??
+          (suggestedTitle.isEmpty ? 'Explore this offer' : suggestedTitle);
+      price.text = '';
+      final matches = currency.allMatches(value).toList();
+      if (matches.length == 1) {
+        final amount = matches.single
+            .group(0)!
+            .replaceFirst(RegExp(r'[.,]+$'), '');
+        final standalone = RegExp(
+          '^(?:price[: ]+)?${RegExp.escape(amount)}\$',
+          caseSensitive: false,
+        );
+        if (amount.length <= 26 && facts.any(standalone.hasMatch))
+          price.text = amount;
+      }
+      sticker.clear();
+      visualDescription = '';
+      ideas.clear();
+    });
+    aiTimer?.cancel();
+    if (value.trim().isNotEmpty)
+      aiTimer = Timer(const Duration(milliseconds: 1100), () {
+        if (mounted) unawaited(askAi());
+      });
+  }
+
+  void applyIdea(int index) {
+    if (ideas.isEmpty) {
+      change(() {
+        ideaIndex = index;
+        design = [4, 1, 7][index];
+        arrangement = media.length < 2
+            ? 'single'
+            : ['single', 'collage', 'pip'][index];
+        transition = index == 2 ? 'slide' : 'dissolve';
+        treatment = index == 1 ? 'warm' : 'clean';
+      });
+      return;
+    }
+    final row = ideas[index];
+    final current = {
+      for (final item in media) (item['sceneId'] ?? item['uri']): item,
+    };
+    if (ideaAssets.any((v) => !current.containsKey(v['sceneId'] ?? v['uri'])))
+      return;
+    change(() {
+      ideaIndex = index;
+      title.text = row['headline'];
+      price.text = row['price'];
+      cta.text = row['cta'];
+      sticker.text = row['sticker'];
+      visualDescription = row['visualDescription'];
+      design = (row['design'] as num).toInt();
+      arrangement = row['arrangement'];
+      transition = row['transition'];
+      treatment = row['treatment'];
+      background = row['background'];
+      motionStyle = row['motion'];
+      photoSeconds = (row['photoSeconds'] as num).toDouble();
+      final order = (row['order'] as List).cast<int>();
+      media
+        ..clear()
+        ..addAll(
+          order.map(
+            (i) => Map<String, dynamic>.from(
+              current[ideaAssets[i]['sceneId'] ?? ideaAssets[i]['uri']]!,
+            ),
+          ),
+        );
+      for (final item in media.where((v) => v['mimeType'] == 'video/mp4')) {
+        final original = ideaAssets.firstWhere(
+          (v) => (v['sceneId'] ?? v['uri']) == (item['sceneId'] ?? item['uri']),
+        );
+        final start = (original['trimStart'] as num?)?.toDouble() ?? 0;
+        final end =
+            (original['trimEnd'] as num?)?.toDouble() ??
+            (mediaInfos[item['uri']]?['duration'] as num?)?.toDouble() ??
+            6;
+        item['trimStart'] = start;
+        item['trimEnd'] = math.min(
+          end,
+          start + (row['clipSeconds'] as num).toDouble(),
+        );
+      }
+    });
+  }
+
+  Future<void> replaceScene(int index) => run(() async {
+    final replacement = await AgentChannel.pickAttachment(mediaOnly: true);
+    if (!mounted || replacement == null) return;
+    final next = [...media]..[index] = replacement;
+    if (next.where((v) => v['mimeType'] == 'video/mp4').length > 2)
+      throw StateError('Use up to two clips.');
+    mediaInfos.remove(replacement['uri']);
+    change(() {
+      media[index] = {
+        ...replacement,
+        'sceneId': '${DateTime.now().microsecondsSinceEpoch}',
+      };
+      ideas.clear();
+    });
+    await loadInfos();
+    if (simple) await refreshFirstPreview();
   });
 
+  void splitScene(int index) {
+    final item = media[index];
+    final start = (item['trimStart'] as num?)?.toDouble() ?? 0;
+    final end =
+        (item['trimEnd'] as num?)?.toDouble() ??
+        (mediaInfos[item['uri']]?['duration'] as num?)?.toDouble() ??
+        0;
+    if (media.length >= 5 ||
+        media.where((v) => v['mimeType'] == 'video/mp4').length >= 2 ||
+        end - start < 1)
+      return;
+    change(() {
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      media[index] = {
+        ...item,
+        'sceneId': '$stamp-a',
+        'trimStart': start,
+        'trimEnd': (start + end) / 2,
+      };
+      media.insert(index + 1, {
+        ...item,
+        'sceneId': '$stamp-b',
+        'trimStart': (start + end) / 2,
+        'trimEnd': end,
+      });
+      ideas.clear();
+    });
+  }
+
+  Future<void> sceneActions(int index) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('Replace image or clip'),
+              leading: const Icon(Icons.swap_horiz),
+              onTap: () => Navigator.pop(context, 'replace'),
+            ),
+            ListTile(
+              title: const Text('Crop, trim & frame'),
+              leading: const Icon(Icons.crop),
+              onTap: () => Navigator.pop(context, 'edit'),
+            ),
+            if (media[index]['mimeType'] == 'video/mp4' &&
+                media.length < 5 &&
+                media.where((v) => v['mimeType'] == 'video/mp4').length < 2)
+              ListTile(
+                title: const Text('Split clip at midpoint'),
+                leading: const Icon(Icons.content_cut),
+                onTap: () => Navigator.pop(context, 'split'),
+              ),
+            if (index > 0)
+              ListTile(
+                title: const Text('Move earlier'),
+                leading: const Icon(Icons.arrow_back),
+                onTap: () => Navigator.pop(context, 'earlier'),
+              ),
+            if (index + 1 < media.length)
+              ListTile(
+                title: const Text('Move later'),
+                leading: const Icon(Icons.arrow_forward),
+                onTap: () => Navigator.pop(context, 'later'),
+              ),
+            ListTile(
+              title: const Text('Remove scene'),
+              leading: const Icon(Icons.delete_outline),
+              onTap: () => Navigator.pop(context, 'remove'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'replace':
+        await replaceScene(index);
+      case 'edit':
+        await editScene(index);
+      case 'split':
+        splitScene(index);
+      case 'earlier':
+        change(() => media.insert(index - 1, media.removeAt(index)));
+      case 'later':
+        change(() => media.insert(index + 1, media.removeAt(index)));
+      case 'remove':
+        change(() {
+          media.removeAt(index);
+          ideas.clear();
+        });
+    }
+  }
+
+  Future<void> reviewSimple() => run(() async {
+    aiTicket++;
+    aiTimer?.cancel();
+    setState(() {
+      aiBusy = false;
+      reviewing = true;
+    });
+    try {
+      if (reviewedMovie == null) {
+        final uri = await AgentChannel.reviewOfferMovie(brief(design));
+        if (!mounted || uri == null) return;
+        setState(() => reviewedMovie = uri);
+      }
+      if (aspect != 'portrait' && reviewedPortrait == null) {
+        final uri = await AgentChannel.reviewOfferMovie({
+          ...brief(design),
+          'aspect': 'portrait',
+          'previewLabel': 'Portrait version',
+        });
+        if (mounted && uri != null) setState(() => reviewedPortrait = uri);
+      }
+    } finally {
+      if (mounted) setState(() => reviewing = false);
+    }
+  });
+
+  void openTools() {
+    aiTimer?.cancel();
+    revision++;
+    setState(() {
+      simple = false;
+      if (media.isEmpty) design = 0;
+      if (reviewedMovie == null) previews.clear();
+    });
+  }
+
+  Widget buildStudio(BuildContext context) {
+    final picked = scratch ? media.isNotEmpty : finished != null;
+    final art = previews[design];
+    final display = art ?? previousPreview;
+    final ready =
+        !busy &&
+        !infoLoading &&
+        picked &&
+        title.text.trim().isNotEmpty &&
+        (!scratch || totalSeconds <= 60.05);
+    final approved =
+        reviewedMovie != null &&
+        (aspect == 'portrait' || reviewedPortrait != null);
+    final info = !scratch && finished != null
+        ? mediaInfos[finished!['uri']]
+        : null;
+    Widget chip(String text, VoidCallback action, IconData icon) => ActionChip(
+      avatar: Icon(icon, size: 18),
+      label: Text(text),
+      onPressed: busy ? null : action,
+    );
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              picked
+                  ? (scratch ? 'Your ad' : 'Your finished ad')
+                  : 'Create an ad',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 8),
+            if (!picked) ...[
+              const Text('Add photos or clips. Amara creates the first draft.'),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: busy
+                    ? null
+                    : () {
+                        setState(() => scratch = true);
+                        pick();
+                      },
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text('Choose photos & videos'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () {
+                        setState(() => scratch = false);
+                        pick();
+                      },
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('Use a finished ad'),
+              ),
+              TextButton(
+                onPressed: busy ? null : openTools,
+                child: const Text('Advanced editor'),
+              ),
+            ] else ...[
+              const SizedBox(height: 12),
+              if (scratch)
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: AspectRatio(
+                      aspectRatio: canvasRatio,
+                      child: display != null
+                          ? Image.memory(
+                              display,
+                              fit: BoxFit.contain,
+                              semanticLabel: 'Your ad preview',
+                            )
+                          : const Center(child: CircularProgressIndicator()),
+                    ),
+                  ),
+                ),
+              if (!scratch && info?['thumbnail'] is Uint8List)
+                SizedBox(
+                  height: 230,
+                  child: Image.memory(
+                    info!['thumbnail'] as Uint8List,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              FilledButton(
+                onPressed: !ready || (scratch && art == null)
+                    ? null
+                    : scratch && !approved
+                    ? reviewSimple
+                    : save,
+                child: Text(
+                  scratch && !approved
+                      ? (reviewedMovie != null
+                            ? 'Review story version'
+                            : 'Review ad')
+                      : 'Start boost',
+                ),
+              ),
+              if (scratch) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      ChoiceChip(
+                        label: Text(
+                          ideas.isEmpty
+                              ? (media.length > 1
+                                    ? [
+                                        'Spotlight',
+                                        'Collage',
+                                        'Picture in picture',
+                                      ]
+                                    : [
+                                        'Spotlight',
+                                        'Editorial',
+                                        'Split layout',
+                                      ])[i]
+                              : ideas[i]['name'],
+                        ),
+                        selected: ideaIndex == i,
+                        onSelected: busy ? null : (_) => applyIdea(i),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 88,
+                  child: ReorderableListView(
+                    scrollDirection: Axis.horizontal,
+                    buildDefaultDragHandles: false,
+                    onReorder: (a, b) {
+                      if (!busy)
+                        change(() {
+                          if (b > a) b--;
+                          media.insert(b, media.removeAt(a));
+                        });
+                    },
+                    children: [
+                      for (var i = 0; i < media.length; i++)
+                        ReorderableDelayedDragStartListener(
+                          key: ValueKey(media[i]['sceneId'] ?? media[i]['uri']),
+                          index: i,
+                          child: SizedBox(
+                            width: 88,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Semantics(
+                                label: 'Edit scene ${i + 1}',
+                                button: true,
+                                child: InkWell(
+                                  onTap: busy ? null : () => sceneActions(i),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        ColoredBox(
+                                          color: const Color(0xff202526),
+                                          child:
+                                              mediaInfos[media[i]['uri']]?['thumbnail']
+                                                  is Uint8List
+                                              ? Image.memory(
+                                                  mediaInfos[media[i]['uri']]!['thumbnail']
+                                                      as Uint8List,
+                                                  fit: BoxFit.contain,
+                                                  excludeFromSemantics: true,
+                                                )
+                                              : const Icon(
+                                                  Icons.image_outlined,
+                                                ),
+                                        ),
+                                        Positioned(
+                                          left: 4,
+                                          top: 4,
+                                          child: CircleAvatar(
+                                            radius: 10,
+                                            child: Text(
+                                              '${i + 1}',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        if (media[i]['mimeType'] == 'video/mp4')
+                                          const Positioned(
+                                            right: 4,
+                                            bottom: 4,
+                                            child: Icon(
+                                              Icons.play_circle_fill,
+                                              size: 20,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                TextField(
+                  controller: salesBrief,
+                  enabled: !busy,
+                  maxLength: 778,
+                  maxLines: 2,
+                  onChanged: briefChanged,
+                  onSubmitted: (_) => askAi(),
+                  decoration: const InputDecoration(
+                    labelText: 'What are we selling?',
+                    hintText: 'Product, price, offer and key features…',
+                    counterText: '',
+                  ),
+                ),
+                Row(
+                  children: [
+                    if (aiBusy)
+                      const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    Expanded(
+                      child: Text(
+                        aiNote.isEmpty
+                            ? 'AI uses the details you share.'
+                            : aiNote,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Improve with AI',
+                      onPressed:
+                          busy || aiBusy || salesBrief.text.trim().isEmpty
+                          ? null
+                          : askAi,
+                      icon: const Icon(Icons.auto_awesome),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    if (media.length < 5)
+                      chip(
+                        'Add media',
+                        () => pick(),
+                        Icons.add_photo_alternate_outlined,
+                      ),
+                    chip('Edit & effects', openTools, Icons.tune),
+                    chip(aspects[aspect]!, openTools, Icons.aspect_ratio),
+                  ],
+                ),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Post caption'),
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        [
+                          title.text,
+                          price.text,
+                          description.text,
+                        ].where((v) => v.trim().isNotEmpty).join('\n'),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                Text(
+                  title.text,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                TextButton(
+                  onPressed: busy ? null : () => pick(),
+                  child: const Text('Replace ad'),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          detailsOpen = true;
+                          openTools();
+                        },
+                  child: const Text('Edit caption'),
+                ),
+              ],
+              DropdownButton<int>(
+                value: hours,
+                isExpanded: true,
+                items: [1, 3, 6, 12, 24]
+                    .map(
+                      (n) => DropdownMenuItem(
+                        value: n,
+                        child: Text('$n-hour boost'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: busy ? null : (v) => setState(() => hours = v!),
+              ),
+              if (scratch)
+                Text(
+                  infoLoading
+                      ? 'Checking your media…'
+                      : '${totalSeconds.toStringAsFixed(1)} seconds · ${arrangement == 'single'
+                            ? 'Product focus'
+                            : arrangement == 'pip'
+                            ? 'Picture in picture'
+                            : 'Collage'}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              if (scratch && totalSeconds > 60.05)
+                const Text(
+                  'Trim a clip or shorten the pacing to keep the ad under 60 seconds.',
+                ),
+              const SizedBox(height: 10),
+              Text(
+                scratch
+                    ? 'Review the video and caption before starting.'
+                    : 'Uses your supplied ad. No AI redesign.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (busy) ...[
+              const SizedBox(height: 8),
+              const LinearProgressIndicator(),
+              Text(preparation ?? 'Preparing your ad…'),
+            ],
+            if (error != null)
+              Text(
+                error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            if (error?.contains('Open Terminal') == true)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => run(AgentChannel.openPromoteTerminal),
+                child: const Text('Verify shop in Terminal'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      simple ? buildStudio(context) : buildAdvanced(context);
+
+  Widget buildAdvanced(BuildContext context) {
     final ready =
         !busy &&
         (scratch ? media.isNotEmpty : finished != null) &&
@@ -362,6 +1169,18 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          TextButton.icon(
+            onPressed: busy
+                ? null
+                : () {
+                    salesBrief.text = description.text;
+                    setState(() => simple = true);
+                    if (scratch && media.isNotEmpty)
+                      unawaited(run(refreshFirstPreview));
+                  },
+            icon: const Icon(Icons.arrow_back),
+            label: const Text('Back to ad'),
+          ),
           Text(
             'What’s your next ad?',
             style: Theme.of(context).textTheme.headlineSmall,
@@ -390,7 +1209,9 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                           'Choose a photo or video',
               ),
               subtitle: scratch
-                  ? const Text('Select up to five items, including one video')
+                  ? const Text(
+                      'Select up to five items, including two video scenes',
+                    )
                   : null,
               onTap: busy ? null : () => pick(),
             ),
@@ -418,7 +1239,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                   children: [
                     for (var i = 0; i < media.length; i++)
                       ReorderableDelayedDragStartListener(
-                        key: ValueKey(media[i]['uri']),
+                        key: ValueKey(media[i]['sceneId'] ?? media[i]['uri']),
                         index: i,
                         enabled: !busy,
                         child: SizedBox(
@@ -634,7 +1455,9 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                 enabled: !busy,
                 maxLength: field.$3,
                 maxLines: field.$1 == description ? 2 : 1,
-                onChanged: (_) => change(() {}),
+                onChanged: (_) => change(() {
+                  if (field.$1 == description) visualDescription = '';
+                }),
                 decoration: InputDecoration(labelText: field.$2),
               ),
           if (scratch) ...[
@@ -654,6 +1477,80 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               onChanged: (_) => change(() {}),
               decoration: const InputDecoration(labelText: 'Call to action'),
             ),
+            TextField(
+              controller: sticker,
+              enabled: !busy,
+              maxLength: 28,
+              onChanged: (_) => change(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Sale sticker (only an actual offer)',
+              ),
+            ),
+            for (final control
+                in <
+                  (String, String, Map<String, String>, void Function(String))
+                >[
+                  (
+                    'Arrangement',
+                    arrangement,
+                    {
+                      'single': 'Product focus',
+                      'collage': 'Collage',
+                      'pip': 'Picture in picture',
+                    },
+                    (v) => change(() => arrangement = v),
+                  ),
+                  (
+                    'Transition',
+                    transition,
+                    {
+                      'dissolve': 'Blend',
+                      'slide': 'Slide',
+                      'wipe': 'Wipe',
+                      'cut': 'Cut',
+                    },
+                    (v) => change(() => transition = v),
+                  ),
+                  (
+                    'Filter',
+                    treatment,
+                    {
+                      'clean': 'Original',
+                      'warm': 'Warm',
+                      'vivid': 'Vivid',
+                      'mono': 'Monochrome',
+                    },
+                    (v) => change(() => treatment = v),
+                  ),
+                  (
+                    'Background',
+                    background,
+                    {'solid': 'Solid colour', 'ambient': 'Soft image'},
+                    (v) => change(() => background = v),
+                  ),
+                  (
+                    'Animation',
+                    motionStyle,
+                    {'still': 'Still', 'gentle': 'Gentle motion'},
+                    (v) => change(() => motionStyle = v),
+                  ),
+                ])
+              DropdownButtonFormField<String>(
+                initialValue: control.$2,
+                decoration: InputDecoration(labelText: control.$1),
+                isExpanded: true,
+                items: control.$3.entries
+                    .map(
+                      (e) =>
+                          DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    )
+                    .toList(),
+                onChanged: busy
+                    ? null
+                    : (v) {
+                        if (v != null) control.$4(v);
+                      },
+              ),
             const Text(
               'Keep visual copy short. Full details stay in the campaign caption.',
             ),

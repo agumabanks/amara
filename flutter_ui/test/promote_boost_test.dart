@@ -18,12 +18,18 @@ void main() {
   late List<MethodCall> reviews;
   late List<Map<String, dynamic>> pickedMedia;
   bool unavailable = false;
+  bool targetsOffline = false;
+  Completer<String>? planner;
+  final planRequests = <MethodCall>[];
   bool declinePortraitOnce = false;
   Completer<void>? activation;
   Completer<void>? creation;
   final boundary = GlobalKey();
 
   setUp(() {
+    targetsOffline = false;
+    planner = null;
+    planRequests.clear();
     campaigns = [];
     writes = [];
     reviews = [];
@@ -62,7 +68,11 @@ void main() {
                   {'title': 'Shoe launch', 'hours': 6},
                 ],
               });
+            case 'planPromoteAd':
+              planRequests.add(call);
+              return planner?.future;
             case 'promoteTargets':
+              if (targetsOffline) throw PlatformException(code: 'OFFLINE');
               return [
                 {
                   'id': 'tiktok',
@@ -278,7 +288,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.text('Bring your own ad'));
+      await tap(find.text('Create an ad'));
+      await tap(find.text('Advanced editor'));
       await tap(find.text('Create with Amara'));
       await tap(find.text('Add campaign media'));
       await tap(find.text('Add logo (optional)'));
@@ -313,7 +324,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.text('Bring your own ad'));
+    await tap(find.text('Create an ad'));
+    await tap(find.text('Advanced editor'));
     await tap(find.text('Create with Amara'));
     await tap(find.text('Add campaign media'));
     await tap(find.text('Preview designs'));
@@ -365,7 +377,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.text('Bring your own ad'));
+      await tap(find.text('Create an ad'));
+      await tap(find.text('Advanced editor'));
       await tap(find.text('Create with Amara'));
       await tap(find.text('Add campaign media'));
       await tap(find.text('Portrait · 9:16'));
@@ -406,7 +419,7 @@ void main() {
       await tap(find.text('Review portrait version'));
       await tap(find.text('Start boost'));
       final brief = writes.single.arguments;
-      expect(brief['layoutVersion'], 2);
+      expect(brief['layoutVersion'], 3);
       expect(brief['aspect'], 'landscape');
       expect(brief['reviewedPortrait'], isNotNull);
       expect(brief['media'][0]['rotate'], 90);
@@ -434,7 +447,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.text('Bring your own ad'));
+      await tap(find.text('Create an ad'));
+      await tap(find.text('Advanced editor'));
       await tap(find.text('Create with Amara'));
       await tap(find.text('Add campaign media'));
       await tap(find.byTooltip('Edit scene 1'));
@@ -461,6 +475,9 @@ void main() {
     await tester.ensureVisible(find.text('Create a copy'));
     await tester.tap(find.text('Create a copy'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Edit & effects'));
+    await tester.tap(find.text('Edit & effects'));
+    await tester.pumpAndSettle();
     expect(find.text('Copied ad'), findsOneWidget);
     await tester.ensureVisible(find.text('Preview designs'));
     await tester.tap(find.text('Preview designs'));
@@ -480,9 +497,9 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    await tester.tap(find.text('Bring your own ad'));
+    await tester.tap(find.text('Create an ad'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose your ad'));
+    await tester.tap(find.text('Use a finished ad'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
     await tester.tap(find.text('Start boost'));
@@ -495,12 +512,13 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    await tester.tap(find.text('Bring your own ad'));
+    await tester.tap(find.text('Create an ad'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose your ad'));
+    await tester.tap(find.text('Use a finished ad'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
-    await tester.tap(find.text('Poster').last);
+    await tester.ensureVisible(find.text('Edit caption'));
+    await tester.tap(find.text('Edit caption'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Salon booking');
     await tester.pumpAndSettle();
@@ -578,7 +596,8 @@ void main() {
   ) async {
     campaigns = [fixture('ACTIVE')];
     await open(tester);
-    expect(find.text('2 of 6 live'), findsOneWidget);
+    expect(find.text('2 of 6 verified'), findsOneWidget);
+    expect(find.text('Verified posts on this phone · 2'), findsOneWidget);
     expect(find.text('Pause'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await capture(tester, 'boost-progress');
@@ -623,6 +642,66 @@ void main() {
       'CANCELLED',
     ]);
     expect(find.text('Pause'), findsNothing);
+  });
+
+  testWidgets('completed receipts are visible when destinations are offline', (
+    tester,
+  ) async {
+    targetsOffline = true;
+    campaigns = [
+      fixture('COMPLETED'),
+      {...fixture('COMPLETED'), 'id': 'other', 'verified': 0},
+    ];
+    await open(tester);
+    expect(find.text('Verified posts on this phone · 2'), findsOneWidget);
+    expect(find.text('2 of 6 verified'), findsOneWidget);
+    expect(find.text('Couldn’t load Promote'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('instant draft and collage review work while AI is pending', (
+    tester,
+  ) async {
+    await open(tester);
+    Future<void> tap(String label) async {
+      final item = find.text(label);
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Create an ad');
+    await tap('Choose photos & videos');
+    expect(planRequests, isEmpty);
+    await tap('Collage');
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pump();
+    expect(find.byType(TextField), findsOneWidget);
+    planner = Completer<String>();
+    await tester.enterText(find.byType(TextField), 'Canvas shoes. UGX 45,000');
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump();
+    expect(planRequests, hasLength(1));
+    expect(
+      planRequests.single.arguments['assets'][0].containsKey('uri'),
+      isFalse,
+    );
+    final review = find.text('Review ad');
+    await tester.ensureVisible(review);
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(reviews.single.arguments['arrangement'], 'collage');
+    expect(reviews.single.arguments['price'], 'UGX 45,000');
+    expect(writes, isEmpty);
+    planner!.complete(jsonEncode({'variants': [], 'assisted': true}));
+    await tester.pump();
+    await tap('Start boost');
+    expect(writes.single.arguments['captionOrder'], 'title-price-details');
+    expect(
+      writes.single.arguments['reviewedMovie'],
+      'content://fixture/review.mp4',
+    );
+    await close(tester);
   });
 
   testWidgets('load error hides backend details and retry recovers', (
@@ -709,7 +788,12 @@ void main() {
       },
     ];
     await open(tester, scale: 1.6);
-    await tester.ensureVisible(find.text('Activity'));
+    await tester.scrollUntilVisible(
+      find.text('Activity').hitTestable(),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Activity'));
     await tester.pumpAndSettle();
     expect(

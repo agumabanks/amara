@@ -1101,12 +1101,26 @@ class MainActivity : FlutterActivity() {
                     if(launch==null)result.error("PROMOTE_TERMINAL","Open Terminal to your shop before preparing this ad.",null)
                     else {startActivity(launch);result.success(true)}
                 }
+                "planPromoteAd" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val scope=call.argument<String>("scope").orEmpty()
+                        check(scope==runtime.currentShopScope() && runtime.config.ownerAllowsWork())
+                        val brief=call.argument<String>("brief").orEmpty().trim()
+                        val assets=call.argument<List<Map<String,Any?>>>("assets").orEmpty()
+                        val plan=co.sanaa.agent.core.promote.PromoteAdPlanner.plan(brief,assets,runtime.groq) {
+                            runtime.config.ownerAllowsWork() && runCatching {runtime.currentShopScope()==scope}.getOrDefault(false)
+                        }
+                        check(scope == runtime.currentShopScope())
+                        withContext(Dispatchers.Main){result.success(plan.toString())}
+                    } catch(_:Exception){withContext(Dispatchers.Main){result.error("PROMOTE_PLAN","Couldn’t refine this draft. Your current design is unchanged.",null)}}
+                }
                 "promoteMediaInfo" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val designer=co.sanaa.agent.core.promote.OfferDesigner(applicationContext,call.arguments as Map<*,*>)
                         val layout=designer.composedLayout
+                        val frame=co.sanaa.agent.core.promote.OfferStudioGeometry.boxes(layout.hero,call.argument<String>("arrangement") ?: "single",call.argument<Int>("assetCount") ?: 1).first()
                         val info=designer.mediaInfo(call.argument<String>("uri").orEmpty(),call.argument<Number>("atSeconds")?.toDouble() ?: 0.0) +
-                            mapOf("frameRatio" to layout.hero.w.toDouble()/layout.hero.h)
+                            mapOf("frameRatio" to frame.w.toDouble()/frame.h)
                         withContext(Dispatchers.Main) {result.success(info)}
                     } catch(error:Exception) {withContext(Dispatchers.Main) {result.error("PROMOTE_MEDIA","Choose a readable photo or video.",null)}}
                 }
@@ -1152,14 +1166,14 @@ class MainActivity : FlutterActivity() {
                                 co.sanaa.agent.core.promote.OfferDesigner(applicationContext, call.arguments as Map<*, *>)
                             }
                             val sources = call.argument<List<String>>("sources").orEmpty()
-                            val motion = designer != null && ((call.argument<Number>("layoutVersion")?.toInt()==2) || sources.size > 1 || sources.any { contentResolver.getType(Uri.parse(it)) == "video/mp4" })
+                            val motion = designer != null && (((call.argument<Number>("layoutVersion")?.toInt() ?: 0)>=2) || sources.size > 1 || sources.any { contentResolver.getType(Uri.parse(it)) == "video/mp4" })
                             fun approvedMovie(key:String):Uri = Uri.parse(requireNotNull(call.argument<String>(key)) {"Review this video before starting."}).also {
                                 val scope=runtime.currentShopScope().replace(':','-')
                                 require(it.authority=="$packageName.files" && it.pathSegments.size==3 &&
                                     it.pathSegments.take(2)==listOf("agent_creatives","promote-$scope") && it.lastPathSegment.orEmpty().endsWith(".mp4"))
                             }
                             val reviewed=if(motion)approvedMovie("reviewedMovie") else null
-                            val portrait=if(motion && call.argument<Number>("layoutVersion")?.toInt()==2)
+                            val portrait=if(motion && (call.argument<Number>("layoutVersion")?.toInt() ?: 0)>=2)
                                 if(call.argument<String>("aspect")=="portrait")reviewed else approvedMovie("reviewedPortrait") else null
                             val saved = runtime.backend.savePromoteAsset(reviewed ?: Uri.parse(call.argument<String>("uri").orEmpty()),
                                 call.argument<String>("scope").orEmpty(), call.argument<String>("briefId").orEmpty(),
@@ -1169,7 +1183,9 @@ class MainActivity : FlutterActivity() {
                             val title = call.argument<String>("title").orEmpty().trim()
                             val description = call.argument<String>("description").orEmpty().trim()
                             val price = call.argument<String>("price").orEmpty().trim()
-                            val caption = co.sanaa.agent.core.promote.UploadedOfferCopy.prepare(title,description,price) { prompt ->
+                            val caption = if (call.argument<String>("captionOrder") == "title-price-details") {
+                                listOf(title, price, description).filter(String::isNotBlank).joinToString("\n")
+                            } else co.sanaa.agent.core.promote.UploadedOfferCopy.prepare(title,description,price) { prompt ->
                                 runtime.groq.completeJson(prompt,co.sanaa.agent.api.ModelSchema("offer_layout",
                                     mapOf("lead" to co.sanaa.agent.api.FieldType.STRING)),saved.getString("brief_id")).optString("lead")
                             }

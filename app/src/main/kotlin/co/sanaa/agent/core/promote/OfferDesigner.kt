@@ -116,7 +116,7 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
     }
 
     fun render(): ByteArray {
-        if ((recipe["layoutVersion"] as? Number)?.toInt() == 2) return renderComposed()
+        if (((recipe["layoutVersion"] as? Number)?.toInt() ?: 0) >= 2) return renderComposed()
         return renderLegacy()
     }
 
@@ -218,7 +218,10 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
         } finally { bitmap.recycle() }
     }
 
-    private fun renderComposed():ByteArray {
+    fun renderMotionBase():ByteArray = renderComposed(1)
+    fun renderMotionOverlay():ByteArray = renderComposed(2)
+
+    private fun renderComposed(layer:Int=0):ByteArray {
         val sources=(recipe["sources"] as? List<*>)?.filterIsInstance<String>().orEmpty()
         require(sources.size in 1..5)
         val layout=composedLayout
@@ -226,12 +229,14 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
         val canvas=Canvas(output).apply {scale(1.5f,1.5f)}
         val ink=palette[1];val accent=palette[2];val background=palette[0]
         fun box(b:OfferBox)=RectF(b.x.toFloat(),b.y.toFloat(),(b.x+b.w).toFloat(),(b.y+b.h).toFloat())
-        val settings=(recipe["media"] as? List<*>)?.filterIsInstance<Map<*,*>>()?.firstOrNull { it["uri"]==sources.first() }.orEmpty()
+        val orderedEdits=((recipe["layoutVersion"] as? Number)?.toInt() ?: 0)>=3
+        val mediaEdits=(recipe["media"] as? List<*>)?.filterIsInstance<Map<*,*>>().orEmpty()
+        val settings=(if(orderedEdits)mediaEdits.firstOrNull() else mediaEdits.firstOrNull {it["uri"]==sources.first()}).orEmpty()
         fun number(key:String,default:Float,range:ClosedFloatingPointRange<Float>):Float {
             val n=(settings[key] as? Number)?.toFloat() ?: default
             require(n.isFinite() && n in range) { "Choose valid image framing." };return n
         }
-        var source=image(sources.first(),(settings["trimStart"] as? Number)?.toDouble() ?: 0.0,1600)
+        var source=if(layer==2)Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888) else image(sources.first(),(settings["trimStart"] as? Number)?.toDouble() ?: 0.0,1600)
         try {
             val rotation=(settings["rotate"] as? Number)?.toInt() ?: 0
             require(rotation in listOf(0,90,180,270))
@@ -239,9 +244,9 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
                 val rotated=Bitmap.createBitmap(source,0,0,source.width,source.height,Matrix().apply { postRotate(rotation.toFloat()) },true)
                 if(rotated!==source)source.recycle();source=rotated
             }
-            canvas.drawColor(background)
+            if(layer!=2)canvas.drawColor(background)
             // Low-detail ambient colour fills the social UI margins; essential content stays central.
-            if(layout.height==1280) {
+            if(layer!=2 && layout.height==1280 && recipe["background"]!="solid") {
                 val ambient=Bitmap.createScaledBitmap(source,(source.width*48f/maxOf(source.width,source.height)).toInt().coerceAtLeast(1),
                     (source.height*48f/maxOf(source.width,source.height)).toInt().coerceAtLeast(1),true)
                 val scale=maxOf(layout.width.toFloat()/ambient.width,layout.height.toFloat()/ambient.height)
@@ -251,18 +256,62 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
                 canvas.drawRect(0f,0f,layout.width.toFloat(),layout.height.toFloat(),paint);paint.alpha=255
             }
             val hero=box(layout.hero)
-            val fit=settings["fit"] as? String ?: "contain"
-            require(fit in listOf("contain","cover"))
-            val scale=(if(fit=="contain") minOf(hero.width()/source.width,hero.height()/source.height)
-                else maxOf(hero.width()/source.width,hero.height()/source.height))*number("zoom",1f,1f..2f)
-            val w=source.width*scale;val h=source.height*scale
-            val x=hero.left+(hero.width()-w)*number("focalX",.5f,0f..1f)
-            val y=hero.top+(hero.height()-h)*number("focalY",.5f,0f..1f)
-            canvas.save();canvas.clipRect(hero)
-            paint.color=if(family==1 || family==3) Color.rgb(235,232,224) else background
-            canvas.drawRect(hero,paint)
-            canvas.drawBitmap(source,null,RectF(x,y,x+w,y+h),paint)
-            canvas.restore()
+            val arrangement=recipe["arrangement"] as? String ?: "single"
+            val slots=OfferStudioGeometry.boxes(layout.hero,arrangement,sources.size)
+            val edits=(recipe["media"] as? List<*>)?.filterIsInstance<Map<*,*>>().orEmpty()
+            val treatment=recipe["treatment"] as? String ?: "clean"
+            require(treatment in setOf("clean","warm","vivid","mono"))
+            val colourMatrix=when(treatment) {
+                "mono"->ColorMatrix().apply {setSaturation(0f)}
+                "warm"->ColorMatrix(floatArrayOf(1.06f,0f,0f,0f,4f, 0f,1f,0f,0f,2f, 0f,0f,.94f,0f,0f, 0f,0f,0f,1f,0f))
+                "vivid"->ColorMatrix().apply {setSaturation(1.18f)}
+                else->null
+            }
+            fun drawAsset(assetIndex:Int,area:RectF) {
+                val uri=sources[assetIndex]
+                val edit=(if(orderedEdits)edits.getOrNull(assetIndex) else edits.firstOrNull {it["uri"]==uri}).orEmpty()
+                var bitmap=if(assetIndex==0)source else image(uri,(edit["trimStart"] as? Number)?.toDouble() ?: 0.0,1200)
+                if(assetIndex!=0) {
+                    val turn=(edit["rotate"] as? Number)?.toInt() ?: 0;require(turn in listOf(0,90,180,270))
+                    if(turn!=0) {val rotated=Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,Matrix().apply {postRotate(turn.toFloat())},true)
+                        if(rotated!==bitmap)bitmap.recycle();bitmap=rotated}
+                }
+                try {
+                    fun v(key:String,default:Float,range:ClosedFloatingPointRange<Float>):Float {
+                        val n=(edit[key] as? Number)?.toFloat() ?: default;require(n.isFinite() && n in range);return n
+                    }
+                    val fit=edit["fit"] as? String ?: "contain";require(fit in setOf("contain","cover"))
+                    val scale=(if(fit=="contain")minOf(area.width()/bitmap.width,area.height()/bitmap.height)
+                        else maxOf(area.width()/bitmap.width,area.height()/bitmap.height))*v("zoom",1f,1f..2f)
+                    val w=bitmap.width*scale;val h=bitmap.height*scale
+                    val x=area.left+(area.width()-w)*v("focalX",.5f,0f..1f);val y=area.top+(area.height()-h)*v("focalY",.5f,0f..1f)
+                    canvas.save();canvas.clipRect(area);paint.color=Color.parseColor("#$heroMatte");canvas.drawRect(area,paint)
+                    paint.colorFilter=colourMatrix?.let(::ColorMatrixColorFilter)
+                    canvas.drawBitmap(bitmap,null,RectF(x,y,x+w,y+h),paint)
+                    paint.colorFilter=null;canvas.restore()
+                } finally {if(assetIndex!=0)bitmap.recycle()}
+            }
+            for((i,slot) in slots.withIndex()) {
+                val isPip=arrangement=="pip" && i==1
+                val video=context.contentResolver.getType(Uri.parse(sources[i]))=="video/mp4"
+                if(layer==2 && isPip && video) {
+                    val border=Path().apply {fillType=Path.FillType.EVEN_ODD
+                        addRect(RectF(box(slot)).apply {inset(-4f,-4f)},Path.Direction.CW);addRect(box(slot),Path.Direction.CW)}
+                    paint.color=accent;canvas.drawPath(border,paint);continue
+                }
+                if((layer==1 && isPip) || (layer==2 && !(isPip && !video)))continue
+                if(isPip) {paint.color=accent;canvas.drawRect(RectF(box(slot)).apply {inset(-4f,-4f)},paint)}
+                drawAsset(i,box(slot))
+            }
+            if (layer == 1) {
+                val encoded = ByteArrayOutputStream()
+                for (quality in listOf(94, 86, 76, 64, 50)) {
+                    encoded.reset()
+                    output.compress(Bitmap.CompressFormat.JPEG, quality, encoded)
+                    if (encoded.size() <= 1024 * 1024) return encoded.toByteArray()
+                }
+                error("Choose a simpler background for this canvas.")
+            }
             // Flat editorial framing, matching the everyday ad system's restrained rules.
             if(family==1 || family==3) {
                 paint.color=accent;canvas.drawRect(hero.left,hero.bottom+8,hero.left+72,hero.bottom+12,paint)
@@ -316,14 +365,25 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
             val footer=layout.footer?.let(::box) ?: RectF(copy.left,yCopy,copy.right,copy.bottom)
             val cta=(recipe["cta"] as? String ?: "Ask for details").trim().take(60)
             val ctaHeight=if(cta.isBlank())0f else 42f
-            val details=(recipe["description"] as? String).orEmpty().trim()
+            val details=(recipe["visualDescription"] as? String ?: recipe["description"] as? String).orEmpty().trim()
             val detailHeight=text(details,RectF(footer.left,footer.top,footer.right,footer.bottom-ctaHeight-14),28f,24f,if(separateFooter)3 else 2,ink,false)
             val ctaBottom=if(!separateFooter && copy.height()>400) minOf(footer.bottom,footer.top+detailHeight+ctaHeight+32) else footer.bottom
             if(cta.isNotBlank()) {
                 paint.color=accent;canvas.drawRect(footer.left,ctaBottom-ctaHeight-10,footer.right,ctaBottom-ctaHeight-8,paint)
                 text(cta,RectF(footer.left,ctaBottom-ctaHeight,footer.right,ctaBottom),32f,26f,1,ink,true)
             }
-            return ByteArrayOutputStream().use {out ->output.compress(Bitmap.CompressFormat.JPEG,94,out);out.toByteArray()}
+            val sticker=(recipe["sticker"] as? String).orEmpty().trim()
+            require(sticker.length<=28)
+            if(sticker.isNotBlank()) {
+                val left=maxOf(hero.left+12,if(layout.height==1280)48f else 16f)
+                val top=maxOf(hero.top+12,if(layout.height==1280)180f else 16f)
+                val area=RectF(left,top,minOf(hero.right-12,left+240),top+48)
+                if(area.width()>=96) {
+                    paint.color=accent;canvas.drawRoundRect(area,12f,12f,paint)
+                    text(sticker,RectF(area).apply {inset(12f,8f)},26f,20f,1,background,true)
+                }
+            }
+            return ByteArrayOutputStream().use {out ->output.compress(if(layer==2)Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,94,out);out.toByteArray()}
         } finally {source.recycle();output.recycle()}
     }
 

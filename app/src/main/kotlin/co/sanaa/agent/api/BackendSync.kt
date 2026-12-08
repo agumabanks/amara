@@ -164,40 +164,69 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         val shop = TerminalShopIdentity.readFresh(context)
         require(config.configSyncEnabled && config.ownerAllowsWork() && recipe["scope"] == shop.scope)
         val sources = (recipe["sources"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-        require(sources.size in 1..5 && sources.distinct().size == sources.size)
+        require(sources.size in 1..5 && ((recipe["layoutVersion"] as? Number)?.toInt()==3 || sources.distinct().size == sources.size))
         val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
             .addFormDataPart("device_id", pairingDeviceId()).addFormDataPart("render_preview", "1")
         val photoSeconds = (recipe["photoSeconds"] as? Number)?.toDouble() ?: 2.5
         require(photoSeconds in listOf(1.5, 2.5, 4.0, 6.0)) { "Choose a supported photo pace." }
         form.addFormDataPart("photo_seconds", photoSeconds.toString())
-        val modern=(recipe["layoutVersion"] as? Number)?.toInt()==2
+        val version=(recipe["layoutVersion"] as? Number)?.toInt() ?: 0
+        val modern=version>=2
+        val studio=version==3
+        var uploadBytes=0L
+        val clipIndexes=org.json.JSONArray()
         if(modern) {
             val designer=co.sanaa.agent.core.promote.OfferDesigner(context,recipe)
             val edits=(recipe["media"] as? List<*>)?.filterIsInstance<Map<*,*>>().orEmpty()
-            val ordered=org.json.JSONArray().also { rows -> sources.forEach { source ->
-                val edit=edits.firstOrNull { it["uri"]==source }.orEmpty()
+            val ordered=org.json.JSONArray().also { rows -> sources.forEachIndexed { index,source ->
+                val edit=(if(studio)edits.getOrNull(index) else edits.firstOrNull { it["uri"]==source }).orEmpty()
                 rows.put(org.json.JSONObject().also { row ->
                     for(key in listOf("fit","zoom","focalX","focalY","rotate","trimStart","trimEnd"))
                         edit[key]?.let { row.put(key,it) }
                 })
             } }
-            form.addFormDataPart("layout_version","2").addFormDataPart("aspect",recipe["aspect"] as? String ?: "portrait")
+            form.addFormDataPart("layout_version",version.toString()).addFormDataPart("aspect",recipe["aspect"] as? String ?: "portrait")
                 .addFormDataPart("family",((recipe["design"] as? Int ?: 0)%5).toString())
                 .addFormDataPart("scene_edits",ordered.toString()).addFormDataPart("matte",designer.heroMatte)
         }
+        if(studio)for(key in listOf("arrangement","transition","treatment","motion"))
+            form.addFormDataPart(key,recipe[key] as? String ?: when(key){"arrangement"->"single";"transition"->"dissolve";"treatment"->"clean";else->"still"})
         var hasClip = false
         sources.forEachIndexed { index, source ->
             val uri = android.net.Uri.parse(source)
             require(uri.scheme == "content")
-            val scene = recipe.entries.associate { it.key to it.value }.toMutableMap().apply { put("sources", listOf(source) + sources.filter { it != source }) }
+            val order=listOf(index)+sources.indices.filter {it!=index}
+            val scene = recipe.entries.associate { it.key to it.value }.toMutableMap().apply {
+                put("sources", order.map {sources[it]})
+                if(studio)put("media",order.map { (recipe["media"] as? List<*>)?.getOrNull(it) ?: emptyMap<String,Any>() })
+            }
             val designer = co.sanaa.agent.core.promote.OfferDesigner(context, scene)
             if (index == 0) form.addFormDataPart("movie_y", designer.movieY.toString())
-            form.addFormDataPart("slides[]", "slide.jpg", designer.render().toRequestBody("image/jpeg".toMediaType()))
-            if (context.contentResolver.getType(uri) == "video/mp4") {
-                require(!hasClip) { "Use one clip per design." }
-                hasClip = true
-                form.addFormDataPart("clip_index", index.toString()).addFormDataPart("clip", "clip.mp4", mediaBody(uri))
+            val poster=if(studio)designer.renderMotionBase() else designer.render()
+            uploadBytes+=poster.size
+            form.addFormDataPart("slides[]", "slide.jpg", poster.toRequestBody("image/jpeg".toMediaType()))
+            if(studio) {
+                val overlay=designer.renderMotionOverlay();uploadBytes+=overlay.size
+                form.addFormDataPart("overlays[]","graphics.png",overlay.toRequestBody("image/png".toMediaType()))
             }
+            if (context.contentResolver.getType(uri) == "video/mp4") {
+                require(studio || !hasClip) { "Use one clip per design." }
+                hasClip = true
+                if(studio) {
+                    clipIndexes.put(index);require(clipIndexes.length()<=2) {"Choose up to two clips."}
+                    var size=context.contentResolver.openFileDescriptor(uri,"r")!!.use {it.statSize}
+                    if(size<0)size=context.contentResolver.openInputStream(uri)!!.use { input ->
+                        val buffer=ByteArray(65536);var total=0L
+                        while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=40L*1024*1024)};total
+                    }
+                    uploadBytes+=size
+                    form.addFormDataPart("clips[]","clip.mp4",mediaBody(uri))
+                } else form.addFormDataPart("clip_index", index.toString()).addFormDataPart("clip", "clip.mp4", mediaBody(uri))
+            }
+        }
+        if(studio) {
+            require(uploadBytes<=40L*1024*1024) {"Shorten the clips so all assets fit within 40 MiB."}
+            form.addFormDataPart("clip_indexes",clipIndexes.toString())
         }
         val request = Request.Builder().url(url("promote-assets")).post(form.build())
             .header("Accept", "application/json").header("X-Terminal-Identity", shop.assertion).authenticated().build()

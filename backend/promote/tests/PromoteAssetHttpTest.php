@@ -10,6 +10,7 @@ use Tests\TestCase;
 
 require_once __DIR__.'/../app/Services/PromoteAssetLibrary.php';
 require_once __DIR__.'/../app/Services/PromoteFrame.php';
+require_once __DIR__.'/../app/Services/PromoteStudioComposition.php';
 require_once __DIR__.'/../app/Services/PromoteCreativePreparation.php';
 require_once __DIR__.'/../app/Http/Controllers/Api/PromoteAssetController.php';
 
@@ -135,6 +136,29 @@ final class PromoteAssetHttpTest extends TestCase
         $this->post($uri,$data,$this->headers(18))->assertOk();
         $data['brief_id']=(string)Str::uuid();$data['portrait_asset']=new UploadedFile($wide,'wrong-aspect.mp4',null,null,true);
         $this->post($uri,$data,$this->headers(18))->assertUnprocessable();
+    }
+
+    public function test_studio_review_accepts_layered_photos_and_rejects_malformed_edits(): void
+    {
+        $base = "$this->dir/canvas.jpg";
+        $overlay = "$this->dir/copy.png";
+        $image = imagecreatetruecolor(1080, 1080);
+        imagejpeg($image, $base);
+        imagesavealpha($image, true);
+        imagealphablending($image, false);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 0, 0, 0, 127));
+        imagepng($image, $overlay);
+        $fields = [
+            'device_id'=>'fixture', 'render_preview'=>'1', 'layout_version'=>'3', 'aspect'=>'square',
+            'family'=>0, 'matte'=>'ffffff', 'photo_seconds'=>1.5, 'movie_y'=>0, 'arrangement'=>'single',
+            'transition'=>'cut', 'treatment'=>'clean', 'motion'=>'gentle', 'scene_edits'=>'[{}]', 'clip_indexes'=>'[]',
+            'slides'=>[new UploadedFile($base,'canvas.jpg','image/jpeg',null,true)],
+            'overlays'=>[new UploadedFile($overlay,'copy.png','image/png',null,true)],
+        ];
+        $headers = $this->headers(18);
+        $this->post('/fixture/promote-assets', array_replace($fields, ['clip_indexes'=>'42']), $headers)->assertStatus(422);
+        $result = $this->post('/fixture/promote-assets', $fields, $headers)->assertOk()->assertHeader('Content-Type','video/mp4');
+        $result->assertHeader('X-Content-SHA256', hash('sha256', $result->getContent()));
     }
 
     public function test_authenticated_shop_uploads_and_retrieves_all_five_outputs(): void

@@ -88,4 +88,41 @@ class OfferDesignerTest {
         }
     }
 
+    @Test fun motionLayersKeepPhotoInsetAndSaleStickerAbovePrimaryVideo() {
+        val context = RuntimeEnvironment.getApplication()
+        val authority = "${context.packageName}.files"
+        FileProvider().attachInfo(context, context.packageManager.resolveContentProvider(authority,
+            android.content.pm.PackageManager.GET_META_DATA)!!)
+        val directory = File(context.cacheDir, "agent-creatives").apply { mkdirs() }
+        fun solid(name: String, color: Int): String {
+            val file = File(directory, "$name.png")
+            val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(color)
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            return FileProvider.getUriForFile(context, authority, file).toString()
+        }
+        val sources = listOf(solid("primary", Color.BLUE), solid("detail", Color.RED))
+        val recipe = mapOf("sources" to sources, "layoutVersion" to 3, "aspect" to "square",
+            "design" to 0, "title" to "Canvas shoes", "sticker" to "Members only",
+            "arrangement" to "pip", "media" to sources.map { mapOf("uri" to it, "fit" to "cover") })
+        val designer = OfferDesigner(context, recipe)
+        val overlayBytes = designer.renderMotionOverlay()
+        val overlay = BitmapFactory.decodeByteArray(overlayBytes, 0, overlayBytes.size)
+        val baseBytes = designer.renderMotionBase()
+        val base = BitmapFactory.decodeByteArray(baseBytes, 0, baseBytes.size)
+        try {
+            val inset = OfferStudioGeometry.boxes(OfferLayout.create("square", 0).hero, "pip", 2)[1]
+            val x = (inset.x + inset.w / 2) * 3 / 2
+            val y = (inset.y + inset.h / 2) * 3 / 2
+            assertEquals(Color.RED, overlay.getPixel(x, y))
+            assertTrue(Color.blue(base.getPixel(x, y)) > 240)
+            assertEquals(0, Color.alpha(overlay.getPixel(270, 230)))
+            assertEquals(255, Color.alpha(overlay.getPixel(45, 50)))
+        } finally {
+            overlay.recycle()
+            base.recycle()
+        }
+    }
+
 }
