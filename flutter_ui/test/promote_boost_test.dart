@@ -690,6 +690,7 @@ void main() {
     await tester.ensureVisible(review);
     await tester.tap(review);
     await tester.pumpAndSettle();
+    expect(reviews.single.arguments.containsKey('draftPreview'), isFalse);
     expect(reviews.single.arguments['arrangement'], 'collage');
     expect(reviews.single.arguments['price'], 'UGX 45,000');
     expect(writes, isEmpty);

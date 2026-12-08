@@ -115,8 +115,8 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
         } finally { bitmap.recycle() }
     }
 
-    fun render(): ByteArray {
-        if (((recipe["layoutVersion"] as? Number)?.toInt() ?: 0) >= 2) return renderComposed()
+    fun render(draftPreview: Boolean = false): ByteArray {
+        if (((recipe["layoutVersion"] as? Number)?.toInt() ?: 0) >= 2) return renderComposed(draftPreview = draftPreview)
         return renderLegacy()
     }
 
@@ -221,12 +221,18 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
     fun renderMotionBase():ByteArray = renderComposed(1)
     fun renderMotionOverlay():ByteArray = renderComposed(2)
 
-    private fun renderComposed(layer:Int=0):ByteArray {
+    private fun renderComposed(layer: Int = 0, draftPreview: Boolean = false): ByteArray {
         val sources=(recipe["sources"] as? List<*>)?.filterIsInstance<String>().orEmpty()
         require(sources.size in 1..5)
         val layout=composedLayout
-        val output=Bitmap.createBitmap(layout.width*3/2,layout.height*3/2,Bitmap.Config.ARGB_8888)
-        val canvas=Canvas(output).apply {scale(1.5f,1.5f)}
+        // All layout is in the same design coordinates. Only the editor thumbnail uses fewer pixels.
+        val rasterScale = if (draftPreview) 0.75f else 1.5f
+        val output = Bitmap.createBitmap(
+            (layout.width * rasterScale).toInt(), (layout.height * rasterScale).toInt(), Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(output).apply { scale(rasterScale, rasterScale) }
+        val heroResolution = if (draftPreview) 800 else 1600
+        val tileResolution = if (draftPreview) 600 else 1200
         val ink=palette[1];val accent=palette[2];val background=palette[0]
         fun box(b:OfferBox)=RectF(b.x.toFloat(),b.y.toFloat(),(b.x+b.w).toFloat(),(b.y+b.h).toFloat())
         val orderedEdits=((recipe["layoutVersion"] as? Number)?.toInt() ?: 0)>=3
@@ -236,7 +242,7 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
             val n=(settings[key] as? Number)?.toFloat() ?: default
             require(n.isFinite() && n in range) { "Choose valid image framing." };return n
         }
-        var source=if(layer==2)Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888) else image(sources.first(),(settings["trimStart"] as? Number)?.toDouble() ?: 0.0,1600)
+        var source=if(layer==2)Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888) else image(sources.first(),(settings["trimStart"] as? Number)?.toDouble() ?: 0.0,heroResolution)
         try {
             val rotation=(settings["rotate"] as? Number)?.toInt() ?: 0
             require(rotation in listOf(0,90,180,270))
@@ -270,7 +276,7 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
             fun drawAsset(assetIndex:Int,area:RectF) {
                 val uri=sources[assetIndex]
                 val edit=(if(orderedEdits)edits.getOrNull(assetIndex) else edits.firstOrNull {it["uri"]==uri}).orEmpty()
-                var bitmap=if(assetIndex==0)source else image(uri,(edit["trimStart"] as? Number)?.toDouble() ?: 0.0,1200)
+                var bitmap=if(assetIndex==0)source else image(uri,(edit["trimStart"] as? Number)?.toDouble() ?: 0.0,tileResolution)
                 if(assetIndex!=0) {
                     val turn=(edit["rotate"] as? Number)?.toInt() ?: 0;require(turn in listOf(0,90,180,270))
                     if(turn!=0) {val rotated=Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,Matrix().apply {postRotate(turn.toFloat())},true)
@@ -383,7 +389,11 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
                     text(sticker,RectF(area).apply {inset(12f,8f)},26f,20f,1,background,true)
                 }
             }
-            return ByteArrayOutputStream().use {out ->output.compress(if(layer==2)Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,94,out);out.toByteArray()}
+            return ByteArrayOutputStream().use { out ->
+                val format = if (layer == 2) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                output.compress(format, if (draftPreview) 86 else 94, out)
+                out.toByteArray()
+            }
         } finally {source.recycle();output.recycle()}
     }
 

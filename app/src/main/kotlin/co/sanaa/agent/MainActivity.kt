@@ -1159,7 +1159,7 @@ class MainActivity : FlutterActivity() {
                             mapOf("scope" to scope, "briefId" to java.util.UUID.randomUUID().toString(), "recipe" to previous)
                         } else if (call.method == "previewOfferDesign") {
                             require(runtime.currentShopScope() == call.argument<String>("scope")) { "Reopen the offer in your current shop." }
-                            co.sanaa.agent.core.promote.OfferDesigner(applicationContext, call.arguments as Map<*, *>).render()
+                            co.sanaa.agent.core.promote.OfferDesigner(applicationContext, call.arguments as Map<*, *>).render(draftPreview = call.argument<Boolean>("draftPreview") == true)
                         } else {
                             require(runtime.currentShopScope() == call.argument<String>("scope")) { "Reopen the offer in your current shop." }
                             val designer = call.argument<Int>("design")?.let {

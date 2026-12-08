@@ -441,7 +441,10 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     final watch = Stopwatch()..start();
     Uint8List art;
     try {
-      art = await AgentChannel.previewOfferDesign(brief(design));
+      art = await AgentChannel.previewOfferDesign({
+        ...brief(design),
+        'draftPreview': true,
+      });
     } catch (failure) {
       if (mounted && ticket == revision) {
         setState(
@@ -854,7 +857,12 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               if (scratch)
                 Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 280),
+                    constraints: BoxConstraints(
+                      maxHeight: math.min(
+                        280.0,
+                        MediaQuery.sizeOf(context).height * .30,
+                      ),
+                    ),
                     child: AspectRatio(
                       aspectRatio: canvasRatio,
                       child: display != null
@@ -891,6 +899,48 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               ),
               if (scratch) ...[
                 const SizedBox(height: 10),
+                TextField(
+                  controller: salesBrief,
+                  enabled: !busy,
+                  maxLength: 778,
+                  maxLines: 2,
+                  onChanged: briefChanged,
+                  onSubmitted: (_) => askAi(),
+                  decoration: const InputDecoration(
+                    labelText: 'What are we selling?',
+                    hintText: 'Product, price, offer and key features…',
+                    counterText: '',
+                  ),
+                ),
+                Row(
+                  children: [
+                    if (aiBusy)
+                      const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    Expanded(
+                      child: Text(
+                        aiNote.isEmpty
+                            ? 'AI uses the details you share.'
+                            : aiNote,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Improve with AI',
+                      onPressed:
+                          busy || aiBusy || salesBrief.text.trim().isEmpty
+                          ? null
+                          : askAi,
+                      icon: const Icon(Icons.auto_awesome),
+                    ),
+                  ],
+                ),
                 Wrap(
                   spacing: 8,
                   runSpacing: 4,
@@ -996,48 +1046,6 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                         ),
                     ],
                   ),
-                ),
-                TextField(
-                  controller: salesBrief,
-                  enabled: !busy,
-                  maxLength: 778,
-                  maxLines: 2,
-                  onChanged: briefChanged,
-                  onSubmitted: (_) => askAi(),
-                  decoration: const InputDecoration(
-                    labelText: 'What are we selling?',
-                    hintText: 'Product, price, offer and key features…',
-                    counterText: '',
-                  ),
-                ),
-                Row(
-                  children: [
-                    if (aiBusy)
-                      const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ),
-                    Expanded(
-                      child: Text(
-                        aiNote.isEmpty
-                            ? 'AI uses the details you share.'
-                            : aiNote,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Improve with AI',
-                      onPressed:
-                          busy || aiBusy || salesBrief.text.trim().isEmpty
-                          ? null
-                          : askAi,
-                      icon: const Icon(Icons.auto_awesome),
-                    ),
-                  ],
                 ),
                 Wrap(
                   spacing: 8,
