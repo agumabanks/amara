@@ -2,6 +2,13 @@ package co.sanaa.agent.core.promote
 
 /** Same bounded hero slots are used by preview and the movie compositor. */
 object OfferStudioGeometry {
+    fun frameFamily(aspect: String, family: Int, arrangement: String, count: Int): Int {
+        if (count < 2 || arrangement != "collage") return family
+        // Splitting a narrow product column again leaves portrait photos too small to recognise.
+        val hero = OfferLayout.create(aspect, family).hero
+        return if (hero.w * 3 < hero.h * 2) 1 else family
+    }
+
     fun boxes(hero:OfferBox,arrangement:String,count:Int):List<OfferBox> {
         require(count in 1..5 && arrangement in setOf("single","collage","pip"))
         if(count==1 || arrangement=="single")return listOf(hero)

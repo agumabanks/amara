@@ -186,7 +186,7 @@ class BackendSync(private val context: Context, private val config: SecureConfig
                 })
             } }
             form.addFormDataPart("layout_version",version.toString()).addFormDataPart("aspect",recipe["aspect"] as? String ?: "portrait")
-                .addFormDataPart("family",((recipe["design"] as? Int ?: 0)%5).toString())
+                .addFormDataPart("family",designer.frameFamily.toString())
                 .addFormDataPart("scene_edits",ordered.toString()).addFormDataPart("matte",designer.heroMatte)
         }
         if(studio)for(key in listOf("arrangement","transition","treatment","motion"))

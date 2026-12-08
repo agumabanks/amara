@@ -18,6 +18,14 @@ object PromoteAdPlanner {
     private fun statements(brief: String) = brief.split(Regex("""[\n;]+|(?<=[.!?])\s+"""))
         .map { it.trim().trimEnd('.', '!') }.filter(String::isNotBlank)
 
+    fun supportingText(details: String, vararg displayed: String?): String {
+        fun key(text: String) = text.trim().trimEnd('.', '!', '?').lowercase()
+        val seen = displayed.filterNotNull().mapTo(mutableSetOf(), ::key)
+        val statements = details.split(Regex("""[\n;]+|\s+·\s+|(?<=[.!?])\s+"""))
+        val remaining = statements.filter { it.isNotBlank() && seen.add(key(it)) }
+        return if (remaining.size == statements.size) details else remaining.joinToString(" ") { it.trim() }
+    }
+
     fun price(brief: String): String {
         val amounts = prices.findAll(brief).toList()
         if (amounts.size != 1) return ""

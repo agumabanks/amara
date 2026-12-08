@@ -28,6 +28,26 @@ class PromoteAdPlannerTest {
         assertThrows(IllegalArgumentException::class.java) { PromoteAdPlanner.validate(brief, 2, plan) }
     }
 
+    @Test fun portraitCollageUsesWideHeroForBothPickerAndEncoder() {
+        for (family in listOf(0, 2)) {
+            val adjusted = OfferStudioGeometry.frameFamily("portrait", family, "collage", 2)
+            val hero = OfferLayout.create("portrait", adjusted).hero
+            assertTrue(OfferStudioGeometry.boxes(hero, "collage", 2).all { it.w >= 300 })
+            assertEquals(family, OfferStudioGeometry.frameFamily("portrait", family, "single", 2))
+            assertEquals(family, OfferStudioGeometry.frameFamily("portrait", family, "collage", 1))
+        }
+        assertEquals(0, OfferStudioGeometry.frameFamily("square", 0, "collage", 2))
+    }
+
+    @Test fun artworkRemovesRepeatedHeadlinesAndKeepsQualifiedOfferDetails() {
+        assertEquals("Glitter finish.", PromoteAdPlanner.supportingText(
+            "Pink Hummel shoes. Glitter finish.", "Pink Hummel shoes"))
+        assertEquals("MEMBERS ONLY.", PromoteAdPlanner.supportingText(
+            "Pink shoes! · MEMBERS ONLY. · Members only.", "Pink shoes"))
+        assertEquals("UGX 45,000 deposit.", PromoteAdPlanner.supportingText("UGX 45,000 deposit.", "UGX 45,000"))
+        assertEquals("", PromoteAdPlanner.supportingText("Pink shoes.", "Pink shoes"))
+    }
+
     @Test fun allStudioTilesFitEveryCanvasAndItsEncoder() {
         for (aspect in listOf("portrait", "feed", "square", "landscape")) {
             for (family in 0..4) {

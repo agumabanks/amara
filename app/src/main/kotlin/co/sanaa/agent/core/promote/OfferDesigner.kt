@@ -202,7 +202,12 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
     }
     val heroMatte:String get() = "%06x".format((if(family==1 || family==3) Color.rgb(235,232,224) else palette[0]) and 0xffffff)
 
-    val composedLayout: OfferLayout get() = OfferLayout.create(recipe["aspect"] as? String ?: "portrait",family)
+    val frameFamily: Int get() = OfferStudioGeometry.frameFamily(
+        recipe["aspect"] as? String ?: "portrait", family, recipe["arrangement"] as? String ?: "single",
+        (recipe["sources"] as? List<*>)?.size ?: (recipe["assetCount"] as? Number)?.toInt() ?: 1
+    )
+
+    val composedLayout: OfferLayout get() = OfferLayout.create(recipe["aspect"] as? String ?: "portrait", frameFamily)
 
     fun mediaInfo(uri:String,atSeconds:Double=0.0):Map<String,Any> {
         require(atSeconds.isFinite() && atSeconds in 0.0..3600.0)
@@ -371,7 +376,9 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
             val footer=layout.footer?.let(::box) ?: RectF(copy.left,yCopy,copy.right,copy.bottom)
             val cta=(recipe["cta"] as? String ?: "Ask for details").trim().take(60)
             val ctaHeight=if(cta.isBlank())0f else 42f
-            val details=(recipe["visualDescription"] as? String ?: recipe["description"] as? String).orEmpty().trim()
+            val description = (recipe["visualDescription"] as? String ?: recipe["description"] as? String).orEmpty().trim()
+            val details = if (orderedEdits) PromoteAdPlanner.supportingText(description,
+                recipe["title"] as? String, price, recipe["sticker"] as? String) else description
             val detailHeight=text(details,RectF(footer.left,footer.top,footer.right,footer.bottom-ctaHeight-14),28f,24f,if(separateFooter)3 else 2,ink,false)
             val ctaBottom=if(!separateFooter && copy.height()>400) minOf(footer.bottom,footer.top+detailHeight+ctaHeight+32) else footer.bottom
             if(cta.isNotBlank()) {
