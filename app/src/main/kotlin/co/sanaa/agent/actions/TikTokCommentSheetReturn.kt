@@ -7,6 +7,9 @@ internal object TikTokCommentSheetReturn {
     private const val PACKAGE = TikTokSoundSelection.PACKAGE
     const val FEED_EDITOR_ID = "$PACKAGE:id/el7"
     val EDITOR_IDS=setOf("$PACKAGE:id/lf3","$PACKAGE:id/lho","$PACKAGE:id/lg4")
+    fun isOwnerGridContainer(id: String?, className: String?, clickable: Boolean, hasEditor: Boolean): Boolean =
+        id == "$PACKAGE:id/lg4" && className == "android.widget.FrameLayout" && !clickable && !hasEditor
+
     private data class Layout(val panel:String,val header:String,val creatorWrapper:String,val footer:String,
         val caption:String,val count:String,val editor:String,val close:String,val closeDescription:String="")
     private val layouts=listOf(Layout("zd6","zd3","n6m","zcs","ejj","zcw","lf3","zcr"),

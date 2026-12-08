@@ -145,14 +145,14 @@ class WhatsAppStatusNavigationTest {
         assertNull(WhatsAppStatusNavigation.recentEntry(frame("own-status-list.xml"), sent, sent + 20_000, zone))
     }
     @Test fun uniqueFreshOwnRowCanBeOpenedAtItsDateAwayFromOverflow() {
-        for (label in listOf("Today, 05:08", "Just now", "1 minute ago")) {
+        for (label in listOf("Today, 05:08", "Just now", "1 minute ago", "1 minute ago • My contacts except…")) {
             val date = WhatsAppStatusNavigation.recentEntry(recent(label), sent, sent + 70_000, zone)!!
             assertEquals("com.whatsapp:id/date_time", date.id)
             assertTrue(date.bounds.right < 612)
         }
     }
     @Test fun wrongTimeExpiredAttemptAndFutureAttemptStayHeld() {
-        for (label in listOf("Today, 05:07", "Yesterday, 05:08", "Today, 02:08", "5 minutes ago"))
+        for (label in listOf("Today, 05:07", "Yesterday, 05:08", "Today, 02:08", "5 minutes ago", "5 minutes ago • My contacts except…", "Yesterday • Just now"))
             assertNull(WhatsAppStatusNavigation.recentEntry(recent(label), sent, sent + 70_000, zone))
         assertNull(WhatsAppStatusNavigation.recentEntry(recent(), sent, sent + 120_001, zone))
         assertNull(WhatsAppStatusNavigation.recentEntry(recent(), sent, sent - 1, zone))

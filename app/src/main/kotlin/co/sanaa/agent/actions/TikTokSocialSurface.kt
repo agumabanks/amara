@@ -140,7 +140,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return candidates.firstOrNull()?.let(::tap) ?: false
     }
     private fun text(id: String) = nodes(id).map { it.text?.toString().orEmpty().trim() }.filter(String::isNotBlank).distinct()
-    private val ownerHandleIds = setOf("t1b", "t2z", "t3a", "t3y", "t9q", "t6f", "t4s", "tb8", "t92", "taw", "username")
+    private val ownerHandleIds = setOf("t1b", "t2z", "t3a", "t3y", "t9q", "t6f", "t4s", "tb8", "t92", "taw", "tgm", "username")
     private fun freshOwnerHeader(): Pair<Boolean, List<AccessibilityNodeInfo>> {
         val r = root() ?: return false to emptyList()
         // A resource ID can identify Home in an earlier version. Always bind
@@ -258,6 +258,17 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
     private val profileCommentEditorIds = TikTokCommentSheetReturn.EDITOR_IDS + TikTokPhotoCommentComposer.editorIds
+
+    private fun commentReaderNeedsRecovery(current: List<AccessibilityNodeInfo>): Boolean {
+        val candidates = current.filter { it.viewIdResourceName in profileCommentEditorIds }
+        if (candidates.isEmpty()) return false
+        val node = candidates.singleOrNull() ?: return true
+        // TikTok also uses lg4 for the non-interactive grid on the selected owner profile.
+        // Every other shape still goes through the verified comment-reader recovery.
+        return !TikTokCommentSheetReturn.isOwnerGridContainer(node.viewIdResourceName,
+            node.className?.toString(), node.isClickable, current.any { it.isEditable }) ||
+            ownerHeaderHandle(current) == null
+    }
 
     private fun emptyCommentPlaceholder(root: AccessibilityNodeInfo): Boolean =
         profileCommentEditorIds.flatMap { root.findAccessibilityNodeInfosByViewId(it) }
@@ -655,7 +666,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             if(leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
             // The comments reader exposes an obscured Profile tab beneath its Share
             // button. Close this observed reader first; never tap through its footer.
-            if (current.any { it.viewIdResourceName in profileCommentEditorIds }) {
+            if (commentReaderNeedsRecovery(current)) {
                 if (commentDismissAttempts++ >= 2) return null
                 val dismissed = dismissObservedCommentSheet()
                 AccessibilityAgentService.instance?.applicationContext?.let { context ->
@@ -877,7 +888,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             if(leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
             // The exact empty reader can remain attached when Home is selected.
             // A typed comment or publication editor must never be left by this path.
-            if (current.any { it.viewIdResourceName in profileCommentEditorIds }) {
+            if (commentReaderNeedsRecovery(current)) {
                 if (readerDismissals++ >= 2 || !dismissObservedCommentSheet()) return false
                 delay(600)
                 continue

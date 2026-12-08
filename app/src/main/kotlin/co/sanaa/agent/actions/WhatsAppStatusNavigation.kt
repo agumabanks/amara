@@ -84,7 +84,7 @@ internal object WhatsAppStatusNavigation {
         if (nodes.count { frame.inside(it, toolbar) && it.text == "My status" } != 1) return null
         val list = nodes.singleOrNull { it.id == "android:id/list" } ?: return null
         val entries = nodes.filter { it.id == "com.whatsapp:id/date_time" &&
-            MediaStatusFreshness.matches(listOf(it.text), attemptedAt, now, zone) }.mapNotNull { date ->
+            MediaStatusFreshness.matches(listOf(it.text.substringBefore(" • ")), attemptedAt, now, zone) }.mapNotNull { date ->
             var row = frame.parent(date)
             while (row != null && frame.usable(row) && !row.clickable) row = frame.parent(row)
             val item = row ?: return@mapNotNull null

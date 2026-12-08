@@ -26,6 +26,15 @@ class TikTokCommentSheetReturnTest {
         return TikTokSoundSelection.Frame(packageName, 1, nodes.first().bounds, nodes)
     }
 
+    @Test fun onlyTheInertProfileGridCanShareTheCommentEditorId() {
+        val id = "com.zhiliaoapp.musically:id/lg4"
+        assertTrue(TikTokCommentSheetReturn.isOwnerGridContainer(id, "android.widget.FrameLayout", false, false))
+        assertFalse(TikTokCommentSheetReturn.isOwnerGridContainer(id, "android.widget.EditText", false, false))
+        assertFalse(TikTokCommentSheetReturn.isOwnerGridContainer(id, "android.widget.FrameLayout", false, true))
+        assertFalse(TikTokCommentSheetReturn.isOwnerGridContainer(id, "android.widget.FrameLayout", true, false))
+        assertFalse(TikTokCommentSheetReturn.isOwnerGridContainer("other", "android.widget.FrameLayout", false, false))
+    }
+
     @Test fun capturedEmptyCommentsReaderSelectsOnlyClose() {
         val close = TikTokCommentSheetReturn.close(captured(), placeholderShown = true)!!
         assertEquals("$packageName:id/zcr", close.id)
