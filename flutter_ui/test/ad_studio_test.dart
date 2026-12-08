@@ -57,6 +57,7 @@ void main() {
 
   testWidgets('paused publishing can be reviewed when the business is unavailable', (tester) async {
     var paused = true;
+    final writes = <bool>[];
     var showcaseAttempts = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -80,8 +81,9 @@ void main() {
           }
           return pixel;
         case 'setAmaraSetting':
-          expect(call.arguments, {'key': 'adPublishingHold', 'value': false});
-          paused = false;
+          expect((call.arguments as Map)['key'], 'adPublishingHold');
+          paused = (call.arguments as Map)['value'] as bool;
+          writes.add(paused);
           return true;
       }
       fail('Unexpected method ${call.method}');
@@ -98,13 +100,60 @@ void main() {
     expect(showcaseAttempts, 2);
     await tester.scrollUntilVisible(find.text('Gallery'), 250);
     expect(find.text('Gallery'), findsOneWidget);
-    await tester.tap(find.text('Resume…'));
-    await tester.pumpAndSettle();
-    expect(paused, isTrue);
+    expect(find.text('Ad publishing paused'), findsOneWidget);
     await tester.tap(find.text('Resume ads'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(writes, isEmpty);
+    await tester.tap(find.text('Resume ads'));
+    await tester.pumpAndSettle();
+    expect(paused, isTrue);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Resume ads')));
+    await tester.pumpAndSettle();
     expect(paused, isFalse);
-    expect(find.text('Ad publishing paused for artwork review'), findsNothing);
+    expect(find.text('Ad publishing enabled'), findsOneWidget);
+    await tester.tap(find.text('Pause ads'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ad publishing paused'), findsOneWidget);
+    expect(find.text('Resume ads'), findsOneWidget);
+    expect(writes, [false, true]);
+  });
+
+  testWidgets('studio retries unknown publishing status and reconciles a failed write', (tester) async {
+    var readable = false;
+    var writes = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'adPublishingPaused':
+          if (!readable) throw PlatformException(code: 'UNAVAILABLE');
+          return false;
+        case 'setAmaraSetting':
+          writes++;
+          return false;
+        case 'adStudio':
+          return jsonEncode(snapshot());
+        case 'adStudioTemplates':
+          return jsonEncode(snapshot()['channels']);
+        case 'adStudioSample':
+          return pixel;
+      }
+      fail('Unexpected method ${call.method}');
+    });
+    await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Pause ads'), findsNothing);
+    expect(find.text('Resume ads'), findsNothing);
+    readable = true;
+    await tester.tap(find.text('Retry status'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pause ads'));
+    await tester.pumpAndSettle();
+    expect(writes, 1);
+    expect(find.text('Ad publishing enabled'), findsOneWidget);
+    expect(find.text('Pause ads'), findsOneWidget);
+    expect(find.textContaining('Could not pause ads'), findsOneWidget);
   });
 
   testWidgets('price choice saves only the selected business and channel', (

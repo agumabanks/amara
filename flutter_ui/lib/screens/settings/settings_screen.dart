@@ -2341,7 +2341,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     subtitle: _search.isEmpty ? null : d.detail,
                     icon: d.icon,
                     color: d.color,
-                    onTap: () {
+                    onTap: () async {
                       FocusScope.of(context).unfocus();
                       if (d.title == 'WhatsApp groups') {
                         Navigator.of(context).push(
@@ -2356,11 +2356,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                           ),
                         );
                       } else if (d.title == 'Ad Studio 360') {
-                        Navigator.of(context).push(
+                        await Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => const AdStudioScreen(),
                           ),
                         );
+                        if (mounted) await _loadSettings();
                       } else {
                         _openSection(d.category, d.title);
                       }

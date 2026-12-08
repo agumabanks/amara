@@ -19,6 +19,8 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   String? _error, _listing, _previewTemplate;
   bool? _publishingPaused;
   bool _savingPublishing = false;
+  bool _publishingReadFailed = false;
+  int _publishingRead = 0;
   bool _dirty = false, _busy = false, _loadingCatalogue = false;
   List<Map<String, dynamic>>? _catalogue;
   Map<String, dynamic>? _preview;
@@ -52,43 +54,99 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   }
 
   Future<void> _loadPublishingPause() async {
+    final read = ++_publishingRead;
+    setState(() {
+      _publishingPaused = null;
+      _publishingReadFailed = false;
+    });
     try {
-      final paused = await AgentChannel.adPublishingPaused();
-      if (mounted) setState(() => _publishingPaused = paused);
+      final paused = await AgentChannel.adPublishingPaused().timeout(
+        const Duration(seconds: 6),
+      );
+      if (!mounted || read != _publishingRead) return;
+      setState(() {
+        _publishingPaused = paused;
+        _publishingReadFailed = paused == null;
+      });
     } catch (_) {
-      if (mounted) setState(() => _publishingPaused = null);
+      if (mounted && read == _publishingRead) {
+        setState(() => _publishingReadFailed = true);
+      }
     }
   }
 
-  Future<void> _resumePublishing() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Resume scheduled ads?'),
-        content: const Text(
-          'This lifts the artwork review pause for all enabled ad channels. '
-          'Each channel still follows its own permissions and schedule.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Resume ads')),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+  Future<void> _setPublishingPaused(bool pause) async {
+    if (_savingPublishing || _publishingPaused == null || _publishingPaused == pause) return;
     setState(() => _savingPublishing = true);
     try {
-      if (!await AgentChannel.setAmaraSetting('adPublishingHold', false)) {
+      if (!pause) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Resume scheduled ads?'),
+            content: const Text(
+              'Enabled channels can publish eligible ads on their schedules.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Resume ads'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted) return;
+      }
+      if (!await AgentChannel.setAmaraSetting('adPublishingHold', pause)) {
         throw StateError('Setting was rejected');
       }
-      await _loadPublishingPause();
+      if (mounted) await _loadPublishingPause();
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not resume publishing. Try again.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(pause
+              ? 'Could not pause ads. Check the publishing status and try again.'
+              : 'Could not resume ads. Check the publishing status and try again.'),
+        ));
+        await _loadPublishingPause();
+      }
     } finally {
       if (mounted) setState(() => _savingPublishing = false);
     }
+  }
+
+  Widget _publishingControl() {
+    final paused = _publishingPaused;
+    final status = paused == null
+        ? (_publishingReadFailed ? 'Publishing status unavailable' : 'Checking publishing status…')
+        : (paused ? 'Ad publishing paused' : 'Ad publishing enabled');
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            Semantics(liveRegion: true, child: Text(status)),
+            if (paused != null)
+              FilledButton.tonalIcon(
+                onPressed: _savingPublishing ? null : () => _setPublishingPaused(!paused),
+                icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+                label: Text(paused ? 'Resume ads' : 'Pause ads'),
+              )
+            else if (_publishingReadFailed)
+              TextButton(onPressed: _loadPublishingPause, child: const Text('Retry status')),
+          ],
+        ),
+      ),
+    );
   }
 
   String _message(Object e) => friendlyError(e, fallback: 'Ad Studio is unavailable. Try again.');
@@ -1037,7 +1095,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 )
               else
                 IconButton(
-                  onPressed: _busy ? null : () {
+                  onPressed: _busy || _savingPublishing ? null : () {
                     _load();
                     _loadPublishingPause();
                   },
@@ -1047,15 +1105,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
             ],
           ),
           body: Column(children: [
-            if (_publishingPaused == true)
-              ListTile(
-                leading: const Icon(Icons.pause_circle_outline),
-                title: const Text('Ad publishing paused for artwork review'),
-                trailing: TextButton(
-                  onPressed: _savingPublishing ? null : _resumePublishing,
-                  child: const Text('Resume…'),
-                ),
-              ),
+            _publishingControl(),
             Expanded(child: _data == null
               ? _sampleGallery()
 
