@@ -19,7 +19,34 @@ internal object WhatsAppStatusNavigation {
     }
 
     fun publishedLabel(frame: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {
-        if (!app(frame) || frame.nodes.any { it.visible && it.editable }) return null
+        if (!app(frame)) return null
+        if (frame.nodes.any { it.visible && it.editable }) return splitPublishedLabel(frame)
+        return ownerLabel(frame)
+    }
+
+    /** Updates can share the window with an idle chat. Only the owner's label in the
+     * independent Updates pane is actionable, never a control in the conversation. */
+    fun splitPublishedLabel(frame: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {
+        if (!app(frame) || WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame)) return null
+        val nodes = frame.nodes.filter(frame::usable)
+        fun unique(id: String) = nodes.singleOrNull { it.id == "com.whatsapp:id/$id" }
+        val pane = unique("conversation_list_view_host") ?: return null
+        val updates = unique("updates_list") ?: return null
+        val chat = unique("conversation_layout") ?: return null
+        val footer = unique("footer") ?: return null
+        val entry = frame.nodes.singleOrNull { it.visible && it.editable } ?: return null
+        val mic = unique("voice_note_btn") ?: return null
+        if (!frame.usable(entry) || entry.id != "com.whatsapp:id/entry" || entry.className != "android.widget.EditText" ||
+            pane.bounds.right > chat.bounds.left || !frame.inside(updates, pane) || !pane.bounds.contains(updates.bounds) ||
+            !frame.inside(footer, chat) || !chat.bounds.contains(footer.bounds) ||
+            !frame.inside(entry, footer) || !footer.bounds.contains(entry.bounds) ||
+            !frame.inside(mic, footer) || !footer.bounds.contains(mic.bounds) || !mic.clickable ||
+            nodes.any { it.id == "com.whatsapp:id/send" || it.clickable && it.description.equals("Send", true) } ||
+            !WhatsAppComposerDraft.isEmpty(entry.text, false, "", voiceVisible = true, sendVisible = false)) return null
+        return ownerLabel(frame)?.takeIf { frame.inside(it, updates) && updates.bounds.contains(it.bounds) }
+    }
+
+    private fun ownerLabel(frame: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {
         val nodes = frame.nodes.filter(frame::usable)
         val row = nodes.singleOrNull { it.id in setOf("com.whatsapp:id/status_tile_layout", "com.whatsapp:id/my_status_row_container") &&
             it.description == "My statuses" && it.clickable } ?: return null

@@ -85,6 +85,35 @@ class WhatsAppStatusNavigationTest {
         assertFalse(WhatsAppStatusNavigation.ownViewer(viewer.copy(nodes=viewer.nodes.filterNot {it.path=="date"})))
     }
 
+    @Test fun splitUpdatesOpensOnlyTheOwnerLabelBesideAnEmptyConversation() {
+        val base = frame("own-status-horizontal-row.xml")
+        val prefix = "com.whatsapp:id/"
+        val root = base.nodes.first()
+        val left = base.bounds
+        val right = TikTokSoundSelection.Bounds(720, 100, 1200, 1600)
+        fun node(path: String, id: String, bounds: TikTokSoundSelection.Bounds) = root.copy(
+            path = path, parent = path.substringBeforeLast('/', "").ifEmpty { null },
+            id = prefix + id, text = "", description = "", bounds = bounds, clickable = false)
+        val ownerRow = base.nodes.map { it.copy(path = "left/updates/" + it.path,
+            parent = it.parent?.let { parent -> "left/updates/$parent" } ?: "left/updates") }
+        val editor = node("right/footer/entry", "entry", right).copy(
+            className = "android.widget.EditText", text = "Message", editable = true)
+        val mic = node("right/footer/voice", "voice_note_btn", right).copy(clickable = true)
+        val layout = base.copy(bounds = TikTokSoundSelection.Bounds(0, 0, 1200, 1600), nodes = ownerRow + listOf(
+            node("left", "conversation_list_view_host", left), node("left/updates", "updates_list", left),
+            node("right", "conversation_layout", right), node("right/footer", "footer", right), editor, mic))
+        assertEquals("My status", WhatsAppStatusNavigation.publishedLabel(layout)?.text)
+        for (replacement in listOf(editor.copy(text = "Unsaved draft"), editor.copy(bounds = left),
+            editor.copy(path = "left/updates/entry"), editor.copy(windowId = editor.windowId + 1))) {
+            assertNull(WhatsAppStatusNavigation.publishedLabel(layout.copy(nodes = layout.nodes - editor + replacement)))
+        }
+        for (extra in listOf(mic.copy(id = prefix + "send"), editor.copy(path = "second"),
+            mic.copy(id = prefix + "media_composer_layout"))) {
+            assertNull(WhatsAppStatusNavigation.publishedLabel(layout.copy(nodes = layout.nodes + extra)))
+        }
+        assertNull(WhatsAppStatusNavigation.publishedLabel(layout.copy(nodes = layout.nodes - mic)))
+    }
+
     @Test fun missingPublishedPreviewOrOwnRowCannotOpenAddStatusInstead() {
         val f = frame("own-status-tile.xml")
         for (id in listOf("com.whatsapp:id/status_preview", "com.whatsapp:id/contact_name"))

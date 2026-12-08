@@ -955,7 +955,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         collectNodes(root, entries) { it.isVisibleToUser && it.isEditable && it.viewIdResourceName == "com.whatsapp:id/entry" }
         val inputs = entries.map { WhatsAppMediaStatusFlow.ConversationInput(it.text?.toString().orEmpty(),
             android.os.Build.VERSION.SDK_INT >= 26 && it.isShowingHintText) }
-        if (WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame, inputs)) return blocked("draft_preserved")
+        if (WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame, inputs) &&
+            WhatsAppStatusNavigation.splitPublishedLabel(frame) == null) return blocked("draft_preserved")
         if (WhatsAppStatusNavigation.publishedLabel(frame) == null) {
             if (!ensureWhatsAppHome()) return blocked("home_unavailable")
             var current = whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
