@@ -232,6 +232,11 @@ class WorkExecutor(
         internal fun verifiedEffect(outcome: SideEffectOutcome): Boolean =
             outcome is SideEffectOutcome.Verified || (outcome is SideEffectOutcome.DuplicateBlocked &&
                 outcome.existingState == co.sanaa.agent.core.SideEffectState.VERIFIED)
+        internal fun tikTokPublicationStatus(outcome: SideEffectOutcome): WorkStatus = when {
+            verifiedEffect(outcome) -> WorkStatus.DONE
+            outcome is SideEffectOutcome.Uncertain || outcome is SideEffectOutcome.DuplicateBlocked -> WorkStatus.ESCALATED
+            else -> WorkStatus.FAILED
+        }
         internal fun duplicateWhatsAppResult(item: WorkItem, outcome: SideEffectOutcome.DuplicateBlocked): WorkResult =
             if (verifiedEffect(outcome)) WorkResult(item, WorkStatus.DONE,
                 outcomeFacts = listOf("Existing WhatsApp delivery was verified; no new send"))
@@ -2214,9 +2219,11 @@ class WorkExecutor(
             return WorkResult(item, WorkStatus.SKIPPED,
                 failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Owner paused Amara before TikTok dispatch", false))
         }
-        val published = verifiedEffect(publishOutcome)
+        val publicationStatus = tikTokPublicationStatus(publishOutcome)
+        val published = publicationStatus == WorkStatus.DONE
+        val uncertain = publicationStatus == WorkStatus.ESCALATED
         if (promoteSlot == null) runtime.growthStore.outcome(item.dedupeKey, if (published) "VERIFIED" else
-            if (publishOutcome is SideEffectOutcome.Uncertain || publishOutcome is SideEffectOutcome.DuplicateBlocked) "UNCERTAIN" else "FAILED")
+            if (uncertain) "UNCERTAIN" else "FAILED")
 
         // Record the action
         runtime.memory.recordAction(
@@ -2224,13 +2231,17 @@ class WorkExecutor(
             listing.id,
             "TikTok",
             "TikTok ${productContent.ad.template} ${productContent.ad.format} ad for ${listing.title}; media=$mediaDigest",
-            if (published) "Published: $caption" else "Failed to publish",
+            when {
+                published -> "Published: $caption"
+                uncertain -> "Delivery unverified; review the published post before sending again"
+                else -> "Failed to publish"
+            },
             caption,
             null,
             published
         )
         co.sanaa.agent.core.skills.SelfImprovingSkill("soko-tiktok-growth", context).let { skill ->
-            if (published) skill.recordSuccess() else {
+            if (published) skill.recordSuccess() else if (!uncertain) {
                 skill.recordFailure()
                 co.sanaa.agent.core.skills.SkillAnalytics("soko-tiktok-growth", context)
                     .addRecentFailure("TikTok publication was not verified for ${listing.title.take(80)}")
@@ -2250,7 +2261,7 @@ class WorkExecutor(
                 discoveredWork = (if(config.tikTokStoriesEnabled) listOfNotNull(TikTokStoryWork.from(item.dedupeKey,boundPayload)) else emptyList()) +
                     (if(config.tikTokSocialEnabled && config.tikTokCommentsEnabled) listOfNotNull(TikTokCommunityWork.from(item.dedupeKey, context = boundPayload)) else emptyList()))
         } else {
-            WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
+            WorkResult(item, publicationStatus, failure = FailureInfo(
                 FailureClass.UNKNOWN, "TikTok publication was not verified: $publishOutcome; preparation=${actions.lastTikTokPreparationFailure}",
                 recoverable = false, // Ledger outcomes are terminal; the next cadence selects fresh content.
             ))

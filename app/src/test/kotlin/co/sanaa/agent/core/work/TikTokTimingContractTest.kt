@@ -8,6 +8,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TikTokTimingContractTest {
+    @Test fun unknownPublicationIsEscalatedAndOnlyVerifiedEvidenceIsDone() {
+        assertEquals(WorkStatus.ESCALATED,
+            WorkExecutor.tikTokPublicationStatus(SideEffectOutcome.Uncertain("Upload result unreadable")))
+        for (state in co.sanaa.agent.core.SideEffectState.values()) {
+            assertEquals(if (state == co.sanaa.agent.core.SideEffectState.VERIFIED) WorkStatus.DONE else WorkStatus.ESCALATED,
+                WorkExecutor.tikTokPublicationStatus(SideEffectOutcome.DuplicateBlocked(state)))
+        }
+        assertEquals(WorkStatus.FAILED,
+            WorkExecutor.tikTokPublicationStatus(SideEffectOutcome.Failed("No trigger dispatched")))
+        assertEquals(WorkStatus.FAILED,
+            WorkExecutor.tikTokPublicationStatus(SideEffectOutcome.Rejected("Owner settings disallow publication")))
+    }
+
     @Test fun duplicateHoldCountsAsSuccessOnlyWithVerifiedReceipt() {
         co.sanaa.agent.core.SideEffectState.entries.forEach { state ->
             assertEquals(state == co.sanaa.agent.core.SideEffectState.VERIFIED,
