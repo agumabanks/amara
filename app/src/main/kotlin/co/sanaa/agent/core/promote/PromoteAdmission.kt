@@ -42,11 +42,14 @@ object PromoteAdmission {
         if(start>Long.MAX_VALUE-campaign.durationMillis) return result(campaign.startsAtMillis,"Choose an earlier start time.")
         val planned=campaign.copy(startsAtMillis=start)
         if(planned.endsAtMillis<=now) return result(start,"This boost has ended. Create a new one.")
-        val future=PromoteSchedule.slots(planned).filter { it.index !in claimed &&
-            it.scheduledAtMillis+(interval/2).coerceAtMost(30*60_000L)>now }
+        val late = PromoteSchedule.claimWindowMillis(planned)
+        val unclaimed = PromoteSchedule.slots(planned).filter { it.index !in claimed }
+        val future = unclaimed.filter { now - it.scheduledAtMillis < late }
+        if (future.isEmpty() && unclaimed.isNotEmpty())
+            return result(start, "All remaining posting windows have passed. Create a new boost.")
         var phoneFree=now
         val lastFinished=mutableMapOf<String,Long>()
-        val late=(interval/2).coerceAtMost(30*60_000L)
+        val forecasts = mutableListOf<PromoteSlot>()
         for(slot in future) {
             val target=key(slot.target)
             val prior=lastFinished[target]
@@ -54,10 +57,11 @@ object PromoteAdmission {
                 if(prior==null) now else prior+slot.target.minIntervalMillis)
             if(claimAt>=slot.scheduledAtMillis+late)
                 return result(start,"Allow more time to prepare and verify each ad. Extend the boost or choose fewer ads.")
+            forecasts.add(slot.copy(scheduledAtMillis = claimAt))
             phoneFree=claimAt+preparation(slot.target)
             lastFinished[target]=phoneFree
         }
-        if(future.any { slot -> reserved.any { key(it.target)==key(slot.target) &&
+        if((future + forecasts).any { slot -> reserved.any { key(it.target)==key(slot.target) &&
             kotlin.math.abs(it.scheduledAtMillis-slot.scheduledAtMillis)<maxOf(it.target.minIntervalMillis,slot.target.minIntervalMillis) } })
             return result(start,"Another boost uses this account at that time. Choose a later start.")
         val zone=ZoneId.of(timezone)
@@ -67,12 +71,12 @@ object PromoteAdmission {
         val usedToday=dispatchTimes.count { day(it)==day(now) }
         val remaining=dailyCap?.let { (it-usedToday-reservations.count { slot -> day(slot.scheduledAtMillis)==day(now) }).coerceAtLeast(0) }
         if(dailyCap!=null) {
-            val plannedTimes=(future+reservations).filter { it.target.destination==PromoteDestination.TIKTOK }.map { it.scheduledAtMillis }
+            val plannedTimes=(forecasts+reservations).filter { it.target.destination==PromoteDestination.TIKTOK }.map { it.scheduledAtMillis }
             val totals=(dispatchTimes+plannedTimes).groupingBy(::day).eachCount()
             if(plannedTimes.any { (totals[day(it)] ?: 0)>dailyCap })
                 return result(start,"The TikTok daily limit cannot fit this boost. Lower the ad count or choose another day.",remaining)
         }
-        if(future.any { quiet(it.scheduledAtMillis) })
+        if((future + forecasts).any { quiet(it.scheduledAtMillis) })
             return result(start,"This boost overlaps quiet hours. Shorten it or change posting hours in Settings.",remaining)
         return result(start,null,remaining)
     }

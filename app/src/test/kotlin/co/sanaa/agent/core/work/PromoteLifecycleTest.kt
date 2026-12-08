@@ -142,4 +142,19 @@ class PromoteLifecycleTest {
         }
     }
 
+    @Test fun unfinishedRecipesSurviveReopenAndCannotCrossShopsOrRetainApproval() {
+        val id = java.util.UUID.randomUUID().toString()
+        val drafts = PromoteEditorDrafts(context, shop.scope)
+        val other = PromoteEditorDrafts(context, "2:4")
+        val recipe = org.json.JSONObject().put("scope", shop.scope).put("briefId", id).put("title", "Test offer")
+        drafts.save(id, recipe.toString())
+        assertEquals(id, PromoteEditorDrafts(context, shop.scope).list().single()["id"])
+        assertEquals("Test offer", org.json.JSONObject(drafts.read(id)!!).getString("title"))
+        assertTrue(other.list().isEmpty())
+        assertNull(other.read(id))
+        assertTrue(runCatching { other.save(id, recipe.toString()) }.isFailure)
+        assertTrue(runCatching { drafts.save(id, recipe.put("reviewedMovie", "old").toString()) }.isFailure)
+        assertTrue(drafts.remove(id))
+        assertTrue(drafts.list().isEmpty())
+    }
 }

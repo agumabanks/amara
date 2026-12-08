@@ -18,6 +18,12 @@ void main() {
   late List<MethodCall> reviews;
   late List<Map<String, dynamic>> pickedMedia;
   bool unavailable = false;
+  var shopScope = '8:3';
+  bool previewUnavailable = false;
+  double clipSeconds = 12;
+  Map<String, dynamic>? replacement;
+  final drafts = <String, Map<String, dynamic>>{};
+  final catalogueScopes = <String?>[];
   bool targetsOffline = false;
   Completer<String>? planner;
   final planRequests = <MethodCall>[];
@@ -27,6 +33,12 @@ void main() {
   final boundary = GlobalKey();
 
   setUp(() {
+    shopScope = '8:3';
+    previewUnavailable = false;
+    clipSeconds = 12;
+    replacement = null;
+    drafts.clear();
+    catalogueScopes.clear();
     targetsOffline = false;
     planner = null;
     planRequests.clear();
@@ -59,7 +71,9 @@ void main() {
                   message: 'private-token raw stack',
                 );
               }
-              return campaigns;
+              if (shopScope.isEmpty)
+                throw PlatformException(code: 'PROMOTE_SCOPE');
+              return {'scope': shopScope, 'campaigns': campaigns};
             case 'promoteAssetLibrary':
               return jsonEncode({
                 'used_bytes': 12000000,
@@ -98,7 +112,30 @@ void main() {
                   'destination': 'WHATSAPP_GROUP',
                 },
               ];
+            case 'promoteEditorDrafts':
+              return {
+                'scope': shopScope,
+                'drafts': [
+                  for (final entry in drafts.entries)
+                    {'id': entry.key, 'title': entry.value['title']},
+                ],
+              };
+            case 'savePromoteEditorDraft':
+              drafts[call.arguments['briefId']] = Map<String, dynamic>.from(
+                jsonDecode(call.arguments['recipe']),
+              );
+              return true;
+            case 'deletePromoteEditorDraft':
+              drafts.remove(call.arguments['briefId']);
+              return true;
             case 'promoteUploadContext':
+              if (call.arguments?['draftId'] case final String id) {
+                return {
+                  'scope': shopScope,
+                  'briefId': id,
+                  'recipe': jsonEncode(drafts[id]),
+                };
+              }
               return {
                 'scope': '8:3',
                 'briefId': 'fake-brief',
@@ -129,7 +166,7 @@ void main() {
                 'height': 64,
                 'frameRatio': 1.5,
                 'duration': call.arguments['uri'] == 'content://fixture/clip'
-                    ? 12.0
+                    ? clipSeconds
                     : 0.0,
               };
             case 'reviewOfferMovie':
@@ -141,12 +178,14 @@ void main() {
               }
               return 'content://fixture/review.mp4';
             case 'previewOfferDesign':
+              if (previewUnavailable) throw PlatformException(code: 'RENDER');
               return base64Decode(
                 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
               );
             case 'pickAttachment':
               if (call.arguments['multiple'] == true) return pickedMedia;
               expect(call.arguments, {'mediaOnly': true});
+              if (replacement != null) return replacement;
               return {
                 'uri': 'content://fixture/poster',
                 'name': 'Poster',
@@ -160,6 +199,7 @@ void main() {
                 'limitBytes': 2000000000,
               };
             case 'promoteCatalog':
+              catalogueScopes.add(call.arguments?['scope']);
               return [
                 {
                   'id': 'cards',
@@ -702,6 +742,190 @@ void main() {
       writes.single.arguments['reviewedMovie'],
       'content://fixture/review.mp4',
     );
+    await close(tester);
+  });
+
+  Future<void> tapVisible(WidgetTester tester, Finder item) async {
+    await tester.ensureVisible(item);
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a failed render can retry in place before review', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapVisible(tester, find.text('Create an ad'));
+    previewUnavailable = true;
+    await tapVisible(tester, find.text('Choose photos & videos'));
+    expect(find.text('Retry preview'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Review ad'))
+          .onPressed,
+      isNull,
+    );
+    previewUnavailable = false;
+    await tapVisible(tester, find.text('Retry preview'));
+    await tapVisible(tester, find.text('Review ad'));
+    expect(reviews, hasLength(1));
+    expect(writes, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets(
+    'local layout variant is included in the advanced design picker',
+    (tester) async {
+      await open(tester);
+      for (final label in [
+        'Create an ad',
+        'Choose photos & videos',
+        'Picture in picture',
+        'Edit & effects',
+        'Preview designs',
+      ]) {
+        await tapVisible(tester, find.text(label));
+      }
+      expect(find.text('Split · 8 of 10'), findsOneWidget);
+      await close(tester);
+    },
+  );
+
+  testWidgets(
+    'unknown duration can be retried and clips below encoder minimum stay editable',
+    (tester) async {
+      clipSeconds = 0;
+      pickedMedia = [
+        {
+          'uri': 'content://fixture/clip',
+          'mimeType': 'video/mp4',
+          'name': 'Clip',
+        },
+      ];
+      await open(tester);
+      await tapVisible(tester, find.text('Create an ad'));
+      await tapVisible(tester, find.text('Choose photos & videos'));
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Review ad'),
+            )
+            .onPressed,
+        isNull,
+      );
+      clipSeconds = .3;
+      await tapVisible(tester, find.text('Check clips again'));
+      expect(
+        find.text('Use at least half a second from each clip.'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Review ad'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(writes, isEmpty);
+      await close(tester);
+    },
+  );
+
+  testWidgets('short videos offer only edits that can be applied', (
+    tester,
+  ) async {
+    clipSeconds = .8;
+    pickedMedia = [
+      {
+        'uri': 'content://fixture/clip',
+        'mimeType': 'video/mp4',
+        'name': 'Short clip',
+      },
+    ];
+    await open(tester);
+    await tapVisible(tester, find.text('Create an ad'));
+    await tapVisible(tester, find.text('Choose photos & videos'));
+    await tapVisible(tester, find.bySemanticsLabel(RegExp('Edit scene 1')));
+    expect(find.text('Crop, trim & frame'), findsOneWidget);
+    expect(find.text('Split clip at midpoint'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets(
+    'replacing a photo with an existing clip initializes both trims',
+    (tester) async {
+      final clip = {
+        'uri': 'content://fixture/clip',
+        'mimeType': 'video/mp4',
+        'name': 'Clip',
+      };
+      pickedMedia = [clip, pickedMedia.first];
+      replacement = clip;
+      await open(tester);
+      await tapVisible(tester, find.text('Create an ad'));
+      await tapVisible(tester, find.text('Choose photos & videos'));
+      await tapVisible(tester, find.bySemanticsLabel(RegExp('Edit scene 2')));
+      await tapVisible(tester, find.text('Replace image or clip'));
+      await tapVisible(tester, find.text('Review ad'));
+      final scenes = reviews.single.arguments['media'] as List;
+      expect(scenes.map((scene) => scene['trimEnd']), [6.0, 6.0]);
+      expect(scenes[0]['sceneId'], isNot(scenes[1]['sceneId']));
+      expect(writes, isEmpty);
+      await close(tester);
+    },
+  );
+
+  for (final scratch in [true, false]) {
+    testWidgets(
+      'saved ${scratch ? "scratch" : "finished"} draft survives editor recreation',
+      (tester) async {
+        await open(tester);
+        await tapVisible(tester, find.text('Create an ad'));
+        await tapVisible(
+          tester,
+          find.text(scratch ? 'Choose photos & videos' : 'Use a finished ad'),
+        );
+        if (scratch) {
+          await tapVisible(tester, find.text('Picture in picture'));
+          await tester.pump(const Duration(milliseconds: 220));
+          await tester.pump();
+          await tapVisible(tester, find.text('Review ad'));
+        }
+        await tapVisible(tester, find.text('Save draft & close'));
+        expect(writes, isEmpty);
+        expect(drafts.values.single.containsKey('reviewedMovie'), isFalse);
+        await close(tester);
+        await open(tester);
+        await tapVisible(tester, find.text('Create an ad'));
+        await tapVisible(tester, find.text('Continue saved draft'));
+        if (scratch) {
+          expect(find.text('Start boost'), findsNothing);
+          await tapVisible(tester, find.text('Review ad'));
+          expect(reviews.last.arguments['design'], 7);
+          expect(reviews.last.arguments['arrangement'], 'pip');
+        }
+        await tapVisible(tester, find.text('Start boost'));
+        expect(writes.single.arguments['briefId'], 'fake-brief');
+        await close(tester);
+      },
+    );
+  }
+
+  testWidgets('losing shop verification removes cached history and catalogue', (
+    tester,
+  ) async {
+    campaigns = [fixture('ACTIVE')];
+    await open(tester);
+    expect(find.text('Business Cards boost'), findsOneWidget);
+    shopScope = '';
+    await tapVisible(tester, find.byTooltip('Refresh'));
+    expect(find.text('Business Cards boost'), findsNothing);
+    campaigns = [];
+    shopScope = '9:4';
+    await tapVisible(tester, find.text('Try again'));
+    expect(find.text('Choose an item'), findsOneWidget);
+    expect(catalogueScopes, ['8:3', '9:4']);
     await close(tester);
   });
 

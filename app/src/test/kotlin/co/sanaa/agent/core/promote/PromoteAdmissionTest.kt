@@ -78,4 +78,45 @@ class PromoteAdmissionTest {
         assertNull(PromoteAdmission.plan(campaign(),now,emptyMap()).blocker)
     }
 
+    @Test fun expiredClaimWindowCannotResumeButQueuedWorkMayFinish() {
+        val c = campaign().copy(startsAtMillis = now, targetAdCount = 1, durationMillis = 3_600_000L, status = PromoteStatus.PAUSED)
+        assertNull(PromoteAdmission.plan(c, now + 1_799_999, emptyMap()).blocker)
+        assertTrue(PromoteAdmission.plan(c, now + 1_800_000, emptyMap()).blocker!!.contains("windows have passed"))
+        assertNull(PromoteAdmission.plan(c, now + 1_800_000, emptyMap(), claimed = setOf(0)).blocker)
+    }
+
+    @Test fun shiftedClaimsRespectQuietHoursAndTheActualCalendarDaysCap() {
+        val start = Instant.parse("2026-12-07T23:55:00Z").toEpochMilli()
+        val open = start + 10 * 60_000
+        val c = campaign().copy(startsAtMillis = start, targetAdCount = 1, status = PromoteStatus.PAUSED)
+        val eligible = mapOf(PromoteAdmission.key(target) to open)
+        assertTrue(PromoteAdmission.plan(c, start, eligible, quietStart="00:00", quietEnd="06:00", quietTimezone="UTC")
+            .blocker!!.contains("quiet hours"))
+        assertTrue(PromoteAdmission.plan(c, start, eligible, reserved = listOf(PromoteSchedule.slots(c).single()
+            .copy(scheduledAtMillis = open + 23 * 60_000)), dailyCap = 1, timezone = "UTC")
+            .blocker!!.contains("daily limit"))
+    }
+
+    @Test fun forecastAndDispatchUseTheSameOpenSlotBoundary() {
+        val c = campaign().copy(startsAtMillis = now, status = PromoteStatus.ACTIVE)
+        val slots = PromoteSchedule.slots(c)
+        assertEquals(slots[0], PromoteSchedule.nextOpenOrUpcoming(c, now - 1, emptySet()))
+        assertEquals(slots[0], PromoteSchedule.nextOpenOrUpcoming(c, now + 899_999, emptySet()))
+        assertEquals(slots[1], PromoteSchedule.nextOpenOrUpcoming(c, now + 900_000, emptySet()))
+        assertEquals(slots[1], PromoteSchedule.nextOpenOrUpcoming(c, now, setOf(0)))
+        val key = PromoteSchedule.workKey(slots[0])
+        assertFalse(PromoteDispatchPolicy.allows(c, key, now - 1))
+        assertTrue(PromoteDispatchPolicy.allows(c, key, now))
+        assertTrue(PromoteDispatchPolicy.allows(c, key, c.endsAtMillis - 1))
+        assertFalse(PromoteDispatchPolicy.allows(c, key, c.endsAtMillis))
+        assertNull(PromoteSchedule.nextOpenOrUpcoming(c, c.endsAtMillis, emptySet()))
+    }
+    @Test fun historyOfAnotherShopCannotFallBackToLegacyEvidence() {
+        val c = campaign()
+        assertTrue(PromoteScopeProof.belongsTo(c, c.shopScope) { error("Unnecessary lookup") })
+        assertFalse(PromoteScopeProof.belongsTo(c, "other") { true })
+        assertFalse(PromoteScopeProof.belongsTo(c, "") { true })
+        assertFalse(PromoteScopeProof.belongsTo(c.copy(shopScope = ""), "other") { false })
+        assertTrue(PromoteScopeProof.belongsTo(c.copy(shopScope = ""), "original") { it.index == 2 })
+    }
 }

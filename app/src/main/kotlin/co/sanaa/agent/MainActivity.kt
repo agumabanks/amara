@@ -1150,13 +1150,35 @@ class MainActivity : FlutterActivity() {
                         }
                     }, { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_ASSET", error.message, null) } })
                 }
+                "promoteEditorDrafts", "savePromoteEditorDraft", "deletePromoteEditorDraft" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val scope = runtime.currentShopScope()
+                        val drafts = PromoteEditorDrafts(applicationContext, scope)
+                        when (call.method) {
+                            "promoteEditorDrafts" -> mapOf("scope" to scope, "drafts" to drafts.list())
+                            else -> {
+                                check(scope == call.argument<String>("scope")) { "Open the shop that owns this draft." }
+                                val id = requireNotNull(call.argument<String>("briefId"))
+                                if (call.method == "savePromoteEditorDraft") drafts.save(id, requireNotNull(call.argument<String>("recipe")))
+                                else check(drafts.remove(id))
+                                true
+                            }
+                        }
+                    }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
+                        { withContext(Dispatchers.Main) { result.error("PROMOTE_DRAFT", "Could not access drafts for this shop.", null) } })
+                }
                 "promoteUploadContext", "previewOfferDesign", "savePromoteAsset" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
                         val copies = getSharedPreferences("promote_designs", MODE_PRIVATE)
                         if (call.method == "promoteUploadContext") {
                             val scope = runtime.currentShopScope()
                             val previous = call.argument<String>("copyId")?.let { copies.getString("$scope/$it", null) }
-                            mapOf("scope" to scope, "briefId" to java.util.UUID.randomUUID().toString(), "recipe" to previous)
+                            val draftId = call.argument<String>("draftId")
+                            val recipe = if (draftId == null) previous else {
+                                check(scope == call.argument<String>("scope")) { "Open the shop that owns this draft." }
+                                requireNotNull(PromoteEditorDrafts(applicationContext, scope).read(draftId)) { "This saved draft is unavailable." }
+                            }
+                            mapOf("scope" to scope, "briefId" to (draftId ?: java.util.UUID.randomUUID().toString()), "recipe" to recipe)
                         } else if (call.method == "previewOfferDesign") {
                             require(runtime.currentShopScope() == call.argument<String>("scope")) { "Reopen the offer in your current shop." }
                             co.sanaa.agent.core.promote.OfferDesigner(applicationContext, call.arguments as Map<*, *>).render(draftPreview = call.argument<Boolean>("draftPreview") == true)
@@ -1218,6 +1240,7 @@ class MainActivity : FlutterActivity() {
                             if (designer != null) {
                                 copies.edit().putString(scope+"/"+offer.id, org.json.JSONObject((call.arguments as Map<*, *>).filterKeys { it != "approvedArtwork" && it != "reviewedMovie" && it != "reviewedPortrait" }).toString()).apply()
                             }
+                            PromoteEditorDrafts(applicationContext, scope).remove(offer.id)
                             runtime.flushPromoteObservations()
                             mapOf("active" to (runtime.promoteCampaigns.campaign(offer.id)?.status == PromoteStatus.ACTIVE),
                                 "usedBytes" to saved.getLong("used_bytes"), "limitBytes" to saved.getLong("limit_bytes"))
@@ -1227,12 +1250,14 @@ class MainActivity : FlutterActivity() {
                 }
                 "promoteCatalog" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
+                        val expected = call.argument<String>("scope")
+                        if (expected != null) check(runtime.currentShopScope() == expected) { "Your shop changed. Reopen this boost." }
                         runtime.soko.promotableOfferings().distinctBy { it.id }.map { listing -> mapOf(
                             "id" to listing.id, "title" to listing.title, "description" to listing.description.take(220),
                             "priceUgx" to listing.priceUgx, "imageUrl" to listing.imageUrl, "type" to co.sanaa.agent.core.growth.GrowthStore.typeOf(listing),
                             "category" to listing.category, "viewCount" to listing.viewCount,
                             "imageAvailable" to (!listing.imageUrl.isNullOrBlank() && co.sanaa.agent.modules.TikTokProductContent.isEligible(listing)),
-                        ) }
+                        ) }.also { if (expected != null) check(runtime.currentShopScope() == expected) { "Your shop changed. Reopen this boost." } }
                     }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
                         { error ->
                             val diagnostic = org.json.JSONObject().put("operation", "promote_catalog")
@@ -1265,6 +1290,10 @@ class MainActivity : FlutterActivity() {
                     val tiktokHandle = runtime.dailyPosting.tikTokHandle()
                     val tiktokAccount = runtime.dailyPosting.storedSettingsAccount("tiktok", tiktokHandle)
                     val currentShop = runCatching { runtime.currentShopScope() }.getOrNull()
+                    if (call.argument<String>("scope")?.let { it != currentShop } == true) {
+                        result.error("PROMOTE_SCOPE", "Your shop changed. Refresh your boosts.", null)
+                        return@setMethodCallHandler
+                    }
                     val tiktokReady = deviceId.isNotBlank() && runtime.config.ownerAllowsWork() &&
                         co.sanaa.agent.core.work.TikTokActiveProfilePolicy.valid(tiktokHandle) &&
                         tiktokAccount?.let { it.handle.equals(tiktokHandle, true) && it.shop == currentShop } == true
@@ -1284,8 +1313,12 @@ class MainActivity : FlutterActivity() {
                 "promoteCampaigns" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
                         val campaigns = runtime.promoteCampaigns.campaigns()
-                        val scope = if (campaigns.any { it.uploadedOffer != null }) runCatching { runtime.currentShopScope() }.getOrNull() else null
-                        campaigns.filter { it.uploadedOffer == null || it.shopScope == scope }.map { savedCampaign ->
+                        val scope = runCatching { runtime.currentShopScope() }.getOrNull()
+                        if (scope.isNullOrBlank()) {
+                            withContext(Dispatchers.Main) { result.error("PROMOTE_SCOPE", "Open your shop to view its boosts.", null) }
+                            return@launch
+                        }
+                        val rows = campaigns.filter { campaignMatchesShop(it, scope) }.map { savedCampaign ->
                         val campaign = refreshEmptyUploadPlan(savedCampaign)
                         val receipts = runtime.promoteCampaigns.slots(campaign.id)
                         val progress = co.sanaa.agent.core.promote.PromoteProgress.from(campaign, receipts)
@@ -1300,10 +1333,9 @@ class MainActivity : FlutterActivity() {
                             }?.targetId
                         } else null
                         val now = System.currentTimeMillis()
-                        val nextAd = if(campaign.status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE && campaign.validationError()==null)
-                            co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).firstOrNull {
-                                it.index !in runtime.promoteCampaigns.claimedIndexes(campaign.id) && it.scheduledAtMillis>=now
-                            }?.scheduledAtMillis else null
+                        val nextAd = co.sanaa.agent.core.promote.PromoteSchedule.nextOpenOrUpcoming(
+                            campaign, now, receipts.mapTo(mutableSetOf()) { it.index }
+                        )?.scheduledAtMillis
                         mapOf("id" to campaign.id, "name" to campaign.name, "primaryListingId" to campaign.primaryListingId,
                             "supportingListingIds" to campaign.supportingListingIds, "startsAtMillis" to campaign.startsAtMillis,
                             "endsAtMillis" to campaign.endsAtMillis, "durationMillis" to campaign.durationMillis,
@@ -1341,7 +1373,13 @@ class MainActivity : FlutterActivity() {
                                         "Window ended before delivery was confirmed. Last recorded state: ${receipt.outcome.name.lowercase()}." else receipt.detail)
                             },
                             "targets" to campaign.targets.map { mapOf("destination" to it.destination.name, "targetId" to it.targetId) })
-                    } }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
+                        }
+                        if (runCatching { runtime.currentShopScope() }.getOrNull() != scope) {
+                            withContext(Dispatchers.Main) { result.error("PROMOTE_SCOPE", "Your shop changed. Refresh your boosts.", null) }
+                            return@launch
+                        }
+                        if (call.argument<Boolean>("includeScope") == true) mapOf("scope" to scope, "campaigns" to rows) else rows
+                    }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
                         { error ->
                             val diagnostic = org.json.JSONObject().put("operation", "promote_campaigns")
                                 .put("error_class", error.javaClass.simpleName).put("app_build", co.sanaa.agent.BuildConfig.VERSION_CODE)
@@ -1354,12 +1392,7 @@ class MainActivity : FlutterActivity() {
                     runCatching {
                         val campaign=runtime.promoteCampaigns.campaign(call.argument<String>("id").orEmpty()) ?: error("Boost not found")
                         val scope=runtime.currentShopScope()
-                        check(campaign.shopScope==scope || (campaign.shopScope.isBlank() && campaign.validationError()==null &&
-                            co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).any { slot ->
-                                val key=co.sanaa.agent.core.promote.PromoteSchedule.workKey(slot)
-                                val payload=runtime.workQueue.boundPayload(key) ?: co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.sourcePayload(key) }
-                                co.sanaa.agent.core.promote.PromoteScopeProof.matches(campaign,slot,scope,runtime.memory.findSideEffectTransaction(key),payload)
-                            })) { "This boost's original shop could not be confirmed" }
+                        check(campaignMatchesShop(campaign, scope)) { "This boost's original shop could not be confirmed" }
                         check(runtime.promoteCampaigns.queueCurrentProgress(campaign.id,scope))
                         runtime.flushPromoteObservations()
                         true
@@ -1369,6 +1402,8 @@ class MainActivity : FlutterActivity() {
                 "createPromoteCampaign" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
                         val args = call.arguments as? Map<*, *> ?: error("Campaign details are required")
+                        val scope = runtime.currentShopScope()
+                        check(args["scope"] == null || args["scope"] == scope) { "Your shop changed. Reopen this boost." }
                         val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
                         val primaryId = args["primaryListingId"]?.toString().orEmpty()
                         check(offerings[primaryId]?.let { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) } == true) {
@@ -1430,12 +1465,13 @@ class MainActivity : FlutterActivity() {
                             startsAtMillis = (args["startsAtMillis"] as? Number)?.toLong() ?: System.currentTimeMillis(),
                             durationMillis = ((args["durationHours"] as? Number)?.toLong() ?: 24L) * 60 * 60 * 1000,
                             targetAdCount = (args["targetAdCount"] as? Number)?.toInt() ?: 1, targets = targets,
-                            shopScope = runtime.currentShopScope(), startOnActivation = args["startOnActivation"] == true,
+                            shopScope = scope, startOnActivation = args["startOnActivation"] == true,
                             primaryTitle = offerings.getValue(primaryId).title.take(240),
                             primaryImageUrl = offerings.getValue(primaryId).imageUrl.orEmpty().takeIf { it.length<=4096 }.orEmpty(),
                             discount = if (discountLabel.isBlank() && discountAmount.isBlank()) null else
                                 co.sanaa.agent.core.promote.PromoteDiscount(discountLabel, discountAmount), widgets = widgets)
                         check(campaign.draftValidationError() == null) { campaign.draftValidationError().orEmpty() }
+                        check(scope == runtime.currentShopScope()) { "Your shop changed. Reopen this boost." }
                         check(runtime.promoteCampaigns.save(campaign)) { "A campaign with this ID already exists" }
                         runtime.flushPromoteObservations()
                         mapOf("id" to campaign.id, "status" to campaign.status.name,
@@ -1457,7 +1493,7 @@ class MainActivity : FlutterActivity() {
                         val status = co.sanaa.agent.core.promote.PromoteStatus.valueOf(call.argument<String>("status").orEmpty())
                         val stored = runtime.promoteCampaigns.campaign(id) ?: error("Campaign was not found")
                         val original = if (status == PromoteStatus.ACTIVE) refreshEmptyUploadPlan(stored) else stored
-                        if (original.uploadedOffer != null) check(original.shopScope == runtime.currentShopScope()) { "Open the shop that owns this boost." }
+                        check(campaignMatchesShop(original, runtime.currentShopScope())) { "Open the shop that owns this boost." }
                         val admission = if(status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) promoteAdmission(original) else null
                         if(admission?.blocker!=null) error(admission.blocker.orEmpty())
                         val campaign = if(admission!=null) original.copy(startsAtMillis=admission.startsAt) else original
@@ -1535,6 +1571,7 @@ class MainActivity : FlutterActivity() {
                         }
                         val finalPlan = if(status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) promoteAdmission(original) else null
                         check(finalPlan?.blocker==null) { finalPlan?.blocker.orEmpty() }
+                        check(campaignMatchesShop(original, runtime.currentShopScope())) { "Open the shop that owns this boost." }
                         check(runtime.promoteCampaigns.setStatus(id, status, finalPlan?.startsAt, original.targets.takeIf { stored.targets.isEmpty() && it.isNotEmpty() })) { "Campaign status change is not allowed" }
                         runtime.flushPromoteObservations()
                         if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE)
@@ -2833,6 +2870,13 @@ class MainActivity : FlutterActivity() {
             }
         }.take(PromoteCampaign.MAX_ADS)
     }
+
+    private fun campaignMatchesShop(campaign: PromoteCampaign, scope: String): Boolean =
+        PromoteScopeProof.belongsTo(campaign, scope) { slot ->
+            val key = PromoteSchedule.workKey(slot)
+            val payload = runtime.workQueue.boundPayload(key) ?: co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.sourcePayload(key) }
+            PromoteScopeProof.matches(campaign, slot, scope, runtime.memory.findSideEffectTransaction(key), payload)
+        }
 
     private fun promoteAdmission(campaign: co.sanaa.agent.core.promote.PromoteCampaign,
         now: Long = System.currentTimeMillis()): co.sanaa.agent.core.promote.PromoteAdmission.Plan {

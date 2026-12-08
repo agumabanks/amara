@@ -41,6 +41,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   };
   final previews = <int, Uint8List>{};
   Uint8List? previousPreview;
+  bool previewFailed = false;
   int hours = 6, count = 5, design = 4;
   bool simple = true, aiBusy = false, infoLoading = false, reviewing = false;
   int revision = 0, aiTicket = 0, ideaIndex = 0;
@@ -59,6 +60,32 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   String? preparation;
   String? reviewedMovie, reviewedPortrait;
   bool get motion => scratch && media.isNotEmpty;
+  String? get clipIssue {
+    if (!scratch) return null;
+    for (final item in media.where((v) => v['mimeType'] == 'video/mp4')) {
+      final duration =
+          (mediaInfos[item['uri']]?['duration'] as num?)?.toDouble() ?? 0;
+      if (duration <= 0)
+        return 'Couldn’t read this clip. Check it again or replace it.';
+      final start = (item['trimStart'] as num?)?.toDouble() ?? 0;
+      final end = (item['trimEnd'] as num?)?.toDouble() ?? duration;
+      if (math.min(end, duration) - start < .5)
+        return 'Use at least half a second from each clip.';
+    }
+    return null;
+  }
+
+  Widget clipMessage(String issue) => Column(
+    children: [
+      Text(issue),
+      if (issue.startsWith('Couldn’t read'))
+        TextButton(
+          onPressed: busy || infoLoading ? null : () => run(finishInfos),
+          child: const Text('Check clips again'),
+        ),
+    ],
+  );
+
   double get totalSeconds => media.fold(
     0,
     (n, item) =>
@@ -94,43 +121,89 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   void initState() {
     super.initState();
     if (widget.copyId != null) {
-      scratch = true;
-      run(() async {
-        final shop = await AgentChannel.promoteUploadContext(
-          copyId: widget.copyId,
-        );
-        if (shop['recipe'] == null)
-          throw StateError('Open this design in its original shop.');
-        final copy = jsonDecode(shop.remove('recipe') as String) as Map;
-        identity = shop;
-        title.text = copy['title'];
-        price.text = copy['price'];
-        description.text = copy['description'];
-        brand.text = copy['brand'] ?? '';
-        cta.text = copy['cta'] ?? 'Ask for details';
-        aspect = copy['aspect'] ?? 'portrait';
-        hours = copy['hours'];
-        align = copy['align'];
-        design = copy['design'];
-        count = copy['count'];
-        photoSeconds = (copy['photoSeconds'] as num?)?.toDouble() ?? 2.5;
-        salesBrief.text = copy['description'] ?? '';
-        arrangement = copy['arrangement'] ?? 'single';
-        transition = copy['transition'] ?? 'dissolve';
-        treatment = copy['treatment'] ?? 'clean';
-        background = copy['background'] ?? 'ambient';
-        motionStyle = copy['motion'] ?? 'gentle';
-        visualDescription = copy['visualDescription'] ?? '';
-        sticker.text = copy['sticker'] ?? '';
-        media.addAll(
-          (copy['media'] as List).map((v) => Map<String, dynamic>.from(v)),
-        );
-        if (copy['badge'] != null)
-          logo = Map<String, dynamic>.from(copy['badge']);
-        await loadInfos();
-        if (simple) await refreshFirstPreview();
-      });
+      run(() => restore(copyId: widget.copyId));
+    } else {
+      unawaited(loadDrafts());
     }
+  }
+
+  List<Map<String, dynamic>> savedDrafts = [];
+  String? draftsScope;
+  bool draftsUnavailable = false;
+
+  Future<void> loadDrafts() async {
+    try {
+      final result = await AgentChannel.promoteEditorDrafts();
+      if (!mounted) return;
+      setState(() {
+        draftsUnavailable = false;
+        draftsScope = result['scope'] as String;
+        savedDrafts = (result['drafts'] as List)
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .toList();
+      });
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          draftsUnavailable = true;
+          savedDrafts = [];
+          draftsScope = null;
+        });
+    }
+  }
+
+  Future<void> restore({String? copyId, String? draftId}) async {
+    final shop = await AgentChannel.promoteUploadContext(
+      copyId: copyId,
+      draftId: draftId,
+      scope: draftsScope,
+    );
+    if (!mounted) return;
+    if (shop['recipe'] == null)
+      throw StateError('Open this design in its original shop.');
+    final copy = jsonDecode(shop.remove('recipe') as String) as Map;
+    identity = shop;
+    scratch = copy['scratch'] != false;
+    hours = copy['hours'];
+    suggestedTitle = copy['suggestedTitle'] ?? '';
+    if (!scratch) {
+      finished = Map<String, dynamic>.from(copy['finished']);
+      title.text = copy['title'];
+      description.text = copy['description'];
+      price.text = copy['price'];
+      try {
+        mediaInfos[finished!['uri']] = await AgentChannel.promoteMediaInfo(
+          finished!['uri'],
+        );
+      } on PlatformException {
+        throw StateError('Choose this ad again to restore its media.');
+      }
+      return;
+    }
+    title.text = copy['title'];
+    price.text = copy['price'];
+    description.text = copy['description'];
+    brand.text = copy['brand'] ?? '';
+    cta.text = copy['cta'] ?? 'Ask for details';
+    aspect = copy['aspect'] ?? 'portrait';
+    align = copy['align'];
+    count = copy['count'];
+    selectIdeaDesign(copy['design']);
+    photoSeconds = (copy['photoSeconds'] as num?)?.toDouble() ?? 2.5;
+    salesBrief.text = copy['salesBrief'] ?? copy['description'] ?? '';
+    arrangement = copy['arrangement'] ?? 'single';
+    transition = copy['transition'] ?? 'dissolve';
+    treatment = copy['treatment'] ?? 'clean';
+    background = copy['background'] ?? 'ambient';
+    motionStyle = copy['motion'] ?? 'gentle';
+    visualDescription = copy['visualDescription'] ?? '';
+    sticker.text = copy['sticker'] ?? '';
+    media.addAll(
+      (copy['media'] as List).map((v) => Map<String, dynamic>.from(v)),
+    );
+    if (copy['badge'] != null) logo = Map<String, dynamic>.from(copy['badge']);
+    await loadInfos();
+    if (simple) await refreshFirstPreview();
   }
 
   @override
@@ -278,30 +351,41 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   Future<void> loadInfos() async {
     for (final item in List.of(media)) {
       final uri = item['uri'] as String;
-      if (mediaInfos.containsKey(uri)) continue;
       try {
-        final info = await AgentChannel.promoteMediaInfo(
-          uri,
-          aspect: aspect,
-          design: design,
-        );
-        mediaInfos[uri] = info;
+        final info =
+            mediaInfos[uri] ??
+            await AgentChannel.promoteMediaInfo(
+              uri,
+              aspect: aspect,
+              design: design,
+            );
+        if (item['mimeType'] != 'video/mp4' ||
+            (info['duration'] as num? ?? 0) > 0) {
+          mediaInfos[uri] = info;
+        }
         if (item['mimeType'] == 'video/mp4' &&
             item['trimEnd'] == null &&
             (info['duration'] as num? ?? 0) > 0) {
-          item['trimStart'] = 0.0;
-          item['trimEnd'] = math.min(
-            math.min(6.0, (info['duration'] as num).toDouble()),
-            math.max(
-              1.0,
-              60 -
-                  media.where((v) => v['mimeType'] != 'video/mp4').length *
-                      photoSeconds,
-            ),
+          final duration = (info['duration'] as num).toDouble();
+          final start = ((item['trimStart'] as num?)?.toDouble() ?? 0).clamp(
+            0.0,
+            duration,
           );
+          item['trimStart'] = start;
+          item['trimEnd'] =
+              start +
+              math.min(
+                math.min(6.0, duration - start),
+                math.max(
+                  1.0,
+                  60 -
+                      media.where((v) => v['mimeType'] != 'video/mp4').length *
+                          photoSeconds,
+                ),
+              );
         }
       } on PlatformException {
-        mediaInfos[uri] = {};
+        // A temporary picker or codec error can recover on the next read.
       }
     }
   }
@@ -399,6 +483,29 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       });
     }
   });
+  Future<void> saveDraft() => run(() async {
+    pausePlanner();
+    await AgentChannel.savePromoteEditorDraft({
+      ...brief(design),
+      'scratch': scratch,
+      'salesBrief': salesBrief.text,
+      'suggestedTitle': suggestedTitle,
+      if (!scratch) 'finished': finished,
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Draft saved on this phone.')),
+      );
+      Navigator.of(context).pop();
+    }
+  });
+
+  Widget draftButton() => TextButton.icon(
+    onPressed: busy || infoLoading ? null : saveDraft,
+    icon: const Icon(Icons.bookmark_border),
+    label: const Text('Save draft & close'),
+  );
+
   Future<void> save() => run(() async {
     final result = await AgentChannel.savePromoteAsset({
       ...brief(design),
@@ -412,6 +519,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     revision++;
     setState(() {
       update();
+      previewFailed = false;
       reviewedMovie = null;
       reviewedPortrait = null;
       previews.clear();
@@ -447,16 +555,18 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       });
     } catch (failure) {
       if (mounted && ticket == revision) {
-        setState(
-          () => error = failure is PlatformException
+        setState(() {
+          previewFailed = true;
+          error = failure is PlatformException
               ? _uploadError(failure)
-              : 'Couldn’t preview this media. Replace it or adjust the design.',
-        );
+              : 'Couldn’t preview this media. Replace it or adjust the design.';
+        });
       }
       return;
     }
     if (!mounted || ticket != revision) return;
     setState(() {
+      previewFailed = false;
       previews[design] = art;
       previousPreview = art;
     });
@@ -514,7 +624,10 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         );
     } finally {
       if (mounted && ticket == aiTicket) {
-        setState(() => aiBusy = false);
+        setState(() {
+          aiBusy = false;
+          if (aiNote == 'Amara is creating three ideas…') aiNote = '';
+        });
         if (simple &&
             !reviewing &&
             reviewedMovie == null &&
@@ -573,11 +686,16 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       });
   }
 
+  void selectIdeaDesign(int index) {
+    design = index.clamp(0, 19);
+    if (design >= count) count = design < 10 ? 10 : 20;
+  }
+
   void applyIdea(int index) {
     if (ideas.isEmpty) {
       change(() {
         ideaIndex = index;
-        design = [4, 1, 7][index];
+        selectIdeaDesign([4, 1, 7][index]);
         arrangement = media.length < 2
             ? 'single'
             : ['single', 'collage', 'pip'][index];
@@ -599,7 +717,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       cta.text = row['cta'];
       sticker.text = row['sticker'];
       visualDescription = row['visualDescription'];
-      design = (row['design'] as num).toInt();
+      selectIdeaDesign((row['design'] as num).toInt());
       arrangement = row['arrangement'];
       transition = row['transition'];
       treatment = row['treatment'];
@@ -652,6 +770,18 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     if (simple) await refreshFirstPreview();
   });
 
+  bool canSplit(Map<String, dynamic> item) {
+    final start = (item['trimStart'] as num?)?.toDouble() ?? 0;
+    final end =
+        (item['trimEnd'] as num?)?.toDouble() ??
+        (mediaInfos[item['uri']]?['duration'] as num?)?.toDouble() ??
+        0;
+    return item['mimeType'] == 'video/mp4' &&
+        end - start >= 1 &&
+        media.length < 5 &&
+        media.where((v) => v['mimeType'] == 'video/mp4').length < 2;
+  }
+
   void splitScene(int index) {
     final item = media[index];
     final start = (item['trimStart'] as num?)?.toDouble() ?? 0;
@@ -659,10 +789,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         (item['trimEnd'] as num?)?.toDouble() ??
         (mediaInfos[item['uri']]?['duration'] as num?)?.toDouble() ??
         0;
-    if (media.length >= 5 ||
-        media.where((v) => v['mimeType'] == 'video/mp4').length >= 2 ||
-        end - start < 1)
-      return;
+    if (!canSplit(item)) return;
     change(() {
       final stamp = DateTime.now().microsecondsSinceEpoch;
       media[index] = {
@@ -681,7 +808,19 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     });
   }
 
+  void pausePlanner() {
+    aiTimer?.cancel();
+    aiTicket++;
+    if (aiBusy) {
+      setState(() {
+        aiBusy = false;
+        aiNote = '';
+      });
+    }
+  }
+
   Future<void> sceneActions(int index) async {
+    pausePlanner();
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -699,9 +838,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               leading: const Icon(Icons.crop),
               onTap: () => Navigator.pop(context, 'edit'),
             ),
-            if (media[index]['mimeType'] == 'video/mp4' &&
-                media.length < 5 &&
-                media.where((v) => v['mimeType'] == 'video/mp4').length < 2)
+            if (canSplit(media[index]))
               ListTile(
                 title: const Text('Split clip at midpoint'),
                 leading: const Icon(Icons.content_cut),
@@ -749,10 +886,8 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   }
 
   Future<void> reviewSimple() => run(() async {
-    aiTicket++;
-    aiTimer?.cancel();
+    pausePlanner();
     setState(() {
-      aiBusy = false;
       reviewing = true;
     });
     try {
@@ -775,7 +910,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
   });
 
   void openTools() {
-    aiTimer?.cancel();
+    pausePlanner();
     revision++;
     setState(() {
       simple = false;
@@ -793,7 +928,8 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         !infoLoading &&
         picked &&
         title.text.trim().isNotEmpty &&
-        (!scratch || totalSeconds <= 60.05);
+        clipIssue == null &&
+        (!scratch || totalSeconds <= 60);
     final approved =
         reviewedMovie != null &&
         (aspect == 'portrait' || reviewedPortrait != null);
@@ -852,6 +988,32 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                 onPressed: busy ? null : openTools,
                 child: const Text('Advanced editor'),
               ),
+              for (final draft in savedDrafts)
+                ListTile(
+                  title: Text(draft['title']),
+                  subtitle: const Text('Continue saved draft'),
+                  onTap: busy
+                      ? null
+                      : () => run(() => restore(draftId: draft['id'])),
+                  trailing: IconButton(
+                    tooltip: 'Delete saved draft',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: busy
+                        ? null
+                        : () => run(() async {
+                            await AgentChannel.deletePromoteEditorDraft(
+                              draftsScope!,
+                              draft['id'],
+                            );
+                            await loadDrafts();
+                          }),
+                  ),
+                ),
+              if (draftsUnavailable)
+                TextButton(
+                  onPressed: loadDrafts,
+                  child: const Text('Retry saved drafts'),
+                ),
             ] else ...[
               const SizedBox(height: 12),
               if (scratch)
@@ -865,7 +1027,17 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                     ),
                     child: AspectRatio(
                       aspectRatio: canvasRatio,
-                      child: display != null
+                      child: previewFailed
+                          ? Center(
+                              child: OutlinedButton.icon(
+                                onPressed: busy
+                                    ? null
+                                    : () => run(refreshFirstPreview),
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Retry preview'),
+                              ),
+                            )
+                          : display != null
                           ? Image.memory(
                               display,
                               fit: BoxFit.contain,
@@ -1120,7 +1292,8 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                             : 'Collage'}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-              if (scratch && totalSeconds > 60.05)
+              if (!infoLoading && clipIssue != null) clipMessage(clipIssue!),
+              if (scratch && totalSeconds > 60)
                 const Text(
                   'Trim a clip or shorten the pacing to keep the ad under 60 seconds.',
                 ),
@@ -1131,6 +1304,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                     : 'Uses your supplied ad. No AI redesign.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+              draftButton(),
             ],
             if (busy) ...[
               const SizedBox(height: 8),
@@ -1164,7 +1338,9 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
         !busy &&
         (scratch ? media.isNotEmpty : finished != null) &&
         title.text.trim().isNotEmpty &&
-        (!motion || totalSeconds <= 60.05);
+        !infoLoading &&
+        clipIssue == null &&
+        (!motion || totalSeconds <= 60);
     final selected = previews[design];
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -1704,7 +1880,8 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
             Text(
               '${totalSeconds.toStringAsFixed(1)} seconds · Review required after every edit',
             ),
-          if (motion && totalSeconds > 60.05)
+          if (!infoLoading && clipIssue != null) clipMessage(clipIssue!),
+          if (motion && totalSeconds > 60)
             const Text(
               'Trim the clip or shorten photo pacing to keep the ad under 60 seconds.',
             ),
@@ -1713,6 +1890,9 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
               error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
+          if (identity != null &&
+              (scratch ? media.isNotEmpty : finished != null))
+            draftButton(),
           if (busy) ...[
             const LinearProgressIndicator(),
             Semantics(

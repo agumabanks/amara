@@ -7,6 +7,12 @@ import org.json.JSONObject
 
 /** Legacy history may be reported only with its original slot's scoped work and receipt. */
 object PromoteScopeProof {
+    fun belongsTo(campaign: PromoteCampaign, scope: String, hasReceipt: (PromoteSlot) -> Boolean): Boolean {
+        if (scope.isBlank()) return false
+        if (campaign.shopScope.isNotBlank()) return campaign.shopScope == scope
+        return campaign.validationError() == null && PromoteSchedule.slots(campaign).any(hasReceipt)
+    }
+
     fun matches(campaign: PromoteCampaign, slot: PromoteSlot, scope: String,
         effect: SideEffectTransaction?, payload: JSONObject?): Boolean {
         if(scope.isBlank() || effect==null || payload==null || effect.state!=SideEffectState.VERIFIED ||

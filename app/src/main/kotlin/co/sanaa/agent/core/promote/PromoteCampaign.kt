@@ -173,6 +173,15 @@ object PromoteSchedule {
         return "promote:${slot.campaignId}:${slot.index}:${slot.target.destination.name.lowercase()}:${slot.target.targetId}"
     }
 
+    fun claimWindowMillis(campaign: PromoteCampaign): Long =
+        (campaign.durationMillis / campaign.targetAdCount / 2).coerceAtMost(30 * 60_000L)
+
+    fun nextOpenOrUpcoming(campaign: PromoteCampaign, now: Long, claimed: Set<Int>): PromoteSlot? {
+        if (campaign.status != PromoteStatus.ACTIVE || campaign.endsAtMillis <= now || campaign.validationError() != null) return null
+        val window = claimWindowMillis(campaign)
+        return slots(campaign).firstOrNull { it.index !in claimed && now - it.scheduledAtMillis < window }
+    }
+
     fun dueSlots(
         campaign: PromoteCampaign,
         nowMillis: Long,
@@ -182,8 +191,7 @@ object PromoteSchedule {
         if (campaign.status != PromoteStatus.ACTIVE || nowMillis < campaign.startsAtMillis || nowMillis >= campaign.endsAtMillis) return emptyList()
         val all = slots(campaign)
         val next = all.firstOrNull { slot ->
-            val interval = campaign.durationMillis / campaign.targetAdCount
-            val lateWindow = (interval / 2).coerceAtMost(30 * 60 * 1000L)
+            val lateWindow = claimWindowMillis(campaign)
             slot.scheduledAtMillis <= nowMillis && nowMillis - slot.scheduledAtMillis < lateWindow &&
                 slot.index !in alreadyClaimedIndexes && eligible(slot)
         } ?: return emptyList()

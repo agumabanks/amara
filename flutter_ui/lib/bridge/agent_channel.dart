@@ -290,21 +290,28 @@ class AgentChannel {
         await _channel.invokeMethod<Map>('inspectTerminalShop') ?? {},
       );
 
-  static Future<List<Map<String, dynamic>>> promoteCatalog() async =>
-      ((await _channel.invokeMethod<List<dynamic>>('promoteCatalog')) ?? const [])
+  static Future<List<Map<String, dynamic>>> promoteCatalog({String? scope}) async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteCatalog', {'scope': scope})) ?? const [])
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList(growable: false);
   static Future<bool> syncPromoteCampaignProgress(String id) async =>
       await _channel.invokeMethod<bool>('syncPromoteCampaignProgress', {'id': id}) ?? false;
 
-  static Future<List<Map<String, dynamic>>> promoteTargets() async =>
-      ((await _channel.invokeMethod<List<dynamic>>('promoteTargets')) ?? const [])
+  static Future<List<Map<String, dynamic>>> promoteTargets({String? scope}) async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteTargets', {'scope': scope})) ?? const [])
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList(growable: false);
-  static Future<List<Map<String, dynamic>>> promoteCampaigns() async =>
-      ((await _channel.invokeMethod<List<dynamic>>('promoteCampaigns')) ?? const [])
-          .map((row) => Map<String, dynamic>.from(row as Map))
-          .toList(growable: false);
+  static Future<({String scope, List<Map<String, dynamic>> campaigns})> promoteOverview() async {
+    final row = (await _channel.invokeMapMethod<String, dynamic>(
+      'promoteCampaigns', {'includeScope': true},
+    ))!;
+    return (
+      scope: row['scope'] as String,
+      campaigns: (row['campaigns'] as List)
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList(growable: false),
+    );
+  }
   static Future<Map<String, dynamic>> createPromoteCampaign(
     Map<String, dynamic> campaign,
   ) async =>
@@ -522,9 +529,24 @@ class AgentChannel {
   static Future<String> promoteAssetLibrary() async =>
       (await _channel.invokeMethod<String>('promoteAssetLibrary'))!;
 
-  static Future<Map<String, dynamic>> promoteUploadContext({String? copyId}) async =>
+  static Future<Map<String, dynamic>> promoteEditorDrafts() async =>
+      (await _channel.invokeMapMethod<String, dynamic>('promoteEditorDrafts'))!;
+
+  static Future<void> savePromoteEditorDraft(Map<String, dynamic> recipe) async {
+    await _channel.invokeMethod<bool>('savePromoteEditorDraft', {
+      'scope': recipe['scope'],
+      'briefId': recipe['briefId'],
+      'recipe': jsonEncode(recipe),
+    });
+  }
+
+  static Future<void> deletePromoteEditorDraft(String scope, String id) async {
+    await _channel.invokeMethod<bool>('deletePromoteEditorDraft', {'scope': scope, 'briefId': id});
+  }
+
+  static Future<Map<String, dynamic>> promoteUploadContext({String? copyId, String? draftId, String? scope}) async =>
       (await _channel.invokeMapMethod<String, dynamic>(
-        'promoteUploadContext', copyId == null ? null : {'copyId': copyId},
+        'promoteUploadContext', {if (copyId != null) 'copyId': copyId, if (draftId != null) 'draftId': draftId, if (scope != null) 'scope': scope},
       ))!;
 
   static Future<Uint8List> previewOfferDesign(Map<String, dynamic> recipe) async =>

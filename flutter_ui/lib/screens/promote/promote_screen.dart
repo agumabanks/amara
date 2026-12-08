@@ -27,6 +27,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
   int _loadGeneration = 0;
   DateTime? _lastOverviewLoadedAt;
   String? _error;
+  String? _scope;
   Future<List<Map<String, dynamic>>>? _catalogueFuture;
   List<Map<String, dynamic>> _campaigns = [];
   List<Map<String, dynamic>> _listings = [];
@@ -69,7 +70,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
 
   Future<void> _loadTargets(int generation) async {
     try {
-      final rows = await AgentChannel.promoteTargets();
+      final rows = await AgentChannel.promoteTargets(scope: _scope);
       if (mounted && generation == _loadGeneration)
         setState(() => _targets = rows);
     } catch (_) {
@@ -86,18 +87,25 @@ class _PromoteScreenState extends State<PromoteScreen> {
         if (!_overviewLoaded) _error = null;
       });
     try {
-      unawaited(_loadTargets(generation));
-      final campaigns = await AgentChannel.promoteCampaigns();
+      final overview = await AgentChannel.promoteOverview();
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
-        _campaigns = campaigns;
+        if (_scope != overview.scope) {
+          _resetShopData();
+          _scope = overview.scope;
+        }
+        _campaigns = overview.campaigns;
         _overviewLoaded = true;
         _lastOverviewLoadedAt = DateTime.now();
         _error = null;
       });
+      unawaited(_loadTargets(generation));
       unawaited(_ensureCatalogue().then<void>((_) {}, onError: (Object _) {}));
     } catch (error) {
       if (!mounted || generation != _loadGeneration) return;
+      if (error is PlatformException && error.code == 'PROMOTE_SCOPE') {
+        setState(_resetShopData);
+      }
       if (!_overviewLoaded) {
         setState(
           () => _error = friendlyError(
@@ -118,14 +126,30 @@ class _PromoteScreenState extends State<PromoteScreen> {
     }
   }
 
+  void _resetShopData() {
+    _scope = null;
+    _campaigns = [];
+    _targets = [];
+    _listings = [];
+    _overviewLoaded = false;
+    _catalogueLoaded = false;
+    _catalogueFuture = null;
+    _lastOverviewLoadedAt = null;
+  }
+
   Future<List<Map<String, dynamic>>> _ensureCatalogue() async {
     if (_catalogueLoaded) return _listings;
     final pending = _catalogueFuture;
     if (pending != null) return pending;
-    final request = AgentChannel.promoteCatalog();
+    final scope = _scope;
+    if (scope == null) throw StateError('Open your shop to choose a listing.');
+    final request = AgentChannel.promoteCatalog(scope: scope);
     _catalogueFuture = request;
     try {
       final rows = await request;
+      if (_scope != scope || !identical(_catalogueFuture, request)) {
+        throw StateError('Your shop changed. Reopen this boost.');
+      }
       if (mounted)
         setState(() {
           _listings = rows;
@@ -133,15 +157,17 @@ class _PromoteScreenState extends State<PromoteScreen> {
         });
       return rows;
     } catch (_) {
-      _catalogueFuture = null;
+      if (identical(_catalogueFuture, request)) _catalogueFuture = null;
       rethrow;
     }
   }
 
   Future<void> _newCampaign() async {
+    final scope = _scope;
+    if (scope == null) return;
     List<Map<String, dynamic>> targets;
     try {
-      targets = await AgentChannel.promoteTargets();
+      targets = await AgentChannel.promoteTargets(scope: scope);
     } catch (error) {
       if (mounted)
         _snack(
@@ -152,16 +178,21 @@ class _PromoteScreenState extends State<PromoteScreen> {
         );
       return;
     }
-    if (!mounted) return;
+    if (!mounted || scope != _scope) return;
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (_) => _CampaignCatalogGate(
+        scope: scope,
         targets: targets,
         initialListings: _catalogueLoaded ? _listings : null,
-        loadCatalogue: _ensureCatalogue,
+        loadCatalogue: () async {
+          if (scope != _scope)
+            throw StateError('Your shop changed. Reopen this boost.');
+          return _ensureCatalogue();
+        },
       ),
     );
     if (created == true) _load();
@@ -540,7 +571,10 @@ class _PromoteScreenState extends State<PromoteScreen> {
           ] else if (state == 'ACTIVE' && campaign['nextAdAt'] is num) ...[
             const SizedBox(height: 8),
             Text(
-              'Next ad ${_date(DateTime.fromMillisecondsSinceEpoch((campaign['nextAdAt'] as num).toInt()).toLocal())}',
+              (campaign['nextAdAt'] as num) <=
+                      DateTime.now().millisecondsSinceEpoch
+                  ? 'Ad due now'
+                  : 'Next ad ${_date(DateTime.fromMillisecondsSinceEpoch((campaign['nextAdAt'] as num).toInt()).toLocal())}',
               style: const TextStyle(color: Colors.white60, fontSize: 13),
             ),
           ],
@@ -817,7 +851,9 @@ class _LoadingCard extends StatelessWidget {
 }
 
 class _CampaignCatalogGate extends StatefulWidget {
+  final String scope;
   const _CampaignCatalogGate({
+    required this.scope,
     required this.targets,
     required this.initialListings,
     required this.loadCatalogue,
@@ -969,12 +1005,21 @@ class _CampaignCatalogGateState extends State<_CampaignCatalogGate> {
         ),
       );
     }
-    return _CampaignForm(listings: listings, targets: widget.targets);
+    return _CampaignForm(
+      scope: widget.scope,
+      listings: listings,
+      targets: widget.targets,
+    );
   }
 }
 
 class _CampaignForm extends StatefulWidget {
-  const _CampaignForm({required this.listings, required this.targets});
+  final String scope;
+  const _CampaignForm({
+    required this.scope,
+    required this.listings,
+    required this.targets,
+  });
   final List<Map<String, dynamic>> listings;
   final List<Map<String, dynamic>> targets;
 
@@ -1050,6 +1095,7 @@ class _CampaignFormState extends State<_CampaignForm> {
     setState(() => _saving = true);
     try {
       await AgentChannel.createPromoteCampaign({
+        'scope': widget.scope,
         'name': _campaignName,
         'primaryListingId': _primaryId,
         'supportingListingIds': _supportIds.toList(),
