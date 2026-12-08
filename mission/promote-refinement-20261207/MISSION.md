@@ -65,3 +65,8 @@ The entire OPPO module and paying-client readiness are **not accepted**. Physica
 TPS reached 19% and was charging in the post-install sample. Its existing campaign still had zero recorded slot receipts out of three planned destinations at 21:42 UTC; all posting windows had passed. The earlier observed low-battery hold establishes a concrete dispatch blocker, but does not prove the cause of every historical missed slot. The final post-expiry snapshot confirmed COMPLETED with all three slots durably MISSED and zero verified deliveries. Charging later did not reopen those slots. No campaign was replayed, and no uncertain OPPO publication was reclassified as verified. Historical OPPO delivery remains 2/12 verified in the sampled campaigns. There is no new reach or conversion measurement.
 
 The first increment is shipped; the remaining mission table above is still open. Prioritize compact visual editing and durable scoped drafts, then trim/crop/overlay tools and measured distribution acceptance. Preserve the existing Shorts treatment until a consistent creative can satisfy its separate publication rules.
+
+
+## Build 451 follow-up
+
+Professional templates, thumbnail drag ordering, local framing/rotation, clip trim, four independently composed canvases and paired video approvals are now implemented and installed as build 451. Full release and physical evidence, including the unresolved TPS touch-picker gap and unchanged historical delivery counts, is recorded in [the professional refinement mission](../promote-professional-20261208/MISSION.md). The earlier table is the build-450 baseline, not a statement that these newer editor features remain unimplemented. Durable drafts and new verified distribution remain open.
