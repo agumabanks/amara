@@ -70,17 +70,13 @@ final class PromoteStudioComposition
             throw new \UnexpectedValueException('Review the media edits again.');
         }
         $edits = array_map([PromoteFrame::class, 'edit'], $edits);
-        $inputs = [];
-        $filters = [];
         $clipMeta = [];
         $durations = array_fill(0, $n, $pace);
-        $uses = [];
         foreach (array_merge($posters, $graphics) as $i => $file) {
             $meta = getimagesize($file);
             if (! $meta || array_slice($meta, 0, 2) !== [$w, $h] || ($i >= $n && ($meta['mime'] ?? '') !== 'image/png')) {
                 throw new \UnexpectedValueException('Regenerate this canvas.');
             }
-            array_push($inputs, '-protocol_whitelist', 'file', '-f', 'image2', '-pattern_type', 'none', '-loop', '1', '-framerate', '24', '-i', $file);
         }
         foreach ($clips as $k => $file) {
             $index = $clipIndexes[$k];
@@ -96,74 +92,111 @@ final class PromoteStudioComposition
                 throw new \UnexpectedValueException('Keep each selected clip between half a second and 60 seconds.');
             }
             $durations[$index] = $duration;
-            $clipMeta[$index] = ['input' => 2 * $n + $k, 'start' => $start, 'end' => $end, 'audio' => in_array('audio', array_column($meta['streams'], 'codec_type'), true)];
-            array_push($inputs, '-protocol_whitelist', 'file', '-threads', '2', '-f', 'mov', '-i', $file);
+            $clipMeta[$index] = ['file' => $file, 'start' => $start, 'end' => $end, 'audio' => in_array('audio', array_column($meta['streams'], 'codec_type'), true)];
         }
         $total = array_sum($durations);
         if ($total > 60) {
             throw new \UnexpectedValueException('Keep the finished ad under 60 seconds.');
         }
-        $orders = [];
-        for ($i = 0; $i < $n; $i++) {
-            $order = [$i, ...array_values(array_diff(range(0, $n - 1), [$i]))];
-            $orders[$i] = array_slice($order, 0, count($boxes));
-            foreach ($orders[$i] as $slot => $source) {
-                if (isset($clipMeta[$source])) {
-                    $uses[$source][] = [$i, $slot];
-                }
-            }
-        }
         $colour = match ($treatment) {
             'mono' => 'hue=s=0,','vivid' => 'eq=saturation=1.18,','warm' => "lutrgb=r='clip(val*1.06+4,0,255)':g='clip(val+2,0,255)':b='clip(val*0.94,0,255)',",default => ''
         };
-        foreach ($uses as $source => $destinations) {
-            $m = $clipMeta[$source];
-            $rotation = match ($edits[$source]['rotate']) {
-                90 => 'transpose=clock,',180 => 'hflip,vflip,',270 => 'transpose=cclock,',default => ''
-            };
-            $labels = implode('', array_map(fn ($d) => "[c{$d[0]}_{$d[1]}]", $destinations));
-            $tail = count($destinations) > 1 ? 'split='.count($destinations) : 'null';
-            $filters[] = "[{$m['input']}:v:0]trim=start={$m['start']}:end={$m['end']},setpts=PTS-STARTPTS,{$rotation}fps=24,{$colour}$tail$labels";
-        }
-        $seq = '';
-        $extended = [];
-        $fade = $transition !== 'cut' && $n > 1;
-        for ($i = 0; $i < $n; $i++) {
-            $d = $durations[$i] + ($fade && $i + 1 < $n ? .25 : 0);
-            $extended[] = $d;
-            $filters[] = "[$i:v]format=yuv420p,trim=duration=$d,setpts=PTS-STARTPTS[b{$i}_0]";
-            $base = "b{$i}_0";
-            foreach ($orders[$i] as $slot => $source) {
-                [$x,$y,$bw,$bh] = $boxes[$slot];
-                $next = "b{$i}_".($slot + 1);
-                if (isset($clipMeta[$source])) {
-                    $e = $edits[$source];
-                    $z = $e['zoom'];
-                    $fx = $e['focalX'];
-                    $fy = $e['focalY'];
-                    $mode = $e['fit'] === 'contain' ? 'min' : 'max';
-                    $scale = "$mode($bw/iw,$bh/ih)*$z";
-                    $filters[] = "[c{$i}_{$slot}]scale=w='max(2,trunc(iw*($scale)/2)*2)':h='max(2,trunc(ih*($scale)/2)*2)',setsar=1,tpad=stop_mode=clone:stop_duration=$d,trim=duration={$d}[cv{$i}_$slot]";
-                    $filters[] = "color=c=0x$matte:s={$bw}x{$bh}:r=24,trim=duration={$d}[cm{$i}_$slot]";
-                    $filters[] = "[cm{$i}_$slot][cv{$i}_$slot]overlay=x='(W-w)*$fx':y='(H-h)*$fy':shortest=1[ch{$i}_$slot]";
-                    $filters[] = "[$base][ch{$i}_$slot]overlay=$x:$y:shortest=1[$next]";
-                    $base = $next;
-                } elseif ($motion === 'gentle' && ! ($arrangement === 'pip' && $slot > 0)) {
-                    $filters[] = "[$base]split[carry{$i}_$slot][tile{$i}_$slot]";
-                    $filters[] = "[tile{$i}_$slot]crop=$bw:$bh:$x:$y,zoompan=z='min(1.06,1+0.0004*on)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={$bw}x{$bh}:fps=24,trim=duration={$d}[z{$i}_$slot]";
-                    $filters[] = "[carry{$i}_$slot][z{$i}_$slot]overlay=$x:$y:shortest=1[$next]";
-                    $base = $next;
+        // A shared split graph can queue full-resolution frames for every future scene.
+        // Render each scene independently, then blend only the completed scene streams.
+        $deadline = hrtime(true) + 120_000_000_000;
+        $stages = [];
+        $output = tempnam(sys_get_temp_dir(), 'amara-studio-');
+        try {
+            $fade = $transition !== 'cut' && $n > 1;
+            for ($i = 0; $i < $n; $i++) {
+                $order = [$i, ...array_values(array_diff(range(0, $n - 1), [$i]))];
+                $order = array_slice($order, 0, count($boxes));
+                $seconds = $durations[$i] + ($fade && $i + 1 < $n ? .25 : 0);
+                $part = $output;
+                if ($n > 1) {
+                    $part = tempnam(sys_get_temp_dir(), 'amara-studio-scene-');
+                    $stages[] = $part;
                 }
+                $this->renderScene($part, $posters[$i], $graphics[$i], $order, $boxes, $edits, $clipMeta,
+                    $seconds, $matte, $motion, $arrangement, $colour, $n > 1, $deadline);
             }
-            $g = $n + $i;
-            $filters[] = "[$g:v]format=rgba,fade=t=in:st=0:d=0.2:alpha=1,trim=duration=$d,setpts=PTS-STARTPTS[g$i]";
-            $filters[] = "[$base][g$i]overlay=0:0:shortest=1,setsar=1,format=yuv420p[v$i]";
-            $m = $clipMeta[$i] ?? null;
-            $audio = $m && $m['audio'] ? "[{$m['input']}:a:0]atrim=start={$m['start']}:end={$m['end']},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,apad" : 'anullsrc=r=48000:cl=stereo';
-            $filters[] = "$audio,atrim=duration=$d,asetpts=PTS-STARTPTS[a$i]";
+            if ($n > 1) {
+                $this->joinScenes($stages, $durations, $transition, $output, $deadline);
+            }
+            return file_get_contents($output);
+        } finally {
+            foreach ([...$stages, $output] as $file) {
+                unlink($file);
+            }
+        }
+    }
+
+    private function renderScene(string $output, string $poster, string $graphic, array $order, array $boxes,
+        array $edits, array $clips, float $d, string $matte, string $motion, string $arrangement,
+        string $colour, bool $intermediate, int $deadline): void
+    {
+        $inputs = $filters = [];
+        foreach ([$poster, $graphic] as $path) {
+            array_push($inputs, '-protocol_whitelist', 'file', '-f', 'image2', '-pattern_type', 'none',
+                '-framerate', '24', '-i', $path);
+        }
+        // Repeat decoded pixels. Reopening and decoding a PNG for every frame adds work without changing it.
+        $repeat = "loop=loop=-1:size=1:start=0,setpts=N/(24*TB),trim=duration=$d";
+        $filters[] = "[0:v]format=yuv420p,{$repeat}[base]";
+        $base = 'base';
+        $nextInput = 2;
+        $audio = 'anullsrc=r=48000:cl=stereo';
+        foreach ($order as $slot => $source) {
+            [$x,$y,$bw,$bh] = $boxes[$slot];
+            $next = "tile$slot";
+            if (isset($clips[$source])) {
+                $m = $clips[$source];
+                $input = $nextInput++;
+                array_push($inputs, '-protocol_whitelist', 'file', '-threads', '2', '-f', 'mov', '-i', $m['file']);
+                $rotation = match ($edits[$source]['rotate']) {
+                    90 => 'transpose=clock,',180 => 'hflip,vflip,',270 => 'transpose=cclock,',default => ''
+                };
+                $trim = "start={$m['start']}:end={$m['end']}";
+                $filters[] = "[{$input}:v:0]trim=$trim,setpts=PTS-STARTPTS,{$rotation}fps=24,{$colour}null[clip$slot]";
+                if ($slot === 0 && $m['audio']) {
+                    $audio = "[{$input}:a:0]atrim=$trim,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,apad";
+                }
+                $e = $edits[$source];
+                $z = $e['zoom'];
+                $fx = $e['focalX'];
+                $fy = $e['focalY'];
+                $mode = $e['fit'] === 'contain' ? 'min' : 'max';
+                $scale = "$mode($bw/iw,$bh/ih)*$z";
+                $filters[] = "[clip$slot]scale=w='max(2,trunc(iw*($scale)/2)*2)':h='max(2,trunc(ih*($scale)/2)*2)',setsar=1,tpad=stop_mode=clone:stop_duration=$d,trim=duration={$d}[cv$slot]";
+                $filters[] = "color=c=0x$matte:s={$bw}x{$bh}:r=24,trim=duration={$d}[cm$slot]";
+                $filters[] = "[cm$slot][cv$slot]overlay=x='(W-w)*$fx':y='(H-h)*$fy':shortest=1[ch$slot]";
+                $filters[] = "[$base][ch$slot]overlay=$x:$y:shortest=1[$next]";
+                $base = $next;
+            } elseif ($motion === 'gentle' && ! ($arrangement === 'pip' && $slot > 0)) {
+                $filters[] = "[$base]split[carry$slot][src$slot]";
+                $filters[] = "[src$slot]crop=$bw:$bh:$x:$y,zoompan=z='min(1.06,1+0.0004*on)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={$bw}x{$bh}:fps=24,trim=duration={$d}[z$slot]";
+                $filters[] = "[carry$slot][z$slot]overlay=$x:$y:shortest=1[$next]";
+                $base = $next;
+            }
+        }
+        $filters[] = "[1:v]format=yuva420p,{$repeat},fade=t=in:st=0:d=0.2:alpha=1[graphics]";
+        $filters[] = "[$base][graphics]overlay=0:0:shortest=1,setsar=1,format=yuv420p[out]";
+        $filters[] = "$audio,atrim=duration=$d,asetpts=PTS-STARTPTS[sound]";
+        $this->encode($inputs, $filters, $d, $output, $intermediate, $deadline);
+    }
+
+    private function joinScenes(array $files, array $durations, string $transition, string $output, int $deadline): void
+    {
+        $filters = $inputs = [];
+        $seq = '';
+        foreach ($files as $i => $file) {
+            array_push($inputs, '-protocol_whitelist', 'file', '-threads', '1', '-f', 'matroska', '-i', $file);
+            $filters[] = "[$i:v]fps=24,settb=AVTB,setpts=PTS-STARTPTS[v$i]";
+            $filters[] = "[$i:a]asetpts=PTS-STARTPTS[a$i]";
             $seq .= "[v$i][a$i]";
         }
-        if ($fade) {
+        $n = count($files);
+        if ($transition !== 'cut') {
             $v = 'v0';
             $a = 'a0';
             $offset = 0;
@@ -182,14 +215,20 @@ final class PromoteStudioComposition
         } else {
             $filters[] = $seq."concat=n=$n:v=1:a=1[out][sound]";
         }
-        $out = tempnam(sys_get_temp_dir(), 'amara-studio-');
-        try {
-            $this->run(['ffmpeg', '-v', 'error', '-nostdin', '-y', ...$inputs, '-filter_complex_threads', '1', '-filter_complex', implode(';', $filters), '-map', '[out]', '-map', '[sound]', '-t', (string) $total,
-                '-map_metadata', '-1', '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-maxrate', '2400k', '-bufsize', '4800k', '-c:a', 'aac', '-b:a', '96k', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-f', 'mp4', $out]);
+        $this->encode($inputs, $filters, array_sum($durations), $output, false, $deadline);
+    }
 
-            return file_get_contents($out);
-        } finally {
-            unlink($out);
+    private function encode(array $inputs, array $filters, float $seconds, string $output, bool $intermediate, int $deadline): void
+    {
+        $remaining = (int) ceil(($deadline - hrtime(true)) / 1_000_000_000);
+        if ($remaining <= 0) {
+            throw new \RuntimeException('Preview rendering timed out. Try again.');
         }
+        $codec = $intermediate
+            ? ['-preset', 'ultrafast', '-qp', '0', '-c:a', 'pcm_s16le', '-f', 'matroska']
+            : ['-preset', 'veryfast', '-maxrate', '2400k', '-bufsize', '4800k', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', '-f', 'mp4'];
+        $this->run(['ffmpeg', '-v', 'error', '-nostdin', '-y', ...$inputs, '-filter_complex_threads', '2',
+            '-filter_complex', implode(';', $filters), '-map', '[out]', '-map', '[sound]', '-t', (string) $seconds,
+            '-map_metadata', '-1', '-c:v', 'libx264', '-threads', '2', '-pix_fmt', 'yuv420p', ...$codec, $output], $remaining);
     }
 }

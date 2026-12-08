@@ -67,4 +67,55 @@ final class PromoteStudioCompositionTest extends TestCase
             rmdir($dir);
         }
     }
+
+    public function test_five_scene_one_minute_review_keeps_the_last_frame_and_clip_audio(): void
+    {
+        $dir = sys_get_temp_dir().'/amara-full-review-'.bin2hex(random_bytes(6));
+        mkdir($dir, 0700);
+        try {
+            [$w,$h] = \App\Services\PromoteFrame::layout('portrait', 1);
+            $poster = "$dir/poster.jpg";
+            $overlay = "$dir/overlay.png";
+            $image = imagecreatetruecolor($w, $h);
+            imagefill($image, 0, 0, imagecolorallocate($image, 25, 45, 80));
+            imagejpeg($image, $poster);
+            imagealphablending($image, false);
+            imagesavealpha($image, true);
+            imagefill($image, 0, 0, imagecolorallocatealpha($image, 0, 0, 0, 127));
+            imagefilledrectangle($image, 64, $h - 120, 400, $h - 32, imagecolorallocate($image, 240, 60, 30));
+            imagepng($image, $overlay);
+
+            $clip = "$dir/clip.mp4";
+            $this->media(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=192x128:r=24',
+                '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '28.5', '-c:v', 'libx264',
+                '-threads', '1', '-preset', 'ultrafast', '-c:a', 'aac', $clip]);
+            $options = ['family'=>1, 'aspect'=>'portrait', 'arrangement'=>'collage', 'transition'=>'wipe',
+                'treatment'=>'mono', 'motion'=>'gentle', 'matte'=>'192d50', 'photo_seconds'=>1.5,
+                'edits'=>[[], ['trimStart'=>.5,'trimEnd'=>28.25,'rotate'=>90], [],
+                    ['trimStart'=>.25,'trimEnd'=>28,'zoom'=>1.2], []]];
+            $posters = array_fill(0, 5, $poster);
+            $overlays = array_fill(0, 5, $overlay);
+            $studio = new PromoteStudioComposition;
+            $out = "$dir/review.mp4";
+            file_put_contents($out, $studio->render($posters, $overlays, [$clip,$clip], [1,3], $options));
+            $meta = json_decode($this->media(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', $out]), true);
+            self::assertEqualsWithDelta(60, (float) $meta['format']['duration'], .05);
+            self::assertSame(['h264','aac'], array_column($meta['streams'], 'codec_name'));
+            self::assertSame(1440, (int) $meta['streams'][0]['nb_frames']);
+            $rgb = $this->media(['ffmpeg','-v','error','-ss','59.9','-i',$out,'-vf',"crop=2:2:100:".($h - 80),
+                '-frames:v','1','-pix_fmt','rgb24','-threads','1','-f','rawvideo','-']);
+            self::assertGreaterThan(210, ord($rgb[0]), 'The sticker survives the final scene.');
+            $pcm = $this->media(['ffmpeg','-v','error','-ss','3','-i',$out,'-t','0.5','-vn','-ac','1','-ar','8000','-f','s16le','-']);
+            self::assertGreaterThan(500, max(unpack('s*', $pcm)), 'Primary clip audio is audible after the transition.');
+            $options['edits'][3]['trimEnd'] += .125;
+            $this->expectException(\UnexpectedValueException::class);
+            $this->expectExceptionMessage('under 60 seconds');
+            $studio->render($posters, $overlays, [$clip,$clip], [1,3], $options);
+        } finally {
+            foreach (glob("$dir/*") as $file) {
+                unlink($file);
+            }
+            rmdir($dir);
+        }
+    }
 }
