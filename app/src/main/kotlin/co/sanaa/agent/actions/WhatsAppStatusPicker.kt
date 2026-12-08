@@ -34,6 +34,19 @@ internal object WhatsAppStatusPicker {
         return send.takeIf {it.bounds.left>=frame.bounds.right/2 && recipients.bounds.right<=it.bounds.left &&
             recipients.bounds.top>=row.bounds.bottom && recipients.bounds.top<it.bounds.bottom && recipients.bounds.bottom>it.bounds.top}
     }
+    suspend fun ensureSelected(read: () -> TikTokSoundSelection.Frame?, choose: () -> Boolean,
+        settle: suspend () -> Unit): Boolean {
+        var selectionTapped = false
+        repeat(30) {
+            val current = read()
+            if (!permitted(current)) return false
+            if (selected(current!!) != null) return true
+            if (!selectionTapped) selectionTapped = choose()
+            settle()
+        }
+        return false
+    }
+
     fun sameFilter(before: TikTokSoundSelection.Frame, after: TikTokSoundSelection.Frame): Boolean {
         val a=filter(before) ?: return false
         val b=filter(after) ?: return false

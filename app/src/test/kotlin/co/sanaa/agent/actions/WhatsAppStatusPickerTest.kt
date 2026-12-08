@@ -19,6 +19,32 @@ class WhatsAppStatusPickerTest {
             node("recipients","My status",TikTokSoundSelection.Bounds(30,900,550,960)),
             node("send","",TikTokSoundSelection.Bounds(590,890,700,990),true,"Send")))
     }
+    @Test fun selectedStatusIsReusedWithoutTogglingItOff() = runBlocking {
+        assertTrue(WhatsAppStatusPicker.ensureSelected({ selectedStatus() },
+            { fail("Already selected recipient must not be toggled"); false }, {}))
+    }
+    @Test fun delayedSelectionIsReadBackAfterOneTap() = runBlocking {
+        val selected = selectedStatus()
+        val unselected = selected.copy(nodes = selected.nodes.filterNot { it.id.endsWith("/recipients") })
+        var samples = 0
+        var taps = 0
+        assertTrue(WhatsAppStatusPicker.ensureSelected(
+            { if (samples < 4) unselected else selected }, { taps++; true }, { samples++ }))
+        assertEquals(1, taps)
+        assertEquals(4, samples)
+    }
+    @Test fun acknowledgedTapWithoutSelectionProofTimesOutWithoutAnotherToggle() = runBlocking {
+        val selected = selectedStatus()
+        val unselected = selected.copy(nodes = selected.nodes.filterNot { it.id.endsWith("/recipients") })
+        var taps = 0
+        var waits = 0
+        assertFalse(WhatsAppStatusPicker.ensureSelected({ unselected }, { taps++; true }, { waits++ }))
+        assertEquals(1, taps)
+        assertEquals(30, waits)
+        assertFalse(WhatsAppStatusPicker.ensureSelected({ null },
+            { fail("No recipient action without a picker"); false }, {}))
+    }
+
     @Test fun selectedStatusNeedsAnExactSingleRecipientSummaryAndBoundSend() {
         val f=selectedStatus();assertNotNull(WhatsAppStatusPicker.selected(f))
         for(id in listOf("recipients","contactpicker_row_name","send"))assertNull(WhatsAppStatusPicker.selected(

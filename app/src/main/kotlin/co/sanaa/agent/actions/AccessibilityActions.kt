@@ -785,9 +785,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 if (!cleared) return false
             }
             // Select only the unique Status recipient after the filter is proven empty.
-            if (!WhatsAppRecipientWait.select(
-                permitted={ co.sanaa.agent.core.OwnerPower(context).isOn() && WhatsAppStatusPicker.permitted(pickerFrame()) },
-                choose={ clickSearchResult("My status") },settle={ delay(250) },attempts=30,timeBudgetMs=7_500L)) return false
+            val selected = WhatsAppStatusPicker.ensureSelected(
+                read = { pickerFrame().takeIf { co.sanaa.agent.core.OwnerPower(context).isOn() } },
+                choose = { clickSearchResult("My status") }, settle = { delay(250) })
+            if (!selected) return statusPreparationFailed("status_selection_unconfirmed", caption)
         }
         delay(500)
         val result=WhatsAppMediaStatusFlow.publish(
