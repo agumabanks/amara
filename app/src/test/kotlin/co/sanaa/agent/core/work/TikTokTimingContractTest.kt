@@ -10,15 +10,15 @@ import org.junit.Test
 class TikTokTimingContractTest {
     @Test fun unknownPublicationIsEscalatedAndOnlyVerifiedEvidenceIsDone() {
         assertEquals(WorkStatus.ESCALATED,
-            WorkExecutor.tikTokPublicationStatus(SideEffectOutcome.Uncertain("Upload result unreadable")))
+            WorkExecutor.publicationStatus(SideEffectOutcome.Uncertain("Upload result unreadable")))
         for (state in co.sanaa.agent.core.SideEffectState.values()) {
             assertEquals(if (state == co.sanaa.agent.core.SideEffectState.VERIFIED) WorkStatus.DONE else WorkStatus.ESCALATED,
-                WorkExecutor.tikTokPublicationStatus(SideEffectOutcome.DuplicateBlocked(state)))
+                WorkExecutor.publicationStatus(SideEffectOutcome.DuplicateBlocked(state)))
         }
         assertEquals(WorkStatus.FAILED,
-            WorkExecutor.tikTokPublicationStatus(SideEffectOutcome.Failed("No trigger dispatched")))
+            WorkExecutor.publicationStatus(SideEffectOutcome.Failed("No trigger dispatched")))
         assertEquals(WorkStatus.FAILED,
-            WorkExecutor.tikTokPublicationStatus(SideEffectOutcome.Rejected("Owner settings disallow publication")))
+            WorkExecutor.publicationStatus(SideEffectOutcome.Rejected("Owner settings disallow publication")))
     }
 
     @Test fun duplicateHoldCountsAsSuccessOnlyWithVerifiedReceipt() {

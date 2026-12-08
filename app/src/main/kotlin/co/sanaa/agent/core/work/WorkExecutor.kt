@@ -232,7 +232,7 @@ class WorkExecutor(
         internal fun verifiedEffect(outcome: SideEffectOutcome): Boolean =
             outcome is SideEffectOutcome.Verified || (outcome is SideEffectOutcome.DuplicateBlocked &&
                 outcome.existingState == co.sanaa.agent.core.SideEffectState.VERIFIED)
-        internal fun tikTokPublicationStatus(outcome: SideEffectOutcome): WorkStatus = when {
+        internal fun publicationStatus(outcome: SideEffectOutcome): WorkStatus = when {
             verifiedEffect(outcome) -> WorkStatus.DONE
             outcome is SideEffectOutcome.Uncertain || outcome is SideEffectOutcome.DuplicateBlocked -> WorkStatus.ESCALATED
             else -> WorkStatus.FAILED
@@ -1607,7 +1607,7 @@ class WorkExecutor(
             else -> "FAILED"
         })
         val finalStatus = if (promoteCampaignId.isBlank()) {
-            if (success) WorkStatus.DONE else WorkStatus.FAILED
+            publicationStatus(outcome)
         } else when (outcome) {
             is SideEffectOutcome.Verified -> WorkStatus.DONE
             is SideEffectOutcome.DuplicateBlocked -> if (success) WorkStatus.DONE else WorkStatus.ESCALATED
@@ -2219,9 +2219,9 @@ class WorkExecutor(
             return WorkResult(item, WorkStatus.SKIPPED,
                 failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Owner paused Amara before TikTok dispatch", false))
         }
-        val publicationStatus = tikTokPublicationStatus(publishOutcome)
-        val published = publicationStatus == WorkStatus.DONE
-        val uncertain = publicationStatus == WorkStatus.ESCALATED
+        val finalStatus = publicationStatus(publishOutcome)
+        val published = finalStatus == WorkStatus.DONE
+        val uncertain = finalStatus == WorkStatus.ESCALATED
         if (promoteSlot == null) runtime.growthStore.outcome(item.dedupeKey, if (published) "VERIFIED" else
             if (uncertain) "UNCERTAIN" else "FAILED")
 
@@ -2261,7 +2261,7 @@ class WorkExecutor(
                 discoveredWork = (if(config.tikTokStoriesEnabled) listOfNotNull(TikTokStoryWork.from(item.dedupeKey,boundPayload)) else emptyList()) +
                     (if(config.tikTokSocialEnabled && config.tikTokCommentsEnabled) listOfNotNull(TikTokCommunityWork.from(item.dedupeKey, context = boundPayload)) else emptyList()))
         } else {
-            WorkResult(item, publicationStatus, failure = FailureInfo(
+            WorkResult(item, finalStatus, failure = FailureInfo(
                 FailureClass.UNKNOWN, "TikTok publication was not verified: $publishOutcome; preparation=${actions.lastTikTokPreparationFailure}",
                 recoverable = false, // Ledger outcomes are terminal; the next cadence selects fresh content.
             ))
@@ -2342,7 +2342,7 @@ class WorkExecutor(
             return WorkResult(item,WorkStatus.SKIPPED,
                 failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Owner paused Amara before Story dispatch",false))
         val success = verifiedEffect(outcome)
-        return WorkResult(item,if(success) WorkStatus.DONE else WorkStatus.FAILED,
+        return WorkResult(item,publicationStatus(outcome),
             screenSecondsUsed=((System.currentTimeMillis()-start)/1000).toInt(),
             failure=if(success) null else FailureInfo(FailureClass.UNKNOWN,"Story: $outcome; preparation=${actions.lastTikTokPreparationFailure}",false))
     }
