@@ -3,10 +3,7 @@ package co.sanaa.agent.core.promote
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class PromoteAdPlannerTest {
     private val brief = "Canvas shoes. UGX 45,000. Members only. No free delivery."
 
