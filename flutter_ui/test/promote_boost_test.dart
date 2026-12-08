@@ -232,7 +232,11 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  Future<void> open(WidgetTester tester, {double scale = 1}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    double scale = 1,
+    Size viewport = const Size(390, 844),
+  }) async {
     if (Platform.environment['AMARA_BOOST_PREVIEW_DIR'] != null) {
       await tester.runAsync(() async {
         final fonts = {
@@ -251,7 +255,7 @@ void main() {
         }
       });
     }
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -831,6 +835,56 @@ void main() {
       await close(tester);
     },
   );
+
+  testWidgets('resetting framing preserves the current clip trim', (
+    tester,
+  ) async {
+    pickedMedia = [
+      {
+        'uri': 'content://fixture/clip',
+        'mimeType': 'video/mp4',
+        'name': 'Clip',
+      },
+    ];
+    await open(tester);
+    await tapVisible(tester, find.text('Create an ad'));
+    await tapVisible(tester, find.text('Choose photos & videos'));
+    await tapVisible(tester, find.bySemanticsLabel(RegExp('Edit scene 1')));
+    await tapVisible(tester, find.text('Crop, trim & frame'));
+    tester.widget<RangeSlider>(find.byType(RangeSlider)).onChanged!(
+      const RangeValues(2, 4),
+    );
+    await tester.pump();
+    await tapVisible(tester, find.text('Reset framing'));
+    await tapVisible(tester, find.text('Apply edits'));
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pump();
+    await tapVisible(tester, find.text('Review ad'));
+    final clip = reviews.single.arguments['media'][0];
+    expect(clip['trimStart'], 2.0);
+    expect(clip['trimEnd'], 4.0);
+    await close(tester);
+  });
+
+  testWidgets('creation and review fit a small phone at large text', (
+    tester,
+  ) async {
+    await open(tester, scale: 1.8, viewport: const Size(320, 568));
+    for (final label in [
+      'Create an ad',
+      'Choose photos & videos',
+      'Picture in picture',
+      'Edit & effects',
+      'Preview designs',
+      'Review video',
+    ]) {
+      await tapVisible(tester, find.text(label));
+      expect(tester.takeException(), isNull);
+    }
+    expect(reviews, hasLength(1));
+    expect(writes, isEmpty);
+    await close(tester);
+  });
 
   testWidgets('short videos offer only edits that can be applied', (
     tester,

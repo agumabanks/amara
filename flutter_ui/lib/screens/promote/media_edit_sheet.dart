@@ -208,7 +208,7 @@ class _PromoteMediaEditorState extends State<PromoteMediaEditor> {
                 TextButton(
                   onPressed: () => setState(() {
                     edit = {
-                      ...widget.item,
+                      ...edit,
                       'fit': 'contain',
                       'zoom': 1.0,
                       'focalX': .5,

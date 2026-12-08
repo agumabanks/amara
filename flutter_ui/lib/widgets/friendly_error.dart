@@ -13,13 +13,16 @@ String friendlyError(
     return 'Shop changed. Refresh before saving again.';
   if (message.contains('settings changed'))
     return 'Settings changed. Refresh before saving again.';
-  if (message.contains('terminal') ||
+  if (error.code == 'PROMOTE_SCOPE' ||
+      message.contains('terminal') ||
       message.contains('shop verification') ||
       message.contains('signed shop')) {
     return 'Open Terminal to your shop, then try again.';
   }
   if (message.contains('charge this phone to at least 16%'))
     return 'Charge this phone to at least 16% before starting or resuming a boost.';
+  if (message.contains('posting windows have passed'))
+    return 'All remaining posting windows have passed. Create a new boost.';
   if (message.contains('ended') || message.contains('window expired'))
     return 'This boost has ended. Create a new one.';
   if (message.contains('prepare and verify'))
