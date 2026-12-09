@@ -29,7 +29,14 @@ internal object WhatsAppTargetMatching {
     /** A thumbnail is only a search locator, never evidence that a contact is a group. */
     fun searchThumbnailMatches(description: String, requested: String): Boolean =
         groupIconMatches(description, requested) ||
-            (description.endsWith(" picture") && matches(description.removeSuffix(" picture"), requested))
+            (description.endsWith(" picture") && matches(description.removeSuffix(" picture"), requested)) ||
+            statusThumbnailMatches(description, requested)
+
+    private fun statusThumbnailMatches(description:String,requested:String):Boolean {
+        val label=Regex("(.+)'s status[.] ([1-9][0-9]*) new (update|updates)").matchEntire(description) ?: return false
+        val singular=label.groupValues[2]=="1"
+        return singular==(label.groupValues[3]=="update") && matches(label.groupValues[1],requested)
+    }
 
     /** Search text is only a locator. Never use this prefix as delivery identity. */
     fun searchQuery(value: String): String = value.trim().replace(Regex("(?:\\.\\.\\.|…)\\s*$"), "").trimEnd()

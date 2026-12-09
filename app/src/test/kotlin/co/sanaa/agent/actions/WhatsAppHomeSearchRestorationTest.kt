@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppHomeSearchRestorationTest {
+    @Test fun explicitOwnerReadAllowsItsOwnClickButNeverOverridesOwnerPower() {
+        assertTrue(WhatsAppHomeSearchRestoration.ownerMayRestore(true,true,true))
+        assertTrue(WhatsAppHomeSearchRestoration.ownerMayRestore(true,false,false))
+        assertFalse(WhatsAppHomeSearchRestoration.ownerMayRestore(true,true,false))
+        assertFalse(WhatsAppHomeSearchRestoration.ownerMayRestore(false,false,true))
+        assertFalse(WhatsAppHomeSearchRestoration.ownerMayRestore(false,true,true))
+    }
+
     private val bounds=WhatsAppSearchControl.Bounds(0,64,720,1600)
     private fun surface()=WhatsAppHomeSearchRestoration.Surface("com.whatsapp",7,bounds,true,false,false,false)
     private fun list()=WhatsAppHomeSearchRestoration.ChatList("android:id/list","androidx.recyclerview.widget.RecyclerView",7,

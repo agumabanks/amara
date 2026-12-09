@@ -1402,7 +1402,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (!launchPackage("com.whatsapp")) return false
         if (waitForForegroundPackage("com.whatsapp") == null) return failed("wait for WhatsApp foreground")
         if (ensureExactWhatsAppConversation(contact)) return true
-        if (!openWhatsAppSearch(searchChats)) return failed("open Search")
+        if (!openWhatsAppSearch(searchChats,ownerRequested)) return failed("open Search")
         // ACTION_SET_TEXT may succeed before the old node reflects the new value.
         // Read a fresh tree before deciding that the search input is unavailable.
         val searchQuery = WhatsAppTargetMatching.searchQuery(contact)
@@ -2117,7 +2117,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return accepted
     }
 
-    private suspend fun openWhatsAppSearch(searchChats: Boolean = false): Boolean {
+    private suspend fun openWhatsAppSearch(searchChats: Boolean = false, ownerRequested:Boolean = false): Boolean {
         groupChatProof = null
         // Existing group chats use home search even when an earlier contact
         // selector was left open. Contact sends can reuse the verified picker.
@@ -2134,10 +2134,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             },
             settle = { delay(250) },
             recover = {
-                if (restoreWhatsAppHomeSearch()) {
+                if (restoreWhatsAppHomeSearch(ownerRequested)) {
                     // This is a newly exposed, observed read-only search control.
                     // Never treat a list scroll or click acknowledgement as an editor.
-                    whatsappSearchSurfaceReady() || clickRestoredWhatsAppHomeSearch()
+                    whatsappSearchSurfaceReady() || clickRestoredWhatsAppHomeSearch(ownerRequested)
                 } else recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.SEARCH)
             }
         ) },
@@ -2147,7 +2147,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return openWhatsAppPickerSearch()
     }
 
-    private suspend fun restoreWhatsAppHomeSearch():Boolean {
+    private suspend fun restoreWhatsAppHomeSearch(ownerRequested:Boolean):Boolean {
         fun home(root:AccessibilityNodeInfo):Boolean {
             if(root.packageName?.toString()!="com.whatsapp" || root.windowId<0)return false
             if(listOf("entry","send","contact_picker_layout").any { id ->
@@ -2190,12 +2190,15 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             // The captured OPPO required sixteen backwards list scrolls. A fixed
             // ceiling prevents navigation from turning into an unbounded scan.
             repeat(20) {
-                if(!co.sanaa.agent.core.OwnerPower(context).isOn() || co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())return false
+                if(!WhatsAppHomeSearchRestoration.ownerMayRestore(co.sanaa.agent.core.OwnerPower(context).isOn(),
+                        co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive(),ownerRequested))return false
                 val root=foregroundRoot() ?: return false
                 if(!home(root))return false
                 if(searchVisible(root)) {restored=scrolls>0;return restored}
                 val captured=selected() ?: return false
-                if(!captured.first.refresh() || selected()?.second!=captured.second || !co.sanaa.agent.core.OwnerPower(context).isOn())return false
+                if(!captured.first.refresh() || selected()?.second!=captured.second ||
+                    !WhatsAppHomeSearchRestoration.ownerMayRestore(co.sanaa.agent.core.OwnerPower(context).isOn(),
+                        co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive(),ownerRequested))return false
                 if(!captured.first.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))return false
                 scrolls++
                 delay(300)
@@ -2209,10 +2212,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
     }
 
-    private fun clickRestoredWhatsAppHomeSearch():Boolean {
+    private fun clickRestoredWhatsAppHomeSearch(ownerRequested:Boolean):Boolean {
         val root=foregroundRoot() ?: return false
         if(!root.refresh() || root.packageName?.toString()!="com.whatsapp" ||
-            !co.sanaa.agent.core.OwnerPower(context).isOn() || co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())return false
+            !WhatsAppHomeSearchRestoration.ownerMayRestore(co.sanaa.agent.core.OwnerPower(context).isOn(),
+                co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive(),ownerRequested))return false
         if(listOf("entry","send","contact_picker_layout").any { id ->
             root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
         })return false

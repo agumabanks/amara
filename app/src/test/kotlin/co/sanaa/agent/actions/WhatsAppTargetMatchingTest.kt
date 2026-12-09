@@ -6,6 +6,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WhatsAppTargetMatchingTest {
+    @Test fun statusThumbnailLocatesOnlyTheExactChatAndNeverEstablishesGroupIdentity() {
+        val name="Artisan's trade circle"
+        val status="$name's status. 1 new update"
+        assertTrue(WhatsAppTargetMatching.searchThumbnailMatches(status,name))
+        assertTrue(WhatsAppTargetMatching.searchThumbnailMatches("$name's status. 2 new updates",name))
+        for(label in listOf("$name Sales's status. 1 new update","Artisan's trade…'s status. 1 new update",
+            "$name's status. 0 new updates","$name's status. 1 new updates","$name's status. 2 new update",
+            "$status. Tap to view","Message from $status"))
+            assertFalse(WhatsAppTargetMatching.searchThumbnailMatches(label,name))
+        org.junit.Assert.assertNull(WhatsAppTargetMatching.fullGroupName(status))
+        assertFalse(WhatsAppTargetMatching.groupIconMatches(status,name))
+        assertFalse(WhatsAppTargetMatching.matches(status,name))
+    }
+
     @Test fun pictureThumbnailIsAnExactLocatorNotGroupDiscoveryEvidence() {
         assertTrue(WhatsAppTargetMatching.searchThumbnailMatches("WORLD NEWS FORUM 2025 picture", "WORLD NEWS FORUM 2025"))
         assertFalse(WhatsAppTargetMatching.searchThumbnailMatches("WORLD NEWS FORUM… picture", "WORLD NEWS FORUM 2025"))

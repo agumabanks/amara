@@ -1,6 +1,6 @@
 # WhatsApp groups management and delivery
 
-## Installed source
+## Build 461 baseline
 
 Build 461 (0.10.440) was validated from clean committed canonical source
 `8353ba81da4b35a3628db0ab8f1a7380deb89e92`, tree
@@ -100,7 +100,7 @@ The loading-order repair is therefore insufficient to claim reliable resumed
 navigation. Do not retry the confirmation again based on the successful first
 navigation step. Continue with a read-only probe before another repair.
 
-## Follow-up under development
+## Build 462 refinement
 
 The physical 461 summary showed zero awaiting delivery review while three groups
 were held by older unresolved effects. Their newer schedule rows did not carry
@@ -108,8 +108,7 @@ those old states. Build 462 under development classifies the existing failed
 recovery check as delivery review, shares its exact reason constant with the
 executor, and gives that guidance priority over stale pre-send messages. It does
 not alter a receipt, permission, recovery decision or dispatch gate. Focused
-coverage checks both newer VERIFIED and NOT_STARTED schedule rows. This is not
-yet a validated or installed 462 release.
+coverage checks both newer VERIFIED and NOT_STARTED schedule rows.
 
 The display evidence is also retained across later identity checks and saved-name
 corrections. A check that opens a conversation cannot clear an older delivery
@@ -127,7 +126,55 @@ with a twenty-scroll ceiling and fresh window/owner checks. Composer, send,
 contact-selector, narrow tablet-pane, foreign-window and ambiguous-list surfaces
 are excluded. The normal transition still requires the search editor before
 entering any group query. This does not establish a new delivery result; the
-repaired installed navigation still needs physical acceptance.
+repaired installed navigation needs the physical acceptance described below.
+
+Build 462 was validated from clean committed source
+`852a31bea9360e049d53257f65e102336f39a84a`, tree
+`95f2f536115424cdfb94a8cd89b52f2b9524b13e`. Its exact APK SHA-256 is
+`311a16f39e8480524a2b8822ee7b8b4cb7f4f4c4d56d36cd54c746dd17acd686`.
+Both connected models received that artifact and their installed hashes matched.
+TPS's existing Off state was preserved, with no interactive test there.
+Evidence: `/tmp/amara-validation-852a31bea936.RkBdrv` and `/tmp/group-ads462`.
+
+The completed gate passed 3,202 Android tests in each variant with zero failures,
+errors or skips and exact baseline comparison; 233 Flutter tests; all five native
+sanitizer groups; the three backend suites and required boundary/artifact checks.
+The earlier interrupted 462 validation remains retained and is not counted as a
+completed gate.
+
+On installed 462 OPPO showed three awaiting delivery review, with the older-hold
+guidance visible. Fresh discovery returned five names, including three saved-name
+matches, honestly marked partial. Group permissions remained unchanged. Manual
+addition, invite preview and public-contact editor dialogs opened and cancelled;
+the saved public number matched.
+
+A read-only native inspection restored hidden home Search in fifteen scrolls but
+did not open the target group. A subsequent probe captured the next blocker:
+the result title was ellipsized while its avatar described the complete name as
+`name's status. 1 new update`. The older locator recognized picture/group-profile
+labels only. No new posting trial was made on 462; the original batch remains one
+verified, three held and one confirmed pre-dispatch failure.
+
+## Build 463 under development
+
+Status-avatar labels are accepted only as exact search locators, including
+positive singular/plural update counts. The existing selector taps the row's
+name, never its status ring. These labels do not establish group identity,
+populate new-group discovery or grant permission. Ambiguous results and partial
+names still fail; the opened conversation and all dispatch checks remain required.
+
+A private read-only OPPO prototype set the owned Search field, selected that
+observed row with one name tap and read the matching full group title and group
+details. It did not send an ad. Evidence is outside Git under `/tmp/group-ads463`.
+
+Explicit owner-requested group reading also retains its existing allowance for
+the owner's initiating click during home-search restoration. Background work
+still respects the activity grace, and OwnerPower Off wins in both cases. The
+read-only diagnostic worker now reports deferral reasons and bounded navigation
+failure metadata, with a 45-second inspection limit and 60-second inspection
+pause. Publication budgets, permission checks, unknown-delivery holds and
+claim/act/verify/finalize are unchanged. Focused native coverage passed 37 tests;
+the clean full release gate and installed native acceptance are still required.
 
 The three held groups must not be replayed or have receipts reset to force
 success. Existing TPS uncertainty holds and its revoked/admin-only destination

@@ -2,6 +2,9 @@ package co.sanaa.agent.actions
 
 /** Restore navigation chrome only on the observed, full-width Chats list. */
 internal object WhatsAppHomeSearchRestoration {
+    fun ownerMayRestore(ownerOn:Boolean,ownerActive:Boolean,ownerRequested:Boolean):Boolean =
+        ownerOn && (ownerRequested || !ownerActive)
+
     data class Surface(val packageName:String,val window:Int,val viewport:WhatsAppSearchControl.Bounds,
         val newChatButton:Boolean,val composerVisible:Boolean,val sendVisible:Boolean,val selectorVisible:Boolean)
     data class ChatList(val id:String,val className:String,val window:Int,val bounds:WhatsAppSearchControl.Bounds,
