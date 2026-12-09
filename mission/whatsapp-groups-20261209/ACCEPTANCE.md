@@ -255,7 +255,7 @@ was submitted on builds 462, 463 or 464. The four earlier tests of management
 forms and discovery are explicitly the build 463 baseline, not repeated 464
 acceptance.
 
-## Build 465 refinement
+## Build 465 refinement and measured acceptance
 
 The text-entry binding previously required the search field to keep its original
 screen rectangle after ACTION_SET_TEXT. The refinement reacquires the unique
@@ -272,8 +272,61 @@ query or group name. The next installed test must establish full conversation
 identity before any proven-no-effect retry; compilation or a successful text edit
 alone cannot establish reliable group navigation or distribution.
 
-The three held groups must not be replayed or have receipts reset to force
-success. Existing TPS uncertainty holds and its revoked/admin-only destination
+The clean release gate passed for source
+`74fb9240207105f88b32f15e00c61dfbdb7ecaa2`, tree
+`3bd401a503cfc87a6ebd6f5f67cc4ffbaf789482`: 3,212 Android tests per variant,
+zero failures/errors/skips and exact baseline comparison; 233 Flutter tests;
+five native sanitizer groups and all backend/boundary/signing/artifact checks.
+Evidence: `/tmp/amara-validation-74fb92402071.Qppi7f`. The exact APK SHA-256 is
+`40d3922a7192b4bcf5c1ec06d15dfcf735e5b4e13b848c485eef0504edd68f38`.
+Installed hashes matched on TPS450M at 21:47:45 UTC and OPPO CPH1933 at
+21:50:13 UTC. The earlier runner attempt failed because HOME/PUB_CACHE were
+missing; generated tool state was preserved outside Git, the environment was
+corrected, and the complete gate reran from clean source. That incomplete
+attempt is not counted as release validation.
+
+Actual installed OPPO Open group acceptance passed at 21:55 UTC. Native entry
+verified the query while recording `geometry_changed=true`, then selected one
+fully identified row and confirmed the conversation 13,319 ms after the owner
+Open action. The private read confirmed full group title/details, a usable empty
+composer and no Send surface, with permissions unchanged. This establishes that
+the original fixed rectangle rejected a legitimate layout change. A second
+read-only opening at 22:12 UTC also passed. TPS retained OwnerPower Off and passed
+fresh post-install passive health, not interactive posting acceptance.
+
+After the read test, normal cadence produced two distinct group attempts. One
+was canonically VERIFIED at 22:03:57 UTC, with the configured public contact and
+amount-first price. The other ended UNCERTAIN at 22:02:19 UTC: exact conversation,
+photo and complete caption were observed, but the outgoing delivery marker was
+not visible. A later exact read at 22:12 UTC showed that matching photo/caption
+with a Sent marker and message time 01:01 in device-local time (22:01 UTC).
+This physical observation is not a canonical receipt rewrite. Neither these
+normal-cadence attempts nor their outcomes are the original owner batch.
+
+The original batch remains one verified, three held and one failed before
+send. The planned single unsent retry was not confirmed. The first private UI
+helper stopped before opening its dialog because a filter had scrolled offscreen;
+its corrected named-card helper reran the fresh audit, found the new normal-cadence
+UNCERTAIN effect for that destination, and correctly skipped the retry. No 465
+retry intent marker exists. The original attempt stays at two and all original
+receipt keys and uncertainty holds remain intact.
+
+## Build 466 receipt visibility refinement
+
+The existing verifier preserves an observed matching row while its upload settles.
+With a long complete caption, that can leave a recognized Sent marker clipped
+below the chat list and prevent any scrolling to reveal it. The refinement permits
+at most three forward list scrolls for one exact complete photo-caption row,
+with a recognized marker below its own list viewport. Owner stop/activity, window,
+row containment, list identity and caption uniqueness remain guards. Scrolling
+is not proof: a subsequent observation must still contain the photo, complete
+caption and outgoing delivery marker together. Pending/failed/unknown markers
+cannot activate this path. Failure diagnostics distinguish marker kind,
+visibility, viewport clipping and reveal attempts. No receipt is rewritten or
+publication retried by this code.
+
+The three older held groups and the new normal-cadence uncertain attempt must
+not be replayed or have receipts reset to force success. Existing TPS uncertainty holds and its revoked/admin-only destination
 remain preserved. Historical campaign reach, conversion and all-media delivery
 are not established by this group test.
 

@@ -1938,6 +1938,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var completeCaptionSeen = false
         var delivery: String? = null
         var matchingRowVisible = false
+        var markerReveals = 0
+        var markerKind = ""
+        var markerVisible = false
+        var markerBelowViewport = false
         repeat(WhatsAppPhotoReceiptWindow.ATTEMPTS) { attempt ->
             // A local photo bubble can precede its upload acknowledgment. Preserve it
             // while it settles; searching after three seconds hid the sent marker on OPPO.
@@ -1978,11 +1982,44 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         val videoRow = "com.whatsapp:id/conversation_row_video"
                         container.parent?.viewIdResourceName == videoRow || container.parent?.parent?.viewIdResourceName == videoRow
                     } else media != null || photoRow || wrappedImageRow
-                    val status = container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status")
+                    val markers = container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status")
+                    val status = markers
                         .firstOrNull { it.isVisibleToUser }?.contentDescription?.toString()?.lowercase()
                     delivery = if (status == "seen") "read" else status?.takeIf { it in setOf("sent", "delivered", "read") }
                     if (photoSeen && completeCaptionSeen && delivery != null)
                         return co.sanaa.agent.core.VerificationEvidence(true, 0.9, "com.whatsapp", delivery!!, System.currentTimeMillis())
+                    // Expanding a long caption can push its tick below the list's
+                    // clipped viewport. Preserving that row forever cannot reveal
+                    // the tick. Move only this exact, complete photo row forward;
+                    // the next observation must independently prove all three facts.
+                    if (complete && photoSeen && delivery == null) {
+                        val marker=markers.singleOrNull()
+                        val list=root.findAccessibilityNodeInfosByViewId("android:id/list")
+                            .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isScrollable }
+                        fun bounds(n:AccessibilityNodeInfo)=Rect().also(n::getBoundsInScreen).let {
+                            WhatsAppPhotoReceiptViewport.Bounds(it.left,it.top,it.right,it.bottom) }
+                        markerKind=marker?.contentDescription?.toString()?.lowercase(java.util.Locale.ROOT)
+                            ?.takeIf { it in setOf("sent","delivered","read","seen","pending","sending","failed","retry") }.orEmpty()
+                        markerVisible=marker?.isVisibleToUser==true
+                        markerBelowViewport=marker!=null && list!=null && bounds(marker).bottom>bounds(list).bottom
+                        if(marker!=null && list!=null && WhatsAppPhotoReceiptViewport.reveal(
+                                co.sanaa.agent.core.OwnerPower(context).isOn(),co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive(),
+                                isExactWhatsAppConversation(target,requireComposer=false),true,photoSeen,
+                                captions.count { co.sanaa.agent.core.ContentHashing.normalize(it.text?.toString().orEmpty())==wanted },
+                                markerReveals,container.windowId==root.windowId && marker.windowId==root.windowId && list.windowId==root.windowId,
+                                list.viewIdResourceName.orEmpty(),list.isScrollable,bounds(list),bounds(container),bounds(marker),markerKind,markerVisible)) {
+                            markerReveals++
+                            val accepted=list.refresh() && co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                                !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+                                isExactWhatsAppConversation(target,requireComposer=false) &&
+                                list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                            co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_photo_marker_reveal", fields=org.json.JSONObject()
+                                .put("target_hash",co.sanaa.agent.core.ContentHashing.hash(target))
+                                .put("caption_hash",co.sanaa.agent.core.ContentHashing.hash(caption))
+                                .put("attempt",markerReveals).put("scroll_accepted",accepted).put("resend_attempted",false))
+                            break
+                        }
+                    }
                     if (!complete) {
                         val expand = findFirst(container) { it.isVisibleToUser && it.contentDescription?.toString().equals("Read more", true) }
                         if (expand != null) {
@@ -2042,6 +2079,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             .put("matching_caption_count", captions.count {
                 it.isVisibleToUser && co.sanaa.agent.core.ContentHashing.normalize(it.text?.toString().orEmpty()) == wanted })
             .put("photo_seen", photoSeen).put("complete_caption_seen", completeCaptionSeen)
+            .put("marker_kind",markerKind).put("marker_visible",markerVisible)
+            .put("marker_below_viewport",markerBelowViewport).put("marker_reveals",markerReveals)
             .put("delivery_marker", delivery.orEmpty()).put("resend_attempted", false))
         return co.sanaa.agent.core.VerificationEvidence.impossible("Photo, complete caption and delivery marker were not proven in the same outgoing row")
     }
