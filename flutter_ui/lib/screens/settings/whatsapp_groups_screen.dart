@@ -50,6 +50,9 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
   }
 
   String? recoveryGuidance(Map<String, dynamic> group) {
+    if (group['deliveryReviewRequired'] == true) {
+      return 'An earlier ad has an unresolved delivery record. Review that result before another ad can be sent.';
+    }
     final reason = group['reasonCode']?.toString();
     final dispatch = group['lastDispatchState']?.toString();
     if (reason == 'DEVICE_NOT_READY') {
@@ -713,7 +716,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                 const SizedBox(height: 8),
                 if (!publishingPaused && !automationOff)
                   Text(
-                    '${groups.where((g) => g['promote'] == true && !attention(g)).length} ready for their schedule · ${groups.where((g) => g['promotionState'] == 'DELIVERY_REVIEW').length} await delivery review',
+                    '${groups.where((g) => g['promote'] == true && !attention(g)).length} ready for their schedule · ${groups.where((g) => g['deliveryReviewRequired'] == true || g['promotionState'] == 'DELIVERY_REVIEW').length} await delivery review',
                   ),
                 const SizedBox(height: 12),
                 Wrap(

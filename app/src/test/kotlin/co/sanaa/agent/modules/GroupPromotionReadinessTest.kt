@@ -17,4 +17,19 @@ class GroupPromotionReadinessTest {
         assertEquals("DELIVERY_REVIEW",GroupPromotionReadiness.describe(row()+mapOf("paused" to true,"lastDispatchState" to "UNCERTAIN"),1,true)["promotionState"])
         assertEquals("HELD",GroupPromotionReadiness.describe(row()+mapOf("paused" to true,"lastDispatchState" to "NOT_STARTED"),1,true)["promotionState"])
     }
+
+    @Test fun olderUnresolvedRecoveryIsVisibleDespiteALaterScheduleResult() {
+        for(state in listOf("VERIFIED","NOT_STARTED")) {
+            val original=row()+mapOf("paused" to true,"lastDispatchState" to state,
+                "lastCheckPassed" to false,"lastCheck" to GroupPromotionReadiness.PRIOR_DISPATCH_REVIEW)
+            val result=GroupPromotionReadiness.describe(original,1,true)
+            assertEquals("DELIVERY_REVIEW",result["promotionState"])
+            assertEquals(true,result["deliveryReviewRequired"])
+            assertEquals(state,original["lastDispatchState"])
+            assertEquals(false,GroupPromotionReadiness.describe(original+mapOf("paused" to false),1,true)["deliveryReviewRequired"])
+            assertEquals(false,GroupPromotionReadiness.describe(original+mapOf("lastCheckPassed" to true),1,true)["deliveryReviewRequired"])
+            assertEquals(false,GroupPromotionReadiness.describe(original+mapOf("lastCheck" to "Shop needs recovery"),1,true)["deliveryReviewRequired"])
+        }
+        assertEquals(true,GroupPromotionReadiness.describe(row()+mapOf("paused" to true,"lastDispatchState" to "CLAIMED"),1,true)["deliveryReviewRequired"])
+    }
 }

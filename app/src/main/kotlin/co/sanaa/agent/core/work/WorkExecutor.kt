@@ -1429,7 +1429,7 @@ class WorkExecutor(
                     outcomeFacts = listOf("Exact group found; resumed future scheduled promotion"))
             } else {
                 val checkDetail = when {
-                    unresolvedDispatch -> "Prior group effect may have been dispatched; review or reconcile its receipt before retry"
+                    unresolvedDispatch -> co.sanaa.agent.modules.GroupPromotionReadiness.PRIOR_DISPATCH_REVIEW
                     !canResumeFuture -> "Prior dispatch state is not proven pre-send or a matching verified delivery; review its effect receipt before retry"
                     !catalogueReady -> "Fresh signed shop and promotable catalogue could not both be verified"
                     groupRead is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly -> "Group posting restricted: only admins can post; ask a group admin for access"

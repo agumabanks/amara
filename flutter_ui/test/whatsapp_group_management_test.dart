@@ -9,6 +9,47 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
+  testWidgets('older unresolved deliveries override stale pre-send guidance', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'whatsappGroupSettings') {
+        return [
+          for (final state in ['VERIFIED', 'NOT_STARTED'])
+            {
+              'id': state,
+              'name': 'Held $state group',
+              'promote': true,
+              'promotionsReady': true,
+              'paused': true,
+              'promotionState': 'DELIVERY_REVIEW',
+              'deliveryReviewRequired': true,
+              'lastDispatchState': state,
+              'reasonCode': 'DEVICE_NOT_READY',
+            },
+        ];
+      }
+      if (call.method == 'whatsappGroupDiscovery') return {'groups': []};
+      throw StateError('Unexpected write during status review ${call.method}');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 await delivery review'), findsOneWidget);
+    expect(find.text('Delivery unknown · held'), findsNWidgets(2));
+    expect(
+      find.text(
+        'An earlier ad has an unresolved delivery record. Review that result before another ad can be sent.',
+      ),
+      findsNWidgets(2),
+    );
+    expect(find.textContaining('No ad was sent.'), findsNothing);
+  });
+
   testWidgets(
     'dedicated discovery scans groups only and adds the selected group without granting permissions',
     (tester) async {

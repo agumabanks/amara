@@ -1,0 +1,131 @@
+# WhatsApp groups management and delivery
+
+## Installed source
+
+Build 461 (0.10.440) was validated from clean committed canonical source
+`8353ba81da4b35a3628db0ab8f1a7380deb89e92`, tree
+`7635901240f9f48f960b1e921b2c9c3746b4b392`. Documentation written afterward does
+not change the installed source identity.
+
+The exact validated APK was installed on OPPO CPH1933 and TPS450M, with model,
+version and installed APK SHA-256 read back on each device:
+
+`795f1b4afae44bd1b4952a39966a6e9a9432dcbfc3c6dd676c6210b2a69369ab`
+
+Signing certificate SHA-256:
+`83a1760330649b8de634583dde0a3ec853751fcdddea41fbf2cf026315960729`.
+Full validation evidence is outside Git at
+`/tmp/amara-validation-8353ba81da4b.UqcrEL`; device evidence is under
+`/tmp/group-ads460` and `/tmp/group-ads461`. Private group names, directory
+identifiers, receipts, screenshots and customer media must stay outside Git.
+
+## Resulting behaviour
+
+WhatsApp groups have a dedicated Groups / Discover / Settings hub, reachable
+from Tools and WhatsApp settings. It provides group filtering, per-group
+permissions and delivery status, separate staged discovery, Add by name, invite
+preview and the public ad WhatsApp number editor. Discovery and cancelled forms
+do not grant posting permission. New entries start without permission; opening
+an invite preview does not join a group.
+
+An explicit owner batch admits one durable request for each canonical allowed
+group. Linked duplicate directory entries are not extra destinations. Customer
+replies, owner stop/grace, account/shop checks, session/daily budgets, duplicate
+suppression and uncertain-send holds remain authoritative. Admission is not a
+delivery receipt; each row reports its actual result. Verified delivery requires
+the canonical effect ledger, not a successful click or worker completion.
+
+Build 461 recognizes WhatsApp's contact selector when its canonical layout,
+title and enabled Search control have mounted before the New group row. A real
+OPPO read-only probe confirmed that loading order caused the earlier search
+timeout. Visible composer/send controls still exclude this selector path.
+
+The per-group Retry unsent request action is restricted to the latest original
+completed owner-batch request with a failed-before-dispatch receipt and no effect
+of any state. Confirmation rechecks owner/channel/group eligibility and quality
+holds; execution retains fresh shop/session and unresolved-delivery checks.
+Atomic requeue retains the original key, payload and creation time and increments
+its attempt; it cannot reset uncertain or verified sends.
+
+Ads use a larger complete-photo composition and amount-first local pricing,
+while retaining units and foreign-currency/quote semantics. The actual verified
+live creative was inspected: the product photo was visible, the price read
+`40,000/= per piece`, and the saved public ad contact matched. Its generic
+attention hook remains a copy-quality limitation, not measured marketing
+effectiveness. Existing bound creatives and receipts were not rewritten.
+
+## Validation and physical acceptance
+
+The required clean release gate passed: 3,197 Android tests in each of Debug and
+Release, with zero failures/errors/skips and exact baseline comparison; 232
+Flutter tests; five native regression groups with zero failures and sanitizers;
+Promote backend 12 tests / 155 assertions; publication backend 23 / 293;
+learning backend 5 / 28; required source, boundary, evidence and artifact checks.
+
+Both phones passed the build 460 management UI checks before the 461 repair:
+Groups / Discover / Settings, manual-add, invite-preview and contact-editor
+dialogs opened and cancelled, with directory permissions unchanged.
+
+On installed build 461 OPPO passed those checks again, including the saved
+public ad contact. Fresh discovery returned three names, one through the safe
+saved-name fallback, and honestly reported a partial scan. Permissions were
+unchanged. This is not evidence that every WhatsApp group has been discovered.
+
+TPS was switched off through the owner control at 13:18:56 UTC on 9 December,
+before its 461 installation. Installation preserved that state. Its build 461
+interactive acceptance and live posting remain pending an explicit owner
+decision; earlier build 460 checks do not substitute for those checks.
+
+## Measured bulk request
+
+Exactly one OPPO bulk confirmation at 12:01:10 UTC admitted five canonical
+requests in 404 ms. One delivery was verified 307,117 ms after confirmation.
+Three requests were held because older effects remain unresolved. The fifth
+failed before dispatch during WhatsApp search, including its automatic retry.
+No bulk request was repeated to obtain a better count. An admitted request must
+never be described as a completed post.
+
+At 13:56:32 UTC the installed 461 Retry unsent request dialog was confirmed
+once for that original failed-before-dispatch request. Readback confirmed the
+same creation time/key, attempt incremented from 1 to 2, and immediate eligibility
+117 ms after confirmation. It was pending with no effect at the first readback;
+this admission alone is not delivery evidence. The view filter and temporary
+inspection hold were released afterward.
+
+Final readback of that retry remained **one verified, three held and one failed
+before dispatch**, with no pending/in-flight batch request or new effect for the
+failed group. The retry passed initial group access and bound a valid ad, then
+later failed with the same search-surface reason after preparation resumed.
+The loading-order repair is therefore insufficient to claim reliable resumed
+navigation. Do not retry the confirmation again based on the successful first
+navigation step. Continue with a read-only probe before another repair.
+
+## Follow-up under development
+
+The physical 461 summary showed zero awaiting delivery review while three groups
+were held by older unresolved effects. Their newer schedule rows did not carry
+those old states. Build 462 under development classifies the existing failed
+recovery check as delivery review, shares its exact reason constant with the
+executor, and gives that guidance priority over stale pre-send messages. It does
+not alter a receipt, permission, recovery decision or dispatch gate. Focused
+coverage checks both newer VERIFIED and NOT_STARTED schedule rows. This is not
+yet a validated or installed 462 release.
+
+The three held groups must not be replayed or have receipts reset to force
+success. Existing TPS uncertainty holds and its revoked/admin-only destination
+remain preserved. Historical campaign reach, conversion and all-media delivery
+are not established by this group test.
+
+## Discovery limits and remaining work
+
+TPS WhatsApp uses a two-pane tablet layout without a visible Groups filter; all
+captured avatar descriptions were generic. Build 461 can match only already
+saved, unique, unrevoked complete group names on that surface. Generic photos
+and previews cannot establish new group identity or grant permissions. The
+observed tablet names did not match its saved directory, so a zero-name partial
+result is possible. Add by name remains the supported path for such groups.
+
+Discovery completeness, the three unresolved OPPO deliveries, build 461 TPS
+interactive acceptance, independent creation-time usability and broader
+Promote/editor/distribution acceptance remain open. No sub-three-second
+creation or universal posting claim is supported by this evidence.
