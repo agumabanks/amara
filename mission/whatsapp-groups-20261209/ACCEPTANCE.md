@@ -330,6 +330,30 @@ not be replayed or have receipts reset to force success. Existing TPS uncertaint
 remain preserved. Historical campaign reach, conversion and all-media delivery
 are not established by this group test.
 
+## Physical clipping refinement for build 467
+
+The build 466 candidate was not installed. Its focused 58 checks, Flutter 233
+and Android Debug 3,216 passed, but the complete release gate was interrupted
+before completion after the physical probe exposed a missing Android case.
+Do not count this as a completed release. Evidence remains outside Git in
+`/tmp/amara-validation-fbbf2303a00f.tAkQEj` and `/tmp/group-ads466`.
+
+The exact existing photo was read through Amara's native bound-group read action,
+which reported the correct original attempt and caption, with no send or receipt
+change. A private read-only scroll then reproduced a matching complete caption
+with the recognized Sent tick hidden below the viewport. OPPO returned an inverted
+clipped marker rectangle, `[632,1515][675,1475]`, while the list ended at y=1475.
+This metadata cannot be used as tap coordinates. Build 467 recognizes that specific
+clipped-footer shape within the same row's horizontal span and clipped list edge,
+then scrolls only the already bound list. Fresh visible marker proof remains
+required; invalid/unknown positions, unrelated rows, owner activity/stop and
+ambiguous captions stay excluded. A new regression case uses the measured bounds.
+
+This confirms the verifier's missing viewport-recovery case. The first uncertain
+attempt did not record marker bounds, so these later observations cannot distinguish
+clipping from a delayed acknowledgement at that earlier instant. No reconciliation,
+receipt rewrite, resend or permission change is performed by this refinement.
+
 ## Discovery limits and remaining work
 
 TPS WhatsApp uses a two-pane tablet layout without a visible Groups filter; all

@@ -36,4 +36,16 @@ class WhatsAppPhotoReceiptViewportTest {
         assertFalse(reveal(markerBounds = WhatsAppPhotoReceiptViewport.Bounds(632, 1730, 675, 1750)))
         assertFalse(reveal(markerBounds = WhatsAppPhotoReceiptViewport.Bounds(710, 1672, 720, 1695)))
     }
+    @Test fun actualOppoClippedFooterCanRevealWithoutUsingItsInvertedBoundsAsTapCoordinates() {
+        val clippedRow = WhatsAppPhotoReceiptViewport.Bounds(159, 190, 709, 1475)
+        val clippedMarker = WhatsAppPhotoReceiptViewport.Bounds(632, 1515, 675, 1475)
+        assertTrue(WhatsAppPhotoReceiptViewport.reveal(true, false, true, true, true, 1, 0, true,
+            "android:id/list", true, viewport, clippedRow, clippedMarker, "sent", false))
+        assertTrue(WhatsAppPhotoReceiptViewport.below(viewport, clippedRow.copy(bottom = 1720), clippedMarker))
+        assertFalse(WhatsAppPhotoReceiptViewport.below(viewport, clippedRow,
+            clippedMarker.copy(bottom = 1474)))
+        assertFalse(WhatsAppPhotoReceiptViewport.below(viewport, clippedRow.copy(bottom = 1474), clippedMarker))
+        assertFalse(WhatsAppPhotoReceiptViewport.below(viewport, clippedRow,
+            clippedMarker.copy(left = 710, right = 720)))
+    }
 }

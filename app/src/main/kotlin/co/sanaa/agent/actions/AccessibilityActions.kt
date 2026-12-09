@@ -2001,7 +2001,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         markerKind=marker?.contentDescription?.toString()?.lowercase(java.util.Locale.ROOT)
                             ?.takeIf { it in setOf("sent","delivered","read","seen","pending","sending","failed","retry") }.orEmpty()
                         markerVisible=marker?.isVisibleToUser==true
-                        markerBelowViewport=marker!=null && list!=null && bounds(marker).bottom>bounds(list).bottom
+                        markerBelowViewport=marker!=null && list!=null &&
+                            WhatsAppPhotoReceiptViewport.below(bounds(list),bounds(container),bounds(marker))
                         if(marker!=null && list!=null && WhatsAppPhotoReceiptViewport.reveal(
                                 co.sanaa.agent.core.OwnerPower(context).isOn(),co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive(),
                                 isExactWhatsAppConversation(target,requireComposer=false),true,photoSeen,
