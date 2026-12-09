@@ -155,7 +155,7 @@ the result title was ellipsized while its avatar described the complete name as
 labels only. No new posting trial was made on 462; the original batch remains one
 verified, three held and one confirmed pre-dispatch failure.
 
-## Build 463 under development
+## Build 463 refinement
 
 Status-avatar labels are accepted only as exact search locators, including
 positive singular/plural update counts. The existing selector taps the row's
@@ -173,8 +173,24 @@ still respects the activity grace, and OwnerPower Off wins in both cases. The
 read-only diagnostic worker now reports deferral reasons and bounded navigation
 failure metadata, with a 45-second inspection limit and 60-second inspection
 pause. Publication budgets, permission checks, unknown-delivery holds and
-claim/act/verify/finalize are unchanged. Focused native coverage passed 37 tests;
-the clean full release gate and installed native acceptance are still required.
+claim/act/verify/finalize are unchanged. Focused native coverage passed 37 tests.
+
+The clean full release gate passed for source
+`ddcc673fba5a12708ebb7c8ae3818ce86fea797a`, tree
+`26b648b624fd825e4f62366ca0f0ec3a445a8748`: 3,204 Android tests in each variant,
+zero failures/errors/skips and exact baseline comparison; 233 Flutter tests;
+five native sanitizer regression groups; all three backend suites and required
+boundary, signing and artifact checks. Evidence is outside Git at
+`/tmp/amara-validation-ddcc673fba5a.Le8lKN`. The exact tested APK SHA-256 is
+`faa73b76e4a7ddba5fe9bf8dc62db8bf0220ef3d563a57a707a26d1201987912`.
+
+At 18:24 UTC the device bridge timed out on device listing and interrupted the
+first installation transfer. No build 463 installation or native acceptance is
+confirmed at this checkpoint. The prepared smaller transfer reconstructs the
+exact tested bytes from the verified installed 462 APK and checks the full hash;
+it does not rebuild or resign the artifact. Device readback and native acceptance
+remain required before claiming that the search repair works in the installed app.
+No additional live retry has been confirmed on 462 or 463.
 
 The three held groups must not be replayed or have receipts reset to force
 success. Existing TPS uncertainty holds and its revoked/admin-only destination
