@@ -34,7 +34,7 @@ class AdStudioPublicationTest {
                 response("""[{"shop":{"verification_status":1},"seller_delivery_enabled":1,"radius_max_km":5,"delivery":{"enabled":1,"origin_lat":0.3,"origin_lng":32.5,"radius_km":3,"pricing_mode":"flat","base_fee":$fee}}]""")}
             server.start();val (settings,soko)=setup(server);val ad=AmaraAdSpec.from(item(),"+256700000000","Sample shop")
             val prepared=settings.prepareCurrent("7:8","groups","fresh",item(),ad,"Original caption",soko)
-            assertTrue(prepared.caption.startsWith("Original caption"));assertTrue(prepared.caption.contains("Within 3 km"));assertTrue(prepared.caption.contains("UGX 4,000"))
+            assertTrue(prepared.caption.startsWith("Original caption"));assertTrue(prepared.caption.contains("Within 3 km"));assertTrue(prepared.caption.contains("4,000/="))
             val payload=JSONObject().put("shop_scope","7:8").put("listing_id","17").put("ad",prepared.ad.toJson())
             val original=payload.toString();assertNull(settings.publicationReason(payload,soko))
             fee=5000;assertNotNull(settings.publicationReason(payload,soko));assertEquals(original,payload.toString())

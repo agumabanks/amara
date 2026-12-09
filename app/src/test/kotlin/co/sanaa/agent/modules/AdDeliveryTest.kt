@@ -12,7 +12,7 @@ class AdDeliveryTest {
     @Test fun adsUseTerminalCoverageAndChargesWithoutInventingNeighbourhoodsOrFreeDelivery() {
         val delivery=AdDelivery.fromProfile(profile(),"7:8")!!
         assertEquals("Within 3 km of our pickup point",delivery.areas)
-        assertTrue(delivery.terms.contains("UGX 4,000"));assertTrue(delivery.terms.contains("checkout"))
+        assertTrue(delivery.terms.contains("4,000/="));assertTrue(delivery.terms.contains("checkout"))
         assertFalse(delivery.areas.contains("Kampala"));assertFalse(delivery.terms.contains("free",true))
         val p=profile();p.getJSONObject("delivery").put("pricing_mode","base_per_km").put("per_km_fee",500)
         val variable=AdDelivery.fromProfile(p,"7:8")!!

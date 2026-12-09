@@ -107,6 +107,11 @@ android {
     testOptions {
         unitTests {
             includeAndroidResources = true
+            all {
+                // Isolated JVMs shorten the complete release suites; no tests are filtered.
+                maxParallelForks = Math.max(1, Math.min(2,
+                    providers.gradleProperty("amaraTestForks").getOrElse("1").toInteger()))
+            }
         }
     }
 }
