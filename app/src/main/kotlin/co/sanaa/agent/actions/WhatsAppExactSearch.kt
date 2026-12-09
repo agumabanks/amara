@@ -4,13 +4,16 @@ package co.sanaa.agent.actions
 internal object WhatsAppExactSearch {
     suspend fun open(queries: List<String>, foreground: () -> Boolean,
         enter: suspend (String) -> Boolean, exact: suspend (String) -> Boolean,
+        confirm: suspend () -> Boolean,
         settle: suspend () -> Unit): Boolean {
         for(query in queries.filter(String::isNotBlank).distinct().take(2)) {
             if(!foreground() || !enter(query)) return false
             repeat(20) {
                 if(!foreground())return false
-                if(exact(query))return true
+                val selected=exact(query)
                 settle()
+                if(!foreground())return false
+                if(selected && confirm())return true
             }
         }
         return false

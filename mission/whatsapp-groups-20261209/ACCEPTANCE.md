@@ -185,12 +185,56 @@ boundary, signing and artifact checks. Evidence is outside Git at
 `faa73b76e4a7ddba5fe9bf8dc62db8bf0220ef3d563a57a707a26d1201987912`.
 
 At 18:24 UTC the device bridge timed out on device listing and interrupted the
-first installation transfer. No build 463 installation or native acceptance is
-confirmed at this checkpoint. The prepared smaller transfer reconstructs the
-exact tested bytes from the verified installed 462 APK and checks the full hash;
-it does not rebuild or resign the artifact. Device readback and native acceptance
-remain required before claiming that the search repair works in the installed app.
-No additional live retry has been confirmed on 462 or 463.
+first installation transfer. A second whole-delta transfer also failed. Bounded
+512 KiB transfers subsequently reconstructed the exact tested bytes from each
+verified installed 462 APK, checking the base, transfer and full result hashes.
+The artifact was neither rebuilt nor resigned. Build 463 was then installed on
+TPS450M at 18:34:45 UTC and OPPO CPH1933 at 18:39:50 UTC; both installed hashes
+matched the tested APK. TPS's owner Off state was preserved without opening its UI.
+
+Installed 463 OPPO passed the management checks. Fresh discovery returned six
+names, four through the saved-name fallback; the actual discovery screen showed
+one new staged group and correctly marked the scan partial. Permissions stayed
+unchanged. Manual addition, invite preview and public-contact editor dialogs
+opened and cancelled. The saved public ad number matched `+256709771810`, and
+the older delivery holds remained visible. Evidence is under `/tmp/group-ads463`.
+The native hidden-search test and any new delivery trial remain pending at this
+checkpoint; successful management controls alone do not prove delivery.
+
+Further installed 463 checks did not establish reliable native selection. The
+background diagnostic first deferred for incoming replies, then timed out while
+an existing TikTok task held the device; a subsequent diagnostic stopped at its
+active-claim guard before navigation. These are not evidence of failed group
+selection. Separately, the actual owner Open group action reached the matching
+Search results but did not produce an observed conversation. The captured row
+still exposed the full target in its status-avatar description, and its own
+container had one visible name; another message-result name existed elsewhere
+in the overlay. No new send was attempted and no 463 delivery retry was confirmed.
+
+The diagnostic observations also showed a real reply backlog draining from seven
+to zero. Several old originating notification routes were unavailable or expired;
+other replies completed, and unreadable media was escalated. Existing origin
+recovery remains restricted to creator-verified active WhatsApp notifications.
+It does not guess another conversation. The existing TikTok task subsequently
+returned DONE; that outcome alone is not a new publication-ledger verification.
+
+## Build 464 under development
+
+The search loop previously ended retries on an accepted selection gesture before
+the conversation was verified. Build 464 requires fresh full conversation proof
+after selection and settling. An accepted tap with no proven conversation stays
+unconfirmed and can retry within the existing bounded search loop. Owner and
+foreground permission are rechecked after settling. Composer and send surfaces
+are excluded from result selection, so retrying cannot tap a message in an opened
+chat. The full-name/status locator and final target/send checks remain strict.
+
+Bounded diagnostic events record hashed target identity, search-scope properties,
+name-locator counts, gesture acceptance and actual conversation confirmation.
+They contain no raw group name or query. This adds evidence for the next physical
+run without asserting that gesture cancellation caused the installed 463 gap.
+Focused coverage, including compilation of the actual accessibility actions,
+passed 50 tests. The full release gate, installation and physical acceptance of
+464 are still required; no new delivery result is claimed here.
 
 The three held groups must not be replayed or have receipts reset to force
 success. Existing TPS uncertainty holds and its revoked/admin-only destination

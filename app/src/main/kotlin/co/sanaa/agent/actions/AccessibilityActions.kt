@@ -1423,6 +1423,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 (ownerRequested || !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())},
             enter={fillWhatsAppSearch(it)},
             exact={query -> ensureExactWhatsAppConversation(contact) || clickSearchResult(contact,query)},
+            confirm={ ensureExactWhatsAppConversation(contact).also { verified ->
+                co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_search_selection_confirmed",
+                    fields=org.json.JSONObject().put("target_hash",co.sanaa.agent.core.ContentHashing.hash(contact))
+                        .put("conversation_verified",verified).put("owner_requested",ownerRequested)
+                        .put("publication_attempted",false))
+            }},
             settle={delay(250)})
         if (!opened) return failed("open exact contact result")
         repeat(12) {
@@ -2536,7 +2542,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         // Android's literal substring search misses phone numbers formatted with spaces.
         // Compare all visible labels using the same full-identity matcher as the header.
-        if (root.packageName?.toString() != "com.whatsapp") return false
+        if (!WhatsAppSearchScope.selectionAllowed(root.packageName?.toString().orEmpty(),
+                root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").any { it.isVisibleToUser },
+                root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/send").any { it.isVisibleToUser })) return false
         val windowBounds = Rect().also(root::getBoundsInScreen)
         fun contained(node: AccessibilityNodeInfo): Boolean = Rect().also(node::getBoundsInScreen).let {
             !it.isEmpty && windowBounds.contains(it)
@@ -2549,12 +2557,26 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val searchRoot = if (resultPanels.isNotEmpty()) {
             val editors = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_input")
                 .filter { it.isVisibleToUser }
-            if (!WhatsAppSearchScope.accepts(root.packageName.toString(), root.windowId,
+            val scopeProven=WhatsAppSearchScope.accepts(root.packageName.toString(), root.windowId,
                     query,
                     resultPanels.map { WhatsAppSearchScope.Panel(it.windowId, it.isVisibleToUser, contained(it)) },
                     editors.map { WhatsAppSearchScope.Editor(it.windowId, it.isVisibleToUser, it.isEnabled,
                         it.isEditable, contained(it), it.text?.toString()) },
-                    root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").any { it.isVisibleToUser })) return false
+                    root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").any { it.isVisibleToUser })
+            if(!scopeProven) {
+                co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_search_scope_unproven",
+                    fields=org.json.JSONObject().put("target_hash",co.sanaa.agent.core.ContentHashing.hash(label))
+                        .put("panels",resultPanels.size).put("editors",editors.size)
+                        .put("panel_window_matches",resultPanels.all { it.windowId==root.windowId })
+                        .put("panel_contained",resultPanels.all(::contained))
+                        .put("editor_window_matches",editors.all { it.windowId==root.windowId })
+                        .put("editor_contained",editors.all(::contained))
+                        .put("editor_enabled",editors.all { it.isEnabled })
+                        .put("editor_editable",editors.all { it.isEditable })
+                        .put("query_matches",editors.all { WhatsAppPickerSearch.matches(it.text?.toString(),query) })
+                        .put("publication_attempted",false))
+                return false
+            }
             resultPanels.single()
         } else root
         val matches = mutableListOf<AccessibilityNodeInfo>()
@@ -2579,6 +2601,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     found
                 }
         }
+        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_search_locator",
+            fields=org.json.JSONObject().put("target_hash",co.sanaa.agent.core.ContentHashing.hash(label))
+                .put("exact_labels",matches.size).put("identified_names",identified.size)
+                .put("publication_attempted",false))
         if(identified.isNotEmpty()) {
             // Tap the exact visible name, not a broad ancestor that can consume a click without selecting a row.
             val name=identified.singleOrNull() ?: return false
@@ -2603,7 +2629,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     item = candidate?.parent
                 }
             }
-            return tapByPosition(bounds.centerX(),bounds.centerY())
+            return tapByPosition(bounds.centerX(),bounds.centerY()).also { accepted ->
+                co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_search_name_tap",
+                    fields=org.json.JSONObject().put("target_hash",co.sanaa.agent.core.ContentHashing.hash(label))
+                        .put("identified_count",identified.size).put("gesture_accepted",accepted)
+                        .put("owner_on",co.sanaa.agent.core.OwnerPower(context).isOn())
+                        .put("owner_auth_pending",co.sanaa.agent.core.owner.OwnerActionChallenge.authenticationPending())
+                        .put("publication_attempted",false))
+            }
         }
         val rows = matches.mapNotNull { node ->
             var clickable: AccessibilityNodeInfo? = node

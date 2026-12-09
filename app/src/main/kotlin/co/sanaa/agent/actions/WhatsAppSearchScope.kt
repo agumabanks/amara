@@ -2,6 +2,9 @@ package co.sanaa.agent.actions
 
 /** Only a proven foreground search overlay may hide the underlying chat list. */
 internal object WhatsAppSearchScope {
+    fun selectionAllowed(packageName:String,composerVisible:Boolean,sendVisible:Boolean):Boolean =
+        packageName=="com.whatsapp" && !composerVisible && !sendVisible
+
     data class Panel(val window: Int, val visible: Boolean, val contained: Boolean)
     data class Editor(val window: Int, val visible: Boolean, val enabled: Boolean,
         val editable: Boolean, val contained: Boolean, val text: String?)

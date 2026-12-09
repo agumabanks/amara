@@ -5,7 +5,7 @@ import org.junit.Test
 
 class WhatsAppSearchScopeTest {
     private val panel = WhatsAppSearchScope.Panel(23, true, true)
-    private val target = "THE GREAT STAHIZA OBs & OGs 1994-date👩🏼‍🎓"
+    private val target = "Synthetic Alumni Circle 1994-date👩🏼‍🎓"
     private val editor = WhatsAppSearchScope.Editor(23, true, true, true, true, "\u200b$target")
     private fun accepted(panels: List<WhatsAppSearchScope.Panel> = listOf(panel),
         editors: List<WhatsAppSearchScope.Editor> = listOf(editor), pkg: String = "com.whatsapp",
@@ -41,5 +41,12 @@ class WhatsAppSearchScopeTest {
     @Test fun conversationAndRecipientPickerAreNotGlobalSearchOverlays() {
         assertFalse(accepted(composer = true))
         assertFalse(accepted(panels = emptyList()))
+    }
+
+    @Test fun selectionRetriesCannotTapAnOpenedComposerOrSendSurface() {
+        assertTrue(WhatsAppSearchScope.selectionAllowed("com.whatsapp",false,false))
+        assertFalse(WhatsAppSearchScope.selectionAllowed("com.whatsapp",true,false))
+        assertFalse(WhatsAppSearchScope.selectionAllowed("com.whatsapp",false,true))
+        assertFalse(WhatsAppSearchScope.selectionAllowed("co.sanaa.agent",false,false))
     }
 }
