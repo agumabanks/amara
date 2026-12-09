@@ -218,7 +218,7 @@ recovery remains restricted to creator-verified active WhatsApp notifications.
 It does not guess another conversation. The existing TikTok task subsequently
 returned DONE; that outcome alone is not a new publication-ledger verification.
 
-## Build 464 under development
+## Build 464 measured checkpoint
 
 The search loop previously ended retries on an accepted selection gesture before
 the conversation was verified. Build 464 requires fresh full conversation proof
@@ -233,8 +233,44 @@ name-locator counts, gesture acceptance and actual conversation confirmation.
 They contain no raw group name or query. This adds evidence for the next physical
 run without asserting that gesture cancellation caused the installed 463 gap.
 Focused coverage, including compilation of the actual accessibility actions,
-passed 50 tests. The full release gate, installation and physical acceptance of
-464 are still required; no new delivery result is claimed here.
+passed 50 tests. The full clean release gate subsequently passed for source
+`ea892c8aafffa46c79e3500c8160cef0ecec82f9`, tree
+`c36008b4250aa0883cfe720e2d1ac447596e50d0`: 3,208 Android tests in each variant,
+zero failures/errors/skips and exact baseline comparison; 233 Flutter tests;
+five native sanitizer groups; all backend suites and required boundary/artifact
+checks. Evidence: `/tmp/amara-validation-ea892c8aafff.x5jldV`.
+The exact tested APK SHA-256 is
+`f9443fde621475ae7999353532747ea490169332c1ee8af19c61417202548cd1`.
+TPS450M received that artifact at 20:26:16 UTC and OPPO CPH1933 at 20:34:15 UTC;
+both installed APK hashes matched. TPS remained Off without an interactive test.
+
+The actual owner Open group check on installed 464 again reached the exact full
+query in Search but did not establish an opened conversation. The run avoided
+reconnecting UiAutomation during native gestures and used a bounded, owner-aware
+wake loop without changing persistent sleep settings. No search selection event
+was observed. A subsequent normal background attempt recorded `search_input:
+editable search field unavailable; no send attempted`. This is a real pre-send
+navigation gap, not a verified delivery. No new bulk confirmation or unsent retry
+was submitted on builds 462, 463 or 464. The four earlier tests of management
+forms and discovery are explicitly the build 463 baseline, not repeated 464
+acceptance.
+
+## Build 465 refinement
+
+The text-entry binding previously required the search field to keep its original
+screen rectangle after ACTION_SET_TEXT. The refinement reacquires the unique
+known search role in the same window and checks its current bounds against the
+current viewport. A legitimate layout change can therefore retain its binding.
+Changed field identity/window/package, ambiguous editors, composer/send surfaces,
+owner stop and protected authentication still prevent editing. A changed query
+still stops entry instead of overwriting an owner's search. This is a targeted
+repair hypothesis; the captured failure does not by itself prove a geometry change.
+
+Local diagnostic outcomes now record entry verification and binding rejection
+flags even when optional fleet telemetry is disabled. They retain no raw search
+query or group name. The next installed test must establish full conversation
+identity before any proven-no-effect retry; compilation or a successful text edit
+alone cannot establish reliable group navigation or distribution.
 
 The three held groups must not be replayed or have receipts reset to force
 success. Existing TPS uncertainty holds and its revoked/admin-only destination
@@ -250,7 +286,7 @@ and previews cannot establish new group identity or grant permissions. The
 observed tablet names did not match its saved directory, so a zero-name partial
 result is possible. Add by name remains the supported path for such groups.
 
-Discovery completeness, the three unresolved OPPO deliveries, build 461 TPS
+Discovery completeness, the three unresolved OPPO deliveries, current-build TPS
 interactive acceptance, independent creation-time usability and broader
 Promote/editor/distribution acceptance remain open. No sub-three-second
 creation or universal posting claim is supported by this evidence.

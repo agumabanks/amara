@@ -2292,6 +2292,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     internal suspend fun enterSearchText(
         platform: String, query: String, read: () -> String?, write: () -> Boolean,
         refocusAndWrite: () -> Boolean, matches: (String, String) -> Boolean = VerifiedTextEntry::same,
+        observed: (VerifiedTextEntry.Outcome) -> Unit = {},
     ): Boolean {
         val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
         val packageName = if (platform == "whatsapp") "com.whatsapp" else TikTokSoundSelection.PACKAGE
@@ -2305,6 +2306,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             refocused = true
             refocusAndWrite()
         }, { delay(250) }, matches, recoveryAfter = if (fastRecovery) 2 else 4)
+        observed(outcome)
         if (scope != null && version != null) runCatching {
             val code = if (outcome == VerifiedTextEntry.Outcome.VERIFIED && refocused) "refocused"
                 else outcome.name.lowercase(java.util.Locale.ROOT)
@@ -2315,24 +2317,56 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private suspend fun fillWhatsAppSearch(query: String): Boolean {
-        val first=foregroundRoot() ?: return false
-        val initial=mutableListOf<AccessibilityNodeInfo>();collectEditable(first,initial)
-        val captured=initial.filter { it.isVisibleToUser && it.isEnabled }.singleOrNull() ?: return false
-        val window=first.windowId;val id=captured.viewIdResourceName
-        val bounds=Rect().also(captured::getBoundsInScreen)
-        fun field(): AccessibilityNodeInfo? {
-            val root=foregroundRoot() ?: return null
-            if(root.packageName?.toString()!="com.whatsapp" || root.windowId!=window || !root.refresh() ||
-                !co.sanaa.agent.core.OwnerPower(context).isOn() || !whatsappSearchSurfaceReady()) return null
+        var rejected = ""
+        var geometryChanged = false
+        var rejectedFacts = org.json.JSONObject()
+        fun observation(outcome: String) {
+            co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_search_text_entry", fields=org.json.JSONObject()
+                .put("outcome",outcome).put("rejected",rejected).put("geometry_changed",geometryChanged)
+                .put("binding",rejectedFacts)
+                .put("publication_attempted",false))
+        }
+        fun select(root: AccessibilityNodeInfo, id: String? = null): AccessibilityNodeInfo? {
             val fields=mutableListOf<AccessibilityNodeInfo>();collectEditable(root,fields)
-            return fields.singleOrNull { it.isVisibleToUser && it.isEnabled && it.isEditable && it.windowId==window &&
-                it.viewIdResourceName==id && Rect().also(it::getBoundsInScreen)==bounds }
+            fun bounds(node:AccessibilityNodeInfo)=Rect().also(node::getBoundsInScreen).let {
+                WhatsAppSearchControl.Bounds(it.left,it.top,it.right,it.bottom) }
+            val candidates=fields.map { node -> node to WhatsAppSearchFieldBinding.Field(
+                node.viewIdResourceName.orEmpty(),node.packageName?.toString().orEmpty(),node.windowId,
+                bounds(node),node.isVisibleToUser,node.isEnabled,node.isEditable) }
+            val viewport=bounds(root)
+            val composer=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").any { it.isVisibleToUser }
+            val send=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/send").any { it.isVisibleToUser }
+            val target=WhatsAppSearchFieldBinding.target(root.packageName?.toString().orEmpty(),root.windowId,viewport,composer,send,
+                candidates.map { it.second },id)
+            if(target==null) {
+                rejected="search_role_or_geometry"
+                val active=candidates.map { it.second }.filter { it.visible && it.enabled && it.editable }
+                rejectedFacts=org.json.JSONObject().put("active_editors",active.size).put("composer",composer).put("send",send)
+                    .put("same_window",active.all { it.window==root.windowId })
+                    .put("same_role",id==null || active.all { it.id==id })
+                    .put("contained",active.all { viewport.contains(it.bounds) })
+                    .put("whatsapp_package",root.packageName?.toString()=="com.whatsapp" && active.all { it.packageName=="com.whatsapp" })
+            }
+            return candidates.singleOrNull { it.second==target }?.first
+        }
+        val first=foregroundRoot()
+        if(first==null || !first.refresh()) {rejected="initial_root";observation("field_unavailable");return false}
+        val captured=select(first)
+        if(captured==null) {observation("field_unavailable");return false}
+        val window=first.windowId;val id=captured.viewIdResourceName.orEmpty()
+        val initialBounds=Rect().also(captured::getBoundsInScreen)
+        fun field(): AccessibilityNodeInfo? {
+            if(!co.sanaa.agent.core.OwnerPower(context).isOn()) {rejected="owner_off";return null}
+            val root=foregroundRoot()
+            if(root==null || root.windowId!=window || !root.refresh()) {rejected="root_or_window_changed";return null}
+            return select(root,id)?.also { geometryChanged=geometryChanged || Rect().also(it::getBoundsInScreen)!=initialBounds }
         }
         fun set(): Boolean=field()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,query) })==true
         return enterSearchText("whatsapp", query, { field()?.let { it.text?.toString().orEmpty() } }, ::set,
             { field()?.performAction(AccessibilityNodeInfo.ACTION_FOCUS); set() },
-            matches = { a, b -> WhatsAppPickerSearch.matches(a, b) })
+            matches = { a, b -> WhatsAppPickerSearch.matches(a, b) },
+            observed = { observation(it.name.lowercase(java.util.Locale.ROOT)) })
     }
 
     private suspend fun ensureWhatsAppHome(): Boolean {
