@@ -26,6 +26,7 @@ class GroupPromotionReadinessTest {
             assertEquals("DELIVERY_REVIEW",result["promotionState"])
             assertEquals(true,result["deliveryReviewRequired"])
             assertEquals(state,original["lastDispatchState"])
+            assertEquals(true,GroupPromotionReadiness.describe(original+mapOf("lastCheckPassed" to true,"priorDeliveryHold" to true),1,true)["deliveryReviewRequired"])
             assertEquals(false,GroupPromotionReadiness.describe(original+mapOf("paused" to false),1,true)["deliveryReviewRequired"])
             assertEquals(false,GroupPromotionReadiness.describe(original+mapOf("lastCheckPassed" to true),1,true)["deliveryReviewRequired"])
             assertEquals(false,GroupPromotionReadiness.describe(original+mapOf("lastCheck" to "Shop needs recovery"),1,true)["deliveryReviewRequired"])

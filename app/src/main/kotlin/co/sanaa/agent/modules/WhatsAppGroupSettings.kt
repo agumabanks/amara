@@ -8,6 +8,11 @@ import org.json.JSONObject
 class WhatsAppGroupSettings(context: Context, private val now: () -> Long = System::currentTimeMillis) {
     private val prefs=context.getSharedPreferences("whatsapp_group_settings",Context.MODE_PRIVATE)
 
+    /** Display evidence only; dispatch still checks the original effect ledger. */
+    private fun priorDeliveryHold(data:JSONObject):Boolean = if(data.has("priorDeliveryHold"))
+        data.optBoolean("priorDeliveryHold") else data.optBoolean("paused") &&
+        !data.optBoolean("lastCheckPassed") && data.optString("lastCheck")==GroupPromotionReadiness.PRIOR_DISPATCH_REVIEW
+
     // WG-04: Bounded backoff schedule for recovery checks
     private val backoffSchedule = listOf(
         30 * 60_000L,   // initial: 30 min
@@ -35,6 +40,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
             "promotionsReady" to (!reserved && entry.ambiguity==Ambiguity.UNIQUE && entry.canSend),
             "lastSeen" to maxOf(entry.lastVerifiedAt ?: 0L,data.optLong("lastObservedAt")),
             "paused" to data.optBoolean("paused"),
+            "priorDeliveryHold" to priorDeliveryHold(data),
             "lastReason" to readableReason(data.optString("lastReason")),
             "reasonCode" to GroupRecoveryState.classify(data.optString("lastReason")).name,
             "consecutiveFailures" to data.optInt("consecutiveFailures"),
@@ -54,6 +60,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
     @Synchronized fun update(directory: ContactDirectory,id: String,field: String,value: Any) {
         val entry=requireNotNull(directory.byId(id));require(entry.isGroup)
         val data=JSONObject(prefs.getString(id,"{}")!!)
+        if(priorDeliveryHold(data))data.put("priorDeliveryHold",true)
         when(field) {
             "name" -> {
                 require(value is String && value.trim().length in 1..200)
@@ -78,7 +85,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
             "resume" -> {
                 require(value == true)
                 require(entry.canSend)
-                data.put("paused",false).put("consecutiveFailures",0).put("nextDue",now())
+                data.put("paused",false).put("priorDeliveryHold",false).put("consecutiveFailures",0).put("nextDue",now())
                     .put("recoveryBackoffIndex", 0)
                 data.remove("recoveryRequestedAt")
                 data.remove("lastRecoveryCheck")
@@ -103,7 +110,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         val lastSuccess = data.optLong("lastSuccess", data.optLong("lastAttempt"))
         if (lastSuccess <= 0L) return false
         val interval = data.optInt("intervalMinutes", 1440).coerceIn(10, 10080) * 60_000L
-        data.put("paused", false).put("consecutiveFailures", 0).put("recoveryBackoffIndex", 0)
+        data.put("paused", false).put("priorDeliveryHold",false).put("consecutiveFailures", 0).put("recoveryBackoffIndex", 0)
             .put("nextDue", if(reconciledDelivery) now()+interval else maxOf(now(), lastSuccess + interval))
         data.remove("recoveryRequestedAt")
         data.remove("lastRecoveryCheck")
@@ -126,12 +133,13 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
     /** Keep the original attempt evidence when a manual resume meets an unresolved receipt. */
     @Synchronized fun retainUnresolvedHold(entry: DirectoryEntry) {
         val data = JSONObject(prefs.getString(entry.id, "{}")!!)
-        data.put("paused", true)
+        data.put("paused", true).put("priorDeliveryHold",true)
         check(prefs.edit().putString(entry.id, data.toString()).commit())
     }
 
     @Synchronized fun recordCheck(entry: DirectoryEntry, passed: Boolean, detail: String) {
         val data=JSONObject(prefs.getString(entry.id,"{}")!!)
+        if(priorDeliveryHold(data))data.put("priorDeliveryHold",true)
         data.put("lastCheckAt",now()).put("lastCheck",detail.take(500)).put("lastCheckPassed",passed)
         check(prefs.edit().putString(entry.id,data.toString()).commit())
     }

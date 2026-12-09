@@ -11,7 +11,8 @@ object GroupPromotionReadiness {
         // without changing either receipt or permission.
         val deliveryReview=row["paused"]==true && (
             row["lastDispatchState"] in setOf("CLAIMED","ACTING","VERIFICATION_PENDING","UNCERTAIN") ||
-            row["lastCheckPassed"]==false && row["lastCheck"]==PRIOR_DISPATCH_REVIEW)
+            row["priorDeliveryHold"]==true || !row.containsKey("priorDeliveryHold") &&
+                row["lastCheckPassed"]==false && row["lastCheck"]==PRIOR_DISPATCH_REVIEW)
         val state=when {
             row["promote"]!=true -> "OFF"
             !ready -> "DESTINATION_REVIEW"

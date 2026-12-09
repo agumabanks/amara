@@ -111,6 +111,14 @@ not alter a receipt, permission, recovery decision or dispatch gate. Focused
 coverage checks both newer VERIFIED and NOT_STARTED schedule rows. This is not
 yet a validated or installed 462 release.
 
+The display evidence is also retained across later identity checks and saved-name
+corrections. A check that opens a conversation cannot clear an older delivery
+hold. Explicit resume or the existing verified-schedule resume clears this
+display projection; execution still checks the original unresolved effects and
+can retain the hold again. Existing attempt keys, states and receipts remain
+unchanged. The interrupted validation of `7a0abfde9553` is retained outside Git;
+its Flutter/backend results are not a completed release gate.
+
 A subsequent read-only OPPO probe captured the Chats list with no visible Search
 control. Sixteen backward list scrolls restored the home search bar, and a single
 normal Search action then opened the canonical editable search input. The 462
