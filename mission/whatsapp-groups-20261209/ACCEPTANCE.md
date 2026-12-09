@@ -111,6 +111,16 @@ not alter a receipt, permission, recovery decision or dispatch gate. Focused
 coverage checks both newer VERIFIED and NOT_STARTED schedule rows. This is not
 yet a validated or installed 462 release.
 
+A subsequent read-only OPPO probe captured the Chats list with no visible Search
+control. Sixteen backward list scrolls restored the home search bar, and a single
+normal Search action then opened the canonical editable search input. The 462
+navigation repair restores only a unique observed full-width Chats RecyclerView,
+with a twenty-scroll ceiling and fresh window/owner checks. Composer, send,
+contact-selector, narrow tablet-pane, foreign-window and ambiguous-list surfaces
+are excluded. The normal transition still requires the search editor before
+entering any group query. This does not establish a new delivery result; the
+repaired installed navigation still needs physical acceptance.
+
 The three held groups must not be replayed or have receipts reset to force
 success. Existing TPS uncertainty holds and its revoked/admin-only destination
 remain preserved. Historical campaign reach, conversion and all-media delivery

@@ -2119,8 +2119,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     private suspend fun openWhatsAppSearch(searchChats: Boolean = false): Boolean {
         groupChatProof = null
-        // The app can reopen on the existing contact picker after a prior check.
-        if (whatsappPickerReady()) return openWhatsAppPickerSearch()
+        // Existing group chats use home search even when an earlier contact
+        // selector was left open. Contact sends can reuse the verified picker.
+        if (!searchChats && whatsappPickerReady()) return openWhatsAppPickerSearch()
         if (!ensureWhatsAppHome()) return false
         // Search existing chats directly instead of depending on contact-picker membership.
         if (searchChats) return WhatsAppSearchTransition.withFallback(
@@ -2132,12 +2133,93 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     clickViewId("com.whatsapp:id/search_bar_inner_layout") || clickExactLabel("Search")
             },
             settle = { delay(250) },
-            recover = { recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.SEARCH) }
+            recover = {
+                if (restoreWhatsAppHomeSearch()) {
+                    // This is a newly exposed, observed read-only search control.
+                    // Never treat a list scroll or click acknowledgement as an editor.
+                    whatsappSearchSurfaceReady() || clickRestoredWhatsAppHomeSearch()
+                } else recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.SEARCH)
+            }
         ) },
             foreground = { snapshot().packageName == "com.whatsapp" },
             fallback = { ensureWhatsAppHome() && openWhatsAppPickerSearch() }
         )
         return openWhatsAppPickerSearch()
+    }
+
+    private suspend fun restoreWhatsAppHomeSearch():Boolean {
+        fun home(root:AccessibilityNodeInfo):Boolean {
+            if(root.packageName?.toString()!="com.whatsapp" || root.windowId<0)return false
+            if(listOf("entry","send","contact_picker_layout").any { id ->
+                root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
+            })return false
+            return root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab").count {
+                it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId && it.contentDescription?.toString()=="New chat"
+            }==1
+        }
+        fun searchVisible(root:AccessibilityNodeInfo)=listOf("menuitem_search","search_bar_inner_layout").any { id ->
+            root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {
+                it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId
+            }
+        }
+        fun selected():Pair<AccessibilityNodeInfo,WhatsAppHomeSearchRestoration.ChatList>? {
+            val root=foregroundRoot() ?: return null
+            if(!root.refresh())return null
+            val b=Rect().also(root::getBoundsInScreen)
+            fun visible(id:String)=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
+            val fab=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab").filter {
+                it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId && it.contentDescription?.toString()=="New chat"
+            }.size==1
+            val surface=WhatsAppHomeSearchRestoration.Surface(root.packageName?.toString().orEmpty(),root.windowId,
+                WhatsAppSearchControl.Bounds(b.left,b.top,b.right,b.bottom),fab,visible("entry"),visible("send"),visible("contact_picker_layout"))
+            val lists=root.findAccessibilityNodeInfosByViewId("android:id/list").map { node ->
+                val bounds=Rect().also(node::getBoundsInScreen)
+                node to WhatsAppHomeSearchRestoration.ChatList(node.viewIdResourceName.orEmpty(),node.className?.toString().orEmpty(),
+                    node.windowId,WhatsAppSearchControl.Bounds(bounds.left,bounds.top,bounds.right,bounds.bottom),
+                    node.isVisibleToUser,node.isEnabled,node.isScrollable,
+                    node.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contact_photo").any {it.isVisibleToUser && it.windowId==root.windowId})
+            }
+            val target=WhatsAppHomeSearchRestoration.target(surface,lists.map{it.second}) ?: return null
+            return lists.singleOrNull {it.second==target}
+        }
+        val first=foregroundRoot() ?: return false
+        if(!home(first) || searchVisible(first) || whatsappSearchSurfaceReady())return false
+        var scrolls=0
+        var restored=false
+        try {
+            // The captured OPPO required sixteen backwards list scrolls. A fixed
+            // ceiling prevents navigation from turning into an unbounded scan.
+            repeat(20) {
+                if(!co.sanaa.agent.core.OwnerPower(context).isOn() || co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())return false
+                val root=foregroundRoot() ?: return false
+                if(!home(root))return false
+                if(searchVisible(root)) {restored=scrolls>0;return restored}
+                val captured=selected() ?: return false
+                if(!captured.first.refresh() || selected()?.second!=captured.second || !co.sanaa.agent.core.OwnerPower(context).isOn())return false
+                if(!captured.first.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))return false
+                scrolls++
+                delay(300)
+            }
+            val root=foregroundRoot() ?: return false
+            restored=home(root) && searchVisible(root)
+            return restored
+        } finally {
+            if(scrolls>0)co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_home_search_restored",fields=org.json.JSONObject()
+                .put("list_scrolls",scrolls).put("search_observed",restored).put("publication_attempted",false))
+        }
+    }
+
+    private fun clickRestoredWhatsAppHomeSearch():Boolean {
+        val root=foregroundRoot() ?: return false
+        if(!root.refresh() || root.packageName?.toString()!="com.whatsapp" ||
+            !co.sanaa.agent.core.OwnerPower(context).isOn() || co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())return false
+        if(listOf("entry","send","contact_picker_layout").any { id ->
+            root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
+        })return false
+        if(root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab").count {
+            it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId && it.contentDescription?.toString()=="New chat"
+        }!=1)return false
+        return clickViewId("com.whatsapp:id/menuitem_search") || clickViewId("com.whatsapp:id/search_bar_inner_layout")
     }
 
     private fun whatsappPickerReady(): Boolean {

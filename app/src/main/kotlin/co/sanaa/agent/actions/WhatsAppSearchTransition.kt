@@ -13,7 +13,7 @@ internal object WhatsAppSearchTransition {
         foreground: () -> Boolean,
         click: () -> Boolean,
         settle: suspend () -> Unit,
-        recover: (() -> Boolean)? = null,
+        recover: (suspend () -> Boolean)? = null,
     ): Boolean {
         var clicked = false
         var recovered = false
