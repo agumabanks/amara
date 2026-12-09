@@ -218,7 +218,10 @@ class _WhatsAppGroupDiscoveryPanelState
               child: ListTile(
                 title: Text(row['name'] as String),
                 subtitle: Text(switch (row['state']) {
-                  'managed' => 'Already in Groups',
+                  'managed' =>
+                    row['observedGroup'] == false
+                        ? 'Saved name visible · group identity is checked before posting'
+                        : 'Already in Groups',
                   'removed' =>
                     'Previously removed · restore with permissions off',
                   'review' =>

@@ -74,4 +74,26 @@ class WhatsAppGroupDiscoveryTest {
             assertEquals("Owner revoked access",directory.byId(first.id)!!.revocationEvidence)
         }
     }
+    @Test fun tabletNameFallbackShowsSavedGroupsWithoutNewIdentityOrPermissionEvidence() {
+        store().use { store ->
+            val directory=ContactDirectory(store)
+            val discovery=WhatsAppGroupDiscovery(context) { 1000L }
+            val saved=discovery.add(directory,"Saved trade group",false)
+            directory.authorizeLevel(saved.id,ContactPermission.FULL)
+            val before=directory.byId(saved.id)!!
+            discovery.record(emptyList(),emptySet(),true,listOf("Saved trade group","Unsaved picture name"))
+            val snapshot=discovery.snapshot(directory)
+            assertEquals(false,snapshot["complete"])
+            val rows=(snapshot["groups"] as List<*>).map { it as Map<*,*> }
+            assertEquals("managed",rows.first()["state"])
+            assertEquals(false,rows.first()["observedGroup"])
+            assertEquals("review",rows.last()["state"])
+            assertThrows(IllegalStateException::class.java) { discovery.add(directory,"Saved trade group",true) }
+            assertThrows(IllegalStateException::class.java) { discovery.add(directory,"Unsaved picture name",true) }
+            assertEquals(listOf(before),directory.listAll())
+            assertNull(directory.byId(saved.id)!!.lastVerifiedAt)
+            discovery.record(emptyList(),emptySet(),false)
+            assertTrue((discovery.snapshot(directory)["groups"] as List<*>).isEmpty())
+        }
+    }
 }

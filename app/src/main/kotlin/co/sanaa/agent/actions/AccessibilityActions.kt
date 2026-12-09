@@ -1673,11 +1673,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         private set
     var lastWhatsAppGroupDiscoveryDuplicates: Set<String> = emptySet()
         private set
+    var lastWhatsAppGroupDiscoveryKnownNames: List<String> = emptyList()
+        private set
 
-    suspend fun discoverWhatsAppChats(maxScrolls: Int = 8, groupsOnly: Boolean = false): List<String> {
+    suspend fun discoverWhatsAppChats(maxScrolls: Int = 8, groupsOnly: Boolean = false, knownGroupNames: Collection<String> = emptyList()): List<String> {
         if(groupsOnly) {
             lastWhatsAppGroupDiscoveryComplete=false
             lastWhatsAppGroupDiscoveryDuplicates=emptySet()
+            lastWhatsAppGroupDiscoveryKnownNames=emptyList()
         }
         if (!launchPackage("com.whatsapp")) return emptyList()
         delay(1_200)
@@ -1685,9 +1688,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (!ensureWhatsAppHome()) return emptyList()
         clickExactLabel("Chats")
         delay(400)
+        var groupFilterAvailable = !groupsOnly
         if (groupsOnly) {
             val groupFilterClicked = clickViewId("com.whatsapp:id/conversations_filter_debug_view_id_groups") ||
                 clickExactLabel("Groups filter", "Groups")
+            groupFilterAvailable = groupFilterClicked
             if (!groupFilterClicked) android.util.Log.w("SanaaA11y", "WhatsApp group filter not found")
             delay(350)
         } else {
@@ -1722,20 +1727,26 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         val all = linkedSetOf<String>()
         val duplicates = linkedSetOf<String>()
+        val knownNamesSeen = linkedSetOf<String>()
         for (page in 0 until maxScrolls.coerceIn(1, 15)) {
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) break
             dismissCommonWhatsAppObstruction()
             val root = AccessibilityAgentService.instance?.rootInActiveWindow
             if (root?.packageName?.toString() != "com.whatsapp") break
-            val groupNames = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contact_photo")
+            val photoDescriptions = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contact_photo")
                 .filter { it.isVisibleToUser }
-                .mapNotNull { WhatsAppTargetMatching.fullGroupName(it.contentDescription?.toString().orEmpty()) }
+                .map { it.contentDescription?.toString().orEmpty() }
+            val groupNames = photoDescriptions.mapNotNull(WhatsAppTargetMatching::fullGroupName)
             // Repeated rows on ONE visible page prove a name collision. Seeing the
             // same group again after scrolling does not prove a second group.
             if (groupsOnly) {
                 duplicates.addAll(groupNames.groupingBy { it.lowercase(java.util.Locale.ROOT) }
                     .eachCount().filterValues { it>1 }.keys)
                 lastWhatsAppGroupDiscoveryDuplicates=duplicates.toSet()
+                // Tablet avatars say only "name picture". They can locate an already
+                // saved name, but cannot establish a new group or repair its identity.
+                knownNamesSeen.addAll(WhatsAppKnownGroupNames.visible(photoDescriptions, knownGroupNames))
+                lastWhatsAppGroupDiscoveryKnownNames=knownNamesSeen.toList()
             }
             // An unavailable Groups filter must not turn personal chats into groups.
             val found = if (groupsOnly) groupNames.toSet() else (
@@ -1747,7 +1758,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val list=chatList(root) ?: break
             val canScroll=list.isScrollable && list.actionList.any { it.id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD }
             if (!canScroll) {
-                if(groupsOnly) lastWhatsAppGroupDiscoveryComplete=topReached
+                if(groupsOnly) lastWhatsAppGroupDiscoveryComplete=topReached && groupFilterAvailable &&
+                    knownNamesSeen.all { known -> all.any { WhatsAppTargetMatching.matches(it,known) } }
                 break
             }
             // A failed advertised scroll is incomplete discovery, not proof of the end.
@@ -1758,7 +1770,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return all.toList()
     }
 
-    suspend fun discoverWhatsAppGroups(maxScrolls: Int = 8): List<String> = discoverWhatsAppChats(maxScrolls, groupsOnly = true)
+    suspend fun discoverWhatsAppGroups(maxScrolls: Int = 8, knownGroupNames: Collection<String> = emptyList()): List<String> =
+        discoverWhatsAppChats(maxScrolls, groupsOnly = true, knownGroupNames = knownGroupNames)
 
     override fun messageDeliveryState(message: String): String? = observeMessageNodes(message).deliveryState
 

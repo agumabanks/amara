@@ -15,11 +15,14 @@ internal class WhatsAppGroupDiscovery(context:Context, private val now:()->Long=
     private fun matches(entries:List<DirectoryEntry>,name:String)=entries.filter { entry ->
         entry.isGroup && (entry.aliases+entry.displayName).any { WhatsAppTargetMatching.matches(it,name) }
     }
-    @Synchronized fun record(names:List<String>, duplicates:Set<String>, complete:Boolean) {
+    @Synchronized fun record(names:List<String>, duplicates:Set<String>, complete:Boolean, knownNames:List<String> = emptyList()) {
         val rows=names.map(String::trim).filter(::valid).distinct().take(500)
+        val known=knownNames.map(String::trim).filter(::valid).distinct()
+            .filterNot { name -> rows.any { WhatsAppTargetMatching.matches(it,name) } }.take(500-rows.size)
         check(prefs.edit().putString("names",JSONArray(rows).toString())
+            .putString("known_names",JSONArray(known).toString())
             .putString("duplicates",JSONArray(duplicates.filter(::valid)).toString())
-            .putLong("at",now()).putBoolean("complete",complete && names.size<=500).commit())
+            .putLong("at",now()).putBoolean("complete",complete && names.size<=500 && known.isEmpty()).commit())
     }
     private fun names(key:String)=JSONArray(prefs.getString(key,"[]")!!).let { values ->
         (0 until values.length()).map { values.getString(it) }
@@ -28,10 +31,12 @@ internal class WhatsAppGroupDiscovery(context:Context, private val now:()->Long=
     @Synchronized fun snapshot(directory:ContactDirectory):Map<String,Any> {
         val duplicates=names("duplicates")
         val saved=directory.listAll()
-        val rows=names("names").map { name ->
+        val observed=names("names")
+        val rows=(observed+names("known_names")).distinct().map { name ->
             val entries=matches(saved,name)
             val entry=entries.singleOrNull()
             val state=when {
+                name !in observed && entry==null -> "review"
                 duplicates.any { WhatsAppTargetMatching.matches(it,name) } || entries.size>1 ||
                     entry?.ambiguity?.let { it!=Ambiguity.UNIQUE }==true -> "review"
                 entry?.revocationEvidence==REMOVED -> "removed"
@@ -40,7 +45,7 @@ internal class WhatsAppGroupDiscovery(context:Context, private val now:()->Long=
                 entry!=null -> "managed"
                 else -> "new"
             }
-            mapOf("name" to name,"state" to state,"id" to entry?.id.orEmpty())
+            mapOf("name" to name,"state" to state,"id" to entry?.id.orEmpty(),"observedGroup" to (name in observed))
         }
         return mapOf("groups" to rows,"at" to prefs.getLong("at",0),"fresh" to fresh(),
             "complete" to prefs.getBoolean("complete",false))

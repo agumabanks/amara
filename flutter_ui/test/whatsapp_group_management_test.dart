@@ -120,6 +120,59 @@ void main() {
     expect(additions.single.arguments, {'name': 'Exact group title'});
   });
 
+  testWidgets(
+    'tablet saved names lead to management without a new identity grant',
+    (tester) async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'whatsappGroupSettings')
+          return [
+            {'id': 'saved', 'name': 'Saved trade group', 'promote': false},
+          ];
+        if (call.method == 'whatsappGroupDiscovery')
+          return {
+            'at': 1000,
+            'fresh': true,
+            'complete': false,
+            'groups': [
+              {
+                'name': 'Saved trade group',
+                'state': 'managed',
+                'observedGroup': false,
+              },
+            ],
+          };
+        throw StateError(
+          'Unexpected permission or discovery write ${call.method}',
+        );
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discover'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.textContaining('Saved name visible'));
+      expect(
+        find.textContaining('group identity is checked before posting'),
+        findsOneWidget,
+      );
+      expect(find.text('Add'), findsNothing);
+      await tester.tap(find.text('Manage'));
+      await tester.pumpAndSettle();
+      expect(find.text('Promotions off'), findsOneWidget);
+      expect(
+        calls.every(
+          (c) => [
+            'whatsappGroupSettings',
+            'whatsappGroupDiscovery',
+          ].contains(c.method),
+        ),
+        isTrue,
+      );
+    },
+  );
+
   testWidgets('group settings change only group automation', (tester) async {
     final writes = <MethodCall>[];
     var enabled = true;

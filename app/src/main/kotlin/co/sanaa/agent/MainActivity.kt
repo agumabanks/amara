@@ -1603,13 +1603,17 @@ class MainActivity : FlutterActivity() {
                             runtime.workLoop.pauseForInspection(90_000)
                             try {
                                 kotlinx.coroutines.withTimeout(80_000) {
-                                    val names=runtime.actions.discoverWhatsAppGroups(15)
+                                    val knownNames=runtime.contacts.listAll().filter { it.isGroup &&
+                                        it.ambiguity==co.sanaa.agent.core.Ambiguity.UNIQUE && it.revocationEvidence==null }
+                                        .map { it.displayName }
+                                    val names=runtime.actions.discoverWhatsAppGroups(15,knownNames)
                                     check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Amara was paused during discovery." }
                                     val discovery=co.sanaa.agent.core.WhatsAppGroupDiscovery(applicationContext)
                                     val duplicates=runtime.actions.lastWhatsAppGroupDiscoveryDuplicates
                                     val repaired=repairObservedGroupNames(runtime,names.filter { name -> duplicates.none {
                                         co.sanaa.agent.actions.WhatsAppTargetMatching.matches(it,name) } })
-                                    discovery.record(names,duplicates,runtime.actions.lastWhatsAppGroupDiscoveryComplete)
+                                    discovery.record(names,duplicates,runtime.actions.lastWhatsAppGroupDiscoveryComplete,
+                                        runtime.actions.lastWhatsAppGroupDiscoveryKnownNames)
                                     discovery.snapshot(runtime.contacts)+("namesRepaired" to repaired)
                                 }
                             } finally {
