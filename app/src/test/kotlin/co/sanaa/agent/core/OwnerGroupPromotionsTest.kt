@@ -46,4 +46,19 @@ class OwnerGroupPromotionsTest {
         assertFalse(OwnerGroupPromotions.canRecheck(group,row("VERIFIED"),verified.copy(capability="other")))
     }
 
+    @Test fun retryRequiresTheExactCompletedOwnerRequestAndProvenNoDispatch() {
+        val payload=org.json.JSONObject().put("group_id","a").put("owner_group_batch",true).put("owner_command",true)
+        val key="owner-group-batch:request:a"
+        fun allowed(status:String="COMPLETED",outcome:String="failed_before_dispatch",effect:SideEffectTransaction?=null,
+            data:org.json.JSONObject=payload)=OwnerGroupPromotions.canRetryUnsent("a",key,status,data,effect,outcome)
+        assertTrue(allowed())
+        for(status in listOf("PENDING","IN_FLIGHT","OWNER_CLOSED","NEEDS_REVIEW"))assertFalse(allowed(status=status))
+        for(outcome in listOf("held","uncertain","verified","completed",""))assertFalse(allowed(outcome=outcome))
+        val effect=SideEffectTransaction(key,CapabilityIds.BROADCAST_GROUP_WHATSAPP,"Sales group","hash",null,SideEffectState.CLAIMED,1,2,"")
+        for(state in SideEffectState.entries)assertFalse(allowed(effect=effect.copy(state=state)))
+        assertFalse(allowed(data=org.json.JSONObject(payload.toString()).put("group_id","other")))
+        assertFalse(allowed(data=org.json.JSONObject(payload.toString()).put("owner_command",false)))
+        assertFalse(OwnerGroupPromotions.canRetryUnsent("a","scheduled:other","COMPLETED",payload,null,"failed_before_dispatch"))
+    }
+
 }

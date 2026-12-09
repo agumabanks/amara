@@ -2146,7 +2146,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         fun hasControl(id: String) = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {
             it.isVisibleToUser && it.isEnabled && it.windowId == root.windowId
         }
-        return hasControl("menuitem_new_group_row") && hasControl("menuitem_search")
+        fun visibleControl(id: String) = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {
+            it.isVisibleToUser && it.windowId == root.windowId
+        }
+        val selectorTitle = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/toolbar").any { toolbar ->
+            toolbar.isVisibleToUser && toolbar.windowId==root.windowId && collectVisibleLabels(toolbar).any {
+                it.trim() in setOf("Select contact","Select contacts")
+            }
+        }
+        // The Search button mounts before the contact rows on the captured OPPO.
+        // Waiting for New group can time out on an otherwise usable selector.
+        return WhatsAppContactPickerReadiness.ready(WhatsAppContactPickerReadiness.Surface(
+            root.packageName?.toString().orEmpty(),root.windowId,hasControl("menuitem_search"),
+            hasControl("menuitem_new_group_row"),hasControl("contact_picker_layout"),selectorTitle,
+            visibleControl("entry"),visibleControl("send")))
     }
 
     private suspend fun openWhatsAppPickerSearch(): Boolean {

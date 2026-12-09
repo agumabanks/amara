@@ -73,6 +73,18 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
 
     fun groupPromotionRequests(): Map<String,String> = groupPromotionRequestDetails().mapValues { it.value.second }
 
+    /** Owner admission has separately checked the exact no-dispatch receipt and absent effect. */
+    internal fun retryUnsentOwnerGroup(key:String,groupId:String,at:Long):Boolean {
+        val raw=readableDatabase.rawQuery("SELECT payload FROM work_items WHERE dedupe_key=? AND kind='WA_BROADCAST' AND status='COMPLETED'",
+            arrayOf(key)).use { if(it.moveToFirst())it.getString(0) else null } ?: return false
+        val payload=org.json.JSONObject(raw)
+        if(!key.startsWith("owner-group-batch:") || payload.optString("group_id")!=groupId ||
+            !payload.optBoolean("owner_group_batch") || !payload.optBoolean("owner_command"))return false
+        return writableDatabase.compileStatement("UPDATE work_items SET status='PENDING',not_before=?,attempt=attempt+1,in_flight_until=NULL WHERE dedupe_key=? AND kind='WA_BROADCAST' AND domain='WHATSAPP' AND status='COMPLETED' AND payload=? AND (SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND status='PENDING')<25").use {
+            it.bindLong(1,at);it.bindString(2,key);it.bindString(3,raw);it.executeUpdateDelete()==1
+        }
+    }
+
     /** First verified execution binds a reply to its shop permanently. */
     fun bindInboundScope(key:String,scope:String):Boolean {
         if(key.isBlank() || scope.isBlank())return false

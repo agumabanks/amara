@@ -26,6 +26,28 @@ internal object OwnerGroupPromotions {
             workKey,(row["lastDispatchState"] as? String).orEmpty(),false,verified)
     }
 
+    internal fun canRetryUnsent(groupId:String,key:String,status:String,payload:JSONObject?,
+        effect:SideEffectTransaction?,outcome:String):Boolean =
+        groupId.isNotBlank() && key.startsWith("owner-group-batch:") && status=="COMPLETED" && effect==null &&
+            outcome==ModuleActivityStore.Receipt.OUTCOME_FAILED_BEFORE_DISPATCH && payload!=null &&
+            payload.optString("group_id")==groupId && payload.optBoolean("owner_group_batch") && payload.optBoolean("owner_command")
+
+    @Synchronized fun retryUnsent(runtime:AgentRuntime,groupId:String):Boolean {
+        check(runtime.config.ownerAllowsWork() && runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled)
+        check(!CreativeQualityHold(runtime.applicationContext).active)
+        val entry=requireNotNull(runtime.contacts.byId(groupId))
+        check(runtime.groupSettings.allows(entry,"promote") && eligible(entry,runtime.contacts))
+        val request=requireNotNull(runtime.workQueue.groupPromotionRequestDetails()[groupId])
+        val outcome=ModuleActivityStore(runtime.applicationContext).use { it.receiptOutcome(request.first) }
+        check(canRetryUnsent(groupId,request.first,request.second,runtime.workQueue.boundPayload(request.first),
+            runtime.memory.findSideEffectTransaction(request.first),outcome)) { "Only a confirmed unsent request can be retried" }
+        check(runtime.workQueue.retryUnsentOwnerGroup(request.first,groupId,System.currentTimeMillis())) { "This request changed; refresh its result" }
+        runtime.evaluation.record("owner_group_unsent_retry_queued",request.first,JSONObject()
+            .put("dispatch_attempted",false).put("receipt_changed",false))
+        runtime.workLoop.wake(WakeReason.ExternalEvent("owner_group_unsent_retry",request.first))
+        return true
+    }
+
     @Synchronized fun queue(runtime: AgentRuntime, request: GroupPromotionCommand.Request, requestId: String): Admission {
         check(runtime.config.ownerAllowsWork()) { "Amara is paused" }
         check(runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled) { "Enable WhatsApp Autopilot and group promotions first" }

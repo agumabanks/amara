@@ -173,6 +173,72 @@ void main() {
     },
   );
 
+  testWidgets(
+    'unsent retry needs confirmation and queues only its original group',
+    (tester) async {
+      var retries = 0;
+      var queued = false;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'whatsappGroupSettings')
+          return [
+            {
+              'id': 'failed',
+              'name': 'Unsent trade group',
+              'promote': true,
+              'promotionsReady': true,
+              'requestCanRetry': !queued,
+              'requestStatus': queued ? 'PENDING' : 'COMPLETED',
+              'requestEffectState': '',
+              'requestDetail': 'Search unavailable; no send attempted',
+            },
+            {
+              'id': 'unknown',
+              'name': 'Held group',
+              'promote': true,
+              'requestCanRetry': false,
+              'requestStatus': 'COMPLETED',
+              'requestEffectState': 'UNCERTAIN',
+            },
+            {
+              'id': 'done',
+              'name': 'Delivered group',
+              'promote': true,
+              'requestCanRetry': false,
+              'requestStatus': 'COMPLETED',
+              'requestEffectState': 'VERIFIED',
+            },
+          ];
+        if (call.method == 'retryUnsentWhatsAppGroupPromotion') {
+          expect(call.arguments, {'id': 'failed'});
+          retries++;
+          queued = true;
+          return true;
+        }
+        throw StateError(
+          'Unexpected bulk request or permission write ${call.method}',
+        );
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Retry unsent request'));
+      await tester.tap(find.text('Retry unsent request'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(retries, 0);
+      await tester.tap(find.text('Retry unsent request'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry request'));
+      await tester.pumpAndSettle();
+      expect(retries, 1);
+      expect(find.text('Promotion queued'), findsOneWidget);
+      expect(find.text('Delivery verified'), findsOneWidget);
+      expect(find.text('Delivery unverified · do not resend'), findsOneWidget);
+      expect(find.text('Retry unsent request'), findsNothing);
+    },
+  );
+
   testWidgets('group settings change only group automation', (tester) async {
     final writes = <MethodCall>[];
     var enabled = true;

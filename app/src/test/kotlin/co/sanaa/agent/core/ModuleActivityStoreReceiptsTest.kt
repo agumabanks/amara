@@ -199,6 +199,9 @@ class ModuleActivityStoreReceiptsTest {
             assertEquals("Only group admins can post; no send attempted",s.receiptEvidence(key))
             assertEquals("Catalogue unavailable; no send attempted",s.receiptEvidence(other))
             assertEquals("",s.receiptEvidence("owner-group-batch:shared-prefix"))
+            assertEquals(ReceiptStateKeys.HELD,s.receiptOutcome(key))
+            assertEquals(ReceiptStateKeys.FAILED_BEFORE_DISPATCH,s.receiptOutcome(other))
+            assertEquals("",s.receiptOutcome("owner-group-batch:shared-prefix"))
         }
     }
 }

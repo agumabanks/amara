@@ -377,6 +377,11 @@ class ModuleActivityStore(context: Context) : SQLiteOpenHelper(context, "module_
             if(it.moveToFirst())it.getString(0) else ""
         }
 
+    fun receiptOutcome(idempotencyKey:String):String = readableDatabase.query("receipts",arrayOf("outcome"),
+        "idempotency_key=?",arrayOf(idempotencyKey),null,null,null).use {
+            if(it.moveToFirst())it.getString(0) else ""
+        }
+
     /** All attempts of one logical action, oldest first. */
     fun receiptAttempts(idempotencyKey: String): List<Map<String, Any>> {
         // Attempts share the canonical idempotency key; the current row holds the

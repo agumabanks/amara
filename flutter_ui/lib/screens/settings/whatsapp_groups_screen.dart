@@ -239,6 +239,51 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     };
   }
 
+  Future<void> retryUnsent(Map<String, dynamic> group) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Retry this unsent request?'),
+        content: const Text(
+          'The previous request stopped before sending. Amara rechecks the group, shop and permissions before retrying this same request.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Retry request'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => submitting = true);
+    var message =
+        'Unsent request queued for another check. Delivery is not confirmed yet.';
+    try {
+      if (await channel.invokeMethod<bool>(
+            'retryUnsentWhatsAppGroupPromotion',
+            {'id': group['id']},
+          ) !=
+          true) {
+        throw StateError('Not queued');
+      }
+      await load();
+    } catch (_) {
+      message =
+          'This request could not be retried. Refresh its delivery result and permissions.';
+    } finally {
+      if (mounted) setState(() => submitting = false);
+    }
+    if (mounted)
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -875,6 +920,19 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                 (g['requestDetail']?.toString() ?? '')
                                     .isNotEmpty)
                               Text(g['requestDetail'].toString()),
+                            if (g['requestCanRetry'] == true)
+                              TextButton.icon(
+                                onPressed:
+                                    submitting ||
+                                        publishingPaused ||
+                                        automationOff ||
+                                        g['promote'] != true ||
+                                        g['promotionsReady'] != true
+                                    ? null
+                                    : () => retryUnsent(g),
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Retry unsent request'),
+                              ),
                             ExpansionTile(
                               key: PageStorageKey('manage-$id'),
                               tilePadding: EdgeInsets.zero,

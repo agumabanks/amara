@@ -970,6 +970,14 @@ class MainActivity : FlutterActivity() {
                         withContext(Dispatchers.Main) { result.error("GROUP_BATCH", "Group promotions could not be queued. Check owner power and WhatsApp settings.", null) }
                     }
                 }
+                "retryUnsentWhatsAppGroupPromotion" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val queued=co.sanaa.agent.core.OwnerGroupPromotions.retryUnsent(runtime,call.argument<String>("id").orEmpty())
+                        withContext(Dispatchers.Main) { result.success(queued) }
+                    } catch(error:Exception) {
+                        withContext(Dispatchers.Main) { result.error("GROUP_RETRY","This request cannot be retried. Refresh its delivery result and permissions.",null) }
+                    }
+                }
                 "startFreshWhatsAppGroupCampaign" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         require(call.argument<Boolean>("acknowledgeUnknown") == true) { "Owner acknowledgment is required" }
@@ -1644,7 +1652,7 @@ class MainActivity : FlutterActivity() {
                     val publicationPaused = co.sanaa.agent.core.CreativeQualityHold(applicationContext).active
                     val requests = runtime.workQueue.groupPromotionRequestDetails()
                     val requestDetails=runCatching { co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { store ->
-                        requests.mapValues { store.receiptEvidence(it.value.first) }
+                        requests.mapValues { store.receiptEvidence(it.value.first) to store.receiptOutcome(it.value.first) }
                     } }.getOrDefault(emptyMap())
                     val groups=runtime.contacts.listAll().filter {it.isGroup}
                     val duplicatePairs = co.sanaa.agent.core.OwnerGroupDuplicates.reviewPairs(groups)
@@ -1656,11 +1664,19 @@ class MainActivity : FlutterActivity() {
                             is co.sanaa.agent.core.Resolution.Ambiguous -> found.entries.size
                             co.sanaa.agent.core.Resolution.NotFound -> 0
                         }
+                        val request=requests[it.id]
+                        val receipt=requestDetails[it.id]
+                        val effect=request?.let { row -> runtime.memory.findSideEffectTransaction(row.first) }
+                        val canRetry=if(request!=null && request.second=="COMPLETED" && effect==null &&
+                            receipt?.second==co.sanaa.agent.core.ModuleActivityStore.Receipt.OUTCOME_FAILED_BEFORE_DISPATCH)
+                            co.sanaa.agent.core.OwnerGroupPromotions.canRetryUnsent(it.id,request.first,request.second,
+                                runtime.workQueue.boundPayload(request.first),effect,receipt.second) else false
                         row + co.sanaa.agent.modules.GroupPromotionReadiness.describe(row,matches,
                             co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(it.id,it.displayName,destinations)) +
-                            mapOf("requestStatus" to (requests[it.id]?.second ?: ""),
-                                "requestEffectState" to (requests[it.id]?.first?.let { key -> runtime.memory.findSideEffectTransaction(key)?.state?.name } ?: ""),
-                                "requestDetail" to requestDetails[it.id].orEmpty(),
+                            mapOf("requestStatus" to (request?.second ?: ""),
+                                "requestEffectState" to (effect?.state?.name ?: ""),
+                                "requestDetail" to receipt?.first.orEmpty(),
+                                "requestCanRetry" to canRetry,
                                 "publicationPaused" to publicationPaused,
                                 "duplicateGroupId" to duplicatePairs[it.id].orEmpty(),
                                 "automationEnabled" to (runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled))
