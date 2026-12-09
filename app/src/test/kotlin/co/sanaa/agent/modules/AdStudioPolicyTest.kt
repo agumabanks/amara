@@ -62,4 +62,20 @@ class AdStudioPolicyTest {
         val specific = ad.copy(attentionHook = "Which screen size fits?", motion = ad.motion!!.copy(hook = "Which screen size fits?"))
         assertEquals(specific, AdStudioPolicy.productLed(specific))
     }
+    @Test fun amountFirstPricesAreHiddenWithoutRemovingProductSizesOrTheResponseRoute() {
+        val item=listing().copy(description="Blue fabric at 120,000/=.")
+        val basic=AmaraAdSpec.from(item,"+256700123456","Example Shop")
+        val ad=AmaraCreativeDirector.forChannel(basic,item,AmaraCreativeDirector.Channel.STATUS,1)
+        assertTrue(OfferingEvidence.fact(item).contains("120,000/="))
+        val hidden=AdStudioPolicy.apply(ad,item,"status","7:8",1,
+            AdStudioPolicy.defaults("status").put("showPrice",false),"editorial")
+        val saved=AmaraAdSpec.fromJson(hidden.toJson())
+        val copy=listOf(saved.price,saved.headline,saved.motion!!.hook,saved.motion!!.detail,
+            saved.motion!!.question,AdStudioPolicy.caption(saved,item,"status")).joinToString("\n")
+        assertFalse(copy.contains("120,000"));assertFalse(copy.contains("/="))
+        assertTrue(copy.contains("+256700123456"))
+        for (price in listOf("100,000/=","From 100,000/= per pair","UGX 100,000/="))
+            assertEquals("Size 42",AdStudioPolicy.withoutPrices("Size 42 — $price"))
+    }
+
 }

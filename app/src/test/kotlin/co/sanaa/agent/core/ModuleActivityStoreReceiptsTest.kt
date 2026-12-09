@@ -188,16 +188,6 @@ class ModuleActivityStoreReceiptsTest {
             assertTrue(exported.contains("verified"))
         }
     }
-}
-
-private object ReceiptStateKeys {
-    const val PREPARED = ModuleActivityStore.Receipt.OUTCOME_PREPARED
-    const val HELD = ModuleActivityStore.Receipt.OUTCOME_HELD
-    const val COMPLETED = ModuleActivityStore.Receipt.OUTCOME_COMPLETED
-    const val FAILED_BEFORE_DISPATCH = ModuleActivityStore.Receipt.OUTCOME_FAILED_BEFORE_DISPATCH
-    const val DISPATCHED_UNVERIFIED = ModuleActivityStore.Receipt.OUTCOME_DISPATCHED_UNVERIFIED
-    const val UNCERTAIN = ModuleActivityStore.Receipt.OUTCOME_UNCERTAIN
-    const val VERIFIED = ModuleActivityStore.Receipt.OUTCOME_VERIFIED
     @Test fun groupRequestEvidenceUsesItsExactKeyRatherThanASharedPrefix() {
         store().use { s ->
             val key="owner-group-batch:shared-prefix:first"
@@ -211,5 +201,14 @@ private object ReceiptStateKeys {
             assertEquals("",s.receiptEvidence("owner-group-batch:shared-prefix"))
         }
     }
+}
 
+private object ReceiptStateKeys {
+    const val PREPARED = ModuleActivityStore.Receipt.OUTCOME_PREPARED
+    const val HELD = ModuleActivityStore.Receipt.OUTCOME_HELD
+    const val COMPLETED = ModuleActivityStore.Receipt.OUTCOME_COMPLETED
+    const val FAILED_BEFORE_DISPATCH = ModuleActivityStore.Receipt.OUTCOME_FAILED_BEFORE_DISPATCH
+    const val DISPATCHED_UNVERIFIED = ModuleActivityStore.Receipt.OUTCOME_DISPATCHED_UNVERIFIED
+    const val UNCERTAIN = ModuleActivityStore.Receipt.OUTCOME_UNCERTAIN
+    const val VERIFIED = ModuleActivityStore.Receipt.OUTCOME_VERIFIED
 }

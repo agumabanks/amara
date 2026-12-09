@@ -67,7 +67,7 @@ object AdStudioPolicy {
         return if (AttentionAdCopy.isGenericHook(opening)) caption.removePrefix(opening).trimStart() else caption
     }
 
-    private val money=Regex("(?i)(?:from\\s+)?(?:UGX|USH|UShs?|USD|KES|TZS|EUR|GBP|[$€£])\\s*[0-9][0-9, .]*(?:/\\s*[A-Za-z]+)?")
+    private val money=Regex("(?i)(?:from\\s+)?(?:(?:UGX|USH|UShs?|USD|KES|TZS|EUR|GBP|[$€£])\\s*[0-9][0-9, .]*(?:/\\s*(?:[A-Za-z]+|=))?|[0-9][0-9, .]*\\s*/=(?:\\s+per\\s+[A-Za-z]+)?)")
     fun withoutPrices(text:String)=text.replace(money,"").replace(Regex("[ \\t]{2,}")," ").trim().trim('—','-',' ')
     fun apply(ad:AmaraAdSpec,listing:SokoListing,channel:String,scope:String,revision:Long,options:JSONObject,template:String,now:Long=System.currentTimeMillis()):AmaraAdSpec {
         require(scope.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")) && revision>=0)

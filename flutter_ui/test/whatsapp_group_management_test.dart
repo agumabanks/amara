@@ -235,14 +235,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Public ad WhatsApp'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField), '+256709771810');
+      await tester.enterText(find.byType(TextFormField), '+256700000002');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(writes.single.arguments, {
         'key': 'publicAdWhatsApp',
-        'value': '+256709771810',
+        'value': '+256700000002',
       });
-      expect(find.text('+256709771810'), findsOneWidget);
+      expect(find.text('+256700000002'), findsOneWidget);
     },
   );
 }
