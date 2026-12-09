@@ -146,4 +146,27 @@ class AmaraAdRendererTest {
         }
         source.recycle()
     }
+    @Test fun squareProductPhotoStaysLargeWithBrandHeadlineHookAndAmountAfterFormatting() {
+        val source=Bitmap.createBitmap(600,300,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val bytes=ByteArrayOutputStream().also { source.compress(Bitmap.CompressFormat.PNG,100,it) }.toByteArray()
+        for (design in co.sanaa.agent.modules.SquareAdRotation.DESIGNS) {
+            val ad=AmaraAdSpec("Nike Leather Sneakers","100,000/=","+256700000001","Example Shop",
+                template=design,format="photo",aspect="square",attentionHook="Which pair fits your next outfit?")
+            val rendered=AmaraAdRenderer.render(bytes,ad)
+            val output=BitmapFactory.decodeByteArray(rendered,0,rendered.size)
+            var minX=output.width;var maxX=0;var minY=output.height;var maxY=0
+            for(y in 0 until output.height step 2) for(x in 0 until output.width step 2) {
+                val pixel=output.getPixel(x,y)
+                if(Color.red(pixel)>220 && Color.green(pixel)<30 && Color.blue(pixel)<30) {
+                    minX=minOf(minX,x);maxX=maxOf(maxX,x);minY=minOf(minY,y);maxY=maxOf(maxY,y)
+                }
+            }
+            assertTrue("Large complete photo in $design",maxX-minX>=490 && maxY-minY>=245)
+            assertTrue("Photo retains its aspect in $design",kotlin.math.abs((maxX-minX).toDouble()/(maxY-minY)-2.0)<0.04)
+            assertTrue("Photo ends before price/contact in $design",maxY<870)
+            output.recycle()
+        }
+        source.recycle()
+    }
+
 }

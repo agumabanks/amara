@@ -22,13 +22,14 @@ data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: St
             }
             return international.takeIf { it.matches(Regex("[1-9][0-9]{7,14}")) }?.let { "+$it" }
         }
-        fun price(listing: SokoListing): String {
+        fun price(listing: SokoListing, historicalReplay:Boolean=false): String {
             if (listing.priceUgx <= 0) return "Ask for a quote"
             val amount = String.format(Locale.US, "%,d", listing.priceUgx)
             val service = listing.raw.optString("offering_type") == "SERVICE"
             val prefix = if (service && listing.raw.optString("pricing_type") != "fixed") "From " else ""
             val unit = listing.raw.optString("unit").trim().takeIf { it != "null" && it.length in 1..20 }
-            return "${prefix}UGX $amount" + if (!service && unit != null) " / $unit" else ""
+            if (historicalReplay) return "${prefix}UGX $amount" + if (!service && unit != null) " / $unit" else ""
+            return "${prefix}$amount/=" + if (!service && unit != null) " per $unit" else ""
         }
         fun fromJson(json: JSONObject) = AmaraAdSpec(json.getString("headline"),json.getString("price"),
             phone(json.optString("whatsapp")),json.getString("brand"),
@@ -42,7 +43,7 @@ data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: St
         fun from(listing: SokoListing, publicWhatsApp: String = "", businessName: String = "Sanaa Media", headline: String? = null, historicalReplay:Boolean=false): AmaraAdSpec {
             val title = listing.title.replace(Regex("\\s+"), " ").trim()
             val short = headline?.let { AdHeadline.validated(title, it) } ?: if(historicalReplay) AdHeadline.historicalFallback(title) else AdHeadline.fallback(title)
-            val contact = phone(listing.raw.optString("whatsapp_number")) ?: phone(publicWhatsApp)
+            val contact = phone(publicWhatsApp) ?: phone(listing.raw.optString("whatsapp_number"))
             val images = buildList {
                 listing.imageUrl?.let(::add)
                 listing.raw.optJSONArray("gallery_urls")?.let { rows ->
@@ -55,7 +56,7 @@ data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: St
             val template = styles[Math.floorMod(listing.id.hashCode(), styles.size)]
             val shop = listing.raw.optString("shop_name").trim().takeIf { it.isNotBlank() && it != "null" } ?: businessName
             val format = if(images.size > 1 || listing.raw.optString("offering_type")=="SERVICE") "video" else "photo"
-            return AmaraAdSpec(short, price(listing), contact, shop.replace(Regex("\\s+"), " ").trim().take(60), images, template, Math.floorMod((listing.id+title).hashCode(),3), format, stampWording=StampPhotoWording.expected(title).orEmpty(), offeringType=if(listing.raw.optString("offering_type")=="SERVICE") "SERVICE" else "PRODUCT",catalogueTitle=if(historicalReplay) "" else title, attentionHook=if(historicalReplay) "" else AttentionAdCopy.hook(listing,listing.id.hashCode()))
+            return AmaraAdSpec(short, price(listing,historicalReplay), contact, shop.replace(Regex("\\s+"), " ").trim().take(60), images, template, Math.floorMod((listing.id+title).hashCode(),3), format, stampWording=StampPhotoWording.expected(title).orEmpty(), offeringType=if(listing.raw.optString("offering_type")=="SERVICE") "SERVICE" else "PRODUCT",catalogueTitle=if(historicalReplay) "" else title, attentionHook=if(historicalReplay) "" else AttentionAdCopy.hook(listing,listing.id.hashCode()))
         }
     }
 }

@@ -64,4 +64,14 @@ class PromoteAdPlannerTest {
             }
         }
     }
+    @Test fun amountBeforeCurrencyIsRecognisedAsAnExactPriceAndNotAProductHeadline() {
+        val brief="School shoes\n100,000/="
+        assertEquals("100,000/=",PromoteAdPlanner.price(brief))
+        val variant=PromoteAdPlanner.fallback(brief,1,0).getJSONArray("variants").getJSONObject(0)
+        assertEquals("School shoes",variant.getString("headline"))
+        assertEquals("100,000/=",variant.getString("price"))
+        assertEquals("",PromoteAdPlanner.price("100,000/= deposit"))
+        assertEquals("",PromoteAdPlanner.price("100,000/= or UGX 150,000"))
+    }
+
 }

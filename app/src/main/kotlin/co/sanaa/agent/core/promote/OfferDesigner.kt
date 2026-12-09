@@ -177,7 +177,7 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
             y += 13
             val available = end-y-12
             block(recipe["title"].toString(),34f,palette[1],3,true,available*.46f)
-            val price = (recipe["price"] as? String).orEmpty().trim()
+            val price = co.sanaa.agent.modules.AdPriceDisplay.format((recipe["price"] as? String).orEmpty().trim())
             if (price.isNotEmpty() && price.length <= 22) {
                 paint.textSize = 17f
                 paint.typeface = Typeface.DEFAULT_BOLD
@@ -356,7 +356,7 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
                 if(brand.isNotBlank()) text(brand.uppercase(),RectF(bx+logoSpace,yCopy+6,bx+stripWidth,yCopy+34),22f,18f,1,ink,false)
                 yCopy+=50
             }
-            val price=(recipe["price"] as? String).orEmpty().trim()
+            val price=co.sanaa.agent.modules.AdPriceDisplay.format((recipe["price"] as? String).orEmpty().trim())
             val separateFooter=layout.footer!=null
             val reserve=(if(price.isNotBlank())60f else 0f)+(if(separateFooter)0f else 56f)
             val titleMax=minOf(copy.height()*.48f,(copy.bottom-yCopy-reserve-12).coerceAtLeast(36f))
@@ -378,7 +378,7 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
             val ctaHeight=if(cta.isBlank())0f else 42f
             val description = (recipe["visualDescription"] as? String ?: recipe["description"] as? String).orEmpty().trim()
             val details = if (orderedEdits) PromoteAdPlanner.supportingText(description,
-                recipe["title"] as? String, price, recipe["sticker"] as? String) else description
+                recipe["title"] as? String, recipe["price"] as? String, recipe["sticker"] as? String) else description
             val detailHeight=text(details,RectF(footer.left,footer.top,footer.right,footer.bottom-ctaHeight-14),28f,24f,if(separateFooter)3 else 2,ink,false)
             val ctaBottom=if(!separateFooter && copy.height()>400) minOf(footer.bottom,footer.top+detailHeight+ctaHeight+32) else footer.bottom
             if(cta.isNotBlank()) {

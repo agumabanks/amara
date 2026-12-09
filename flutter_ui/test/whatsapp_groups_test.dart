@@ -6,9 +6,12 @@ import 'package:sanaa_agent_ui/screens/settings/whatsapp_groups_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.sanaa.agent/core');
-  testWidgets('swipe removes only the confirmed directory entry', (tester) async {
+  testWidgets('swipe removes only the confirmed directory entry', (
+    tester,
+  ) async {
     final ids = ['first', 'second'];
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'whatsappGroupSettings') {
         return ids.map((id) => {'id': id, 'name': 'Trade group'}).toList();
@@ -33,73 +36,116 @@ void main() {
     expect(row, findsNothing);
   });
 
-  testWidgets('same-name review sends the selected entry only after confirmation', (tester) async {
-    final confirmations = <Map<dynamic, dynamic>>[];
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'whatsappGroupSettings') {
-        return [
-          {'id': 'first', 'name': 'Trade group', 'duplicateGroupId': 'second',
-            'promote': true, 'promotionsReady': false, 'intervalMinutes': 120},
-          {'id': 'second', 'name': 'Trade group', 'duplicateGroupId': 'first',
-            'promote': false, 'intervalMinutes': 1440},
-        ];
-      }
-      if (call.method == 'confirmSameWhatsAppGroup') {
-        confirmations.add(call.arguments as Map);
-        return true;
-      }
-      throw StateError('Unexpected method ${call.method}');
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Manage group').first);
-    await tester.pumpAndSettle();
-    final compare = find.text('Compare same-name entries');
-    await tester.ensureVisible(compare);
-    await tester.tap(compare);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Ads every 120 minutes'), findsOneWidget);
-    await tester.tap(find.text('Different chats or unsure'));
-    await tester.pumpAndSettle();
-    expect(confirmations, isEmpty);
-    await tester.tap(compare);
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Ads every 120 minutes'));
-    await tester.pumpAndSettle();
-    expect(confirmations.single, {
-      'keepId': 'first', 'duplicateId': 'second', 'name': 'Trade group',
-      'confirmedSameConversation': true,
-    });
-  });
+  testWidgets(
+    'same-name review sends the selected entry only after confirmation',
+    (tester) async {
+      final confirmations = <Map<dynamic, dynamic>>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'whatsappGroupSettings') {
+          return [
+            {
+              'id': 'first',
+              'name': 'Trade group',
+              'duplicateGroupId': 'second',
+              'promote': true,
+              'promotionsReady': false,
+              'intervalMinutes': 120,
+            },
+            {
+              'id': 'second',
+              'name': 'Trade group',
+              'duplicateGroupId': 'first',
+              'promote': false,
+              'intervalMinutes': 1440,
+            },
+          ];
+        }
+        if (call.method == 'confirmSameWhatsAppGroup') {
+          confirmations.add(call.arguments as Map);
+          return true;
+        }
+        throw StateError('Unexpected method ${call.method}');
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Manage group').first);
+      await tester.pumpAndSettle();
+      final compare = find.text('Compare same-name entries');
+      await tester.ensureVisible(compare);
+      await tester.pumpAndSettle();
+      await tester.tap(compare);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ads every 120 minutes'), findsOneWidget);
+      await tester.tap(find.text('Different chats or unsure'));
+      await tester.pumpAndSettle();
+      expect(confirmations, isEmpty);
+      await tester.ensureVisible(compare);
+      await tester.pumpAndSettle();
+      await tester.tap(compare);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Ads every 120 minutes'));
+      await tester.pumpAndSettle();
+      expect(confirmations.single, {
+        'keepId': 'first',
+        'duplicateId': 'second',
+        'name': 'Trade group',
+        'confirmedSameConversation': true,
+      });
+    },
+  );
 
-  testWidgets('paused publishing shows the reason, disables bulk sends and supports group search', (tester) async {
-    const channel = MethodChannel('com.sanaa.agent/core');
-    final calls = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      calls.add(call.method);
-      if (call.method == 'whatsappGroupSettings') {
-        return ['First group', 'Second group'].map((name) => {
-          'id': name, 'name': name, 'promote': true, 'promotionsReady': true,
-          'publicationPaused': true, 'intervalMinutes': 60,
-        }).toList();
-      }
-      fail('Unexpected write: ${call.method}');
-    });
-    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
-    await tester.pumpAndSettle();
-    expect(find.text('Ad publishing is paused'), findsOneWidget);
-    final button = tester.widget<FilledButton>(find.ancestor(of: find.text('Post to allowed groups'), matching: find.byWidgetPredicate((widget) => widget is FilledButton)).first);
-    expect(button.onPressed, isNull);
-    await tester.enterText(find.widgetWithText(TextField, 'Find a group'), 'second');
-    await tester.pumpAndSettle();
-    expect(find.text('First group'), findsNothing);
-    await tester.ensureVisible(find.text('Second group'));
-    expect(find.text('Second group'), findsOneWidget);
-    expect(calls, ['whatsappGroupSettings']);
-  });
+  testWidgets(
+    'paused publishing shows the reason, disables bulk sends and supports group search',
+    (tester) async {
+      const channel = MethodChannel('com.sanaa.agent/core');
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            if (call.method == 'whatsappGroupSettings') {
+              return ['First group', 'Second group']
+                  .map(
+                    (name) => {
+                      'id': name,
+                      'name': name,
+                      'promote': true,
+                      'promotionsReady': true,
+                      'publicationPaused': true,
+                      'intervalMinutes': 60,
+                    },
+                  )
+                  .toList();
+            }
+            fail('Unexpected write: ${call.method}');
+          });
+      await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('Ad publishing is paused'), findsOneWidget);
+      final button = tester.widget<FilledButton>(
+        find
+            .ancestor(
+              of: find.text('Post to all allowed groups'),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is FilledButton,
+              ),
+            )
+            .first,
+      );
+      expect(button.onPressed, isNull);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Find a group'),
+        'second',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('First group'), findsNothing);
+      await tester.ensureVisible(find.text('Second group'));
+      expect(find.text('Second group'), findsOneWidget);
+      expect(calls, ['whatsappGroupSettings']);
+    },
+  );
   testWidgets(
     'destination and delivery holds are visible without calling them delivered',
     (tester) async {
@@ -142,38 +188,64 @@ void main() {
       expect(find.text('Interval posting enabled'), findsNothing);
     },
   );
-  testWidgets('device blockers show safe recovery and uncertain ads never promise a retry',
-      (tester) async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      if (call.method != 'whatsappGroupSettings') {
-        throw StateError('Status display must not send or change group settings');
-      }
-      return [
-        {
-          'id': 'device', 'name': 'Device group', 'promote': true,
-          'promotionsReady': true, 'paused': true, 'reasonCode': 'DEVICE_NOT_READY',
-          'lastDispatchState': 'NOT_STARTED', 'intervalMinutes': 60,
-          'nextRecoveryAt': DateTime.now().millisecondsSinceEpoch + 60_000,
-        },
-        {
-          'id': 'uncertain', 'name': 'Uncertain group', 'promote': true,
-          'promotionsReady': true, 'paused': true, 'reasonCode': 'DISPATCH_UNCERTAIN',
-          'lastDispatchState': 'UNCERTAIN', 'promotionState': 'DELIVERY_REVIEW',
-          'intervalMinutes': 60,
-        },
-      ];
-    });
-    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null));
-    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('No ad was sent. Amara will recheck WhatsApp'), findsOneWidget);
-    expect(find.textContaining('Next read-only recovery check:'), findsOneWidget);
-    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Delivery is uncertain. Amara will not resend'), findsOneWidget);
-  });
+  testWidgets(
+    'device blockers show safe recovery and uncertain ads never promise a retry',
+    (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method != 'whatsappGroupSettings') {
+              throw StateError(
+                'Status display must not send or change group settings',
+              );
+            }
+            return [
+              {
+                'id': 'device',
+                'name': 'Device group',
+                'promote': true,
+                'promotionsReady': true,
+                'paused': true,
+                'reasonCode': 'DEVICE_NOT_READY',
+                'lastDispatchState': 'NOT_STARTED',
+                'intervalMinutes': 60,
+                'nextRecoveryAt':
+                    DateTime.now().millisecondsSinceEpoch + 60_000,
+              },
+              {
+                'id': 'uncertain',
+                'name': 'Uncertain group',
+                'promote': true,
+                'promotionsReady': true,
+                'paused': true,
+                'reasonCode': 'DISPATCH_UNCERTAIN',
+                'lastDispatchState': 'UNCERTAIN',
+                'promotionState': 'DELIVERY_REVIEW',
+                'intervalMinutes': 60,
+              },
+            ];
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('No ad was sent. Amara will recheck WhatsApp'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Next read-only recovery check:'),
+        findsOneWidget,
+      );
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Delivery is uncertain. Amara will not resend'),
+        findsOneWidget,
+      );
+    },
+  );
   testWidgets(
     'fresh campaign requires acknowledgment and binds the selected group',
     (tester) async {
@@ -274,7 +346,7 @@ void main() {
     );
     await tester.tap(find.text('Reset and post now'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Queue promotions'));
+    await tester.tap(find.text('Start posting'));
     await tester.pumpAndSettle();
     expect(
       calls
@@ -404,5 +476,110 @@ void main() {
     });
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
+  });
+  testWidgets(
+    'manual batch shows every group and refreshes verified and held results',
+    (tester) async {
+      var requested = false;
+      var reads = 0;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'whatsappGroupSettings') {
+          reads++;
+          return [
+            {
+              'id': 'first',
+              'name': 'First group',
+              'promote': true,
+              'promotionsReady': true,
+              'requestStatus': requested
+                  ? (reads > 2 ? 'COMPLETED' : 'PENDING')
+                  : '',
+              'requestEffectState': requested && reads > 2 ? 'VERIFIED' : '',
+            },
+            {
+              'id': 'held',
+              'name': 'Held group',
+              'promote': true,
+              'promotionsReady': true,
+              'paused': true,
+              'promotionState': 'DELIVERY_REVIEW',
+            },
+          ];
+        }
+        if (call.method == 'postToAllowedWhatsAppGroups') {
+          requested = true;
+          expect(call.arguments, {'reset': false});
+          return {
+            'queued': 1,
+            'existing': 0,
+            'blocked': 0,
+            'held': 1,
+            'full': 0,
+            'destinations': [
+              {
+                'id': 'first',
+                'name': 'First group',
+                'state': 'queued',
+                'detail': 'Waiting for the phone',
+              },
+              {
+                'id': 'held',
+                'name': 'Held group',
+                'state': 'held',
+                'detail': 'Earlier delivery needs review before another ad',
+              },
+            ],
+          };
+        }
+        throw StateError('Unexpected mutation ${call.method}');
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Post to all allowed groups'));
+      await tester.pumpAndSettle();
+      expect(requested, isFalse);
+      await tester.tap(find.text('Start posting'));
+      await tester.pumpAndSettle();
+      expect(find.text('Posting request'), findsOneWidget);
+      expect(find.text('Promotion queued'), findsWidgets);
+      expect(
+        find.text('Earlier delivery needs review before another ad'),
+        findsOneWidget,
+      );
+      expect(find.text('Delivery verified'), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(find.text('Delivery verified'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('completed tasks with unknown effects never claim delivery', (
+    tester,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => [
+        {
+          'id': 'unknown',
+          'name': 'Unknown group',
+          'promote': true,
+          'promotionsReady': true,
+          'requestStatus': 'COMPLETED',
+          'requestEffectState': 'UNCERTAIN',
+        },
+      ],
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Delivery unverified · do not resend'), findsOneWidget);
+    expect(find.text('Delivery verified'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 }

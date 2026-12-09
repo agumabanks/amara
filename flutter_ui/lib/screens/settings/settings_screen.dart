@@ -1602,7 +1602,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           leading: const Icon(Icons.groups_outlined),
                           title: const Text('WhatsApp groups'),
                           subtitle: const Text(
-                            'Permissions, schedules and delivery status',
+                            'Discover, add, permissions and posting',
                           ),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () => Navigator.of(context).push(
@@ -1610,11 +1610,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                               builder: (_) => const WhatsAppGroupsScreen(),
                             ),
                           ),
-                        ),
-                        _buildToggleRow(
-                          'Group replies & ads',
-                          _settings['whatsAppGroupsEnabled'] == true,
-                          (v) => _updateSetting('whatsAppGroupsEnabled', v),
                         ),
                         ExpansionTile(
                           tilePadding: EdgeInsets.zero,
@@ -2108,11 +2103,11 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           (
             title: 'WhatsApp groups',
-            detail: 'Allowed groups, schedules and delivery',
+            detail: 'Discover, add, manage and post to groups',
             category: 'WhatsApp',
             icon: Icons.groups,
             color: const Color(0xFF248A3D),
-            terms: 'broadcast ads duplicates receipts',
+            terms: 'discover scan add management settings broadcast ads duplicates receipts',
           ),
           (
             title: 'WhatsApp reply AI',

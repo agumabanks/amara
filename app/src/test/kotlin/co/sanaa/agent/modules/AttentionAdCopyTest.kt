@@ -10,7 +10,7 @@ class AttentionAdCopyTest {
         "Printing",1,0,2,"https://soko24.co/photo.jpg",JSONObject().put("slug","business-cards").put("offering_type","SERVICE"))
     @Test fun peopleFirstOpeningPrecedesTheOfferWithoutDroppingPriceOrBuyingRoute() {
         val item=listing();val ad=GroupPromotionContent.from(item)!!
-        assertTrue(ad.caption.startsWith("Be remembered after the handshake.\n\nBusiness Cards — From UGX 50,000"))
+        assertTrue(ad.caption.startsWith("Be remembered after the handshake.\n\nBusiness Cards — From 50,000/="))
         assertTrue(ad.caption.contains("Double-sided print on 300 gsm stock."))
         assertTrue(ad.caption.contains("Send the name and contact details"))
         assertTrue(ad.caption.endsWith("https://soko24.co/service/business-cards"))
@@ -57,4 +57,12 @@ class AttentionAdCopyTest {
         assertThrows(IllegalArgumentException::class.java) { AmaraAdSpec.fromJson(ad.toJson().put("attention_hook","x".repeat(61))) }
         assertThrows(IllegalArgumentException::class.java) { AmaraAdSpec.fromJson(ad.toJson().put("attention_hook","Hook\nInjected")) }
     }
+    @Test fun footwearHooksFollowTheActualUseWithoutInventingSneakersOrClaims() {
+        assertTrue(AttentionAdCopy.hook("Black School Shoes").contains("school"))
+        assertTrue(AttentionAdCopy.hook("Leather Formal Shoes").contains("occasion"))
+        assertTrue(AttentionAdCopy.hook("Running Shoes").contains("outing"))
+        assertFalse(AttentionAdCopy.hook("Ankle Boots").contains("sneakers"))
+        assertFalse(AttentionAdCopy.hook("Leather Shoes").contains("sneakers"))
+    }
+
 }

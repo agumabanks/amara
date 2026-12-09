@@ -75,7 +75,7 @@ class TikTokProductContentTest {
         val content = TikTokProductContent.from(listing())!!
         assertEquals(listing().imageUrl, content.imageUrl)
         assertEquals("https://soko24.co/product/office-chair-7", content.shoppingUrl)
-        assertTrue(content.caption.contains("Office chair — UGX 120,000"))
+        assertTrue(content.caption.contains("Office chair — 120,000/="))
         assertTrue(content.caption.contains("Blue fabric"))
         assertTrue(content.caption.contains("desk"))
         assertFalse(content.caption.contains("Take a closer look"))

@@ -1423,21 +1423,25 @@ class WorkExecutor(
                 runtime.groupSettings.recordCheck(groupEntry, true, if (preDispatch)
                     "Fresh catalogue and conversation checked; prior attempt proved no send. Future promotion resumed."
                     else "Fresh catalogue and exact group checked; original verified receipt retained. Future cadence resumed.")
-                return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf("Exact group found; resumed future scheduled promotion"))
+                val ownerBatch = item.payload.optBoolean("owner_group_batch") && item.payload.optBoolean("owner_command") &&
+                    runtime.memory.findSideEffectTransaction(item.dedupeKey) == null
+                if (!ownerBatch) return WorkResult(item, WorkStatus.SKIPPED,
+                    outcomeFacts = listOf("Exact group found; resumed future scheduled promotion"))
+            } else {
+                val checkDetail = when {
+                    unresolvedDispatch -> "Prior group effect may have been dispatched; review or reconcile its receipt before retry"
+                    !canResumeFuture -> "Prior dispatch state is not proven pre-send or a matching verified delivery; review its effect receipt before retry"
+                    !catalogueReady -> "Fresh signed shop and promotable catalogue could not both be verified"
+                    groupRead is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly -> "Group posting restricted: only admins can post; ask a group admin for access"
+                    else -> "Exact group conversation could not be verified: ${actions.lastWhatsAppNavigationFailure.take(180)}"
+                }
+                runtime.groupSettings.recordCheck(groupEntry,false,checkDetail)
+                return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
+                    FailureClass.POLICY_BLOCKED,
+                    "$checkDetail; no send attempted; next check per backoff schedule",
+                    false,
+                ))
             }
-            val checkDetail = when {
-                unresolvedDispatch -> "Prior group effect may have been dispatched; review or reconcile its receipt before retry"
-                !canResumeFuture -> "Prior dispatch state is not proven pre-send or a matching verified delivery; review its effect receipt before retry"
-                !catalogueReady -> "Fresh signed shop and promotable catalogue could not both be verified"
-                groupRead is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly -> "Group posting restricted: only admins can post; ask a group admin for access"
-                else -> "Exact group conversation could not be verified: ${actions.lastWhatsAppNavigationFailure.take(180)}"
-            }
-            runtime.groupSettings.recordCheck(groupEntry,false,checkDetail)
-            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
-                FailureClass.POLICY_BLOCKED,
-                "$checkDetail; no send attempted; next check per backoff schedule",
-                false,
-            ))
         }
         if (item.payload.optBoolean("read_only") || item.payload.optBoolean("recovery_check")) {
             return WorkResult(item, WorkStatus.SKIPPED,

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'ad_studio_screen.dart';
+import 'whatsapp_group_management.dart';
 
 class WhatsAppGroupsScreen extends StatefulWidget {
   const WhatsAppGroupsScreen({super.key});
@@ -15,12 +17,21 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
   String? error;
   String filter = 'All';
   String query = '';
-  bool get publishingPaused => groups.any((g) => g['publicationPaused'] == true);
+  int section = 0;
+  final searchController = TextEditingController();
+  bool get publishingPaused =>
+      groups.any((g) => g['publicationPaused'] == true);
   bool get automationOff => groups.any((g) => g['automationEnabled'] == false);
   bool matchesFilter(Map<String, dynamic> g) =>
-      (g['name'] as String? ?? '').toLowerCase().contains(query.trim().toLowerCase()) &&
-      (filter == 'All' || (filter == 'Allowed' ? g['promote'] == true : attention(g)));
+      (g['name'] as String? ?? '').toLowerCase().contains(
+        query.trim().toLowerCase(),
+      ) &&
+      (filter == 'All' ||
+          (filter == 'Allowed' ? g['promote'] == true : attention(g)));
   bool submitting = false;
+  bool refreshing = false;
+  Timer? refreshTimer;
+  List<Map<String, dynamic>> requestDestinations = [];
 
   bool attention(Map<String, dynamic> g) =>
       g['promote'] == true &&
@@ -42,7 +53,9 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     final reason = group['reasonCode']?.toString();
     final dispatch = group['lastDispatchState']?.toString();
     if (reason == 'DEVICE_NOT_READY') {
-      if (dispatch == 'NOT_STARTED' || dispatch == 'CANCELLED' || dispatch == 'EXPIRED') {
+      if (dispatch == 'NOT_STARTED' ||
+          dispatch == 'CANCELLED' ||
+          dispatch == 'EXPIRED') {
         return 'No ad was sent. Amara will recheck WhatsApp and the shop session, then resume only after both are verified.';
       }
       return 'WhatsApp or the shop session needs recovery. Amara will verify it before any future ad.';
@@ -60,7 +73,8 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     if (reason == 'PERMISSION_OFF') {
       return 'Posting permission is off. Review this group’s permission before ads can resume.';
     }
-    if (reason == 'DESTINATION_AMBIGUOUS' || reason == 'DESTINATION_NOT_FOUND') {
+    if (reason == 'DESTINATION_AMBIGUOUS' ||
+        reason == 'DESTINATION_NOT_FOUND') {
       return 'The exact WhatsApp group could not be verified. Review its identity before ads can resume.';
     }
     return null;
@@ -75,8 +89,12 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     final id = group['id'] as String;
     final suffix = id.length > 8 ? id.substring(id.length - 8) : id;
     final interval = group['intervalMinutes'] as num? ?? 1440;
-    final ads = group['promote'] == true ? 'Ads every $interval minutes' : 'Ads off';
-    final source = group['originVerified'] == true ? 'Observed in WhatsApp' : 'Contact directory';
+    final ads = group['promote'] == true
+        ? 'Ads every $interval minutes'
+        : 'Ads off';
+    final source = group['originVerified'] == true
+        ? 'Observed in WhatsApp'
+        : 'Contact directory';
     return '…$suffix · $source\n$ads';
   }
 
@@ -120,13 +138,16 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     setState(() => submitting = true);
     var message = 'Group identity saved. Review its permissions and schedule.';
     try {
-      final linked = await channel.invokeMethod<bool>('confirmSameWhatsAppGroup', {
-        'keepId': keep,
-        'duplicateId': keep == group['id'] ? otherId : group['id'],
-        'name': group['name'],
-        'confirmedSameConversation': true,
-      });
-      if (linked != true) message = 'Identity confirmation could not be saved. Refresh and compare again.';
+      final linked = await channel
+          .invokeMethod<bool>('confirmSameWhatsAppGroup', {
+            'keepId': keep,
+            'duplicateId': keep == group['id'] ? otherId : group['id'],
+            'name': group['name'],
+            'confirmedSameConversation': true,
+          });
+      if (linked != true)
+        message =
+            'Identity confirmation could not be saved. Refresh and compare again.';
       await load();
     } on PlatformException catch (error) {
       message = error.message ?? 'Identity confirmation could not be saved.';
@@ -134,7 +155,9 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
       if (mounted) setState(() => submitting = false);
     }
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -143,12 +166,14 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(
-          reset ? 'Reset and post to allowed groups' : 'Post to allowed groups',
+          reset
+              ? 'Reset and post to allowed groups'
+              : 'Post to all allowed groups',
         ),
         content: Text(
           reset
               ? 'Start one fresh promotion for each allowed group, then continue at its saved interval. Older uncertain sends stay unknown and their ads will not be replayed. Groups with unclear identities or no posting access remain held.'
-              : 'Queue one promotion for each allowed group. Saved intervals and delivery holds remain in effect.',
+              : 'Start now, posting to each allowed group in turn. Amara rechecks earlier pre-send failures. Unclear identities, uncertain deliveries and posting restrictions stay held.',
         ),
         actions: [
           TextButton(
@@ -157,13 +182,16 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Queue promotions'),
+            child: const Text('Start posting'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() => submitting = true);
+    setState(() {
+      submitting = true;
+      requestDestinations = [];
+    });
     String message;
     try {
       final response = await channel.invokeMapMethod<String, dynamic>(
@@ -173,6 +201,12 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
       message = response == null
           ? 'Queueing was not confirmed. Refresh before trying again.'
           : '${response['queued']} queued · ${response['existing']} already queued · ${response['blocked']} need identity review · ${response['held'] ?? 0} on hold · ${response['full']} queue full. Queued is not delivered.';
+      if (mounted)
+        setState(() {
+          requestDestinations = (response?['destinations'] as List? ?? [])
+              .map((row) => Map<String, dynamic>.from(row as Map))
+              .toList();
+        });
       await load();
     } catch (_) {
       message =
@@ -185,21 +219,42 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  String requestLabel(String status) => switch (status) {
-    'PENDING' => 'Promotion queued',
-    'IN_FLIGHT' => 'Posting in progress',
-    'COMPLETED' => 'Request finished · see last confirmed delivery',
-    'NEEDS_REVIEW' => 'Request needs review',
-    'OWNER_CLOSED' => 'Request closed',
-    _ => status.isEmpty ? '' : 'Request: $status',
-  };
+  String requestLabel(Map<String, dynamic> group) {
+    final status = group['requestStatus'] as String? ?? '';
+    final effect = group['requestEffectState'] as String? ?? '';
+    if (effect == 'VERIFIED') return 'Delivery verified';
+    if (['UNCERTAIN', 'VERIFICATION_PENDING', 'ACTING'].contains(effect)) {
+      return 'Delivery unverified · do not resend';
+    }
+    if (['FAILED', 'CANCELLED', 'EXPIRED'].contains(effect)) {
+      return 'Not sent · see group details';
+    }
+    return switch (status) {
+      'PENDING' => 'Promotion queued',
+      'IN_FLIGHT' => 'Posting in progress',
+      'COMPLETED' => 'Request finished · see group details',
+      'NEEDS_REVIEW' => 'Request needs review',
+      'OWNER_CLOSED' => 'Request closed',
+      _ => status.isEmpty ? '' : 'Request: $status',
+    };
+  }
+
   @override
   void initState() {
     super.initState();
     load();
   }
 
+  @override
+  void dispose() {
+    refreshTimer?.cancel();
+    searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> load() async {
+    if (refreshing) return;
+    refreshing = true;
     try {
       final rows =
           await channel.invokeMethod<List<dynamic>>('whatsappGroupSettings') ??
@@ -219,6 +274,15 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
           error = 'Could not load groups. Try again.';
           loading = false;
         });
+      }
+    } finally {
+      refreshing = false;
+      refreshTimer?.cancel();
+      if (mounted &&
+          groups.any(
+            (g) => ['PENDING', 'IN_FLIGHT'].contains(g['requestStatus']),
+          )) {
+        refreshTimer = Timer(const Duration(seconds: 4), load);
       }
     }
   }
@@ -351,21 +415,39 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Remove ${group['name']} from Amara?'),
-        content: Text('${savedEntrySummary(group)}\n\nAmara will turn off access for this saved entry and remove it from the list. You will stay in the WhatsApp group.'),
+        content: Text(
+          '${savedEntrySummary(group)}\n\nAmara will turn off access for this saved entry and remove it from the list. You will stay in the WhatsApp group.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
     try {
-      if (await channel.invokeMethod<bool>('removeWhatsappGroup', {'id': group['id']}) != true) {
+      if (await channel.invokeMethod<bool>('removeWhatsappGroup', {
+            'id': group['id'],
+          }) !=
+          true) {
         throw StateError('Group removal failed');
       }
       await load();
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not remove this group. Refresh and try again.')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not remove this group. Refresh and try again.',
+            ),
+          ),
+        );
     }
   }
 
@@ -375,12 +457,21 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Preview WhatsApp invite'),
-        content: TextField(autofocus: true, keyboardType: TextInputType.url,
+        content: TextField(
+          autofocus: true,
+          keyboardType: TextInputType.url,
           decoration: const InputDecoration(labelText: 'Group invite link'),
-          onChanged: (text) => link = text.trim()),
+          onChanged: (text) => link = text.trim(),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, link), child: const Text('Open in WhatsApp')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, link),
+            child: const Text('Open in WhatsApp'),
+          ),
         ],
       ),
     );
@@ -388,16 +479,28 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     final uri = Uri.tryParse(value);
     final code = uri?.pathSegments.firstOrNull ?? '';
     var opened = false;
-    if (uri?.scheme == 'https' && uri?.host == 'chat.whatsapp.com' &&
-        uri?.pathSegments.length == 1 && RegExp(r'^[A-Za-z0-9_-]{16,64}$').hasMatch(code)) {
+    if (uri?.scheme == 'https' &&
+        uri?.host == 'chat.whatsapp.com' &&
+        uri?.pathSegments.length == 1 &&
+        RegExp(r'^[A-Za-z0-9_-]{16,64}$').hasMatch(code)) {
       try {
-        opened = await channel.invokeMethod<bool>('previewWhatsappGroupInvite',
-          {'link': 'https://chat.whatsapp.com/$code'}) == true;
+        opened =
+            await channel.invokeMethod<bool>('previewWhatsappGroupInvite', {
+              'link': 'https://chat.whatsapp.com/$code',
+            }) ==
+            true;
       } on PlatformException {
         opened = false;
       }
     }
-    if (!opened && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open the invite. Check the WhatsApp group invite link.')));
+    if (!opened && mounted)
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not open the invite. Check the WhatsApp group invite link.',
+          ),
+        ),
+      );
   }
 
   Future<void> openGroup(String id) async {
@@ -483,9 +586,45 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('WhatsApp groups'),
-      actions: [IconButton(tooltip: 'Refresh groups', onPressed: load, icon: const Icon(Icons.refresh))],
+      actions: [
+        IconButton(
+          tooltip: 'Refresh groups',
+          onPressed: load,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
     ),
-    body: loading
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: section,
+      onDestinationSelected: (value) => setState(() => section = value),
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.groups_outlined),
+          label: 'Groups',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.travel_explore),
+          label: 'Discover',
+        ),
+        NavigationDestination(icon: Icon(Icons.tune), label: 'Settings'),
+      ],
+    ),
+    body: section == 1
+        ? WhatsAppGroupDiscoveryPanel(
+            onChanged: load,
+            onInvite: previewInvite,
+            onManage: (name) {
+              setState(() {
+                query = name;
+                searchController.text = name;
+                filter = 'All';
+                section = 0;
+              });
+            },
+          )
+        : section == 2
+        ? WhatsAppGroupOptionsPanel(onChanged: load)
+        : loading
         ? const Center(child: CircularProgressIndicator())
         : RefreshIndicator(
             onRefresh: load,
@@ -498,24 +637,39 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 if (publishingPaused || automationOff)
-                  Card(child: ListTile(
-                    leading: const Icon(Icons.pause_circle_outline),
-                    title: Text(publishingPaused ? 'Ad publishing is paused' : 'Group automation is off'),
-                    trailing: publishingPaused ? const Icon(Icons.chevron_right) : null,
-                    onTap: publishingPaused ? () async {
-                      await Navigator.of(context).push<void>(
-                        MaterialPageRoute(builder: (_) => const AdStudioScreen()),
-                      );
-                      if (mounted) await load();
-                    } : null,
-                    subtitle: Text(publishingPaused
-                        ? 'Review the artwork in Ad Studio 360 before resuming promotions.'
-                        : 'Check Autopilot and Group replies & ads in WhatsApp settings.'),
-                  )),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.pause_circle_outline),
+                      title: Text(
+                        publishingPaused
+                            ? 'Ad publishing is paused'
+                            : 'Group automation is off',
+                      ),
+                      trailing: publishingPaused
+                          ? const Icon(Icons.chevron_right)
+                          : null,
+                      onTap: publishingPaused
+                          ? () async {
+                              await Navigator.of(context).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => const AdStudioScreen(),
+                                ),
+                              );
+                              if (mounted) await load();
+                            }
+                          : () => setState(() => section = 2),
+                      subtitle: Text(
+                        publishingPaused
+                            ? 'Review the artwork in Ad Studio 360 before resuming promotions.'
+                            : 'Open Group settings to review automation and access.',
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 8),
-                if (!publishingPaused && !automationOff) Text(
-                  '${groups.where((g) => g['promote'] == true && !attention(g)).length} ready for their schedule · ${groups.where((g) => g['promotionState'] == 'DELIVERY_REVIEW').length} await delivery review',
-                ),
+                if (!publishingPaused && !automationOff)
+                  Text(
+                    '${groups.where((g) => g['promote'] == true && !attention(g)).length} ready for their schedule · ${groups.where((g) => g['promotionState'] == 'DELIVERY_REVIEW').length} await delivery review',
+                  ),
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
@@ -523,15 +677,21 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                   children: [
                     FilledButton.icon(
                       onPressed:
-                          submitting || publishingPaused || automationOff || !groups.any((g) => g['promote'] == true)
+                          submitting ||
+                              publishingPaused ||
+                              automationOff ||
+                              !groups.any((g) => g['promote'] == true)
                           ? null
                           : () => postAllowed(reset: false),
                       icon: const Icon(Icons.send_outlined),
-                      label: const Text('Post to allowed groups'),
+                      label: const Text('Post to all allowed groups'),
                     ),
                     OutlinedButton(
                       onPressed:
-                          submitting || publishingPaused || automationOff || !groups.any((g) => g['promote'] == true)
+                          submitting ||
+                              publishingPaused ||
+                              automationOff ||
+                              !groups.any((g) => g['promote'] == true)
                           ? null
                           : () => postAllowed(reset: true),
                       child: const Text('Reset and post now'),
@@ -539,8 +699,65 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
+                if (requestDestinations.isNotEmpty)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Posting request',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const Text(
+                            'Leave the phone idle to let Amara post. Each group’s result updates here.',
+                          ),
+                          for (final destination in requestDestinations)
+                            Builder(
+                              builder: (context) {
+                                final group = groups
+                                    .where((g) => g['id'] == destination['id'])
+                                    .firstOrNull;
+                                final admitted = [
+                                  'queued',
+                                  'pending',
+                                ].contains(destination['state']);
+                                final status = admitted && group != null
+                                    ? requestLabel(group)
+                                    : '';
+                                final detail =
+                                    admitted &&
+                                        group != null &&
+                                        group['requestStatus'] == 'COMPLETED' &&
+                                        group['requestEffectState'] !=
+                                            'VERIFIED'
+                                    ? group['requestDetail']?.toString() ?? ''
+                                    : '';
+                                return ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(
+                                    destination['name']?.toString() ?? 'Group',
+                                  ),
+                                  subtitle: Text(
+                                    status.isNotEmpty
+                                        ? '$status${detail.isNotEmpty ? '\n$detail' : ''}'
+                                        : destination['detail']?.toString() ??
+                                              'Review group details',
+                                  ),
+                                );
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
                 TextField(
-                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Find a group'),
+                  controller: searchController,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    labelText: 'Find a group',
+                  ),
                   onChanged: (value) => setState(() => query = value),
                 ),
                 const SizedBox(height: 8),
@@ -565,313 +782,324 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                   const Padding(
                     padding: EdgeInsets.all(24),
                     child: Text(
-                      'No groups yet. Receive a group notification or add one in Contacts.',
+                      'No groups yet. Open Discover to find your WhatsApp groups or add one by name.',
                     ),
                   ),
                 if (groups.isNotEmpty && !groups.any(matchesFilter))
-                  const ListTile(title: Text('No matching groups'), subtitle: Text('Change the group name or filter.')),
-                ...groups.where(matchesFilter)
-                    .map((g) {
-                      final id = g['id'] as String;
-                      final interval =
-                          (g['intervalMinutes'] as num?)?.toInt() ?? 1440;
-                      final options = <int>{
-                        10,
-                        15,
-                        30,
-                        60,
-                        120,
-                        240,
-                        480,
-                        1440,
-                        10080,
-                        interval,
-                      }.toList()..sort();
-                      return Dismissible(
-                        key: ValueKey('group-$id'),
-                        direction: DismissDirection.endToStart,
-                        background: const Align(
-                          alignment: Alignment.centerRight,
-                          child: Padding(padding: EdgeInsets.all(16), child: Icon(Icons.delete_outline)),
-                        ),
-                        confirmDismiss: (_) async {
-                          await removeGroup(g);
-                          // The refreshed directory determines whether the row disappears.
-                          return false;
-                        },
-                        child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                g['name'] as String,
-                                style: Theme.of(context).textTheme.titleMedium,
+                  const ListTile(
+                    title: Text('No matching groups'),
+                    subtitle: Text('Change the group name or filter.'),
+                  ),
+                ...groups.where(matchesFilter).map((g) {
+                  final id = g['id'] as String;
+                  final interval =
+                      (g['intervalMinutes'] as num?)?.toInt() ?? 1440;
+                  final options = <int>{
+                    10,
+                    15,
+                    30,
+                    60,
+                    120,
+                    240,
+                    480,
+                    1440,
+                    10080,
+                    interval,
+                  }.toList()..sort();
+                  return Dismissible(
+                    key: ValueKey('group-$id'),
+                    direction: DismissDirection.endToStart,
+                    background: const Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Icon(Icons.delete_outline),
+                      ),
+                    ),
+                    confirmDismiss: (_) async {
+                      await removeGroup(g);
+                      // The refreshed directory determines whether the row disappears.
+                      return false;
+                    },
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              g['name'] as String,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            Text(stateLabel(g)),
+                            if (recoveryGuidance(g) case final guidance?)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(guidance),
                               ),
-                              Text(stateLabel(g)),
-                              if (recoveryGuidance(g) case final guidance?)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(guidance),
-                                ),
-                              if (g['paused'] == true &&
-                                  (g['nextRecoveryAt'] as num? ?? 0) > 0)
-                                Text(
-                                  (g['nextRecoveryAt'] as num).toInt() <= DateTime.now().millisecondsSinceEpoch
-                                      ? 'Read-only recovery check is due.'
-                                      : 'Next read-only recovery check: ${shortDate(g['nextRecoveryAt'] as num)}',
-                                ),
-                              if ((g['directoryMatchCount'] as num? ?? 1) > 1)
-                                const Text(
-                                  'This saved name matches multiple entries. Review the destination before posting.',
-                                ),
+                            if (g['paused'] == true &&
+                                (g['nextRecoveryAt'] as num? ?? 0) > 0)
                               Text(
-                                (g['lastPromotionAt'] as num? ?? 0) > 0
-                                    ? 'Last confirmed delivery: ${shortDate(g['lastPromotionAt'] as num)}'
-                                    : 'No confirmed delivery recorded',
+                                (g['nextRecoveryAt'] as num).toInt() <=
+                                        DateTime.now().millisecondsSinceEpoch
+                                    ? 'Read-only recovery check is due.'
+                                    : 'Next read-only recovery check: ${shortDate(g['nextRecoveryAt'] as num)}',
                               ),
-                              if (g['promote'] == true &&
-                                  !attention(g) &&
-                                  (g['nextPromotionAt'] as num? ?? 0) > 0)
-                                Text(
-                                  'Next scheduled opportunity: ${shortDate(g['nextPromotionAt'] as num)}',
-                                ),
+                            if ((g['directoryMatchCount'] as num? ?? 1) > 1)
+                              const Text(
+                                'This saved name matches multiple entries. Review the destination before posting.',
+                              ),
+                            Text(
+                              (g['lastPromotionAt'] as num? ?? 0) > 0
+                                  ? 'Last confirmed delivery: ${shortDate(g['lastPromotionAt'] as num)}'
+                                  : 'No confirmed delivery recorded',
+                            ),
+                            if (g['promote'] == true &&
+                                !attention(g) &&
+                                (g['nextPromotionAt'] as num? ?? 0) > 0)
                               Text(
-                                interval == 1440
-                                    ? 'Daily'
-                                    : interval == 10080
-                                    ? 'Weekly'
-                                    : 'Every $interval minutes',
+                                'Next scheduled opportunity: ${shortDate(g['nextPromotionAt'] as num)}',
                               ),
-                              if ((g['requestStatus'] as String? ?? '')
-                                  .isNotEmpty)
+                            Text(
+                              interval == 1440
+                                  ? 'Daily'
+                                  : interval == 10080
+                                  ? 'Weekly'
+                                  : 'Every $interval minutes',
+                            ),
+                            if ((g['requestStatus'] as String? ?? '')
+                                .isNotEmpty)
+                              Text(requestLabel(g)),
+                            if (g['requestStatus'] == 'COMPLETED' &&
+                                g['requestEffectState'] != 'VERIFIED' &&
+                                (g['requestDetail']?.toString() ?? '')
+                                    .isNotEmpty)
+                              Text(g['requestDetail'].toString()),
+                            ExpansionTile(
+                              key: PageStorageKey('manage-$id'),
+                              tilePadding: EdgeInsets.zero,
+                              title: const Text('Manage group'),
+                              children: [
                                 Text(
-                                  requestLabel(g['requestStatus'] as String),
+                                  'Identity …${id.length > 8 ? id.substring(id.length - 8) : id} · ${g['originVerified'] == true ? 'Observed from WhatsApp' : 'Contact directory'}',
                                 ),
-                              ExpansionTile(
-                                key: PageStorageKey('manage-$id'),
-                                tilePadding: EdgeInsets.zero,
-                                title: const Text('Manage group'),
-                                children: [
+                                TextButton(
+                                  onPressed: () => editProfile(
+                                    g,
+                                    'name',
+                                    'Correct saved group name',
+                                    'Copy the complete name from WhatsApp. The next check verifies access.',
+                                  ),
+                                  child: const Text('Correct saved name'),
+                                ),
+                                if ((g['duplicateGroupId'] as String? ?? '')
+                                    .isNotEmpty)
+                                  TextButton(
+                                    onPressed: submitting
+                                        ? null
+                                        : () => reviewDuplicate(g),
+                                    child: const Text(
+                                      'Compare same-name entries',
+                                    ),
+                                  ),
+                                TextButton.icon(
+                                  onPressed: () => openGroup(id),
+                                  icon: const Icon(Icons.open_in_new),
+                                  label: const Text('Open group'),
+                                ),
+                                TextButton.icon(
+                                  onPressed: previewInvite,
+                                  icon: const Icon(Icons.link),
+                                  label: const Text('Preview invite link'),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () => removeGroup(g),
+                                  icon: const Icon(Icons.delete_outline),
+                                  label: const Text('Remove from list'),
+                                ),
+                                if (g['listen'] == true &&
+                                    (g['directoryMatchCount'] as num? ?? 1) ==
+                                        1)
+                                  TextButton.icon(
+                                    onPressed: () => openGroupStatus(id),
+                                    icon: const Icon(Icons.photo_outlined),
+                                    label: const Text('Open Group Status'),
+                                  ),
+                                Text(
+                                  g['promote'] != true
+                                      ? 'Promotions off'
+                                      : g['promotionsReady'] != true
+                                      ? 'Identity needs review'
+                                      : g['paused'] == true
+                                      ? 'Promotions held'
+                                      : 'Interval posting enabled',
+                                ),
+                                if ((g['requestStatus'] as String? ?? '')
+                                    .isNotEmpty)
+                                  Text(requestLabel(g)),
+                                Text(
+                                  'Last outcome: ${g['lastOutcome'] ?? 'No scheduled outcome yet'}',
+                                ),
+                                if ((g['lastPromotionAt'] as num? ?? 0) > 0)
                                   Text(
-                                    'Identity …${id.length > 8 ? id.substring(id.length - 8) : id} · ${g['originVerified'] == true ? 'Observed from WhatsApp' : 'Contact directory'}',
+                                    'Last confirmed: ${DateTime.fromMillisecondsSinceEpoch((g['lastPromotionAt'] as num).toInt()).toLocal()}',
+                                  ),
+                                if ((g['lastReason'] as String? ?? '')
+                                    .isNotEmpty)
+                                  Text('Details: ${g['lastReason']}'),
+                                TextButton.icon(
+                                  onPressed: () => checkGroup(id),
+                                  icon: const Icon(Icons.fact_check_outlined),
+                                  label: const Text(
+                                    'Check exact group · no send',
+                                  ),
+                                ),
+                                if ((g['lastCheck']?.toString() ?? '')
+                                    .isNotEmpty)
+                                  Text('Latest check: ${g['lastCheck']}'),
+                                if (g['paused'] == true) ...[
+                                  const Text(
+                                    'Ads held · recovery checks use a 30-minute to 6-hour backoff.',
                                   ),
                                   TextButton(
-                                    onPressed: () => editProfile(
-                                      g,
-                                      'name',
-                                      'Correct saved group name',
-                                      'Copy the complete name from WhatsApp. The next check verifies access.',
-                                    ),
-                                    child: const Text('Correct saved name'),
+                                    onPressed: g['promote'] == true
+                                        ? () => update(g, 'resume', true)
+                                        : null,
+                                    child: const Text('Resume ads'),
                                   ),
-                                  if ((g['duplicateGroupId'] as String? ?? '').isNotEmpty)
-                                    TextButton(
-                                      onPressed: submitting ? null : () => reviewDuplicate(g),
-                                      child: const Text('Compare same-name entries'),
-                                    ),
-                                  TextButton.icon(
-                                    onPressed: () => openGroup(id),
-                                    icon: const Icon(Icons.open_in_new),
-                                    label: const Text('Open group'),
+                                  TextButton(
+                                    onPressed:
+                                        !publishingPaused &&
+                                            !automationOff &&
+                                            g['promote'] == true &&
+                                            g['promotionsReady'] != false
+                                        ? () => startFreshCampaign(g)
+                                        : null,
+                                    child: const Text('Start fresh ads'),
                                   ),
-                                  TextButton.icon(
-                                    onPressed: previewInvite,
-                                    icon: const Icon(Icons.link),
-                                    label: const Text('Preview invite link'),
-                                  ),
-                                  TextButton.icon(
-                                    onPressed: () => removeGroup(g),
-                                    icon: const Icon(Icons.delete_outline),
-                                    label: const Text('Remove from list'),
-                                  ),
-                                  if (g['listen'] == true &&
-                                      (g['directoryMatchCount'] as num? ?? 1) == 1)
-                                    TextButton.icon(
-                                      onPressed: () => openGroupStatus(id),
-                                      icon: const Icon(Icons.photo_outlined),
-                                      label: const Text('Open Group Status'),
-                                    ),
+                                ] else if ((g['nextPromotionAt'] as num? ?? 0) >
+                                    0)
                                   Text(
-                                    g['promote'] != true
-                                        ? 'Promotions off'
-                                        : g['promotionsReady'] != true
-                                        ? 'Identity needs review'
-                                        : g['paused'] == true
-                                        ? 'Promotions held'
-                                        : 'Interval posting enabled',
+                                    (g['nextPromotionAt'] as num).toInt() <=
+                                            DateTime.now()
+                                                .millisecondsSinceEpoch
+                                        ? 'Due · awaiting scheduler'
+                                        : 'Next: ${DateTime.fromMillisecondsSinceEpoch((g['nextPromotionAt'] as num).toInt()).toLocal()}',
                                   ),
-                                  if ((g['requestStatus'] as String? ?? '')
-                                      .isNotEmpty)
-                                    Text(
-                                      requestLabel(
-                                        g['requestStatus'] as String,
+                                ExpansionTile(
+                                  tilePadding: EdgeInsets.zero,
+                                  title: const Text('Topics & rules'),
+                                  children: [
+                                    for (final field in const {
+                                      'purpose': 'Group purpose',
+                                      'rules': 'Participation rules',
+                                      'offerKeywords': 'Offer topics',
+                                      'replyKeywords': 'Reply topics',
+                                    }.entries)
+                                      ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        title: Text(field.value),
+                                        subtitle: Text(
+                                          (g[field.key] as String? ?? '')
+                                                  .isEmpty
+                                              ? 'Not set'
+                                              : g[field.key] as String,
+                                        ),
+                                        trailing: const Icon(
+                                          Icons.edit_outlined,
+                                        ),
+                                        onTap: () => editProfile(
+                                          g,
+                                          field.key,
+                                          field.value,
+                                          field.key.endsWith('Keywords')
+                                              ? 'Comma-separated topics. Blank allows all topics.'
+                                              : 'Owner guidance for this group only.',
+                                        ),
                                       ),
-                                    ),
-                                  Text(
-                                    'Last outcome: ${g['lastOutcome'] ?? 'No scheduled outcome yet'}',
+                                  ],
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text('Listen'),
+                                  subtitle: const Text('Read new messages'),
+                                  value: g['listen'] == true,
+                                  onChanged: (v) => update(g, 'listen', v),
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text('Reply'),
+                                  subtitle: const Text(
+                                    'Answer relevant questions',
                                   ),
-                                  if ((g['lastPromotionAt'] as num? ?? 0) > 0)
-                                    Text(
-                                      'Last confirmed: ${DateTime.fromMillisecondsSinceEpoch((g['lastPromotionAt'] as num).toInt()).toLocal()}',
-                                    ),
-                                  if ((g['lastReason'] as String? ?? '')
-                                      .isNotEmpty)
-                                    Text('Details: ${g['lastReason']}'),
-                                  TextButton.icon(
-                                    onPressed: () => checkGroup(id),
-                                    icon: const Icon(Icons.fact_check_outlined),
-                                    label: const Text(
-                                      'Check exact group · no send',
-                                    ),
+                                  value: g['reply'] == true,
+                                  onChanged: g['listen'] == true
+                                      ? (v) => update(g, 'reply', v)
+                                      : null,
+                                ),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text('Post ads'),
+                                  subtitle: Text(
+                                    g['unsupportedDestination'] == true
+                                        ? 'Self and Status entries cannot receive group promotions.'
+                                        : 'Designed product and service posters',
                                   ),
-                                  if ((g['lastCheck']?.toString() ?? '')
-                                      .isNotEmpty)
-                                    Text('Latest check: ${g['lastCheck']}'),
-                                  if (g['paused'] == true) ...[
-                                    const Text(
-                                      'Ads held · recovery checks use a 30-minute to 6-hour backoff.',
-                                    ),
-                                    TextButton(
-                                      onPressed: g['promote'] == true
-                                          ? () => update(g, 'resume', true)
-                                          : null,
-                                      child: const Text('Resume ads'),
-                                    ),
-                                    TextButton(
-                                      onPressed:
-                                          !publishingPaused && !automationOff && g['promote'] == true &&
-                                              g['promotionsReady'] != false
-                                          ? () => startFreshCampaign(g)
-                                          : null,
-                                      child: const Text('Start fresh ads'),
-                                    ),
-                                  ] else if ((g['nextPromotionAt'] as num? ??
-                                          0) >
-                                      0)
-                                    Text(
-                                      (g['nextPromotionAt'] as num).toInt() <=
-                                              DateTime.now()
-                                                  .millisecondsSinceEpoch
-                                          ? 'Due · awaiting scheduler'
-                                          : 'Next: ${DateTime.fromMillisecondsSinceEpoch((g['nextPromotionAt'] as num).toInt()).toLocal()}',
-                                    ),
-                                  ExpansionTile(
-                                    tilePadding: EdgeInsets.zero,
-                                    title: const Text('Topics & rules'),
-                                    children: [
-                                      for (final field in const {
-                                        'purpose': 'Group purpose',
-                                        'rules': 'Participation rules',
-                                        'offerKeywords': 'Offer topics',
-                                        'replyKeywords': 'Reply topics',
-                                      }.entries)
-                                        ListTile(
-                                          contentPadding: EdgeInsets.zero,
-                                          title: Text(field.value),
-                                          subtitle: Text(
-                                            (g[field.key] as String? ?? '')
-                                                    .isEmpty
-                                                ? 'Not set'
-                                                : g[field.key] as String,
-                                          ),
-                                          trailing: const Icon(
-                                            Icons.edit_outlined,
-                                          ),
-                                          onTap: () => editProfile(
-                                            g,
-                                            field.key,
-                                            field.value,
-                                            field.key.endsWith('Keywords')
-                                                ? 'Comma-separated topics. Blank allows all topics.'
-                                                : 'Owner guidance for this group only.',
+                                  value: g['promote'] == true,
+                                  onChanged: g['unsupportedDestination'] == true
+                                      ? null
+                                      : (v) => update(g, 'promote', v),
+                                ),
+                                DropdownButtonFormField<int>(
+                                  initialValue: interval,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Promotion interval',
+                                  ),
+                                  items: options
+                                      .map(
+                                        (v) => DropdownMenuItem(
+                                          value: v,
+                                          child: Text(
+                                            v == 10080
+                                                ? 'Weekly'
+                                                : v == 1440
+                                                ? 'Daily'
+                                                : v < 60 || v % 60 != 0
+                                                ? 'Every $v minutes'
+                                                : 'Every ${v ~/ 60} hour(s)',
                                           ),
                                         ),
-                                    ],
-                                  ),
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text('Listen'),
-                                    subtitle: const Text('Read new messages'),
-                                    value: g['listen'] == true,
-                                    onChanged: (v) => update(g, 'listen', v),
-                                  ),
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text('Reply'),
-                                    subtitle: const Text(
-                                      'Answer relevant questions',
-                                    ),
-                                    value: g['reply'] == true,
-                                    onChanged: g['listen'] == true
-                                        ? (v) => update(g, 'reply', v)
-                                        : null,
-                                  ),
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text('Post ads'),
-                                    subtitle: Text(
-                                      g['unsupportedDestination'] == true
-                                          ? 'Self and Status entries cannot receive group promotions.'
-                                          : 'Designed product and service posters',
-                                    ),
-                                    value: g['promote'] == true,
-                                    onChanged:
-                                        g['unsupportedDestination'] == true
-                                        ? null
-                                        : (v) => update(g, 'promote', v),
-                                  ),
-                                  DropdownButtonFormField<int>(
-                                    initialValue: interval,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Promotion interval',
-                                    ),
-                                    items: options
-                                        .map(
-                                          (v) => DropdownMenuItem(
-                                            value: v,
-                                            child: Text(
-                                              v == 10080
-                                                  ? 'Weekly'
-                                                  : v == 1440
-                                                  ? 'Daily'
-                                                  : v < 60 || v % 60 != 0
-                                                  ? 'Every $v minutes'
-                                                  : 'Every ${v ~/ 60} hour(s)',
-                                            ),
-                                          ),
-                                        )
-                                        .toList(),
-                                    onChanged: g['promote'] == true
-                                        ? (v) {
-                                            if (v != null) {
-                                              update(g, 'intervalMinutes', v);
-                                            }
+                                      )
+                                      .toList(),
+                                  onChanged: g['promote'] == true
+                                      ? (v) {
+                                          if (v != null) {
+                                            update(g, 'intervalMinutes', v);
                                           }
-                                        : null,
+                                        }
+                                      : null,
+                                ),
+                                if (g['promote'] == true &&
+                                    g['promotionsReady'] != true)
+                                  const Padding(
+                                    padding: EdgeInsets.only(top: 8),
+                                    child: Text(
+                                      'Check group identity before posting ads.',
+                                    ),
                                   ),
-                                  if (g['promote'] == true &&
-                                      g['promotionsReady'] != true)
-                                    const Padding(
-                                      padding: EdgeInsets.only(top: 8),
-                                      child: Text(
-                                        'Check group identity before posting ads.',
-                                      ),
-                                    ),
-                                  if (g['promote'] == true)
-                                    TextButton(
-                                      onPressed: () => setCustomInterval(g),
-                                      child: const Text('Set custom interval'),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
+                                if (g['promote'] == true)
+                                  TextButton(
+                                    onPressed: () => setCustomInterval(g),
+                                    child: const Text('Set custom interval'),
+                                  ),
+                              ],
+                            ),
+                          ],
                         ),
-                        ),
-                      );
-                    }),
+                      ),
+                    ),
+                  );
+                }),
               ],
             ),
           ),

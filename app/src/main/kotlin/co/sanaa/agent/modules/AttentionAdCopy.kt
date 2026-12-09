@@ -52,8 +52,14 @@ object AttentionAdCopy {
                 listOf("Wear your team's identity with pride.","One team. A look of your own.")
             has("chair","chairs") ->
                 listOf("Make room for a better workday.","Your workday starts with your space.")
-            has("shoe","shoes","sneakers","sandals","boots") ->
-                listOf("Make your next step your own.","Find the pair that feels like you.")
+            has("shoe","shoes","sneaker","sneakers","sandals","boot","boots","slide","slides","clog","clogs","mule") ->
+                when {
+                    has("school") -> listOf("Ready for the school run?", "Start the school day with the right pair.")
+                    has("running","sports","hiking","climbing") -> listOf("Which pair is coming on your next outing?", "Find your next pair for the days ahead.")
+                    has("formal","dress","office") -> listOf("Your next occasion starts with the shoes.", "Give your next outfit a finishing touch.")
+                    has("sandals","slide","slides","clogs","mule") -> listOf("Meet your next everyday pair.", "Your next easygoing look starts here.")
+                    else -> listOf("Meet your next pair.", "Which pair fits your next outfit?")
+                }
             else -> genericHooks
         }
         return hooks[Math.floorMod(variant,hooks.size)]

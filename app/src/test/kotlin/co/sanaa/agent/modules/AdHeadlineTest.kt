@@ -47,4 +47,13 @@ class AdHeadlineTest {
         catch (_:AdHeadlineUnavailable) { }
     }
 
+    @Test fun footwearHeadlinesKeepGroundedBrandsAndSchoolIdentity() {
+        assertEquals("Nike Leather Sneakers", AdHeadline.fallback("Nike Leather Sneakers - White 42"))
+        assertEquals("School Shoes", AdHeadline.fallback("Black School Shoes for boys"))
+        assertEquals("Nike Leather Sneakers", AdHeadline.validated("Nike Leather Sneakers - White 42", "Nike Leather Sneakers"))
+        assertNull(AdHeadline.validated("Leather Sneakers - White 42", "Nike Leather Sneakers"))
+        assertNull(AdHeadline.validated("Nike Leather Sneakers", "Best Leather Sneakers"))
+        assertNull(AdHeadline.validated("Black School Shoes", "Black Shoes"))
+    }
+
 }

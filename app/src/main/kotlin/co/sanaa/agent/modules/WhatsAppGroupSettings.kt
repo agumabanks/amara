@@ -30,7 +30,8 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
             "offerKeywords" to data.optString("offerKeywords"),
             "replyKeywords" to data.optString("replyKeywords"),
             "intervalMinutes" to data.optInt("intervalMinutes",1440),
-            "originVerified" to entry.id.startsWith("wa-origin:"),
+            "originVerified" to (entry.id.startsWith("wa-origin:") ||
+                entry.whatsappSurfaceEvidence=="Complete group name observed on WhatsApp group profile icon"),
             "promotionsReady" to (!reserved && entry.ambiguity==Ambiguity.UNIQUE && entry.canSend),
             "lastSeen" to maxOf(entry.lastVerifiedAt ?: 0L,data.optLong("lastObservedAt")),
             "paused" to data.optBoolean("paused"),

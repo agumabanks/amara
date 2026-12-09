@@ -39,7 +39,7 @@ data class AdPromotion(val listingId:String,val originalPrice:Long,val offerPric
         .put("offerPrice",offerPrice).put("startsOn",startsOn).put("endsOn",endsOn)
     companion object {
         val ZONE:ZoneId=ZoneId.of("Africa/Kampala")
-        fun money(amount:Long)="UGX "+String.format(Locale.US,"%,d",amount)
+        fun money(amount:Long)=String.format(Locale.US,"%,d",amount)+"/="
         fun fromJson(row:JSONObject):AdPromotion {
             require(row.keys().asSequence().toSet()==setOf("listingId","originalPrice","offerPrice","startsOn","endsOn")) {"Unknown promotion detail"}
             fun amount(key:String):Long {

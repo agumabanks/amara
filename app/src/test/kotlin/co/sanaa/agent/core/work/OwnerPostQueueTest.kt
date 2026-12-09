@@ -52,4 +52,26 @@ class OwnerPostQueueTest {
         }
     }
 
+    @Test fun manualGroupBatchRunsBeforeRoutinePostsButAfterCustomerRepliesAndExposesItsReceiptKey() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("amara_work_queue.db")
+        WorkQueue(context).use { q ->
+            val now=System.currentTimeMillis()
+            q.offer(item("routine").copy(createdAt=now-3000))
+            val batch=WorkItem("manual-group",Domain.WHATSAPP,WorkKind.WA_BROADCAST,
+                JSONObject().put("group_id","approved").put("group_target","Approved group")
+                    .put("owner_group_batch",true).put("owner_command",true).put("owner_always_on",true),
+                100.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=120,createdAt=now-2000)
+            q.offer(batch)
+            assertEquals(batch.dedupeKey,q.peekBest(now)?.dedupeKey)
+            assertEquals(batch.dedupeKey to "PENDING",q.groupPromotionRequestDetails()["approved"])
+            q.offer(WorkItem("customer",Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,JSONObject().put("inbound",true),
+                10.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=30,createdAt=now))
+            assertEquals("customer",q.peekBest(now)?.dedupeKey)
+            q.writableDatabase.execSQL("UPDATE work_items SET status='COMPLETED' WHERE dedupe_key IN ('customer','manual-group')")
+            assertEquals("routine",q.peekBest(now)?.dedupeKey)
+            assertEquals(batch.dedupeKey to "COMPLETED",q.groupPromotionRequestDetails()["approved"])
+        }
+    }
+
 }

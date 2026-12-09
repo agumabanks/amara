@@ -59,16 +59,19 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         "SELECT payload FROM work_items WHERE dedupe_key=?", arrayOf(key),
     ).use { if(it.moveToFirst()) org.json.JSONObject(it.getString(0)) else null }
 
-    /** Read-only latest batch status per saved destination, including completed jobs. */
-    fun groupPromotionRequests(): Map<String, String> = readableDatabase.rawQuery(
-        "SELECT status,payload FROM work_items WHERE kind='WA_BROADCAST' ORDER BY created_at DESC,id DESC", null
+    /** Read-only latest batch key/status per saved destination, including completed jobs. */
+    fun groupPromotionRequestDetails(): Map<String, Pair<String,String>> = readableDatabase.rawQuery(
+        "SELECT dedupe_key,status,payload FROM work_items WHERE kind='WA_BROADCAST' ORDER BY created_at DESC,id DESC", null
     ).use { rows -> buildMap {
         while(rows.moveToNext()) {
-            val payload=runCatching { org.json.JSONObject(rows.getString(1)) }.getOrNull() ?: continue
+            val payload=runCatching { org.json.JSONObject(rows.getString(2)) }.getOrNull() ?: continue
             val id=payload.optString("group_id")
-            if(id.isNotBlank() && payload.optBoolean("owner_group_batch") && !containsKey(id)) put(id,rows.getString(0))
+            if(id.isNotBlank() && payload.optBoolean("owner_group_batch") && !containsKey(id))
+                put(id, rows.getString(0) to rows.getString(1))
         }
     } }
+
+    fun groupPromotionRequests(): Map<String,String> = groupPromotionRequestDetails().mapValues { it.value.second }
 
     /** First verified execution binds a reply to its shop permanently. */
     fun bindInboundScope(key:String,scope:String):Boolean {
@@ -590,7 +593,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                  $kindExclude
                  $keyExclude
                  $createdAfter
-               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 THEN 0 WHEN kind='WA_REPLY_INBOUND' THEN 1 WHEN kind IN ('TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 2 WHEN kind = 'WA_FOLLOWUP' THEN 3 ELSE 4 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
+               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 THEN 0 WHEN kind='WA_REPLY_INBOUND' THEN 1 WHEN kind='WA_BROADCAST' AND instr(payload,'"owner_group_batch":true')>0 AND instr(payload,'"owner_command":true')>0 THEN 2 WHEN kind IN ('TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 3 WHEN kind = 'WA_FOLLOWUP' THEN 4 ELSE 5 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
                LIMIT 50""",
             (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString(), now.toString()) + excludeKeys +
                 listOfNotNull(createdAfterAt?.toString())).toTypedArray()
@@ -642,6 +645,9 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                 it.payload.optString("conversation_identity") == origin
             }.minByOrNull { it.payload.optLong("inbound_message_at").takeIf { at -> at > 0 } ?: it.createdAt }
         }
+        items.filter { it.kind == WorkKind.WA_BROADCAST && it.payload.optBoolean("owner_group_batch") &&
+            it.payload.optBoolean("owner_command") && it.payload.optString("group_id").isNotBlank() &&
+            it.payload.optString("group_target").isNotBlank() }.minByOrNull { it.createdAt }?.let { return it }
         // Explicit owner proof requests run after customer replies and before routine promotions.
         items.filter { it.kind == WorkKind.TIKTOK_COMMENT_REPLY &&
             it.dedupeKey.startsWith("owner-community-proof:") && it.payload.optBoolean("manual_social_check") &&

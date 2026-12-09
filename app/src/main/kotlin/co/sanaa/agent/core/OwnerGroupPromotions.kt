@@ -5,9 +5,10 @@ import org.json.JSONObject
 
 /** Queue each permitted destination independently; this entry point never taps Send. */
 internal object OwnerGroupPromotions {
-    data class Admission(val allowed: Int, val queued: Int, val existing: Int, val blocked: Int, val held: Int, val full: Int) {
-        fun asMap(): Map<String, Int> = mapOf("allowed" to allowed, "queued" to queued,
+    data class Admission(val allowed: Int, val queued: Int, val existing: Int, val blocked: Int, val held: Int, val full: Int, val destinations: List<Map<String,String>> = emptyList()) {
+        fun counts(): Map<String, Int> = mapOf("allowed" to allowed, "queued" to queued,
             "existing" to existing, "blocked" to blocked, "held" to held, "full" to full)
+        fun asMap(): Map<String,Any> = counts() + ("destinations" to destinations)
         fun message() = "Group promotions: $queued queued, $existing already queued, $blocked need identity review, $held on hold, $full could not fit in the queue. Check the confirmed delivery for each group."
     }
     internal fun eligible(entry: DirectoryEntry, directory: ContactDirectory): Boolean =
@@ -17,26 +18,41 @@ internal object OwnerGroupPromotions {
             (directory.authorizeOutgoingSend(entry.displayName, null, entry.displayName, true) as? DispatchDecision.Allowed)
                 ?.entry?.id == entry.id
 
+    internal fun canRecheck(entry:DirectoryEntry,row:Map<String,Any>,receipt:SideEffectTransaction?):Boolean {
+        val workKey = (row["lastWorkKey"] as? String).orEmpty()
+        val verified = receipt?.let { it.idempotencyKey == workKey && it.state == SideEffectState.VERIFIED &&
+            it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in (entry.aliases + entry.displayName) } == true
+        return co.sanaa.agent.modules.GroupRecoveryPolicy.canResumeFuture(
+            workKey,(row["lastDispatchState"] as? String).orEmpty(),false,verified)
+    }
+
     @Synchronized fun queue(runtime: AgentRuntime, request: GroupPromotionCommand.Request, requestId: String): Admission {
         check(runtime.config.ownerAllowsWork()) { "Amara is paused" }
         check(runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled) { "Enable WhatsApp Autopilot and group promotions first" }
         require(requestId.isNotBlank())
         val allowed = runtime.contacts.listAll().filter { it.isGroup && runtime.groupSettings.allows(it, "promote") }
+        val destinations = mutableListOf<Map<String,String>>()
+        fun note(entry:DirectoryEntry,state:String,detail:String) { destinations.add(mapOf("id" to entry.id,"name" to entry.displayName,"state" to state,"detail" to detail)) }
         var queued = 0
         var existing = 0
         var blocked = 0
         var held = 0
         var full = 0
+        val pendingRequests=runtime.workQueue.groupPromotionRequests()
         for (entry in allowed) {
             request.intervalMinutes?.let { runtime.groupSettings.update(runtime.contacts,entry.id,"intervalMinutes",it) }
-            if (!eligible(entry, runtime.contacts)) { blocked++; continue }
+            if (!eligible(entry, runtime.contacts)) { blocked++; note(entry,"review","Exact group identity or posting permission needs review"); continue }
             // Scheduled read-only checks continue through the group work source.
-            if (!request.reset && runtime.groupSettings.row(entry)["paused"] == true) { held++; continue }
-            val pending = runtime.workQueue.groupPromotionRequests()[entry.id] in setOf("PENDING", "IN_FLIGHT")
-            if (pending) { existing++; continue }
+            val row = runtime.groupSettings.row(entry)
+            if (!request.reset && row["paused"] == true &&
+                !canRecheck(entry,row,runtime.memory.findSideEffectTransaction(row["lastWorkKey"].toString()))) {
+                held++; note(entry,"held","Earlier delivery needs review before another ad"); continue
+            }
+            val pending = pendingRequests[entry.id] in setOf("PENDING", "IN_FLIGHT")
+            if (pending) { existing++; note(entry,"pending","A request for this group is already waiting or running"); continue }
             val payload = JSONObject().put("group_id",entry.id).put("group_target",entry.displayName)
                 .put("owner_group_batch",true).put("owner_command",true)
-                .put("owner_always_on",runtime.config.whatsAppAlwaysOn)
+                .put("owner_always_on",true)
                 .put("owner_reset_campaign",request.reset)
             val key="owner-group-batch:${ContentHashing.hash(requestId)}:${ContentHashing.hash(entry.id)}"
             val result = runtime.workQueue.offer(WorkItem(key, Domain.WHATSAPP, WorkKind.WA_BROADCAST, payload,
@@ -44,14 +60,14 @@ internal object OwnerGroupPromotions {
                 requires=setOf(Capability.SCREEN,Capability.NETWORK,Capability.CONSENT_TIER_2), riskTier=RiskTier.MEDIUM))
             when(result) {
                 WorkQueue.OfferResult.ACCEPTED -> {
-                    queued++
+                    queued++; note(entry,"queued","Waiting for the phone, then posting to this group")
                 }
-                WorkQueue.OfferResult.DEDUPED -> existing++
-                else -> full++
+                WorkQueue.OfferResult.DEDUPED -> { existing++; note(entry,"pending","A request for this group already exists") }
+                else -> { full++; note(entry,"full","Queue is full; this group was not added") }
             }
         }
-        val admission=Admission(allowed.size,queued,existing,blocked,held,full)
-        runtime.evaluation.record("owner_group_promotions_queued",fields=JSONObject(admission.asMap())
+        val admission=Admission(allowed.size,queued,existing,blocked,held,full,destinations)
+        runtime.evaluation.record("owner_group_promotions_queued",fields=JSONObject(admission.counts())
             .put("reset",request.reset).put("interval_minutes",request.intervalMinutes ?: JSONObject.NULL)
             .put("delivery_verified",false))
         if(queued>0 || existing>0) runtime.workLoop.wake(WakeReason.ExternalEvent("owner_group_promotions",requestId))

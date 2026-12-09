@@ -30,4 +30,20 @@ class OwnerGroupPromotionsTest {
             assertEquals(Permission.DENY,directory.byId("off")!!.permissions[Operation.SEND])
         }
     }
+    @Test fun manualBatchRechecksPreSendFailuresButHoldsUncertainAndMismatchedReceipts() {
+        val group=entry("a")
+        fun row(state:String)=mapOf<String,Any>("lastWorkKey" to "prior", "lastDispatchState" to state)
+        for (state in listOf("NOT_STARTED","CANCELLED","EXPIRED","FAILED"))
+            assertTrue(state,OwnerGroupPromotions.canRecheck(group,row(state),null))
+        for (state in listOf("UNCERTAIN","VERIFICATION_PENDING","ACTING","UNKNOWN","VERIFIED"))
+            assertFalse(state,OwnerGroupPromotions.canRecheck(group,row(state),null))
+        val verified=SideEffectTransaction("prior",CapabilityIds.BROADCAST_GROUP_WHATSAPP,group.displayName,
+            "hash",null,SideEffectState.VERIFIED,1L,2L,"Observed sent bubble")
+        assertTrue(OwnerGroupPromotions.canRecheck(group,row("VERIFIED"),verified))
+        assertFalse(OwnerGroupPromotions.canRecheck(group,row("VERIFIED"),verified.copy(target="Another group")))
+        assertFalse(OwnerGroupPromotions.canRecheck(group,row("VERIFIED"),verified.copy(state=SideEffectState.UNCERTAIN)))
+        assertFalse(OwnerGroupPromotions.canRecheck(group,row("UNCERTAIN"),verified))
+        assertFalse(OwnerGroupPromotions.canRecheck(group,row("VERIFIED"),verified.copy(capability="other")))
+    }
+
 }

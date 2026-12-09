@@ -36,7 +36,7 @@ class AdPromotionTest {
     }
     @Test fun discountCaptionAndSavedArtworkBindOneProductAndRespectHiddenPrices() {
         val saved=AmaraAdSpec.fromJson(ad().toJson());val caption=AdStudioPolicy.caption(saved,item(),"groups")
-        assertTrue(caption.contains("Was UGX 17,900"));assertTrue(caption.contains("Save UGX 4,400 (24% off)"))
+        assertTrue(caption.contains("Was 17,900/="));assertTrue(caption.contains("Save 4,400/= (24% off)"))
         assertTrue(caption.contains("3 Nov 2026 – 5 Nov 2026"));assertTrue(caption.contains("8 available"))
         assertFalse(saved.studio!!.has("promotions"))
         val hidden=ad(options().put("showPrice",false));val text=AdStudioPolicy.caption(hidden,item(),"groups")

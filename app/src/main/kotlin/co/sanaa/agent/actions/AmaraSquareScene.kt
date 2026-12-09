@@ -54,33 +54,35 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
             c.drawLine(right-48f,64f,right,64f,p)
         }
         val brand=ad.brand.uppercase(Locale.ROOT)
-        p.typeface=Typeface.create("sans-serif",Typeface.NORMAL);p.textSize=20f
+        p.typeface=Typeface.create("sans-serif",Typeface.NORMAL);p.textSize=19f
         val brandX=if(centered) (720f-p.measureText(brand))/2 else left
-        text(c,brand,brandX,49f,20f,if(dark)green else foreground)
+        text(c,brand,brandX,43f,19f,if(dark)green else foreground)
         if(design=="framed") {
             p.color=green;p.strokeWidth=2f
             c.drawLine(left,65f,right,65f,p)
         }
         val attention=ad.attentionHook.takeIf { !sideDetails && it.isNotBlank() }?.let {
-            AdTextLayout.headline(it,width,76,28f,22f,foreground,
+            AdTextLayout.headline(it,if(split)244 else width,if(split)90 else 48,22f,18f,foreground,
                 if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL,bold=false)
         }
-        attention?.let { AdTextLayout.draw(c,it,left,80f) }
-        val contentTop=if(sideDetails)64f else if(attention==null)80f else 80f+attention.height+18f
+        val contentTop=64f
         val titleWidth=if(split) 244 else width
         val titleX=when(design){"split"->428f;else->left}
         val titleY=if(split)maxOf(144f,contentTop) else contentTop
         val title=AdTextLayout.headline(ad.headline,titleWidth,if(split)260 else 142,
-            if(split)49f else 57f,if(split)24f else 32f,foreground,
+            if(split)49f else 50f,if(split)24f else 32f,foreground,
             if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL)
         AdTextLayout.draw(c,title,titleX,titleY)
+        val hookY = titleY + title.height + 8f
+        attention?.let { AdTextLayout.draw(c,it,if(split)titleX else left,if(split)maxOf(468f,titleY+title.height+60f) else hookY) }
+        val photoTop = if (split) maxOf(98f,contentTop) else hookY + (attention?.height ?: 0) + 10f
         val box=when(design) {
-            "split"->RectF(left,maxOf(115f,contentTop),398f,506f)
-            "calm"->RectF(262f,contentTop+title.height+12f,right,565f)
-            "editorial"->RectF(left,contentTop+title.height+18f,458f,565f)
-            "studio"->RectF(145f,contentTop+title.height+18f,575f,506f)
-            "framed"->RectF(72f,contentTop+title.height+24f,648f,490f)
-            else->RectF(left,contentTop+title.height+18f,right,506f)
+            "split"->RectF(left,maxOf(98f,contentTop),406f,518f)
+            "calm"->RectF(262f,photoTop,right,575f)
+            "editorial"->RectF(left,photoTop,458f,575f)
+            "studio"->RectF(84f,photoTop,636f,518f)
+            "framed"->RectF(72f,photoTop+6f,648f,512f)
+            else->RectF(left,photoTop,right,518f)
         }
         if(!CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank { ad.headline },ad.gallery)) {
             val crop=CataloguePhotoBounds.content(photo)
@@ -102,7 +104,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
             AdTextLayout.draw(c,note,box.left+16,box.centerY()-note.height/2)
         }
         val priceX=if(design=="split")428f else left
-        val priceY=if(split) maxOf(440f,titleY+title.height+36f) else 551f
+        val priceY=if(split) maxOf(440f,titleY+title.height+36f) else 566f
         if (sideDetails) {
             val columnLeft=if(calm) left else 482f
             val columnWidth=190
@@ -115,7 +117,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
             price?.let { AdTextLayout.draw(c,it,columnLeft,columnTop) }
             hook?.let { AdTextLayout.draw(c,it,columnLeft,columnTop+(price?.height ?: 0)+12f) }
         } else if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice")) text(c,ad.price,priceX,priceY,if(split)32f else 42f,foreground,true,if(split)244f else 624f)
-        val panel=RectF(left,585f,right,681f)
+        val panel=RectF(left,597f,right,690f)
         val quiet=design=="framed" || design=="editorial"
         if(quiet) {
             p.color=if(dark)green else Color.rgb(26,83,70);p.style=Paint.Style.STROKE;p.strokeWidth=1.5f
@@ -127,12 +129,12 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
             c.drawRoundRect(panel,22f,22f,p)
         }
         val panelInk=if(quiet)foreground else if(ad.whatsapp!=null || dark)ink else paper
-        text(c,if(ad.whatsapp!=null) "WhatsApp" else "Explore the details",left+22f,615f,20f,panelInk,available=580f)
+        text(c,if(ad.whatsapp!=null) "WhatsApp" else "Explore the details",left+22f,626f,20f,panelInk,available=580f)
         if(ad.whatsapp!=null && co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink")) {
             p.typeface=Typeface.create("sans-serif",Typeface.NORMAL);p.textSize=18f
             val url="soko24.co"
-            text(c,url,right-22f-p.measureText(url),615f,18f,panelInk)
+            text(c,url,right-22f-p.measureText(url),626f,18f,panelInk)
         }
-        text(c,ad.whatsapp ?: "soko24.co →",left+22f,656f,35f,panelInk,true,580f)
+        text(c,ad.whatsapp ?: "soko24.co →",left+22f,668f,35f,panelInk,true,580f)
     }
 }

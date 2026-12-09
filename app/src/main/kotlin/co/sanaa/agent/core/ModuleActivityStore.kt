@@ -371,6 +371,12 @@ class ModuleActivityStore(context: Context) : SQLiteOpenHelper(context, "module_
         "updated_at" to c.getLong(c.getColumnIndexOrThrow("updated_at")),
     )
 
+    /** Exact request evidence for owner UI; transaction state still comes from the ledger. */
+    fun receiptEvidence(idempotencyKey:String):String = readableDatabase.query("receipts",arrayOf("evidence"),
+        "idempotency_key=?",arrayOf(idempotencyKey),null,null,null).use {
+            if(it.moveToFirst())it.getString(0) else ""
+        }
+
     /** All attempts of one logical action, oldest first. */
     fun receiptAttempts(idempotencyKey: String): List<Map<String, Any>> {
         // Attempts share the canonical idempotency key; the current row holds the

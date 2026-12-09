@@ -27,7 +27,8 @@ class AmaraAdSpecTest {
         assertTrue(first.caption.contains(first.ad.whatsapp!!))
         assertNotEquals(first.fingerprint, TikTokProductContent.from(listing, "+256700000002")!!.fingerprint)
         listing.raw.put("whatsapp_number", "0700000003")
-        assertEquals("+256700000003", AmaraAdSpec.from(listing, "+256700000001").whatsapp)
+        assertEquals("+256700000001", AmaraAdSpec.from(listing, "+256700000001").whatsapp)
+        assertEquals("+256700000003", AmaraAdSpec.from(listing).whatsapp)
     }
     @Test fun recognisedProductNameIsClearerThanBrandAndModel() {
         assertEquals("Date Stamp", AmaraAdSpec.from(item().copy(title = "Shiny Printer R-532D Self-Inking Round Date Stamp")).headline)
@@ -48,9 +49,9 @@ class AmaraAdSpecTest {
     }
     @Test fun serviceBasePriceAndUnknownPriceCannotBecomeFixedOrFreeOffers() {
         val listing = item(); listing.raw.put("offering_type", "SERVICE")
-        assertEquals("From UGX 120,000", AmaraAdSpec.price(listing))
+        assertEquals("From 120,000/=", AmaraAdSpec.price(listing))
         listing.raw.put("pricing_type", "fixed")
-        assertEquals("UGX 120,000", AmaraAdSpec.price(listing))
+        assertEquals("120,000/=", AmaraAdSpec.price(listing))
         assertEquals("Ask for a quote", AmaraAdSpec.price(listing.copy(priceUgx = 0)))
         assertFalse(GroupPromotionContent.from(listing.copy(priceUgx = 0))!!.caption.contains("UGX 0"))
     }
@@ -62,4 +63,12 @@ class AmaraAdSpecTest {
         assertNotEquals(service.toJson().toString(),service.copy(offeringType="PRODUCT").toJson().toString())
         assertThrows(IllegalArgumentException::class.java) { AmaraAdSpec.fromJson(service.toJson().put("offering_type","unknown")) }
     }
+    @Test fun priceKeepsGroupingUnitsAndAmountBeforeCurrencyMark() {
+        val listing=item().apply { raw.put("unit","pair") }
+        assertEquals("120,000/= per pair",AmaraAdSpec.price(listing))
+        assertEquals("Ask for a quote",AmaraAdSpec.price(listing.copy(priceUgx=-1)))
+        assertEquals("100,000/=",AmaraAdSpec.price(item().copy(priceUgx=100000)))
+        assertEquals("UGX 120,000 / pair",AmaraAdSpec.price(listing,historicalReplay=true))
+    }
+
 }

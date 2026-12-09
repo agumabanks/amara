@@ -12,7 +12,7 @@ object PromoteAdPlanner {
     private val transitions = setOf("dissolve", "slide", "wipe", "cut")
     private val treatments = setOf("clean", "warm", "vivid", "mono")
     private val names = listOf("Spotlight", "Together", "Detail")
-    private val prices = Regex("""(?:UGX|USD|KES|TZS|EUR|GBP|USh|Shs|\$)\s*[0-9][0-9,.]*""", RegexOption.IGNORE_CASE)
+    private val prices = Regex("""(?:(?:UGX|USD|KES|TZS|EUR|GBP|USh|Shs|\$)\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*/=)""", RegexOption.IGNORE_CASE)
 
     // Keep complete statements so a selected badge cannot drop a qualification such as "members only".
     private fun statements(brief: String) = brief.split(Regex("""[\n;]+|(?<=[.!?])\s+"""))

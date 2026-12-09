@@ -1586,9 +1586,62 @@ class MainActivity : FlutterActivity() {
                             withContext(Dispatchers.Main) { result.error("PROMOTE_STATUS", error.message, null) }
                         })
                 }
+                "whatsappGroupDiscovery" -> result.success(
+                    co.sanaa.agent.core.WhatsAppGroupDiscovery(applicationContext).snapshot(runtime.contacts))
+                "whatsappGroupsOverview" -> result.success(mapOf(
+                    "publicAdWhatsApp" to runtime.config.publicAdWhatsApp,
+                    "groupsEnabled" to runtime.config.whatsAppGroupsEnabled,
+                    "whatsAppEnabled" to runtime.config.whatsAppAutomationEnabled,
+                    "ownerOn" to co.sanaa.agent.core.OwnerPower(applicationContext).isOn(),
+                    "publishingPaused" to co.sanaa.agent.core.CreativeQualityHold(applicationContext).active))
+                "discoverWhatsAppGroups" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val snapshot=runtime.queue.tryWithExclusiveDeviceAction {
+                            check(hasWindowFocus()) { "Keep Amara open to start discovery." }
+                            check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Turn Amara on to discover groups." }
+                            check(runtime.actions.isAvailable()) { "Restore phone access to discover groups." }
+                            runtime.workLoop.pauseForInspection(90_000)
+                            try {
+                                kotlinx.coroutines.withTimeout(80_000) {
+                                    val names=runtime.actions.discoverWhatsAppGroups(15)
+                                    check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Amara was paused during discovery." }
+                                    val discovery=co.sanaa.agent.core.WhatsAppGroupDiscovery(applicationContext)
+                                    val duplicates=runtime.actions.lastWhatsAppGroupDiscoveryDuplicates
+                                    val repaired=repairObservedGroupNames(runtime,names.filter { name -> duplicates.none {
+                                        co.sanaa.agent.actions.WhatsAppTargetMatching.matches(it,name) } })
+                                    discovery.record(names,duplicates,runtime.actions.lastWhatsAppGroupDiscoveryComplete)
+                                    discovery.snapshot(runtime.contacts)+("namesRepaired" to repaired)
+                                }
+                            } finally {
+                                withContext(kotlinx.coroutines.NonCancellable) {
+                                    try {
+                                        if(runtime.actions.snapshot().packageName=="com.whatsapp") withContext(Dispatchers.Main) {
+                                            startActivity(Intent(applicationContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                                        }
+                                    } finally { runtime.workLoop.pauseForInspection(0) }
+                                }
+                            }
+                        } ?: error("The phone is busy finishing another action. Try discovery again shortly.")
+                        withContext(Dispatchers.Main) { result.success(snapshot) }
+                    } catch(cancelled:kotlinx.coroutines.CancellationException) {
+                        withContext(Dispatchers.Main) { result.error("GROUP_DISCOVERY", "Discovery stopped before completion. Try again when the phone is free.", null) }
+                    } catch(error:Exception) {
+                        withContext(Dispatchers.Main) { result.error("GROUP_DISCOVERY",error.message,null) }
+                    }
+                }
+                "addDiscoveredWhatsAppGroup", "addWhatsAppGroupByName" -> {
+                    try {
+                        val entry=co.sanaa.agent.core.WhatsAppGroupDiscovery(applicationContext).add(runtime.contacts,
+                            call.argument<String>("name").orEmpty(),call.method=="addDiscoveredWhatsAppGroup")
+                        result.success(mapOf("id" to entry.id,"name" to entry.displayName))
+                    } catch(error:Exception) { result.error("GROUP_ADD",error.message,null) }
+                }
                 "whatsappGroupSettings" -> {
                     val publicationPaused = co.sanaa.agent.core.CreativeQualityHold(applicationContext).active
-                    val requests = runtime.workQueue.groupPromotionRequests()
+                    val requests = runtime.workQueue.groupPromotionRequestDetails()
+                    val requestDetails=runCatching { co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { store ->
+                        requests.mapValues { store.receiptEvidence(it.value.first) }
+                    } }.getOrDefault(emptyMap())
                     val groups=runtime.contacts.listAll().filter {it.isGroup}
                     val duplicatePairs = co.sanaa.agent.core.OwnerGroupDuplicates.reviewPairs(groups)
                     val destinations=groups.map {co.sanaa.agent.core.work.sources.GroupDestination(it.id,it.displayName)}
@@ -1601,7 +1654,10 @@ class MainActivity : FlutterActivity() {
                         }
                         row + co.sanaa.agent.modules.GroupPromotionReadiness.describe(row,matches,
                             co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(it.id,it.displayName,destinations)) +
-                            mapOf("requestStatus" to (requests[it.id] ?: ""), "publicationPaused" to publicationPaused,
+                            mapOf("requestStatus" to (requests[it.id]?.second ?: ""),
+                                "requestEffectState" to (requests[it.id]?.first?.let { key -> runtime.memory.findSideEffectTransaction(key)?.state?.name } ?: ""),
+                                "requestDetail" to requestDetails[it.id].orEmpty(),
+                                "publicationPaused" to publicationPaused,
                                 "duplicateGroupId" to duplicatePairs[it.id].orEmpty(),
                                 "automationEnabled" to (runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled))
                     })
