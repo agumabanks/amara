@@ -561,6 +561,15 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             createdAfterAt = afterCreatedAt)?.let { it.kind == WorkKind.WA_REPLY_INBOUND &&
             it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report") } == true
 
+    /** Freshly admitted customer work interrupts group preparation. Older
+     * enquiries remain pending and precede optional research, without indefinitely
+     * blocking due group promotions or their read-only delivery checks. Admission
+     * restoration preserves created_at, so overflow is never made fresh here. */
+    fun hasPriorityIncomingReply(now: Long = System.currentTimeMillis(),
+        excludeKinds: Set<WorkKind> = emptySet(), excludeKeys: Set<String> = emptySet(),
+        afterCreatedAt: Long? = null): Boolean = hasReadyIncomingReply(now, excludeKinds, excludeKeys,
+        afterCreatedAt = maxOf(afterCreatedAt ?: Long.MIN_VALUE, now - INCOMING_PRIORITY_MILLIS - 1L))
+
     fun nextWakeDelayMillis(now: Long): Long = readableDatabase.rawQuery(
         "SELECT MIN(not_before) FROM work_items WHERE status = 'PENDING' AND not_before > ?",
         arrayOf(now.toString()),
@@ -605,10 +614,10 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                  $kindExclude
                  $keyExclude
                  $createdAfter
-               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 THEN 0 WHEN kind='WA_REPLY_INBOUND' THEN 1 WHEN kind='WA_BROADCAST' AND instr(payload,'"owner_group_batch":true')>0 AND instr(payload,'"owner_command":true')>0 THEN 2 WHEN kind IN ('TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 3 WHEN kind = 'WA_FOLLOWUP' THEN 4 ELSE 5 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
+               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 AND created_at>=? THEN 0 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')=0 AND instr(payload,'"manager_report":true')=0 THEN 1 WHEN kind='WA_BROADCAST' AND instr(payload,'"owner_group_batch":true')>0 AND instr(payload,'"owner_command":true')>0 THEN 2 WHEN kind='WA_BROADCAST' AND instr(payload,'"group_id":')>0 AND instr(payload,'"group_target":')>0 THEN 3 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"manager_report":true')=0 THEN 4 WHEN kind='WA_REPLY_INBOUND' THEN 5 WHEN kind IN ('TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 6 WHEN kind = 'WA_FOLLOWUP' THEN 7 ELSE 8 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
                LIMIT 50""",
             (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString(), now.toString()) + excludeKeys +
-                listOfNotNull(createdAfterAt?.toString())).toTypedArray()
+                listOfNotNull(createdAfterAt?.toString()) + (now - INCOMING_PRIORITY_MILLIS).toString()).toTypedArray()
         )
 
         val items = mutableListOf<WorkItem>()
@@ -644,27 +653,32 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         items.filter { it.kind == WorkKind.WA_BROADCAST && it.payload.optBoolean("status_media") &&
             it.payload.optBoolean("owner_fresh_status") && it.payload.optBoolean("owner_command") }
             .minByOrNull { it.createdAt }?.let { return it }
-        // A waiting person outranks scheduled promotion/research, even after failures
-        // have lowered this kind's learned success rate. Finish the current action first.
         val customerReplies=items.filter {it.kind==WorkKind.WA_REPLY_INBOUND && it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report")}
         val replies = customerReplies.ifEmpty {items.filter { it.kind == WorkKind.WA_REPLY_INBOUND && !it.payload.optBoolean("manager_report") }}
-        if (replies.isNotEmpty()) {
-            val first = replies.minByOrNull { it.createdAt }!!
+        fun firstReply(candidates: List<WorkItem>): WorkItem? {
+            val first = candidates.minByOrNull { it.createdAt } ?: return null
             val origin = first.payload.optString("conversation_identity")
-            // Notification callbacks can arrive out of order. Keep fairness
-            // between chats, but execute that chat's oldest observed message first.
-            return if (origin.isBlank()) first else replies.filter {
+            // Notification callbacks can arrive out of order. Preserve FIFO within
+            // this eligible priority class, without promoting older overflow rows.
+            return if (origin.isBlank()) first else candidates.filter {
                 it.payload.optString("conversation_identity") == origin
             }.minByOrNull { it.payload.optLong("inbound_message_at").takeIf { at -> at > 0 } ?: it.createdAt }
         }
+        firstReply(replies.filter { !it.payload.optBoolean("inbound") ||
+            it.createdAt >= now - INCOMING_PRIORITY_MILLIS })?.let { return it }
         items.filter { it.kind == WorkKind.WA_BROADCAST && it.payload.optBoolean("owner_group_batch") &&
             it.payload.optBoolean("owner_command") && it.payload.optString("group_id").isNotBlank() &&
             it.payload.optString("group_target").isNotBlank() }.minByOrNull { it.createdAt }?.let { return it }
+        // A due permitted group or its read-only original-delivery check must
+        // progress when only old intake backlog remains. This changes ordering,
+        // never consent, dispatch guards, retry times or unresolved receipts.
+        items.filter(IncomingReplyCheckpoint::group).minByOrNull { it.createdAt }?.let { return it }
+        firstReply(replies)?.let { return it }
         // Explicit owner proof requests run after customer replies and before routine promotions.
         items.filter { it.kind == WorkKind.TIKTOK_COMMENT_REPLY &&
             it.dedupeKey.startsWith("owner-community-proof:") && it.payload.optBoolean("manual_social_check") &&
             it.payload.optBoolean("owner_always_on") }.minByOrNull { it.createdAt }?.let { return it }
-        // Due publication precedes optional engagement/research. Inbound still wins above.
+        // Other publication lanes retain their existing reply-first behaviour.
         items.filter { it.kind in setOf(WorkKind.TIKTOK_POST_PUBLISH, WorkKind.YOUTUBE_SHORT_PUBLISH) ||
             (it.kind == WorkKind.WA_BROADCAST && (it.payload.optBoolean("status_media") ||
                 it.payload.optString("group_id").isNotBlank() && it.payload.optString("group_target").isNotBlank()) &&
@@ -1211,6 +1225,8 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
     }
 
     companion object {
+        internal const val INCOMING_PRIORITY_MILLIS = 10 * 60_000L
+
         internal fun untouchedOriginalShort(key:String,payload:org.json.JSONObject,attempt:Int):Boolean =
             attempt==0 && key.startsWith("youtube-original:") && payload.optBoolean("catalogue_cycle") &&
                 payload.optString("source_post_key")==key &&

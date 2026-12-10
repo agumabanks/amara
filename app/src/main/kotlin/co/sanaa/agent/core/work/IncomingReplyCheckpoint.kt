@@ -6,15 +6,19 @@ object IncomingReplyCheckpoint {
 
     private val optionalKinds = setOf(WorkKind.TIKTOK_POST_PUBLISH, WorkKind.TIKTOK_STORY_PUBLISH,
         WorkKind.YOUTUBE_SHORT_PUBLISH, WorkKind.INSTAGRAM_PUBLISH)
+    internal fun group(item:WorkItem):Boolean = item.kind==WorkKind.WA_BROADCAST &&
+        item.payload.optString("group_id").isNotBlank() && item.payload.optString("group_target").isNotBlank()
     fun promotional(item:WorkItem):Boolean = item.kind in optionalKinds || item.kind==WorkKind.WA_BROADCAST &&
         (item.payload.optString("group_target").isNotBlank() || item.payload.optBoolean("status_media"))
 
     fun yield(item: WorkItem, queue: WorkQueue, hasEffect: (String) -> Boolean): WorkResult? {
         val ownerFreshStatus = item.kind == WorkKind.WA_BROADCAST && item.payload.optBoolean("status_media") &&
             item.payload.optBoolean("owner_fresh_status") && item.payload.optBoolean("owner_command")
-        if (!promotional(item) || hasEffect(item.dedupeKey) ||
-            !queue.hasReadyIncomingReply(excludeKeys = setOf(item.dedupeKey),
-                afterCreatedAt = item.createdAt.takeIf { ownerFreshStatus })) return null
+        if (!promotional(item) || hasEffect(item.dedupeKey)) return null
+        val waiting = if (group(item)) queue.hasPriorityIncomingReply(excludeKeys = setOf(item.dedupeKey))
+            else queue.hasReadyIncomingReply(excludeKeys = setOf(item.dedupeKey),
+                afterCreatedAt = item.createdAt.takeIf { ownerFreshStatus })
+        if (!waiting) return null
         return handoff(item)
     }
     private fun handoff(item:WorkItem)=WorkResult(item, WorkStatus.SKIPPED, yieldedBeforeDispatch = true,

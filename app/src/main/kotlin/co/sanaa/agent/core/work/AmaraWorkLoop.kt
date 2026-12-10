@@ -411,8 +411,9 @@ class AmaraWorkLoop(
         refreshInboundAdmission()
         for (source in sources) {
             // Sources may claim scheduled opportunities while proposing. Finish
-            // the current proposal, but do not start another ahead of a person.
-            if (queue.hasReadyIncomingReply()) return
+            // the current proposal, but do not start another ahead of a fresh enquiry.
+            // Older intake backlog must not prevent due work from being admitted.
+            if (queue.hasPriorityIncomingReply()) return
             val sourceName="${source.domain}:${source.javaClass.simpleName}"
             try {
                 val items = boundedProposal { source.propose(snapshot) }
@@ -568,8 +569,12 @@ class AmaraWorkLoop(
 
             // An enquiry can arrive after selection while permissions are checked.
             // Re-select before claiming lower-priority work; no attempt or cadence is consumed.
-            if(item.kind!=WorkKind.WA_REPLY_INBOUND && queue.hasReadyIncomingReply(
-                    excludeKinds=excludedKinds,excludeKeys=excludedKeys)) continue
+            if (item.kind!=WorkKind.WA_REPLY_INBOUND) {
+                val waitingCustomer = if (IncomingReplyCheckpoint.group(item))
+                    queue.hasPriorityIncomingReply(excludeKinds=excludedKinds,excludeKeys=excludedKeys)
+                else queue.hasReadyIncomingReply(excludeKinds=excludedKinds,excludeKeys=excludedKeys)
+                if (waitingCustomer) continue
+            }
             // Execute
             val timeoutMs = itemTimeoutMs(item.kind)
             // Keep the claim valid throughout execution and the queue update after it returns.
