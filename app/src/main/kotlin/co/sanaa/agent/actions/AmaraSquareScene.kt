@@ -20,6 +20,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
     private val left=48f
     private val right=672f
     private val width=624
+    private val displayedPrice=co.sanaa.agent.modules.AdPriceDisplay.format(ad.price)
     private fun text(c:Canvas,value:String,x:Float,y:Float,size:Float,color:Int,bold:Boolean=false,available:Float=624f) {
         p.color=color;p.alpha=255;p.style=Paint.Style.FILL;p.shader=null
         p.typeface=Typeface.create("sans-serif",if(bold)Typeface.BOLD else Typeface.NORMAL)
@@ -109,14 +110,14 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
             val columnLeft=if(calm) left else 482f
             val columnWidth=190
             val price=if (co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice"))
-                AdTextLayout.headline(ad.price,columnWidth,130,35f,21f,foreground) else null
+                AdTextLayout.headline(displayedPrice,columnWidth,130,35f,21f,foreground) else null
             val hook=ad.attentionHook.takeIf(String::isNotBlank)?.let {
                 AdTextLayout.headline(it,columnWidth,140,23f,18f,foreground,bold=false)
             }
             val columnTop=box.centerY()-((price?.height ?: 0)+(hook?.height ?: 0))/2f
             price?.let { AdTextLayout.draw(c,it,columnLeft,columnTop) }
             hook?.let { AdTextLayout.draw(c,it,columnLeft,columnTop+(price?.height ?: 0)+12f) }
-        } else if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice")) text(c,ad.price,priceX,priceY,if(split)32f else 42f,foreground,true,if(split)244f else 624f)
+        } else if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice")) text(c,displayedPrice,priceX,priceY,if(split)32f else 42f,foreground,true,if(split)244f else 624f)
         val panel=RectF(left,597f,right,690f)
         val quiet=design=="framed" || design=="editorial"
         if(quiet) {

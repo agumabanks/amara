@@ -19,7 +19,7 @@ object PromoteAdPlanner {
         .map { it.trim().trimEnd('.', '!') }.filter(String::isNotBlank)
 
     fun supportingText(details: String, vararg displayed: String?): String {
-        fun key(text: String) = text.trim().trimEnd('.', '!', '?').lowercase()
+        fun key(text: String) = co.sanaa.agent.modules.AdPriceDisplay.format(text.trim().trimEnd('.', '!', '?')).lowercase(java.util.Locale.ROOT)
         val seen = displayed.filterNotNull().mapTo(mutableSetOf(), ::key)
         val statements = details.split(Regex("""[\n;]+|\s+·\s+|(?<=[.!?])\s+"""))
         val remaining = statements.filter { it.isNotBlank() && seen.add(key(it)) }
@@ -37,8 +37,11 @@ object PromoteAdPlanner {
         return if ((prefix.isBlank() || prefix.equals("price", true)) && suffix.isBlank()) amount else ""
     }
 
-    private fun localHeadline(brief: String): String = statements(brief)
-        .firstOrNull { it.length <= 52 && prices.find(it) == null } ?: "Explore this offer"
+    private val genericHeadings = Regex("(?i)^(?:new stock|just arrived|available now|special offer|sale|shop now|take a look|explore this offer)$")
+    private fun localHeadline(brief: String): String {
+        val candidates = statements(brief).filter { it.length <= 52 && prices.find(it) == null }
+        return candidates.firstOrNull { !genericHeadings.matches(it) } ?: candidates.firstOrNull() ?: "Explore this offer"
+    }
 
     fun fallback(brief: String, count: Int, videoCount: Int): JSONObject {
         require(brief.length <= 778 && count in 1..5 && videoCount in 0..count)
@@ -52,7 +55,7 @@ object PromoteAdPlanner {
             variants.put(JSONObject()
                 .put("name", names[index]).put("headline", headline).put("visualDescription", detail)
                 .put("price", amount).put("cta", "Ask for details").put("sticker", "")
-                .put("design", listOf(4, 1, 7)[index]).put("arrangement", arrangement)
+                .put("design", listOf(4, 4, 7)[index]).put("arrangement", arrangement)
                 .put("transition", if (index == 2) "slide" else "dissolve")
                 .put("treatment", if (index == 1) "warm" else "clean")
                 .put("background", if (index == 0) "ambient" else "solid")
@@ -72,7 +75,7 @@ object PromoteAdPlanner {
         for (index in names.indices) {
             val row = variants.getJSONObject(index)
             val requested = row.getString("headline").trim()
-            val headline = requested.takeIf { it.length in 1..52 && grounded(it) } ?: localHeadline(brief)
+            val headline = requested.takeIf { it.length in 1..52 && grounded(it) && !genericHeadings.matches(it) } ?: localHeadline(brief)
             val features = row.getJSONArray("highlights")
             require(features.length() <= 3)
             val highlights = (0 until features.length()).map { features.getString(it).trim() }

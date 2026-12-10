@@ -6,7 +6,7 @@ object OfferStudioGeometry {
         if (count < 2 || arrangement != "collage") return family
         // Splitting a narrow product column again leaves portrait photos too small to recognise.
         val hero = OfferLayout.create(aspect, family).hero
-        return if (hero.w * 3 < hero.h * 2) 1 else family
+        return if (hero.w * 3 < hero.h * 2) 4 else family
     }
 
     fun boxes(hero:OfferBox,arrangement:String,count:Int):List<OfferBox> {

@@ -46,6 +46,10 @@ class PromoteAdPlannerTest {
             "Pink shoes! · MEMBERS ONLY. · Members only.", "Pink shoes"))
         assertEquals("UGX 45,000 deposit.", PromoteAdPlanner.supportingText("UGX 45,000 deposit.", "UGX 45,000"))
         assertEquals("", PromoteAdPlanner.supportingText("Pink shoes.", "Pink shoes"))
+        assertEquals("Glitter finish.", PromoteAdPlanner.supportingText(
+            "Pink shoes. 100,000/=. Glitter finish.", "Pink shoes", "UGX 100000"))
+        assertEquals("100,000/= deposit.", PromoteAdPlanner.supportingText(
+            "100,000/= deposit.", "UGX 100000"))
     }
 
     @Test fun allStudioTilesFitEveryCanvasAndItsEncoder() {
@@ -74,4 +78,19 @@ class PromoteAdPlannerTest {
         assertEquals("",PromoteAdPlanner.price("100,000/= or UGX 150,000"))
     }
 
+
+    @Test fun productIdentityWinsOverAGenericOpeningWithoutInventingFacts() {
+        val brief = "New stock. Pink Hummel shoes. Glitter finish. 100,000/=."
+        val fallback = PromoteAdPlanner.fallback(brief, 2, 0)
+        val rows = fallback.getJSONArray("variants")
+        for (i in 0..2) {
+            assertEquals("Pink Hummel shoes", rows.getJSONObject(i).getString("headline"))
+            rows.getJSONObject(i).put("headline", "New stock").put("highlights", JSONArray(listOf("Glitter finish")))
+        }
+        val accepted = PromoteAdPlanner.validate(brief, 2, fallback).getJSONArray("variants")
+        for (i in 0..2) {
+            assertEquals("Pink Hummel shoes", accepted.getJSONObject(i).getString("headline"))
+            assertEquals("100,000/=", accepted.getJSONObject(i).getString("price"))
+        }
+    }
 }

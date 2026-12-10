@@ -343,48 +343,22 @@ class OfferDesigner(private val context: Context, private val recipe: Map<*, *>)
                 canvas.save();canvas.clipRect(area);canvas.translate(area.left,area.top);result.draw(canvas);canvas.restore()
                 return minOf(result.height.toFloat(),area.height())
             }
-            val copy=box(layout.copy);var yCopy=copy.top
-            val logo=recipe["logo"] as? String
-            val brand=(recipe["brand"] as? String).orEmpty().trim().take(60)
-            if(logo!=null || brand.isNotBlank()) {
-                val brandPaint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {textSize=22f;typeface=Typeface.create("sans-serif",Typeface.NORMAL)}
-                val logoSpace=if(logo!=null)136f else 0f
-                val brandWidth=if(brand.isNotBlank()) minOf(copy.width()-logoSpace,brandPaint.measureText(brand.uppercase())+4) else 0f
-                val stripWidth=if(brand.isBlank() && logo!=null)120f else logoSpace+brandWidth
-                val bx=when(align) {Layout.Alignment.ALIGN_CENTER->copy.centerX()-stripWidth/2;Layout.Alignment.ALIGN_OPPOSITE->copy.right-stripWidth;else->copy.left}
-                if(logo!=null) photo(canvas,logo,RectF(bx,yCopy,bx+120,yCopy+40),true,true)
-                if(brand.isNotBlank()) text(brand.uppercase(),RectF(bx+logoSpace,yCopy+6,bx+stripWidth,yCopy+34),22f,18f,1,ink,false)
-                yCopy+=50
+            val copy = OfferCopyLayout(layout, recipe, ink)
+            fun draw(block: OfferCopyLayout.Block?) {
+                block ?: return
+                canvas.save();canvas.translate(block.x, block.y);block.text.draw(canvas);canvas.restore()
             }
-            val price=co.sanaa.agent.modules.AdPriceDisplay.format((recipe["price"] as? String).orEmpty().trim())
-            val separateFooter=layout.footer!=null
-            val reserve=(if(price.isNotBlank())60f else 0f)+(if(separateFooter)0f else 56f)
-            val titleMax=minOf(copy.height()*.48f,(copy.bottom-yCopy-reserve-12).coerceAtLeast(36f))
-            val titleSize=if(copy.width()<400)52f else 66f
-            yCopy+=text((recipe["title"] as? String).orEmpty(),RectF(copy.left,yCopy,copy.right,yCopy+titleMax),titleSize,34f,2,ink,true)+16
-            if(price.isNotBlank()) {
-                val tp=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {color=background;typeface=Typeface.DEFAULT_BOLD;textSize=32f}
-                while(tp.measureText(price)>copy.width()-36 && tp.textSize>22)tp.textSize-=1
-                require(tp.measureText(price)<=copy.width()-36) {"Shorten the price label; keep full pricing terms in details."}
-                val label=price
-                val pw=minOf(copy.width(),tp.measureText(label)+36)
-                val px=when(align) {Layout.Alignment.ALIGN_CENTER->copy.centerX()-pw/2;Layout.Alignment.ALIGN_OPPOSITE->copy.right-pw;else->copy.left}
-                paint.color=accent
-                canvas.drawRoundRect(RectF(px,yCopy,px+pw,yCopy+46),10f,10f,paint)
-                canvas.drawText(label,px+18,yCopy+32,tp);yCopy+=60
+            copy.logo?.let { area -> photo(canvas, recipe["logo"] as String, area, true, true) }
+            draw(copy.brand)
+            draw(copy.title)
+            copy.priceBox?.let { area ->
+                paint.color=accent;canvas.drawRoundRect(area,10f,10f,paint)
+                copy.pricePaint.color=background
+                val metrics=copy.pricePaint.fontMetrics
+                canvas.drawText(copy.price,area.left+16f,area.centerY()-(metrics.ascent+metrics.descent)/2,copy.pricePaint)
             }
-            val footer=layout.footer?.let(::box) ?: RectF(copy.left,yCopy,copy.right,copy.bottom)
-            val cta=(recipe["cta"] as? String ?: "Ask for details").trim().take(60)
-            val ctaHeight=if(cta.isBlank())0f else 42f
-            val description = (recipe["visualDescription"] as? String ?: recipe["description"] as? String).orEmpty().trim()
-            val details = if (orderedEdits) PromoteAdPlanner.supportingText(description,
-                recipe["title"] as? String, recipe["price"] as? String, recipe["sticker"] as? String) else description
-            val detailHeight=text(details,RectF(footer.left,footer.top,footer.right,footer.bottom-ctaHeight-14),28f,24f,if(separateFooter)3 else 2,ink,false)
-            val ctaBottom=if(!separateFooter && copy.height()>400) minOf(footer.bottom,footer.top+detailHeight+ctaHeight+32) else footer.bottom
-            if(cta.isNotBlank()) {
-                paint.color=accent;canvas.drawRect(footer.left,ctaBottom-ctaHeight-10,footer.right,ctaBottom-ctaHeight-8,paint)
-                text(cta,RectF(footer.left,ctaBottom-ctaHeight,footer.right,ctaBottom),32f,26f,1,ink,true)
-            }
+            draw(copy.details)
+            draw(copy.cta)
             val sticker=(recipe["sticker"] as? String).orEmpty().trim()
             require(sticker.length<=28)
             if(sticker.isNotBlank()) {

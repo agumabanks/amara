@@ -53,11 +53,11 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val title=type(headline,64f,32f,190,fg,heavy=true,
         maxLines=if(headline.split(Regex("\\s+")).size in 2..3)2 else Int.MAX_VALUE)
     private val attention=ad.attentionHook.takeIf { it.isNotBlank() }?.let {
-        type(if(video)ad.motion?.hook ?: it else it,54f,30f,150,fg,heavy=true)
+        type(if(video)ad.motion?.hook ?: it else it,if(video)54f else 28f,if(video)30f else 22f,if(video)150 else 72,fg,heavy=video)
     }
     private val variantType=variant?.let{type(it,24f,20f,62,fg)}
     private val brand=type(ad.brand.uppercase(Locale.ROOT),21f,18f,50,if(dark)green else fg,light=true)
-    private val price=type(ad.price,45f,28f,62,fg,heavy=true)
+    private val price=type(co.sanaa.agent.modules.AdPriceDisplay.format(ad.price),45f,28f,62,fg,heavy=true)
     private val panelColor=if(dark && ad.whatsapp!=null)green else if(dark)paper else Color.rgb(12,28,31)
     private val panelInk=if(dark)ink else paper
     private val contact=type(ad.whatsapp ?: if(ad.youtubeLinkFree) "Search Soko 24" else "soko24.co →",39f,26f,56,panelInk,heavy=true,available=500)
@@ -171,12 +171,16 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         // The opening beat earns attention before the offer is explained. Product
         // photography, price and enquiry route stay present throughout the video.
         val openingBeat=video && attention!=null && t<1.8f
-        if(attention!=null && (!video || openingBeat))draw(c,attention,182f)
-        val titleTop=if(!video && attention!=null)182f+attention.height+16f else 182f
+        if(attention!=null && openingBeat)draw(c,attention,182f)
+        val titleTop=182f
         if(!openingBeat)draw(c,title,titleTop)
         val titleEnd=if(openingBeat)182f+attention!!.height else titleTop+title.height
         variantType?.let{draw(c,it,titleEnd+13f)}
-        val copyEnd=titleEnd+(variantType?.let{it.height+13f} ?: 0f)
+        var copyEnd=titleEnd+(variantType?.let{it.height+13f} ?: 0f)
+        if(!video && attention!=null) {
+            draw(c,attention,copyEnd+14f)
+            copyEnd+=attention.height+14f
+        }
         val normalTop=maxOf(if(treatment=="showcase")290f else 322f,copyEnd+34f)
         val closingInset = if (framedPhoto) 38f else 110f
         val closingBottom = if (framedPhoto) maxOf(normalTop + 330f, 710f).coerceAtMost(780f)

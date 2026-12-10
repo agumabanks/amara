@@ -222,6 +222,12 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
 
   String _uploadError(PlatformException failure) {
     final message = (failure.message ?? '').toLowerCase();
+    if (message.contains('shorten the headline'))
+      return 'Shorten the headline for this design. Keep full details in the caption.';
+    if (message.contains('shorten the brand name'))
+      return 'Use a shorter brand name or choose a wider design.';
+    if (message.contains('shorten the call to action'))
+      return 'Shorten the call to action or choose a wider design.';
     if (message.contains('price label'))
       return 'Shorten the price label. Keep full pricing terms in details.';
     if (message.contains('both formats'))
@@ -649,7 +655,11 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
           .map((fact) => fact.trim().replaceFirst(RegExp(r'[.!]+$'), ''))
           .toList();
       final currency = RegExp(
-        r'(?:UGX|USD|KES|TZS|EUR|GBP|USh|Shs|\$)\s*[0-9][0-9,.]*',
+        r'(?:(?:UGX|USD|KES|TZS|EUR|GBP|USh|Shs|\$)\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*/=)',
+        caseSensitive: false,
+      );
+      final generic = RegExp(
+        r'^(?:new stock|just arrived|available now|special offer|sale|shop now|take a look|explore this offer)$',
         caseSensitive: false,
       );
       title.text =
@@ -658,7 +668,8 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                 (fact) =>
                     fact.isNotEmpty &&
                     fact.length <= 52 &&
-                    !currency.hasMatch(fact),
+                    !currency.hasMatch(fact) &&
+                    !generic.hasMatch(fact),
               )
               .firstOrNull ??
           (suggestedTitle.isEmpty ? 'Explore this offer' : suggestedTitle);
@@ -695,7 +706,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
     if (ideas.isEmpty) {
       change(() {
         ideaIndex = index;
-        selectIdeaDesign([4, 1, 7][index]);
+        selectIdeaDesign([4, 4, 7][index]);
         arrangement = media.length < 2
             ? 'single'
             : ['single', 'collage', 'pip'][index];
@@ -1642,7 +1653,10 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                 onChanged: (_) => change(() {
                   if (field.$1 == description) visualDescription = '';
                 }),
-                decoration: InputDecoration(labelText: field.$2),
+                decoration: InputDecoration(
+                  labelText: field.$2,
+                  hintText: field.$1 == price ? '100,000/=' : null,
+                ),
               ),
           if (scratch) ...[
             TextField(

@@ -749,6 +749,38 @@ void main() {
     await close(tester);
   });
 
+  testWidgets(
+    'instant draft keeps product headline and amount-first price while AI waits',
+    (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Create an ad'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose photos & videos'));
+      await tester.pumpAndSettle();
+      planner = Completer<String>();
+      await tester.enterText(
+        find.byType(TextField),
+        'New stock. Pink Hummel shoes. Glitter finish. 100,000/=.',
+      );
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Review ad'));
+      await tester.tap(find.text('Review ad'));
+      await tester.pumpAndSettle();
+      expect(planRequests, hasLength(1));
+      expect(reviews.single.arguments['title'], 'Pink Hummel shoes');
+      expect(reviews.single.arguments['price'], '100,000/=');
+      expect(
+        reviews.single.arguments['description'],
+        'New stock. Pink Hummel shoes. Glitter finish. 100,000/=.',
+      );
+      expect(writes, isEmpty);
+      planner!.complete(jsonEncode({'variants': [], 'assisted': false}));
+      await tester.pump();
+      await close(tester);
+    },
+  );
+
   Future<void> tapVisible(WidgetTester tester, Finder item) async {
     await tester.ensureVisible(item);
     await tester.tap(item);

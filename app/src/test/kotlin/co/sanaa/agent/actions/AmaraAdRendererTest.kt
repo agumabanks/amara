@@ -169,4 +169,22 @@ class AmaraAdRendererTest {
         source.recycle()
     }
 
+
+    @Test fun amountFirstPriceRendersConsistentlyOnDailySquareAndPortraitAds() {
+        val bytes = javaClass.getResourceAsStream("/artwork-original-stamp.jpg")!!.use { it.readBytes() }
+        for (aspect in listOf("square", "portrait")) {
+            val ad = AmaraAdSpec("Self-Inking Stamp", "UGX 100,000", "+256700000001", "Example Shop", aspect=aspect)
+            assertArrayEquals(AmaraAdRenderer.render(bytes, ad), AmaraAdRenderer.render(bytes, ad.copy(price="100000/=")))
+        }
+        val path = System.getenv("AMARA_OFFER_PREVIEW_SOURCE")
+        val output = System.getenv("AMARA_CLIENT_PREVIEW_DIR")
+        if (path != null && output != null) {
+            val photo = java.io.File(path).readBytes()
+            for (aspect in listOf("square", "portrait")) {
+                val ad = AmaraAdSpec("Pink Hummel Shoes", "100,000/=", "+256700000001", "EXAMPLE SHOP",
+                    aspect=aspect, format="photo", attentionHook="Meet your next pair.")
+                java.io.File(output).apply { mkdirs() }.resolve("daily-$aspect.jpg").writeBytes(AmaraAdRenderer.render(photo, ad))
+            }
+        }
+    }
 }
