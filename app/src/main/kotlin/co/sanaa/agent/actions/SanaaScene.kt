@@ -59,6 +59,8 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     private val portraitPrimary get() = bounds.getOrNull(primaryPhoto)?.let {it.height()>it.width()*1.15f} == true
     private val tallProduct get() = !service && !doctor && !goggles && portraitPrimary
     private val heroPhoto get() = if(gym && photos.size>1) 1 else if(editorial && !portraitPrimary && photos.size>1) 1 else 0
+    private val serviceInvitation get() = if(title.contains("logo",true)) "Share your business name\nand preferred style."
+        else ad.motion?.question.orEmpty().ifBlank {"Tell us what you need."}
     private fun identityWords(value:String) = Regex("[\\p{L}\\p{N}]+").findAll(value.lowercase()).map {it.value}
         .filter {it !in setOf("and","the","a")}.toList()
 
@@ -204,9 +206,10 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
         brand(c,if(square)29f else 194f)
         if(square) {
             if(tallProduct) {
-                text(c,campaign,38f,86f,240f,450f,if(annotation)68f else if(editorial)58f else 82f,28f,foreground,
+                text(c,campaign,38f,86f,240f,if(campaign!=title)310f else 450f,if(annotation)68f else if(editorial)58f else 82f,28f,foreground,
                     if(annotation)"ExtraBold" else if(editorial)"Regular" else "SemiBold",!annotation && !editorial)
                 photo(c,heroPhoto,RectF(285f,88f,720f,560f))
+                if(campaign!=title)text(c,title,38f,420f,240f,115f,21f,18f,foreground,"Regular")
             } else if(editorial && !service) {
                 text(c,campaign,38f,94f,225f,286f,58f,28f,foreground,"Regular")
                 photo(c,heroPhoto,RectF(275f,170f,720f,518f))
@@ -216,7 +219,7 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
                     if(annotation)"ExtraBold" else "SemiBold",!annotation)
                 if(!service) {
                     val dst=photo(c,heroPhoto,RectF(26f,241f,694f,560f));if(annotation)mark(c,dst,1f)
-                } else if(fact.isNotBlank()) text(c,fact,40f,278f,600f,240f,48f,26f)
+                } else text(c,fact.ifBlank {serviceInvitation},40f,278f,600f,240f,48f,26f,foreground,"Regular")
             }
             price(c,574f);line(c,38f,682f,650f);order(c,670f)
             publisher(c,518f,34f)
@@ -232,7 +235,7 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
                     val area=if(editorial)RectF(170f,488f,720f,841f) else RectF(38f,476f,682f,836f)
                     val dst=photo(c,heroPhoto,area)
                     if(annotation)mark(c,dst,1f)
-                } else text(c,fact,40f,492f,600f,290f,48f,26f)
+                } else text(c,fact.ifBlank {serviceInvitation},40f,492f,600f,290f,48f,26f,foreground,"Regular")
             }
             if(campaign!=title)text(c,title,40f,852f,630f,44f,27f,20f)
             price(c,914f);order(c,1004f);publisher(c,39f,1194f)
@@ -258,9 +261,7 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
                 context=goggles && seconds>=2.6f && !close)
             if(annotation && index==0)mark(c,dst,if(close)1f else ease((seconds-.6f)/1.2f))
         } else {
-            val invitation=if(title.contains("logo",true)) "Share your business name\nand preferred style."
-                else ad.motion?.question.orEmpty().ifBlank {"Tell us what you need."}
-            text(c,if(!close && seconds>=2.6f) invitation else title,38f,176f,550f,identityY-188f,53f,28f)
+            text(c,if(!close && seconds>=2.6f) serviceInvitation else title,38f,176f,550f,identityY-188f,53f,28f)
         }
         text(c,title,38f,identityY,if(tallProduct)170f else 550f,if(tallProduct)224f else 72f,29f,18f)
         if(annotation && !doctor) line(c,38f,38f+(if(tallProduct)160f else 320f)*(if(close)1f else ease((seconds-.6f)/1.2f)),
