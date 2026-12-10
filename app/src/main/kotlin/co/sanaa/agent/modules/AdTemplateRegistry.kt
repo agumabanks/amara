@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /** One catalogue for owner selection, samples and production validation. IDs are permanent. */
 object AdTemplateRegistry {
-    const val SANAA_REVISION = "sanaa-canvas-v1-barlow1"
+    const val SANAA_REVISION = "sanaa-canvas-v2-barlow1"
     data class Template(val id: String, val name: String, val description: String,
                         val collection: String = "Original", val isNew: Boolean = false,
                         val channels: Set<String> = setOf("groups","status","tiktok","youtube")) {

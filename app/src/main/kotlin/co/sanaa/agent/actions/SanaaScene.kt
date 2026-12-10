@@ -32,6 +32,7 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     private val editorial = ad.template == "sanaa-editorial"
     private val annotation = ad.template == "sanaa-annotation"
     private val doctor = !service && SanaaPhotoEvidence.doctorFront(ad)
+    private val goggles = !service && SanaaPhotoEvidence.gogglesFront(ad)
     private val dark = when(ad.studio?.optString("theme")) {
         "light" -> false
         "dark" -> true
@@ -90,9 +91,10 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     private fun ease(value:Float):Float {val t=value.coerceIn(0f,1f);return 1f-(1-t).pow(3)}
 
     /** Returns the exact destination of the complete inspected source area. */
-    private fun photo(c:Canvas,index:Int,area:RectF,reveal:Float=1f,detailWindow:Float?=null):RectF {
+    private fun photo(c:Canvas,index:Int,area:RectF,reveal:Float=1f,detailWindow:Float?=null,context:Boolean=false):RectF {
         val i=index.coerceAtMost(photos.lastIndex)
         val source=when {
+            goggles && i==0 && !context -> Rect(190,25,545,205)
             doctor && i==0 -> Rect(72,76,592,353)
             doctor && i==1 && SanaaPhotoEvidence.doctorContext(ad) -> Rect(60,45,625,450)
             else -> bounds[i]
@@ -219,7 +221,8 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
             val index=if(editorial && !second && photos.size>1)1 else if(second && !editorial)1 else 0
             val dst=photo(c,index,RectF(38f,158f,574f,photoBottom),
                 reveal=if(editorial && !close) .72f+.28f*ease(seconds/1.6f) else 1f,
-                detailWindow=if(!annotation && !editorial && !close && seconds<1.6f) ((seconds-.35f)/1.25f).coerceIn(0f,1f) else null)
+                detailWindow=if(!annotation && !editorial && !close && seconds<1.6f) ((seconds-.35f)/1.25f).coerceIn(0f,1f) else null,
+                context=goggles && seconds>=2.6f && !close)
             if(annotation && index==0)mark(c,dst,if(close)1f else ease((seconds-.6f)/1.2f))
         } else {
             val invitation=if(title.contains("logo",true)) "Share your business name\nand preferred style."

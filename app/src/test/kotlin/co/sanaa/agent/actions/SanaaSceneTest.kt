@@ -63,6 +63,11 @@ class SanaaSceneTest {
         assertFalse(SanaaPhotoEvidence.doctorFront(matching.copy(catalogueTitle="Swimming Goggles")))
         assertFalse(SanaaPhotoEvidence.doctorFront(matching.copy(gallery=listOf("https://example.test/other.jpg"))))
         assertNull(SanaaPhotoEvidence.sourceHash(matching.copy(template="poster"),matching.gallery.first()))
+        val goggles=matching.copy(catalogueTitle="Black Green Swimming Goggles",
+            gallery=listOf("https://example.test/goggles-${SanaaPhotoEvidence.GOGGLES_FRONT}.jpg"))
+        assertTrue(SanaaPhotoEvidence.gogglesFront(goggles))
+        assertTrue(SanaaPhotoEvidence.reviewedPrimary(goggles))
+        assertFalse(SanaaPhotoEvidence.gogglesFront(goggles.copy(catalogueTitle="Backpack")))
         val conflict=sample("sanaa-discovery").copy(catalogueTitle="Full white chef coat",
             gallery=listOf("https://soko24.co/uploads/all/AEDmC3PE1GqEkRRFBvolDwSn4NebTW6wQvY5JlSY.jpg"),
             motion=sample("sanaa-discovery").motion!!.copy(direction="kinetic"))

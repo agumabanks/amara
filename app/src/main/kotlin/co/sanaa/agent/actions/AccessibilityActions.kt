@@ -3006,7 +3006,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     fun prepareBoundTikTokAd(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec, mediaStore: String? = null, ensureActive: () -> Unit = {}): File {
         ensureActive()
         if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template)) SanaaFonts.initialize(context)
-        require(!co.sanaa.agent.modules.SanaaPhotoEvidence.doctorFront(ad) || imageUrl==ad.gallery.first()) {
+        require(!co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad) || imageUrl==ad.gallery.first()) {
             "The annotated primary photo changed; review this creative before preparation"
         }
         co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(ad)
