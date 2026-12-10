@@ -10,6 +10,29 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk=[35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CataloguePhotoBoundsTest {
+    @Test fun whatsAppFlatGreyMarginKeepsWhiteGoodsAndFaintPrint() {
+        val photo=Bitmap.createBitmap(600,600,Bitmap.Config.ARGB_8888).apply {eraseColor(Color.rgb(240,240,240))}
+        val c=Canvas(photo);val p=Paint().apply {color=Color.WHITE}
+        c.drawRect(180f,150f,420f,430f,p)
+        p.color=Color.rgb(239,240,240);c.drawRect(100f,470f,300f,480f,p)
+        val bounds=CataloguePhotoBounds.whatsAppContent(photo)
+        assertTrue(bounds.width()<500 && bounds.height()<500)
+        for(y in 0 until 600)for(x in 0 until 600)if(photo.getPixel(x,y)!=Color.rgb(240,240,240))assertTrue(bounds.contains(x,y))
+        assertEquals("Other channels keep their existing margin policy",Rect(0,0,600,600),CataloguePhotoBounds.content(photo))
+        photo.setPixel(0,300,Color.rgb(239,240,240))
+        assertEquals("Even faint edge detail prevents trimming",Rect(0,0,600,600),CataloguePhotoBounds.whatsAppContent(photo))
+        photo.recycle()
+    }
+
+    @Test fun whatsAppContextualAndEmptyPhotographsRetainTheirCompleteBounds() {
+        val photo=Bitmap.createBitmap(200,100,Bitmap.Config.ARGB_8888)
+        for(color in listOf(Color.BLUE,Color.rgb(240,240,240),Color.TRANSPARENT)) {
+            photo.eraseColor(color)
+            assertEquals(Rect(0,0,200,100),CataloguePhotoBounds.whatsAppContent(photo))
+        }
+        photo.recycle()
+    }
+
     @Test fun whiteMarginsShrinkButProductEdgesAndSeparatePrintedMarksRemain() {
         val photo=Bitmap.createBitmap(600,600,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
         val c=Canvas(photo);val p=Paint().apply { color=Color.RED };c.drawRect(200f,100f,400f,400f,p)

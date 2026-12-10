@@ -5,13 +5,14 @@ import org.json.JSONObject
 
 /** One catalogue for owner selection, samples and production validation. IDs are permanent. */
 object AdTemplateRegistry {
+    const val SQUARE_REVISION = "square-photo-v2-hero"
     const val SANAA_REVISION = "sanaa-canvas-v5-offer-type"
     data class Template(val id: String, val name: String, val description: String,
                         val collection: String = "Original", val isNew: Boolean = false,
                         val channels: Set<String> = setOf("groups","status","tiktok","youtube")) {
         fun json() = JSONObject().put("id", id).put("name", name).put("description", description)
             .put("collection", collection).put("isNew", isNew)
-            .put("artRevision", if (isNew) SANAA_REVISION else "original")
+            .put("artRevision", if (isNew) SANAA_REVISION else if(id.startsWith("square-")) SQUARE_REVISION else "original")
     }
     val sanaa = listOf(
         Template("sanaa-discovery", "Sanaa Discovery", "A large product, bold headline and gentle photo reveal.", "Sanaa", true),
@@ -20,11 +21,11 @@ object AdTemplateRegistry {
     )
     fun isSanaa(id: String) = sanaa.any { it.id == id }
     private val descriptions = mapOf(
-        "calm" to "Product and price side by side. A quiet everyday ad.",
+        "calm" to "A large product photo with a quiet offer row.",
         "framed" to "A large product photo inside a fine frame.",
-        "split" to "Product on one side, offer on the other.",
+        "split" to "A large product photo with a separate offer panel.",
         "studio" to "A centred product photo and a bold price.",
-        "editorial" to "A product portrait with space for the offer.",
+        "editorial" to "A large photograph with restrained type.",
         "showcase" to "A large photo puts the product first.",
         "poster" to "Bold lettering with a clear product photo.",
         "gallery" to "Show several genuine product views.",

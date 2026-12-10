@@ -3,8 +3,29 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 
-/** Removes only a uniform white/transparent outer margin. Every nonblank pixel is retained. */
+/** Conservative margin bounds. Product pixels and contextual edges are retained. */
 internal object CataloguePhotoBounds {
+    /** A flat pale margin may be removed; every differing pixel, including white goods and print, stays. */
+    fun whatsAppContent(bitmap: Bitmap): Rect {
+        val w=bitmap.width;val h=bitmap.height
+        if(w.toLong()*h>4_000_000L)return content(bitmap)
+        val edge=bitmap.getPixel(0,0)
+        val low=minOf(Color.red(edge),Color.green(edge),Color.blue(edge))
+        val high=maxOf(Color.red(edge),Color.green(edge),Color.blue(edge))
+        if(Color.alpha(edge)!=255 || low !in 232..247 || high-low>8)return content(bitmap)
+        val pixels=IntArray(w*h);bitmap.getPixels(pixels,0,w,0,0,w,h)
+        fun blank(pixel:Int)=Color.alpha(pixel)<16 || pixel==edge
+        if((0 until w).any {!blank(pixels[it]) || !blank(pixels[(h-1)*w+it])} ||
+            (0 until h).any {!blank(pixels[it*w]) || !blank(pixels[it*w+w-1])})return content(bitmap)
+        var left=w;var top=h;var right=-1;var bottom=-1
+        for(y in 0 until h)for(x in 0 until w)if(!blank(pixels[y*w+x])) {
+            left=minOf(left,x);right=maxOf(right,x);top=minOf(top,y);bottom=maxOf(bottom,y)
+        }
+        if(right<left)return Rect(0,0,w,h)
+        val padding=maxOf(12,(maxOf(right-left+1,bottom-top+1)*.06f).toInt())
+        return Rect((left-padding).coerceAtLeast(0),(top-padding).coerceAtLeast(0),
+            (right+padding+1).coerceAtMost(w),(bottom+padding+1).coerceAtMost(h))
+    }
     /** Sample the source edge, before trimming, so a studio backdrop can continue into the layout. */
     fun whiteBackdrop(bitmap: Bitmap): Boolean {
         val right = bitmap.width - 1

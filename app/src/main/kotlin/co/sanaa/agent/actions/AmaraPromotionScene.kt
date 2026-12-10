@@ -24,7 +24,7 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
     private val terms=ad.promotion
     private val showPrice=AdStudioPolicy.visible(ad,"showPrice")
     private val whiteBackdrops=photos.map(CataloguePhotoBounds::whiteBackdrop)
-    private val crops=photos.map(CataloguePhotoBounds::content)
+    private val crops=photos.map {if(square)CataloguePhotoBounds.whatsAppContent(it) else CataloguePhotoBounds.content(it)}
     private val layouts=mutableMapOf<String,StaticLayout>()
     private val left=if(square)32f else 48f
     private val right=if(square)688f else 612f
