@@ -1,0 +1,401 @@
+{
+  "source": "backend mirror; not a complete device journal",
+  "start_utc": "2026-11-15 18:23:51",
+  "end_utc": "2026-11-17 18:23:51",
+  "device_model": "OPPO CPH1933",
+  "export_tables": {
+    "agent_events": {
+      "count": 1728,
+      "time_column": "occurred_at",
+      "sha256": "e8dc9a5c2804c6c5dba4ae4930149dd015ba1082c7dbe512a1436187eba5fd11"
+    },
+    "agent_heartbeats": {
+      "count": 811,
+      "time_column": "reported_at",
+      "sha256": "e3e1aef5bb4b77e43e7c37953ebfb51af18d7595df515d533e3e4c65b146fdb6"
+    },
+    "agent_logs": {
+      "count": 9,
+      "time_column": "created_at",
+      "sha256": "cdd61518b95e63f3226a53aa5cf0541f3771a65a5c4a2b628a06ef947af2d28b"
+    }
+  },
+  "event_builds": {
+    "387": 1728
+  },
+  "event_first_utc": "2026-11-15 18:25:07",
+  "event_last_utc": "2026-11-17 18:18:02",
+  "event_sequence_gaps": 0,
+  "operations": {
+    "internal_briefing_prep": {
+      "outcome_events": 2,
+      "distinct_jobs": 2,
+      "outcome_statuses": {
+        "completed": 2
+      },
+      "latest_job_statuses": {
+        "completed": 2
+      },
+      "failure_categories": {
+        "none": 2
+      }
+    },
+    "internal_commercial_cycle": {
+      "outcome_events": 9,
+      "distinct_jobs": 9,
+      "outcome_statuses": {
+        "completed": 9
+      },
+      "latest_job_statuses": {
+        "completed": 9
+      },
+      "failure_categories": {
+        "none": 9
+      }
+    },
+    "internal_config_sync": {
+      "outcome_events": 4,
+      "distinct_jobs": 4,
+      "outcome_statuses": {
+        "completed": 4
+      },
+      "latest_job_statuses": {
+        "completed": 4
+      },
+      "failure_categories": {
+        "none": 4
+      }
+    },
+    "internal_health_check": {
+      "outcome_events": 1075,
+      "distinct_jobs": 1075,
+      "outcome_statuses": {
+        "completed": 1075
+      },
+      "latest_job_statuses": {
+        "completed": 1075
+      },
+      "failure_categories": {
+        "none": 1075
+      }
+    },
+    "internal_reconciliation": {
+      "outcome_events": 5,
+      "distinct_jobs": 5,
+      "outcome_statuses": {
+        "completed": 5
+      },
+      "latest_job_statuses": {
+        "completed": 5
+      },
+      "failure_categories": {
+        "none": 5
+      }
+    },
+    "market_analysis": {
+      "outcome_events": 103,
+      "distinct_jobs": 103,
+      "outcome_statuses": {
+        "completed": 103
+      },
+      "latest_job_statuses": {
+        "completed": 103
+      },
+      "failure_categories": {
+        "none": 103
+      }
+    },
+    "soko_audit": {
+      "outcome_events": 10,
+      "distinct_jobs": 10,
+      "outcome_statuses": {
+        "completed": 10
+      },
+      "latest_job_statuses": {
+        "completed": 10
+      },
+      "failure_categories": {
+        "none": 10
+      }
+    },
+    "soko_inventory_check": {
+      "outcome_events": 5,
+      "distinct_jobs": 5,
+      "outcome_statuses": {
+        "completed": 4,
+        "partial": 1
+      },
+      "latest_job_statuses": {
+        "completed": 4,
+        "partial": 1
+      },
+      "failure_categories": {
+        "none": 4,
+        "ui_mismatch": 1
+      }
+    },
+    "soko_order_confirm": {
+      "outcome_events": 5,
+      "distinct_jobs": 5,
+      "outcome_statuses": {
+        "escalated": 5
+      },
+      "latest_job_statuses": {
+        "escalated": 5
+      },
+      "failure_categories": {
+        "policy_blocked": 5
+      }
+    },
+    "soko_restock_draft": {
+      "outcome_events": 3,
+      "distinct_jobs": 3,
+      "outcome_statuses": {
+        "completed": 3
+      },
+      "latest_job_statuses": {
+        "completed": 3
+      },
+      "failure_categories": {
+        "none": 3
+      }
+    },
+    "tiktok_comment_reply": {
+      "outcome_events": 75,
+      "distinct_jobs": 75,
+      "outcome_statuses": {
+        "skipped": 19,
+        "partial": 9,
+        "failed": 47
+      },
+      "latest_job_statuses": {
+        "skipped": 19,
+        "partial": 9,
+        "failed": 47
+      },
+      "failure_categories": {
+        "none": 19,
+        "unknown": 10,
+        "ui_mismatch": 46
+      }
+    },
+    "tiktok_post_publish": {
+      "outcome_events": 84,
+      "distinct_jobs": 44,
+      "outcome_statuses": {
+        "completed": 12,
+        "escalated": 31,
+        "failed": 41
+      },
+      "latest_job_statuses": {
+        "completed": 12,
+        "escalated": 31,
+        "failed": 1
+      },
+      "failure_categories": {
+        "none": 12,
+        "precondition_gone": 31,
+        "app_state": 40,
+        "unknown": 1
+      }
+    },
+    "tiktok_story_publish": {
+      "outcome_events": 12,
+      "distinct_jobs": 12,
+      "outcome_statuses": {
+        "failed": 8,
+        "escalated": 2,
+        "skipped": 2
+      },
+      "latest_job_statuses": {
+        "failed": 8,
+        "escalated": 2,
+        "skipped": 2
+      },
+      "failure_categories": {
+        "unknown": 8,
+        "precondition_gone": 2,
+        "policy_blocked": 2
+      }
+    },
+    "wa_broadcast": {
+      "outcome_events": 16,
+      "distinct_jobs": 14,
+      "outcome_statuses": {
+        "skipped": 11,
+        "failed": 4,
+        "completed": 1
+      },
+      "latest_job_statuses": {
+        "skipped": 11,
+        "failed": 2,
+        "completed": 1
+      },
+      "failure_categories": {
+        "policy_blocked": 11,
+        "unknown": 4,
+        "none": 1
+      }
+    },
+    "wa_reply_inbound": {
+      "outcome_events": 133,
+      "distinct_jobs": 100,
+      "outcome_statuses": {
+        "completed": 61,
+        "failed": 53,
+        "escalated": 19
+      },
+      "latest_job_statuses": {
+        "completed": 61,
+        "failed": 20,
+        "escalated": 19
+      },
+      "failure_categories": {
+        "none": 61,
+        "ui_mismatch": 71,
+        "precondition_gone": 1
+      }
+    }
+  },
+  "effects": {
+    "broadcast_group_whatsapp": {
+      "transitions": {
+        "effect.claimed": 1,
+        "effect.dispatched": 1,
+        "effect.verified": 1
+      },
+      "latest_effect_states": {
+        "effect.verified": 1
+      },
+      "last_verified_utc": "2026-11-17 01:55:58"
+    },
+    "notify_owner_whatsapp": {
+      "transitions": {
+        "effect.claimed": 7,
+        "effect.dispatched": 7,
+        "effect.verified": 7
+      },
+      "latest_effect_states": {
+        "effect.verified": 7
+      },
+      "last_verified_utc": "2026-11-17 06:24:51"
+    },
+    "post_tiktok": {
+      "transitions": {
+        "effect.claimed": 13,
+        "effect.dispatched": 13,
+        "effect.verified": 12,
+        "effect.uncertain": 1
+      },
+      "latest_effect_states": {
+        "effect.verified": 12,
+        "effect.uncertain": 1
+      },
+      "last_verified_utc": "2026-11-16 08:49:34"
+    },
+    "post_tiktok_story": {
+      "transitions": {
+        "effect.claimed": 8,
+        "effect.dispatched": 8,
+        "effect.uncertain": 8
+      },
+      "latest_effect_states": {
+        "effect.uncertain": 8
+      },
+      "last_verified_utc": null
+    },
+    "reply_whatsapp": {
+      "transitions": {
+        "effect.claimed": 33,
+        "effect.dispatched": 29,
+        "effect.verified": 28,
+        "effect.uncertain": 1
+      },
+      "latest_effect_states": {
+        "effect.verified": 28,
+        "effect.claimed": 4,
+        "effect.uncertain": 1
+      },
+      "last_verified_utc": "2026-11-17 11:39:44"
+    },
+    "tiktok_public_comment": {
+      "transitions": {
+        "effect.claimed": 9
+      },
+      "latest_effect_states": {
+        "effect.claimed": 9
+      },
+      "last_verified_utc": null
+    }
+  },
+  "heartbeat_samples": 811,
+  "accessibility_bound_samples": 811,
+  "network_samples": {
+    "ONLINE": 778,
+    "OFFLINE": 33
+  },
+  "observed_field_samples": {
+    "groq_healthy": 0,
+    "completed_tasks_24h": 0,
+    "failed_tasks_24h": 0,
+    "accessibility_bound": 811
+  },
+  "heartbeat_gaps_over_15_minutes": [
+    {
+      "from_utc": "2026-11-16 12:06:37",
+      "to_utc": "2026-11-16 22:27:57",
+      "seconds": 37280.0
+    },
+    {
+      "from_utc": "2026-11-17 14:41:51",
+      "to_utc": "2026-11-17 17:50:18",
+      "seconds": 11307.0
+    },
+    {
+      "from_utc": "2026-11-16 22:52:43",
+      "to_utc": "2026-11-17 01:02:30",
+      "seconds": 7787.0
+    },
+    {
+      "from_utc": "2026-11-16 10:32:15",
+      "to_utc": "2026-11-16 11:58:46",
+      "seconds": 5191.0
+    },
+    {
+      "from_utc": "2026-11-17 13:40:25",
+      "to_utc": "2026-11-17 14:06:56",
+      "seconds": 1591.0
+    },
+    {
+      "from_utc": "2026-11-15 19:11:01",
+      "to_utc": "2026-11-15 19:35:07",
+      "seconds": 1446.0
+    },
+    {
+      "from_utc": "2026-11-17 12:24:40",
+      "to_utc": "2026-11-17 12:41:28",
+      "seconds": 1008.0
+    },
+    {
+      "from_utc": "2026-11-17 14:13:39",
+      "to_utc": "2026-11-17 14:29:27",
+      "seconds": 948.0
+    }
+  ],
+  "uptime_resets": [
+    {
+      "before_utc": "2026-11-16 12:06:37",
+      "after_utc": "2026-11-16 22:27:57",
+      "before_uptime_ms": 190323017,
+      "after_uptime_ms": 219696
+    }
+  ],
+  "outcomes_without_detailed_reason_code": 1541,
+  "limitations": [
+    "Backend mirrors do not contain full device journals or UI evidence.",
+    "Completed jobs do not necessarily represent external deliveries.",
+    "Unreported heartbeat fields are unknown, regardless of database defaults.",
+    "Alert counts are cumulative and repeated in snapshots, not independent failures.",
+    "No telemetry across a gap does not establish a crash or continuous availability."
+  ]
+}

@@ -5,12 +5,12 @@ import org.json.JSONObject
 import java.util.Locale
 
 /** Public catalogue facts only. Never infer a seller contact from the device owner's number. */
-data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: String?, val brand: String, val gallery: List<String> = emptyList(), val template: String = "editorial", val background: Int = 0, val format: String = "video") {
-    fun toJson(): JSONObject = JSONObject().put("version", VERSION).put("headline", headline)
-        .put("background", background).put("format", format).put("gallery", org.json.JSONArray(gallery)).put("template", template).put("price", price).put("whatsapp", whatsapp ?: "").put("brand", brand)
+data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: String?, val brand: String, val gallery: List<String> = emptyList(), val template: String = "editorial", val background: Int = 0, val format: String = "video", val aspect: String = "portrait", val stampWording: String = "", val offeringType: String = "PRODUCT", val motion: AmaraMotionPlan? = null, val catalogueTitle:String="", val youtubeSafeCta:Boolean=false) {
+    fun toJson(): JSONObject = JSONObject().put("version", VERSION).put("offering_type", offeringType).put("headline", headline).put("youtube_safe_cta",youtubeSafeCta)
+        .put("aspect", aspect).put("background", background).put("format", format).put("gallery", org.json.JSONArray(gallery)).put("template", template).put("price", price).put("whatsapp", whatsapp ?: "").put("brand", brand).also { if(stampWording.isNotBlank()) it.put("stamp_wording", stampWording); motion?.let { plan -> it.put("motion", plan.toJson()) }; if(catalogueTitle.isNotBlank()) it.put("catalogue_title",catalogueTitle) }
 
     companion object {
-        const val VERSION = "amara-creative-v7"
+        const val VERSION = "amara-creative-v17"
         fun phone(raw: String): String? {
             if (!raw.trim().matches(Regex("\\+?[0-9 ()-]+"))) return null
             val digits = raw.filter(Char::isDigit)
@@ -32,10 +32,14 @@ data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: St
         fun fromJson(json: JSONObject) = AmaraAdSpec(json.getString("headline"),json.getString("price"),
             phone(json.optString("whatsapp")),json.getString("brand"),
             json.optJSONArray("gallery")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
-            json.optString("template","editorial"),json.optInt("background",0),json.optString("format","video"))
-        fun from(listing: SokoListing, publicWhatsApp: String = "", businessName: String = "Sanaa Media", headline: String? = null): AmaraAdSpec {
+            json.optString("template","editorial"),json.optInt("background",0),json.optString("format","video"),json.optString("aspect","portrait").also { require(it in setOf("portrait","square")) { "Unsupported creative aspect" } },json.optString("stamp_wording", "").also { require(it.isBlank() || StampPhotoWording.known(it)) { "Unsupported stamp wording" } }, json.optString("offering_type","PRODUCT").also {
+                require(it in setOf("PRODUCT","SERVICE")) { "Unsupported offering type" }
+            }, json.optJSONObject("motion")?.let(AmaraMotionPlan::fromJson),json.optString("catalogue_title"),json.optBoolean("youtube_safe_cta",false)).also {
+                require(it.motion == null || it.format == "video" && it.aspect == "portrait") { "Motion needs a portrait video" }
+            }
+        fun from(listing: SokoListing, publicWhatsApp: String = "", businessName: String = "Sanaa Media", headline: String? = null, historicalReplay:Boolean=false): AmaraAdSpec {
             val title = listing.title.replace(Regex("\\s+"), " ").trim()
-            val short = headline?.let { AdHeadline.validated(title, it) } ?: AdHeadline.fallback(title)
+            val short = headline?.let { AdHeadline.validated(title, it) } ?: if(historicalReplay) AdHeadline.historicalFallback(title) else AdHeadline.fallback(title)
             val contact = phone(listing.raw.optString("whatsapp_number")) ?: phone(publicWhatsApp)
             val images = buildList {
                 listing.imageUrl?.let(::add)
@@ -44,12 +48,12 @@ data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: St
                 }
             }.map(String::trim).filter { url -> runCatching { java.net.URI(url).let {
                 it.scheme in setOf("http", "https") && !it.host.isNullOrBlank() && it.userInfo == null
-            } }.getOrDefault(false) }.distinct().take(4)
+            } }.getOrDefault(false) }.distinct().take(12)
             val styles = listOf("editorial", "showcase", "poster")
             val template = styles[Math.floorMod(listing.id.hashCode(), styles.size)]
             val shop = listing.raw.optString("shop_name").trim().takeIf { it.isNotBlank() && it != "null" } ?: businessName
             val format = if(images.size > 1 || listing.raw.optString("offering_type")=="SERVICE") "video" else "photo"
-            return AmaraAdSpec(short, price(listing), contact, shop.replace(Regex("\\s+"), " ").trim().take(60), images, template, Math.floorMod((listing.id+title).hashCode(),3), format)
+            return AmaraAdSpec(short, price(listing), contact, shop.replace(Regex("\\s+"), " ").trim().take(60), images, template, Math.floorMod((listing.id+title).hashCode(),3), format, stampWording=StampPhotoWording.expected(title).orEmpty(), offeringType=if(listing.raw.optString("offering_type")=="SERVICE") "SERVICE" else "PRODUCT",catalogueTitle=if(historicalReplay) "" else title)
         }
     }
 }

@@ -1,0 +1,45 @@
+{
+  "checkedAt": "2026-09-27T22:31:25.038240+00:00",
+  "scope": "Planning artifacts only; no app/backend implementation or live capability certified",
+  "checks": {
+    "ticket_graph": "PASS",
+    "ticket_required_fields": "PASS",
+    "requirement_ticket_references": "PASS",
+    "openapi_3_1_validation": "PASS",
+    "positive_negative_contract_fixtures": "PASS",
+    "mutation_idempotency_and_auth": "PASS",
+    "local_document_links": "PASS"
+  },
+  "counts": {
+    "tickets": 29,
+    "requirements": 21,
+    "api_operations": 25,
+    "local_links": 17
+  },
+  "artifacts_sha256": {
+    "ADRS.md": "a4aa67e7d6be02f7dfeb6d970fe28699f75671c5da025219b329407eae54fccc",
+    "AGENT-PROMPT.md": "45837a798224fac2ab3ad25e36e3c0f49dd0ebc727bbd0b195bcc289f227c2fd",
+    "API-NOTES.md": "08073f3c42ff4906af722421336fa8a6e73895373744c1034caf936ae68bec0b",
+    "ARCHITECTURE.md": "9d27a8d9bf6458b5f4271b12d777d58b28358b90a17446998b74c7c853156ff8",
+    "BLOCKERS.md": "7387bb3c5c19a34a7756fa998b49c8bd9fc093d31ee7667fc9ca901633a9d47f",
+    "DEVICE-READINESS.md": "40a082622ddd8e1ccec9b935631cc5e1790af1566872bccb6d8507ca74a51d26",
+    "PERFORMANCE.md": "ff3899220100719909547ec1deeccef0f3044b2799d78abeadef7df5a61aa51b",
+    "README.md": "0121ae427185ba554fd9b847de631aea46dbff1dcdc5974303adcd119c2d2bf6",
+    "ROLLOUT.md": "65e0e6831a7be6934343a8c9344bc9f2c44ddd34a1d7b66395748e64930b1afc",
+    "SOURCES.md": "1779acd5538b9a1d4666ead2e9593fad688ab0d98637fc5187afa220ed86e98b",
+    "TICKETS.md": "42e3ca253a84549454724dcae831cd4a77cdbb139d8133afe9f19b08214245ee",
+    "contract-fixtures.json": "d67c00214a58cfa1fc5154c3548993cf62000fb963ed6821e2e9712044386307",
+    "openapi.yaml": "e47c6cc249913bd069827fc792daeea80dad539d453090be1bd1d5ce72f1db2a",
+    "requirements.json": "a7c7fed5f889515a231d285c56ccc8a478841f00a91229e810b342508850e68e",
+    "tickets.json": "35a21631b94be7742a5c629a25b214ac2af86a9798650f15af71c920cb32afc5",
+    "tools/check-package.py": "28a55847dc8358c8f05cc9f8f39c5900c3db5a539c11a050b5dccc9cee532437"
+  },
+  "unperformed": [
+    "Android feature implementation/build/soak",
+    "TypeScript service implementation/load tests",
+    "TikTok avatar input/internal audio/comment/zero-touch feasibility",
+    "Accessibility recovery",
+    "GPU inference and language validation",
+    "Public broadcast or production deployment"
+  ]
+}

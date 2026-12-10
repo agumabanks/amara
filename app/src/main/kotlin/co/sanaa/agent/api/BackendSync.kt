@@ -27,6 +27,10 @@ import kotlin.coroutines.resumeWithException
 
 class BackendSync(private val context: Context, private val config: SecureConfig, private val memory: AmaraMemory? = null) {
     val eventOutbox = AgentEventOutbox(context)
+    val healthOutbox = co.sanaa.agent.core.work.HealthSnapshotOutbox(context)
+    private val healthSyncMutex = Mutex()
+    @Volatile private var healthHistoryEndpoint: String? = null
+    fun supportsHealthHistory(): Boolean = healthHistoryEndpoint == config.backendUrl
     private val eventSyncMutex = Mutex()
     private val client = OkHttpClient.Builder().dns(BackendDns.forUrl { config.backendUrl })
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
@@ -60,13 +64,47 @@ class BackendSync(private val context: Context, private val config: SecureConfig
     suspend fun fetchConfig(): JSONObject {
         require(co.sanaa.agent.core.OwnerPower(context).isOn()) { "Amara is off by owner request" }
         require(config.configSyncEnabled) { "Configuration sync is disabled by the owner." }
-        return get("config/${config.deviceId}").also(config::saveRemoteConfig)
+        val endpoint = config.backendUrl
+        return get("config/${config.deviceId}").also {
+            healthHistoryEndpoint = endpoint.takeIf { _ -> it.optInt("heartbeat_history_version") == 1 }
+            config.saveRemoteConfig(it)
+        }
     }
 
     suspend fun status(): JSONObject {
         require(co.sanaa.agent.core.OwnerPower(context).isOn()) { "Amara is off by owner request" }
         require(config.configSyncEnabled) { "Configuration sync is disabled by the owner." }
         return get("status/${config.deviceId}")
+    }
+
+    suspend fun consoleState(): JSONObject {
+        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return JSONObject()
+        return runCatching { get("console/${config.deviceId}") }.getOrDefault(JSONObject())
+    }
+
+    // Fleet command channel. Reads need config sync; writes need the agent token and
+    // an owner-approved device. Commands are typed work, never raw strings.
+    suspend fun pendingFleetCommands(): List<JSONObject> {
+        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return emptyList()
+        val response = get("fleet-commands/${config.deviceId}")
+        val commands = response.optJSONArray("commands") ?: return emptyList()
+        return (0 until commands.length()).map { commands.getJSONObject(it) }
+    }
+
+    suspend fun acknowledgeFleetCommand(commandId: String, state: String, reasonCode: String? = null, detail: JSONObject? = null): Boolean {
+        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return false
+        val body = JSONObject().put("state", state)
+        reasonCode?.let { body.put("reason_code", it) }
+        detail?.let { body.put("detail", it) }
+        return runCatching { post("fleet-commands/${config.deviceId}/$commandId/acknowledge", body).optBoolean("received", true) }.getOrDefault(false)
+    }
+
+    suspend fun reportFleetCommand(commandId: String, state: String, reasonCode: String? = null, detail: JSONObject? = null): Boolean {
+        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return false
+        val body = JSONObject().put("state", state)
+        reasonCode?.let { body.put("reason_code", it) }
+        detail?.let { body.put("detail", it) }
+        return runCatching { post("fleet-commands/${config.deviceId}/$commandId/report", body).optBoolean("received", true) }.getOrDefault(false)
     }
 
     /** Report only the shop named in Terminal's signed, short-lived assertion. */
@@ -117,8 +155,13 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         if (!config.operationalReportingEnabled || !config.configSyncEnabled ||
             !config.ownerAllowsWork() || config.agentToken.isBlank()) return false
         ensureDeviceId()
+        val body = healthPayload(snapshot).put("device_id", config.deviceId)
+        post("heartbeat", body)
+        return true
+    }
+
+    private fun healthPayload(snapshot: Map<String, Any>): JSONObject {
         val body = JSONObject()
-            .put("device_id", config.deviceId)
             .put("agent_version", co.sanaa.agent.BuildConfig.VERSION_NAME)
             .put("uptime_ms", android.os.SystemClock.elapsedRealtime())
             .put("accessibility_bound", snapshot["accessibilityBound"] == true)
@@ -131,8 +174,57 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         (snapshot["remoteCommandRevision"] as? Number)?.let { body.put("remote_command_revision", it.toLong()) }
         (snapshot["remoteWorkPaused"] as? Boolean)?.let { body.put("remote_work_paused", it) }
         (snapshot["systemLockout"] as? Boolean)?.let { body.put("system_lockout", it) }
-        post("heartbeat", body)
+        (snapshot["operationalAlerts"] as? org.json.JSONArray)?.let { body.put("operational_alerts", it) }
+        // Privacy-safe queue summary for the admin brain: counts by domain/kind only.
+        // Never export work keys, targets, payloads or conversation text.
+        (snapshot["queueSummary"] as? Map<*, *>)?.let { queue ->
+            val summary = JSONObject()
+            (queue["pending"] as? Number)?.toInt()?.takeIf { it in 0..1_000_000 }?.let { summary.put("pending", it) }
+            (queue["byDomain"] as? Map<*, *>)?.let { domains ->
+                val obj = JSONObject()
+                domains.forEach { (k, v) -> if (k is String && k.length <= 40 && v is Number) obj.put(k, v.toInt().coerceIn(0, 1_000_000)) }
+                if (obj.length() > 0) summary.put("by_domain", obj)
+            }
+            (queue["topKinds"] as? Map<*, *>)?.let { kinds ->
+                val obj = JSONObject()
+                kinds.forEach { (k, v) -> if (k is String && k.length <= 60 && v is Number) obj.put(k, v.toInt().coerceIn(0, 1_000_000)) }
+                if (obj.length() > 0) summary.put("top_kinds", obj)
+            }
+            (queue["needsReview"] as? Number)?.toInt()?.takeIf { it in 0..1_000_000 }?.let { summary.put("needs_review", it) }
+            if (summary.length() > 0) body.put("queue_summary", summary)
+        }
+        return body
+    }
+
+    /** Persist before network I/O. Revocation discards unsent samples. */
+    fun queueHeartbeat(snapshot: Map<String, Any>): Boolean {
+        if (!config.operationalReportingEnabled || !config.configSyncEnabled) {
+            healthOutbox.clear()
+            return false
+        }
+        if (!config.ownerAllowsWork()) return false
+        healthOutbox.enqueue(healthPayload(snapshot))
         return true
+    }
+
+    suspend fun syncHeartbeats(): Int = healthSyncMutex.withLock {
+        if (!config.operationalReportingEnabled || !config.configSyncEnabled) {
+            healthOutbox.clear()
+            return@withLock 0
+        }
+        if (!config.ownerAllowsWork() || config.agentToken.isBlank()) return@withLock 0
+        if (!supportsHealthHistory()) return@withLock 0
+        ensureDeviceId()
+        var acknowledged = 0
+        for ((id, sample) in healthOutbox.pending()) {
+            if (!config.ownerAllowsWork() || !config.operationalReportingEnabled || !config.configSyncEnabled) break
+            val response = post("heartbeat", sample.put("device_id", config.deviceId))
+            // Historical samples require the upgraded receiver to echo their identity.
+            if (!response.optBoolean("received") || response.optString("sample_id") != id) break
+            healthOutbox.acknowledge(id)
+            acknowledged++
+        }
+        acknowledged
     }
 
     suspend fun log(module: String, action: String, platform: String?, summary: String, success: Boolean, escalated: Boolean = false, error: String? = null, metadata: JSONObject? = null, recordMemory: Boolean = true): Boolean {

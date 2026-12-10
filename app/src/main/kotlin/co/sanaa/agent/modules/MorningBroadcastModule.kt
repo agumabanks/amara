@@ -106,48 +106,16 @@ class MorningBroadcastModule(
         }
         val verifiers = TargetBoundVerifiers(actions)
         val legs = mutableListOf<BroadcastLeg>()
-        val statusOutcome = sideEffects.execute(
-            capabilityId = CapabilityIds.POST_WHATSAPP_STATUS,
-            idempotencyKey = BroadcastKeys.status(dayKey, message),
-            target = "status", content = message,
-            initiator = initiators.status,
-            act = { actions.transacted { postWhatsAppTextStatus(message) } },
-            verify = { verifiers.verifyWhatsAppStatus(message) },
-        )
-        legs += legFor("status", statusOutcome)
-        when (legs.last().state) {
-            BroadcastLegState.DUPLICATE_SUPPRESSED ->
-                backend.log(NAME, "post_status", "whatsapp", "Duplicate broadcast suppressed; already verified today.", true)
-            BroadcastLegState.VERIFIED -> Unit
-            else -> backend.log(NAME, "post_status", "whatsapp", "Status not verified; no retry.", false)
-        }
-        // Single authority: broadcast groups come from the durable ContactDirectory
-        // (group identities holding the SEND grant); the legacy JSON list is never read.
-        val groups = co.sanaa.agent.core.ContactDirectoryProvider.instance?.broadcastGroups().orEmpty()
-        for (group in groups) {
-            // Dispatch-time re-check (CE-CONTACT-SENDGATE-01): the group must still
-            // hold its SEND grant at the moment of dispatch; any refusal means zero
-            // dispatch for this leg.
-            val dispatchGate = co.sanaa.agent.core.ContactDirectoryProvider.instance?.authorizeOutgoingSend(
-                presentedName = group, presentedNumber = null, visibleThreadLabel = group, isGroup = true,
-            )
-            if (dispatchGate is co.sanaa.agent.core.DispatchDecision.Refused) {
-                legs += BroadcastLeg("group:$group", BroadcastLegState.FAILED, "send gate ${dispatchGate.reasonCode}")
-                backend.log(NAME, "post_group", "whatsapp", "Group $group refused pre-dispatch (${dispatchGate.reasonCode}); nothing was sent.", false)
-                continue
-            }
-            val outcome = sideEffects.execute(
-                capabilityId = CapabilityIds.BROADCAST_GROUP_WHATSAPP,
-                idempotencyKey = BroadcastKeys.group(dayKey, group, message),
-                target = group, content = message,
-                initiator = initiators.group,
-                act = { actions.transacted { sendToWhatsAppGroup(group, message) } },
-                verify = { verifiers.verifyWhatsAppSend(group, message) },
-            )
-            legs += legFor("group:$group", outcome)
-            if (legs.last().state !in setOf(BroadcastLegState.VERIFIED, BroadcastLegState.DUPLICATE_SUPPRESSED)) {
-                backend.log(NAME, "post_group", "whatsapp", "Group send to $group not verified; no retry.", false)
-            }
+        // Media Status has one owner-opted-in, interval-bound authority in
+        // WhatsAppStatusSource. A second daily text leg would double-publish.
+        legs += BroadcastLeg("status (scheduled separately)", BroadcastLegState.SKIPPED,
+            "Photo Status follows the owner's saved interval and delivery hold")
+        // Scheduled group ads have one authority: WhatsAppGroupSource + WorkExecutor.
+        // A second text-send loop here bypassed per-group holds, due times and photo proof.
+        // Leave group delivery to that durable scheduler; this run cannot claim it delivered.
+        if (co.sanaa.agent.core.ContactDirectoryProvider.instance?.broadcastGroups().orEmpty().isNotEmpty()) {
+            legs += BroadcastLeg("group promotions (scheduled separately)", BroadcastLegState.SKIPPED,
+                "Group ads remain governed by their saved schedule, permissions and delivery holds")
         }
         val caption = decision.optString("tiktok_caption")
         val featured = listings.firstOrNull { it.title == decision.optString("featured_product") } ?: listings.first()

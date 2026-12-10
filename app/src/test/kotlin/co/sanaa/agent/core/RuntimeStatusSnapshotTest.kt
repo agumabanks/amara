@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -49,6 +52,33 @@ class RuntimeStatusSnapshotTest {
     fun tearDown() {
         RuntimeStatusRegistry.resetForTest()
         AgentRuntime.resetForTest()
+    }
+
+    @Test
+    fun statusChangesAfterFirstFrameAndTransientFailureDoesNotEndTheUpdater() = runBlocking {
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+        val ticks=Channel<Unit>(Channel.UNLIMITED)
+        val samples=Channel<Int>(Channel.UNLIMITED)
+        val refresher=RuntimeStatusRefresher(context,scope,sampleOverride={
+            val state=samples.receive()
+            if(state<0) throw IllegalStateException("local sample unavailable")
+            RuntimeStatusSnapshot(isReady=true,phase=if(state==0) "idle" else "acting",updatedAtMillis=state.toLong()+1)
+        },settle={ticks.receive()})
+        try {
+            refresher.start();samples.send(0)
+            withTimeout(5_000) { while(RuntimeStatusRegistry.refreshCount()<1) delay(5) }
+            assertEquals("idle",RuntimeStatusRegistry.snapshot().phase)
+            ticks.send(Unit);samples.send(-1)
+            withTimeout(5_000) { while(RuntimeStatusRegistry.lastRefreshError()==null) delay(5) }
+            assertEquals("idle",RuntimeStatusRegistry.snapshot().phase)
+            // A second activity must not create a competing reader/updater.
+            RuntimeStatusRefresher(context,scope,sampleOverride={error("duplicate updater")}).start()
+            ticks.send(Unit);samples.send(1)
+            withTimeout(5_000) { while(RuntimeStatusRegistry.refreshCount()<2) delay(5) }
+            assertEquals("acting",RuntimeStatusRegistry.snapshot().phase)
+            assertEquals(2L,RuntimeStatusRegistry.refreshCount())
+            assertEquals(null,RuntimeStatusRegistry.lastRefreshError())
+        } finally { scope.cancel();RuntimeStatusRegistry.resetForTest() }
     }
 
     @Test

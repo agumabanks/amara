@@ -72,6 +72,9 @@ class MorningBroadcastTruthTest {
         config.agentToken = "test-agent-token"
         config.deviceId = "test-device"
         config.ownerPhone = "+256700000001"
+        // Existing leg-outcome cases explicitly exercise an opted-in owner.
+        config.whatsAppAutomationEnabled = true
+        config.whatsAppStatusEnabled = true
         // Single authority: broadcast groups resolve from the durable directory (empty here).
         val directory = co.sanaa.agent.core.ContactDirectory(
             co.sanaa.agent.core.ContactDirectoryStore(context).also { directoryStore = it },
@@ -137,28 +140,25 @@ class MorningBroadcastTruthTest {
             .mapNotNull { it.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() }
 
     @Test
-    fun `duplicate-suppressed status with nothing failed reports verified without claiming a new send`() = runBlocking {
+    fun `morning does not duplicate scheduled media Status even with an old text receipt`() = runBlocking {
         val dayKey = LocalDate.now().toString()
         seedVerifiedTransaction(BroadcastKeys.status(dayKey, broadcastMessage), CapabilityIds.POST_WHATSAPP_STATUS, broadcastMessage)
         server.dispatcher = dispatcherFor(listing("L1"))
 
         val result = module(initiators = BroadcastInitiators(status = Initiator.OWNER_CHAT)).run()
 
-        assertTrue(result.success)
-        assertEquals("VERIFIED", result.metadata["overall"])
+        assertFalse(result.success)
+        assertEquals("FAILED", result.metadata["overall"])
         val summary = result.summary.lowercase()
-        assertTrue(summary.contains("already posted"))
+        assertTrue(summary.contains("scheduled separately"))
         assertFalse(summary.contains("newly sent"))
-        // History advanced for non-failed work.
-        assertEquals("L1", state.string("broadcast_rotation:12:34"))
-        // Success title kept, but only the summary distinguishes suppression from sending.
-        assertTrue(notificationTitles().any { it == "Morning done ✅" })
-        // No failure records: duplicate suppression counts toward neither success nor failure.
-        assertTrue(memory.recentFailures().none { it.stage == "broadcast" })
+        assertEquals("", state.string("broadcast_rotation:12:34"))
+        assertTrue(memory.allSideEffectTransactions().none { it.capability == CapabilityIds.POST_WHATSAPP_MEDIA_STATUS })
     }
 
     @Test
-    fun `failed status leg never claims success and never advances history`() = runBlocking {
+    fun `status opt out remains skipped and never advances history`() = runBlocking {
+        config.whatsAppStatusEnabled = false
         server.dispatcher = dispatcherFor(listing("L2"))
 
         val result = module().run()
@@ -167,18 +167,32 @@ class MorningBroadcastTruthTest {
         assertEquals("FAILED", result.metadata["overall"])
         val legsAny = result.metadata["legs"] as? List<*>
         assertNotNull(legsAny)
-        val statusLeg = legsAny.orEmpty().firstOrNull { (it as Map<*, *>)["leg"] == "status" } as? Map<*, *>
-        assertEquals("FAILED", statusLeg?.get("state"))
-        // The failed leg carries a concrete honest reason for the failure instead of
-        // pretending success; the exact wording tracks the on-device failure mode.
-        assertTrue((statusLeg?.get("detail") as? String).orEmpty().isNotBlank())
+        val statusLeg = legsAny.orEmpty().firstOrNull { (it as Map<*, *>)["leg"].toString().startsWith("status") } as? Map<*, *>
+        assertEquals("SKIPPED", statusLeg?.get("state"))
         assertEquals("", state.string("broadcast_rotation:12:34"))
         assertFalse(notificationTitles().any { it.contains("✅") })
         assertTrue(notificationTitles().any { it == "Morning broadcast needs attention" })
-        val failures = memory.recentFailures().filter { it.stage == "broadcast" && it.stepId == "status" }
-        assertEquals(1, failures.size)
-        assertEquals(CapabilityIds.POST_WHATSAPP_STATUS, failures.first().capability)
-        assertEquals("FAILED_PERMANENT", failures.first().disposition)
+        assertTrue(memory.allSideEffectTransactions().none { it.capability == CapabilityIds.POST_WHATSAPP_STATUS })
+    }
+
+    @Test
+    fun `morning never bypasses the canonical group schedule with a second send`() = runBlocking {
+        val directory = co.sanaa.agent.core.ContactDirectoryProvider.instance!!
+        val entry = co.sanaa.agent.core.DirectoryEntry("scheduled-group", "Test group", null, emptySet(), true,
+            co.sanaa.agent.core.EntrySource.WHATSAPP, 1L, co.sanaa.agent.core.Ambiguity.UNIQUE,
+            co.sanaa.agent.core.Classification.UNKNOWN, co.sanaa.agent.core.CommercialConsent.UNKNOWN,
+            emptyMap(), null, null)
+        directory.upsert(entry)
+        directory.setPermission(entry.id, co.sanaa.agent.core.Operation.SEND, true)
+        seedVerifiedTransaction(BroadcastKeys.status(LocalDate.now().toString(), broadcastMessage),
+            CapabilityIds.POST_WHATSAPP_STATUS, broadcastMessage)
+        server.dispatcher = dispatcherFor(listing("L1"))
+        val result = module(initiators = BroadcastInitiators(status = Initiator.OWNER_CHAT)).run()
+        val legs = result.metadata["legs"] as List<*>
+        val groupLeg = legs.map { it as Map<*, *> }.single { it["leg"].toString().startsWith("group") }
+        assertEquals("SKIPPED", groupLeg["state"])
+        assertTrue(memory.allSideEffectTransactions().none { it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP })
+        assertTrue(result.summary.contains("scheduled separately"))
     }
 
     @Test

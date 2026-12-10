@@ -34,9 +34,9 @@ object TikTokCommentNotifications {
         return id to comment
     }
     fun refreshRoute(sbn: StatusBarNotification) { register(sbn) }
-    fun capture(sbn: StatusBarNotification, store: TikTokCommentInbox): String? {
+    fun capture(sbn: StatusBarNotification, store: TikTokCommentInbox, shopScope:String="", accountHandle:String=""): String? {
         val (id,comment)=register(sbn) ?: return null
-        return if(store.add(id,comment,sbn.postTime)) id else null
+        return if(store.add(id,comment,sbn.postTime,shopScope,accountHandle)) id else null
     }
     fun open(id: String): Boolean {
         if(routes[id]?.until?.let { it>System.currentTimeMillis() }!=true)
@@ -49,21 +49,26 @@ object TikTokCommentNotifications {
         !Regex("(?i)(follow.?for.?follow|follow me|https?://|www\\.)").containsMatchIn(text)
 }
 
-class TikTokCommentInbox(context: Context): SQLiteOpenHelper(context,"tiktok_comment_inbox.db",null,2) {
-    override fun onCreate(db:SQLiteDatabase) { db.execSQL("CREATE TABLE comments(id TEXT PRIMARY KEY,author TEXT NOT NULL,body TEXT NOT NULL,observed_at INTEGER NOT NULL,state TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',response TEXT NOT NULL DEFAULT '',reserved_at INTEGER NOT NULL DEFAULT 0)") }
+class TikTokCommentInbox(context: Context): SQLiteOpenHelper(context,"tiktok_comment_inbox.db",null,3),java.io.Closeable {
+    override fun onCreate(db:SQLiteDatabase) { db.execSQL("CREATE TABLE comments(id TEXT PRIMARY KEY,author TEXT NOT NULL,body TEXT NOT NULL,observed_at INTEGER NOT NULL,state TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',response TEXT NOT NULL DEFAULT '',reserved_at INTEGER NOT NULL DEFAULT 0,shop_scope TEXT NOT NULL DEFAULT '',account_handle TEXT NOT NULL DEFAULT '')") }
     override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) {
         if(oldVersion<2) {
             db.execSQL("ALTER TABLE comments ADD COLUMN reserved_at INTEGER NOT NULL DEFAULT 0")
             db.execSQL("UPDATE comments SET reserved_at=observed_at WHERE response!=''")
         }
+        if(oldVersion<3) {
+            // Never bind a historical notification to whoever is logged in now.
+            db.execSQL("ALTER TABLE comments ADD COLUMN shop_scope TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE comments ADD COLUMN account_handle TEXT NOT NULL DEFAULT ''")
+        }
     }
-    @Synchronized fun add(id:String,comment:TikTokCommentNotifications.Comment,at:Long):Boolean {
+    @Synchronized fun add(id:String,comment:TikTokCommentNotifications.Comment,at:Long,shopScope:String="",accountHandle:String=""):Boolean {
         writableDatabase.delete("comments","observed_at<? AND state IN ('SKIPPED','VERIFIED')",arrayOf((System.currentTimeMillis()-30L*86400000).toString()))
-        val values=android.content.ContentValues().apply { put("id",id);put("author",comment.author);put("body",comment.text);put("observed_at",at);put("state","NEW") }
+        val values=android.content.ContentValues().apply { put("id",id);put("author",comment.author);put("body",comment.text);put("observed_at",at);put("state","NEW");put("shop_scope",shopScope);put("account_handle",accountHandle) }
         return writableDatabase.insertWithOnConflict("comments",null,values,SQLiteDatabase.CONFLICT_IGNORE)!=-1L
     }
-    fun get(id:String):JSONObject? = readableDatabase.rawQuery("SELECT author,body,state,response FROM comments WHERE id=?",arrayOf(id)).use {
-        if(!it.moveToFirst()) null else JSONObject().put("author",it.getString(0)).put("body",it.getString(1)).put("state",it.getString(2)).put("response",it.getString(3))
+    fun get(id:String):JSONObject? = readableDatabase.rawQuery("SELECT author,body,state,response,reason,shop_scope,account_handle FROM comments WHERE id=?",arrayOf(id)).use {
+        if(!it.moveToFirst()) null else JSONObject().put("author",it.getString(0)).put("body",it.getString(1)).put("state",it.getString(2)).put("response",it.getString(3)).put("reason",it.getString(4)).put("shop_scope",it.getString(5)).put("account_handle",it.getString(6))
     }
     @Synchronized fun reserve(id:String,response:String):Boolean {
         val db=writableDatabase

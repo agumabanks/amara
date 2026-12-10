@@ -1,0 +1,95 @@
+{
+  "source": "app/build/reports/lint-results-debug.xml",
+  "counts": {
+    "Warning:ApplySharedPref": 25,
+    "Warning:CutPasteId": 2,
+    "Warning:ImplicitSamInstance": 1,
+    "Warning:InlinedApi": 6,
+    "Error:NewApi": 464,
+    "Warning:SimpleDateFormat": 2,
+    "Warning:UnusedAttribute": 1,
+    "Error:WrongConstant": 8,
+    "Warning:BatteryLife": 1,
+    "Warning:InflateParams": 1,
+    "Warning:QueryPermissionsNeeded": 2,
+    "Warning:SelectedPhotoAccess": 2,
+    "Warning:HardwareIds": 1,
+    "Warning:DataExtractionRules": 1,
+    "Warning:ObsoleteSdkInt": 2,
+    "Warning:StaticFieldLeak": 2,
+    "Warning:UseCompoundDrawables": 1,
+    "Warning:UnusedResources": 4,
+    "Warning:UsableSpace": 4,
+    "Warning:SmallSp": 3,
+    "Warning:UseKtx": 212,
+    "Warning:ClickableViewAccessibility": 1,
+    "Warning:ContentDescription": 1,
+    "Warning:HardcodedText": 10
+  },
+  "error_examples": {
+    "Error:NewApi": [
+      {
+        "message": "Call requires API level 26 (current min is 24): `android.view.accessibility.AccessibilityNodeInfo#isShowingHintText`",
+        "locations": [
+          {
+            "file": "/var/www/cards.sanaa.ug/Sanaa-Agent/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt",
+            "line": "680",
+            "column": "55"
+          }
+        ]
+      },
+      {
+        "message": "Call requires API level 26 (current min is 24): `android.view.accessibility.AccessibilityNodeInfo#getHintText`",
+        "locations": [
+          {
+            "file": "/var/www/cards.sanaa.ug/Sanaa-Agent/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt",
+            "line": "1456",
+            "column": "29"
+          }
+        ]
+      },
+      {
+        "message": "Call requires API level 26 (current min is 24): `android.view.accessibility.AccessibilityNodeInfo#refreshWithExtraData`",
+        "locations": [
+          {
+            "file": "/var/www/cards.sanaa.ug/Sanaa-Agent/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt",
+            "line": "1561",
+            "column": "46"
+          }
+        ]
+      }
+    ],
+    "Error:WrongConstant": [
+      {
+        "message": "Must be one of: LineBreaker.BREAK_STRATEGY_SIMPLE, LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, LineBreaker.BREAK_STRATEGY_BALANCED",
+        "locations": [
+          {
+            "file": "/var/www/cards.sanaa.ug/Sanaa-Agent/app/src/main/kotlin/co/sanaa/agent/actions/AdTextLayout.kt",
+            "line": "23",
+            "column": "35"
+          }
+        ]
+      },
+      {
+        "message": "Must be one of: LineBreaker.BREAK_STRATEGY_SIMPLE, LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, LineBreaker.BREAK_STRATEGY_BALANCED",
+        "locations": [
+          {
+            "file": "/var/www/cards.sanaa.ug/Sanaa-Agent/app/src/main/kotlin/co/sanaa/agent/actions/AmaraBrandedMotionScene.kt",
+            "line": "50",
+            "column": "56"
+          }
+        ]
+      },
+      {
+        "message": "Must be one of: LineBreaker.BREAK_STRATEGY_SIMPLE, LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, LineBreaker.BREAK_STRATEGY_BALANCED",
+        "locations": [
+          {
+            "file": "/var/www/cards.sanaa.ug/Sanaa-Agent/app/src/main/kotlin/co/sanaa/agent/actions/AmaraCampaignMotionScene.kt",
+            "line": "27",
+            "column": "56"
+          }
+        ]
+      }
+    ]
+  }
+}

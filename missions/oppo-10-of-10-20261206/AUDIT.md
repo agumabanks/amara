@@ -1,0 +1,51 @@
+# Amara mission audit · 6 December 2026
+
+**Decision: continue supervised operation.** Amara can perform real work on the OPPO. The installed build has evidence of verified group deliveries, TikTok feed posts and inbound replies. It still loses opportunities before dispatch, cannot consistently prove some publications, and experienced a foreground ANR. The original autonomous employee and later multi-business pilot both have open acceptance gates.
+
+## What success currently looks like
+
+From installation on **4 December 23:05:56 UTC** through **6 December 16:23:39 UTC**, the build 430 evaluation journal recorded 10,636 events and 515 work outcomes. Taking the latest outcome per (work kind, work key) gives 417 distinct jobs. Every outcome had a key. The five messaging and social job kinds below account for 136 jobs. A job enters this table only once it has emitted an outcome. Pending, never-admitted and missed opportunities can be absent.
+
+| Build 430 job kind | Distinct jobs with an outcome | DONE | Failed | Skipped | Escalated | Distinct verified effect keys |
+|---|---:|---:|---:|---:|---:|---:|
+| WhatsApp inbound reply | 54 | 6 | 47 | 0 | 1 | 2 |
+| WhatsApp broadcast | 16 | 7 | 2 | 7 | 0 | 7 |
+| TikTok feed publication | 27 | 4 | 16 | 0 | 7 | 4 |
+| TikTok community reply | 36 | 0 | 18 | 18 | 0 | 0 |
+| TikTok Story | 3 | 0 | 2 | 0 | 1 | 0 |
+| **Total** | **136** | **17** | **85** | **25** | **9** | **13** |
+
+**Observed job completion was 12.5% (17/136) for those five kinds.** The broader queue recorded **59.2% DONE (247/417)**, including 168 internal health checks and 41 market analyses. The five-kind cohort is a diagnostic choice for visible customer work. Skips include deliberate policy decisions. Jobs share infrastructure, and a queue DONE can include handling that did not send a new message. The 13 independently keyed VERIFIED states are app-recorded effect receipts. Dividing them by 136 would mix two different units. Across the 17 recorded effect keys, the final states were 13 VERIFIED, two FAILED and two UNCERTAIN. Existing jobs can acquire additional evidence after this cutoff. [All counts and file digests](oppo-summary.json)
+
+**The project-wide correct-on-time success rate is unknown.** The dated pilot files sampled contained admission, work and delivery events, but a complete cohort of eligible matured opportunities, deadlines, independent content review and confirmed business outcomes was unavailable. The project's agreed /10 formula requires those inputs. The original binary release scorecard also requires ten complete gates on a release candidate. A current passing certificate was unavailable. [Measurement contract](../business-pilot-readiness-20261027/METRICS.md) · [Original scorecard](../../mission/amara-10-10/SCORECARD.md)
+
+## What the OPPO and source establish
+
+- **Artifact identity.** ADB reports CPH1933, Android 11, Amara 0.10.412 (430), installed 5 December at 02:05:56 EAT. Its base APK SHA-256 exactly matches the December 5 verification record for canonical commit 385db343f2003eb15783efe289d7f33ea8585588. Android reports DEBUGGABLE. The supplied workspace declares build 250 and has extensive existing changes. Canonical HEAD at inspection was 58af305, declaring 433. I inspected the immutable 430 commit for implementation, kept subsequent fixes out of the installed score and used this workspace for mission history. [Build 430 verification](/var/www/cards.sanaa.ug/amara-live-verification-20261205/whatsapp-groups-e2e-build430.json)
+- **Checks.** On an export of that exact commit, the side-effect boundary check passed across 514 Kotlin files and all 26 offline paired-learning tests passed. The build record reports 3,070 Android passes in each variant. Those Android totals are archived validation. The full Android, Flutter and backend suites were not rerun in this audit.
+- **Process health.** At inspection Amara, its foreground service, Accessibility service, overlay and notification listener were present. Android recorded a main-activity input-dispatch ANR on 6 December at 03:18:15 EAT, after a five-second motion-event timeout. Current-process logcat also showed a 48-frame skip and two deferred cloud operations. The later messages do not establish the cause of the earlier ANR. The largest interval between captured journal events was 58m45s. Continuous healthy operation during those intervals is unknown.
+- **Operating constraints.** Battery was 13% on AC power. Of 600 recorded session-budget deferrals, 524 cited the 15% battery floor and 76 quiet hours. These are repeated decisions, not 600 missed customers. The last exported queue snapshot, at 00:34 EAT on 6 December, reported owner ON, WAITING, 26 pending, 905 needing review and 1,166 owner-closed, including historical items. YouTube was enabled and Instagram disabled at that snapshot.
+- **Terminal and WhatsApp.** Of 130 inbound outcome events, 120 waited for verified Terminal shop identity and three failed to refresh it. Those 123 events affected 47 distinct inbound keys. The journal also contains 86 shop-identity refresh events. A permanent sign-out is an unsupported diagnosis. The 186 queue-capacity deferral events are another point where inbound work can wait. Reconcile arrival, admission, permission, deadline and receipt per inquiry before counting people served.
+- **TikTok and Shorts.** Of 46 feed outcomes, 27 reported an unreadable own profile across ten work keys and 14 reported Terminal unavailability. Fifteen community failures cited Terminal and three cited the profile. Both attempted Stories ended UNCERTAIN after a tap. There were 103 YouTube public-recovery deferral events and no verified YouTube effect in this window. Earlier OPPO evidence includes a visible public Short. It cannot certify this build's recovery. The installed TikTok was 48.0.4, WhatsApp 2.26.47.82, YouTube 21.47.483 and Terminal 2.0.31. Canonical commits after 430 contain Search, profile and comment-header changes awaiting installed-device evidence. [Earlier Shorts inspection](../oppo-posting-repair-20261008/REPORT.md)
+- **Groups and policy.** Seven group effect keys verified. Six broadcast outcome events cited an earlier possibly dispatched effect. Two more cited unverified broadcast legs. A hold can be the correct outcome for that receipt. The December 5 verification record independently documents two group publications and preserved historical uncertainty. The same Terminal and profile failure families also appear in November's direct journals. [November findings](../../reports/oppo-48h-review-20261117/DEVICE-FINDINGS.md)
+
+**Method.** Read-only ADB package, services, accessibility, battery, exit history and PID-filtered logcat, plus the retained closed evaluation segment and the app-private active segment. The shared export of the active file ended at 00:34 EAT, so the counts use its newer app-private counterpart once. Filter by installation time and fixed cutoff, sort by event time, group outcome by kind/key and effect by capability/key, and retain the latest state of each. Aggregate output contains byte digests of the two inputs. The audit did not exercise public actions, reinstall Amara or change permissions or settings.
+
+## Original ten release requirements
+
+| Gate | Implementation or observed behavior | Evidence still needed on the candidate |
+|---|---|---|
+| 1. Understand owner requests | DepartmentWorkflows, WorkflowExecutor and command/approval parsers are present. Earlier command-led checks found genuine blockers. | Blind owner command suite, correct goal, target and handoff, including ambiguity. |
+| 2. Ground screen reports | Soko listing and booking readers, shop proof and Buyer comparison have historical field evidence. | Three cold booking reads, enumerated catalogue coverage, Buyer match and labeled visual mismatch on current apps. |
+| 3. Reliable phone control | Accessibility runs and real group/feed actions verify. Profile navigation fails repeatedly. | Original 50-action semantic-selector suite on the exact app versions. |
+| 4. Verify external actions | Transaction boundary passes and emits durable VERIFIED and UNCERTAIN states. | Check effects against destination evidence, including ambiguous Story/Status and interrupted dispatch. Audit every completion claim. |
+| 5. Recover from interruption | Android services are up following an ANR. Session and screen recovery are implemented. | Recover boundedly from ANR/restart, offline, dialog, wrong app and expired identity with queue and receipt continuity. |
+| 6. Protect credentials and privacy | SecureConfig, vault references, consent and redaction controls exist. Build 430 is debuggable. | Inspect release variant, backup, diagnostics, prompt egress and pseudonymized evidence on the distributable candidate. |
+| 7. Honor exact approval | SokoEditApprovalGuard, owner stop, grace window and capability controls have source/tests. | Approve exact field, save and reopen, reject stale approval and wrong shop, demonstrate stop/grace races. |
+| 8. Run recurring work exactly once | Durable queue, occurrence keys, quiet hours and battery deferrals observed. | Reconcile every due slot across restart, retries, human takeover and day boundary. |
+| 9. Deliver useful proactive work | Health checks, market analysis, drafts and business cycles completed. | Owner-reviewed brief tied to current facts, blocker resolution, qualified inquiry, handoff and attributable sale evidence. |
+| 10. Certify the OPPO release | Installed artifact identified and sampled services active. Current-build ANR recorded. | Pass O-01 through O-13 on one signed distributable candidate, including the clean 24-hour soak. |
+
+The August board recorded six OPPO-verified tasks, 27 code-complete, two in progress, two device-blocked and 15 unstarted out of 52. Later evidence advances specific workflows. These old task statuses and the contemporary job counts answer different questions. [August board](../../mission/amara-10-10/progress.json) · [Original OPPO matrix](../../mission/amara-10-10/TEST_MATRIX.md)
+
+The [mission inventory](INVENTORY.md) maps each mission package and standalone brief to its outstanding acceptance work. The [new mission](MISSION.md) gives the repair order and release decision.

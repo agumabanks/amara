@@ -23,7 +23,7 @@ class AmaraDeviceManagementTest extends TestCase
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:', 'cache.default' => 'array', 'cache.limiter' => 'array', 'app.key' => 'base64:'.base64_encode(str_repeat('a', 32))]);
         $this->withServerVariables(['REMOTE_ADDR' => '2001:db8::'.bin2hex(random_bytes(8))]);
         DB::purge('sqlite');
-        foreach (['2026_08_20_053000_create_agent_tables.php', '2026_09_03_000000_create_agent_memory_snapshots.php', '2026_08_30_000000_create_agent_heartbeats.php', '2026_09_13_120000_add_agent_device_management.php', '2026_09_13_130000_add_agent_device_pairing.php','2026_09_13_140000_add_observed_terminal_shop.php', '2026_09_24_000001_add_observed_fields_to_agent_heartbeats.php', '2026_09_24_000002_add_agent_shop_bindings.php', '2026_09_24_000003_create_agent_events.php', '2026_09_24_000004_add_agent_event_clock.php', '2026_09_25_000001_add_amara_remote_intelligence.php', '2026_09_25_000002_add_remote_lockout_reason.php', '2026_09_27_000001_add_heartbeat_system_lockout.php'] as $file) {
+        foreach (['2026_08_20_053000_create_agent_tables.php', '2026_09_03_000000_create_agent_memory_snapshots.php', '2026_08_30_000000_create_agent_heartbeats.php', '2026_09_13_120000_add_agent_device_management.php', '2026_09_13_130000_add_agent_device_pairing.php','2026_09_13_140000_add_observed_terminal_shop.php', '2026_09_24_000001_add_observed_fields_to_agent_heartbeats.php', '2026_09_24_000002_add_agent_shop_bindings.php', '2026_09_24_000003_create_agent_events.php', '2026_09_24_000004_add_agent_event_clock.php', '2026_09_25_000001_add_amara_remote_intelligence.php', '2026_09_25_000002_add_remote_lockout_reason.php', '2026_09_27_000001_add_heartbeat_system_lockout.php', '2026_09_29_000001_add_heartbeat_sample_identity.php', '2026_09_30_000001_add_operational_alerts_to_agent_heartbeats.php'] as $file) {
             (require database_path('migrations/'.$file))->up();
         }
     }
@@ -105,6 +105,47 @@ class AmaraDeviceManagementTest extends TestCase
             'Authorization' => 'Bearer token-a', 'X-Terminal-Identity' => 'forged.proof',
         ])->assertForbidden();
         $this->assertSame(41, $a->fresh()->observed_shop_id);
+    }
+
+    public function test_catalogue_read_cannot_change_observed_shop_outside_binding_history(): void
+    {
+        $device = $this->device('read-scope');
+        $device->forceFill(['observed_seller_id' => 11, 'observed_shop_id' => 12,
+            'observed_shop_name' => 'Existing shop', 'binding_revision' => 3])->save();
+        $identity = ['seller_id' => 21, 'shop_id' => 22, 'shop_name' => 'Read scope'];
+        $this->mock(VerifiedTerminalIdentity::class)->shouldReceive('verify')
+            ->once()->with('test-assertion')->andReturn($identity);
+        $repository = \Mockery::mock(\App\Services\SokoReadRepository::class);
+        $repository->shouldReceive('forIdentity')->once()->with(21, 22)->andReturnSelf();
+        $repository->shouldReceive('activeListings')->once()->with('Read scope', 100, 0)->andReturn(collect());
+        $request = Request::create('/api/agent/soko/listings', 'GET', ['device_id' => 'read-scope']);
+        $request->headers->set('Authorization', 'Bearer token-read-scope');
+        $request->headers->set('X-Terminal-Identity', 'test-assertion');
+        $response = app(AgentController::class)->sokoData($request, 'listings', $repository);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame($identity, $response->getData(true)['shop_identity']);
+        $this->assertSame(12, $device->fresh()->observed_shop_id);
+        $this->assertSame(3, $device->fresh()->binding_revision);
+        $this->assertSame(0, $device->shopBindings()->count());
+    }
+
+    public function test_memory_backup_preserves_remote_command_revision_and_hold(): void
+    {
+        $device = $this->device('backup-controls');
+        $command = app(\App\Services\AmaraRemoteCommands::class)
+            ->issue($device, 'system_lockout', 1, 'Test hold');
+        $request = Request::create('/api/agent/memory', 'POST', [
+            'device_id' => $device->device_id, 'schema_version' => 1, 'snapshot' => ['test' => 'snapshot'],
+        ]);
+        $request->headers->set('Authorization', 'Bearer token-backup-controls');
+        $response = app(AgentController::class)->saveMemory($request);
+        $this->assertSame(200, $response->getStatusCode());
+        $config = $device->fresh()->configuration->config_json;
+        $this->assertSame($command['revision'], $config['remote_command_revision']);
+        $this->assertTrue($config['system_lockout']);
+        $this->assertSame('Test hold', $config['system_lockout_reason']);
+        $this->assertTrue($config['memory_backup_enabled']);
+        $this->assertTrue($config['memory_auto_restore_enabled']);
     }
 
     public function test_memory_versions_stay_encrypted_and_separate(): void
@@ -321,6 +362,27 @@ class AmaraDeviceManagementTest extends TestCase
             ->call('selectDevice', $device->id)->call('showTab', 'shops')
             ->assertSee('Revision 1')->assertSee('Free Line Stationery')
             ->assertSee('legacy latest-only backfill');
+    }
+
+    public function test_health_history_displays_the_reporting_devices_loop_alert(): void
+    {
+        $user = new User;
+        $user->id = 1;
+        $user->role = 'admin';
+        $this->actingAs($user);
+        \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('admin'));
+        $device = $this->device('loop-alert-history');
+        $device->heartbeats()->create([
+            'device_id' => $device->device_id, 'reported_at' => now(),
+            'observed_fields' => ['operational_alerts'],
+            'operational_alerts' => [[
+                'kind' => 'DEVICE_HEALTH', 'reason_code' => 'LOOP_STALLED',
+                'status' => 'open', 'count' => 3, 'last_seen' => now()->toIso8601String(),
+            ]],
+        ]);
+        \Livewire\Livewire::test(\App\Filament\Pages\AmaraDevices::class)
+            ->call('selectDevice', $device->id)->call('showTab', 'health')
+            ->assertSee('LOOP_STALLED')->assertSee('3 consecutive failures');
     }
 
     public function test_admin_can_follow_work_evidence_for_one_device_and_job(): void

@@ -54,15 +54,23 @@ class AmaraWorkLoop(
     private val whatsAppAlwaysOn: () -> Boolean = { false },
     private val tikTokAlwaysOn: () -> Boolean = { false },
     private val learnedTimeFactor: (WorkKind, Int) -> Double = { _, _ -> 1.0 },
+    private val scheduledPostImminent: () -> Boolean = { false },
+    private val refreshInboundAdmission: () -> Unit = {},
     private val onReport: suspend (WorkReport) -> Unit = {},
     private val onEscalation: suspend (WorkItem, String) -> Unit = { _, _ -> },
+    /** Privacy-safe brain trace sink; no-op in tests that do not provide one. */
+    private val trace: (WorkKind, String, String, String) -> Unit = { _, _, _, _ -> },
+    private val inspectionHold: InspectionHold? = null,
 ) {
     private val wakeSignal = Channel<WakeReason>(Channel.CONFLATED)
     @Volatile private var inspectionUntil = 0L
     fun pauseForInspection(durationMs: Long) {
+        inspectionHold?.pause(durationMs)
         inspectionUntil = System.currentTimeMillis() + durationMs.coerceIn(0, 300_000)
     }
 
+
+    private fun inspectionPaused(): Boolean = inspectionHold?.active() ?: (System.currentTimeMillis() < inspectionUntil)
 
     data class WorkReport(
         val itemsExecuted: Int,
@@ -89,6 +97,7 @@ class AmaraWorkLoop(
     private val waitingReasons = linkedSetOf<String>()
     private val blockers = WorkBlockers(executor.context)
     private val batteryHold = BatteryWorkHold(executor.context)
+    private val resumeState = executor.context.getSharedPreferences("owner_resume_recovery", android.content.Context.MODE_PRIVATE)
 
     /**
      * Main loop entry point. Runs until cancelled.
@@ -100,7 +109,8 @@ class AmaraWorkLoop(
                 // SLEEPING: wait for a wake event
                 currentState = LoopState.WAITING
                 waitForWake()
-                if (System.currentTimeMillis() < inspectionUntil) {
+                co.sanaa.agent.core.OwnerDeviceRequest.clear()
+                if (inspectionPaused()) {
                     delay(1_000)
                     wake(WakeReason.ScheduledAlarm)
                     continue
@@ -124,13 +134,42 @@ class AmaraWorkLoop(
                 }
                 val snapshot = sense()
                 blockers.refreshBattery()
+                val phoneControlBound=co.sanaa.agent.services.AccessibilityAgentService.isBound()
+                if(!phoneControlBound) blockers.flag("device:phone_control", "Phone control",
+                    "Android disconnected Amara's phone-control service. Screen work cannot run until it reconnects.",true,
+                    "Open Phone access and restore the existing Accessibility permission; queued work and receipts are retained.",global=true)
+                else blockers.clear("device:phone_control")
                 lastCycleAt.set(System.currentTimeMillis())
                 cycleCount.incrementAndGet()
 
                 // YIELD: if owner is active, go back to sleep
                 if (snapshot.ownerActive) {
                     currentState = LoopState.YIELDING
-                    lastSummary.set("Cycle observed the phone in use and yielded to the owner")
+                    // Read-only eligibility: a held review, disabled channel or future slot
+                    // must not tell the owner that relinquishing the phone can run it.
+                    DeadlineWorkDiscovery.refreshForOwnerNotice(queue,sources,snapshot)
+                    val excluded=mutableSetOf<String>()
+                    var screenWorkReady=false
+                    repeat(50) {
+                        if(!screenWorkReady) {
+                            val candidate=queue.peekBest(System.currentTimeMillis(),excludeKeys=excluded)
+                            if(candidate!=null) {
+                                excluded.add(candidate.dedupeKey)
+                                screenWorkReady=Capability.SCREEN in candidate.requires &&
+                                    !governor.isKindBreakerOpen(candidate.kind) &&
+                                    budgeter.requestSession(snapshot.copy(ownerActive=false),candidate)!=null
+                            }
+                        }
+                    }
+                    if(screenWorkReady && phoneControlBound && governor.getState()!=SafetyGovernor.GovernorState.HALTED) {
+                        val remaining=ownerMonitor.idleRemainingMillis()
+                        co.sanaa.agent.core.OwnerDeviceRequest.waiting(System.currentTimeMillis()+remaining)
+                        scope.launch {
+                            delay(remaining.coerceIn(1_000L,30_000L))
+                            wake(WakeReason.ExternalEvent("owner_handover_check",""))
+                        }
+                    }
+                    lastSummary.set(ownerYieldSummary(phoneControlBound))
                     // Do not lose an inbound wake merely because the owner touched the
                     // phone at that instant. Retry soon; the normal presence guard still
                     // prevents Amara from taking over while the owner remains active.
@@ -152,6 +191,33 @@ class AmaraWorkLoop(
                 }
                 blockers.clear("device:governor")
                 blockers.clear("device:loop")
+
+                val power = co.sanaa.agent.core.OwnerPower(executor.context)
+                val resumedAt = power.lastOnAt()
+                if (OwnerResumePolicy.needsCalibration(power.lastOffAt(),resumedAt,resumeState.getLong("calibrated_on_at",0L))) {
+                    lastSummary.set("Rechecking work after the owner pause; unconfirmed deliveries remain held")
+                    // No editor/back presses: only restore our own app before normal
+                    // fresh account/session checks and per-module work discovery.
+                    co.sanaa.agent.core.DeviceActivityMonitor.beginAutomation()
+                    val returned = try { ReturnToAmara.recover(ownerActive={ownerMonitor.isOwnerActive()},
+                        currentPackage={co.sanaa.agent.actions.AccessibilityActions(executor.context).snapshot().packageName}, agentPackage=executor.context.packageName,
+                        launch={val launch=executor.context.packageManager.getLaunchIntentForPackage(executor.context.packageName)
+                            if(launch==null) false else { executor.context.startActivity(launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));true }},
+                        refresh={co.sanaa.agent.services.AccessibilityAgentService.instance?.refreshScreenObservation()},
+                        settle={delay(300)}) } finally { co.sanaa.agent.core.DeviceActivityMonitor.endAutomation() }
+                    ownerMonitor.rememberAutomationForeground()
+                    if(returned==ReturnToAmara.Outcome.OWNER_ACTIVE) {
+                        lastSummary.set("Waiting for the owner to finish using the phone before recalibrating")
+                        continue
+                    }
+                    if(returned==ReturnToAmara.Outcome.RETURNED)
+                        check(resumeState.edit().putLong("calibrated_on_at",resumedAt).commit())
+                    // An unavailable app return cannot block independent work.
+                    co.sanaa.agent.core.EvaluationJournal(executor.context).record(
+                        if(returned==ReturnToAmara.Outcome.RETURNED) "owner_resume_recalibrated" else "owner_resume_return_unavailable",fields=org.json.JSONObject()
+                        .put("pause_duration_ms",(resumedAt-power.lastOffAt()).coerceAtLeast(0L))
+                        .put("queued_work",queue.pendingCount()).put("receipts_preserved",true).put("publication_attempted",false))
+                }
 
                 // PLANNING: discover work and check budget
                 currentState = LoopState.PLANNING
@@ -178,7 +244,9 @@ class AmaraWorkLoop(
                             .put("remaining_daily_seconds", budgeter.remainingDailySeconds(snapshot)))
                 }
                 if (grant == null) {
-                    if (waitingReasons.isEmpty()) lastSummary.set("Cycle completed safely; no eligible work was waiting")
+                    if (waitingReasons.isEmpty()) lastSummary.set(if(queue.pendingCount()>0)
+                        "${queue.pendingCount()} queued tasks are waiting for their schedule, permission, or delivery review; other channels continue"
+                        else "Cycle completed safely; no eligible work was waiting")
                     continue
                 }
 
@@ -227,6 +295,8 @@ class AmaraWorkLoop(
     }
 
     /** Wait-free owner-visible proof that the autonomous supervisor is alive. */
+    fun idleForQuietMaintenance():Boolean = !ownerMonitor.isOwnerActive() && queue.activeClaimCount(System.currentTimeMillis())==0
+
     fun diagnostics(): Map<String, Any> {
         blockers.refreshBattery()
         return mapOf(
@@ -307,13 +377,19 @@ class AmaraWorkLoop(
     }
 
     private suspend fun discoverAndEnqueue(snapshot: WorldSnapshot) {
+        refreshInboundAdmission()
         for (source in sources) {
+            val sourceName="${source.domain}:${source.javaClass.simpleName}"
             try {
-                val items = source.propose(snapshot)
+                val items = boundedProposal { source.propose(snapshot) }
+                    ?: throw IllegalStateException("Work source exceeded its 15-second proposal budget; other sources continue")
                 for (item in items) {
                     queue.offer(item)
                 }
+                queue.sourceRecovered(sourceName)
             } catch (e: Exception) {
+                if(e is CancellationException) throw e
+                queue.sourceFailed(sourceName,e)
                 android.util.Log.w("AmaraWorkLoop", "WorkSource ${source.domain} failed", e)
             }
         }
@@ -324,17 +400,28 @@ class AmaraWorkLoop(
         scope: CoroutineScope,
     ): List<WorkResult> {
         val results = mutableListOf<WorkResult>()
+        val activityCycle=BusinessActivityCycle(executor.context) { TikTokCadence(executor.context).effectiveIntervalMinutes(co.sanaa.agent.core.SecureConfig(executor.context).tikTokPostIntervalMinutes) }
         val excludedKinds = mutableSetOf<WorkKind>()
         val excludedKeys = mutableSetOf<String>()
+        var priorityWakeScheduled=false
 
         while (System.currentTimeMillis() < session.grant.hardStopAt && scope.isActive) {
             if (co.sanaa.agent.core.SecureConfig(executor.context).systemLockout) break
             if (!co.sanaa.agent.core.OwnerPower(executor.context).isOn()) break
             if (co.sanaa.agent.core.SecureConfig(executor.context).remoteWorkPaused) break
             // Re-sense before every atomic item. A session grant is not permission
-            // to ignore a phone that became hot or low on battery after it began.
+            // to ignore lost internet or charge reaching the owner's 15% floor.
             val liveSnapshot = sense()
+            if (inspectionPaused() || liveSnapshot.ownerActive) break
+            // A session can span several minutes, while saved slots have a 60s
+            // claim window. Discover their existing due work between atomic tasks.
+            refreshInboundAdmission()
+            DeadlineWorkDiscovery.refresh(queue, sources, liveSnapshot)
 
+            // One bounded turn per enabled promotional lane in this interval.
+            // Customer replies and maintenance remain independent of this rotation.
+            if(activityCycle.enabled) queue.allPending().filter { activityCycle.completedTurn(it) }
+                .forEach { excludedKeys.add(it.dedupeKey) }
             // Get best item
             val item = queue.peekBest(
                 System.currentTimeMillis(),
@@ -343,7 +430,30 @@ class AmaraWorkLoop(
                 successRate = governor::successRate,
                 timeFactor = { learnedTimeFactor(it, session.snapshot.currentHour) },
             ) ?: break
-            if (System.currentTimeMillis() < inspectionUntil || liveSnapshot.ownerActive) break
+            if (inspectionPaused() || liveSnapshot.ownerActive) break
+            val publicationExcluded = queue.allPending().filter { candidate ->
+                !co.sanaa.agent.core.CreativeQualityHold.isAd(candidate) ||
+                    candidate.dedupeKey in excludedKeys || activityCycle.completedTurn(candidate) ||
+                    governor.isKindBreakerOpen(candidate.kind) || budgeter.requestSession(liveSnapshot,candidate)==null
+            }.map { it.dedupeKey }.toSet()
+            val readyPublication = queue.peekBest(System.currentTimeMillis(),excludeKinds=excludedKinds,
+                excludeKeys=excludedKeys+publicationExcluded)?.let(co.sanaa.agent.core.CreativeQualityHold::isAd)==true
+            if (AtomicWorkPriority.yieldsToPublication(item, scheduledPostImminent(),readyPublication)) {
+                // Keep optional work pending and select another candidate from this
+                // same session. Breaking here can starve the due post behind it.
+                excludedKeys.add(item.dedupeKey)
+                if(!priorityWakeScheduled) {
+                    priorityWakeScheduled=true
+                    scope.launch {
+                        delay(30_000L)
+                        wake(WakeReason.ExternalEvent("scheduled_post_priority", ""))
+                    }
+                }
+                waitingReasons.add("An original scheduled publication takes priority; other work will resume afterward")
+                co.sanaa.agent.core.EvaluationJournal(executor.context).record("scheduled_post_priority_yield",item.dedupeKey,
+                    org.json.JSONObject().put("kind",item.kind.name).put("work_retained",true))
+                continue
+            }
             if (shouldStopForDeviceHealth(liveSnapshot, item, batteryHold.observe(liveSnapshot.batteryPercent))) {
                 blockers.deferred(item, budgeter.denialReason(liveSnapshot, item))
                 break
@@ -371,9 +481,9 @@ class AmaraWorkLoop(
             if (!verdict.allowed) {
                 blockers.deferred(item, verdict.reason)
                 co.sanaa.agent.core.EvaluationJournal(executor.context).record("policy_deferred", item.dedupeKey,
-                    org.json.JSONObject().put("kind",item.kind.name).put("reason",verdict.reason))
+                    org.json.JSONObject().put("kind",item.kind.name).put("reason",verdict.reason).put("retry_after_ms", verdict.retryAfterMs))
                 android.util.Log.i("AmaraWorkLoop", "Item blocked: ${verdict.reason}")
-                val cooldown = governor.cooldownFor(item)
+                val cooldown = verdict.retryAfterMs
                 if (cooldown > 0) queue.deferPending(item.dedupeKey, System.currentTimeMillis() + cooldown)
                 waitingReasons.add(verdict.reason)
                 excludedKeys.add(item.dedupeKey)
@@ -384,6 +494,16 @@ class AmaraWorkLoop(
             // Wake only for screen work, never attempt a secure keyguard, and leave
             // the item pending when Android cannot provide an available surface.
             if (Capability.SCREEN in item.requires) {
+                // Recheck after admission too: an OEM disconnect must not consume
+                // a work attempt, publication opportunity or breaker allowance.
+                if (!co.sanaa.agent.services.AccessibilityAgentService.isBound()) {
+                    val reason = "Phone control is disconnected; restore Accessibility before screen work can resume"
+                    blockers.deferred(item, reason)
+                    queue.deferPending(item.dedupeKey, System.currentTimeMillis() + 60_000L)
+                    waitingReasons.add(reason)
+                    excludedKeys.add(item.dedupeKey)
+                    continue
+                }
                 val availability = co.sanaa.agent.core.DeviceAvailabilityGuard.ensureAvailable(executor.context)
                 if (!availability.available) {
                     blockers.deferred(item, availability.reason)
@@ -404,12 +524,20 @@ class AmaraWorkLoop(
             // Execute
             if (!queue.markInFlight(item.dedupeKey)) continue
             blockers.admitted(item)
+            safelyReport { trace(item.kind, "work", "started", item.dedupeKey) }
             val result = kotlinx.coroutines.withTimeoutOrNull(itemTimeoutMs(item.kind)) {
                 executionBoundary {
                     try {
                         safelyReport { onChosen(item, session.snapshot.currentHour) }
+                        co.sanaa.agent.core.RuntimeStatusBus.report(co.sanaa.agent.core.WorkStatus(
+                            workerId = co.sanaa.agent.core.RuntimeStatusBus.QUEUE_WORKER_ID,
+                            targetApp = item.domain.name.lowercase().replaceFirstChar(Char::titlecase),
+                            taskLabel = item.kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::titlecase),
+                            phase = co.sanaa.agent.core.RuntimePhase.ACT,
+                            stepIndex = 0, stepCount = 0, retryCount = item.attempt))
                         executor.execute(item)
                     } finally {
+                        co.sanaa.agent.core.RuntimeStatusBus.clear(co.sanaa.agent.core.RuntimeStatusBus.QUEUE_WORKER_ID)
                         if (Capability.SCREEN in item.requires) ownerMonitor.rememberAutomationForeground()
                     }
                 }
@@ -417,7 +545,20 @@ class AmaraWorkLoop(
                 screenSecondsUsed = if (Capability.SCREEN in item.requires) (itemTimeoutMs(item.kind) / 1000).toInt() else 0,
                 failure = FailureInfo(FailureClass.UNKNOWN,
                     "Task exceeded its time budget; saved for review. Any external effect is unproven and must not be blindly retried.", false))
+            if (TikTokCommunityDeferral.valid(result)) {
+                // Keep the same occurrence and attempt; a yield consumes no activity turn.
+                queue.requeue(item.dedupeKey, System.currentTimeMillis() + TikTokCommunityDeferral.DELAY_MS, item.attempt)
+                excludedKeys.add(item.dedupeKey)
+                co.sanaa.agent.core.EvaluationJournal(executor.context).record("tiktok_community_deferred", item.dedupeKey,
+                    org.json.JSONObject().put("retry_after_ms", TikTokCommunityDeferral.DELAY_MS)
+                        .put("attempt", item.attempt).put("publication_attempted", false)
+                        .put("occurrence_preserved", true))
+                continue
+            }
             results.add(result)
+            safelyReport {
+                trace(item.kind, "work", if (result.status == WorkStatus.DONE) "verified" else "failed", item.dedupeKey)
+            }
             co.sanaa.agent.core.EvaluationJournal(executor.context).record("outcome", item.dedupeKey,
                 org.json.JSONObject().put("kind", item.kind.name).put("status", result.status.name)
                     .put("failure_class", result.failure?.klass?.name ?: "")
@@ -430,7 +571,8 @@ class AmaraWorkLoop(
                 safelyReport { blockers.outcome(result) }
             } else if (result.status == WorkStatus.FAILED || result.status == WorkStatus.SKIPPED || result.status == WorkStatus.PARTIAL) {
                 // Apply failure recovery
-                val recovery = executor.decideRecovery(item, result, item.attempt + 1)
+                val recovery = if(activityCycle.retireFailedOccurrence(result)) RecoveryDecision.Drop
+                    else executor.decideRecovery(item, result, item.attempt + 1)
                 when (recovery) {
                     is RecoveryDecision.Drop -> queue.complete(item.dedupeKey)
                     is RecoveryDecision.Requeue -> queue.requeue(
@@ -461,6 +603,7 @@ class AmaraWorkLoop(
 
             // Durable disposition precedes fallible analytics; telemetry cannot strand work.
             safelyReport { governor.recordExecution(result) }
+            safelyReport { activityCycle.outcome(result) }
             safelyReport { onOutcome(result) }
             // Discovery is useful even when a later audit surface fails. Each
             // item has a durable dedupe key, so offering partial findings is safe.
@@ -470,19 +613,27 @@ class AmaraWorkLoop(
 
             lastSummary.set("${item.kind.name}: ${result.status.name}" + (result.failure?.let { " — ${it.summary}" } ?: ""))
             if (Capability.SCREEN in item.requires && !ownerMonitor.isOwnerActive()) {
-                safelyReport { withTimeoutOrNull(5_000L) { executionBoundary {
-                    if (!ownerMonitor.isOwnerActive()) {
-                        val intent = executor.context.packageManager.getLaunchIntentForPackage(executor.context.packageName)
-                        if (intent != null) {
-                            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            executor.context.startActivity(intent)
-                            delay(300)
-                            ownerMonitor.rememberAutomationForeground()
-                            val returned=co.sanaa.agent.actions.AccessibilityActions(executor.context).snapshot().packageName == executor.context.packageName
-                            co.sanaa.agent.core.EvaluationJournal(executor.context).record(
-                                if(returned) "returned_to_amara" else "return_to_amara_unverified",item.dedupeKey)
-                        }
-                    }
+                safelyReport { withTimeoutOrNull(8_000L) { executionBoundary {
+                    val actions=co.sanaa.agent.actions.AccessibilityActions(executor.context)
+                    val returned=ReturnToAmara.recover(ownerActive={ownerMonitor.isOwnerActive()},
+                        currentPackage={actions.snapshot().packageName},agentPackage=executor.context.packageName,
+                        launch={
+                            val intent=executor.context.packageManager.getLaunchIntentForPackage(executor.context.packageName)
+                            if(intent==null) false else {
+                                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                executor.context.startActivity(intent);true
+                            }
+                        },refresh={co.sanaa.agent.services.AccessibilityAgentService.instance?.refreshScreenObservation()},
+                        settle={delay(250)})
+                    ownerMonitor.rememberAutomationForeground()
+                    co.sanaa.agent.core.EvaluationJournal(executor.context).record(
+                        when(returned) { ReturnToAmara.Outcome.RETURNED -> "returned_to_amara"
+                            ReturnToAmara.Outcome.OWNER_ACTIVE -> "return_to_amara_owner_yield"
+                            ReturnToAmara.Outcome.UNAVAILABLE -> "return_to_amara_unverified" },item.dedupeKey)
+                    if(returned==ReturnToAmara.Outcome.RETURNED) blockers.clear("device:app_return","Amara foreground observed after the job; no delivery inferred")
+                    else if(returned==ReturnToAmara.Outcome.UNAVAILABLE) blockers.flag("device:app_return","App navigation",
+                        "Could not observe Amara after bounded return attempts. This job is settled; other eligible work continues.",
+                        ownerAction=true,action="Open Amara. If phone access disconnected, restore it in Android Accessibility.")
                     result
                 } } }
             }
@@ -501,11 +652,16 @@ class AmaraWorkLoop(
     }
 
     companion object {
+        internal suspend fun boundedProposal(timeoutMs:Long=15_000, propose:suspend ()->List<WorkItem>):List<WorkItem>? =
+            withTimeoutOrNull(timeoutMs) { propose() }
+
+        internal fun ownerYieldSummary(phoneControlBound: Boolean): String = if(phoneControlBound)
+            "Cycle observed the phone in use and yielded to the owner"
+            else "Phone control is disconnected; restore Accessibility to resume screen work"
         internal fun isolateAfterOutcome(item: WorkItem, excludedKinds: MutableSet<WorkKind>, excludedKeys: MutableSet<String>) {
             when (item.kind) {
-                WorkKind.WA_REPLY_INBOUND -> Unit
-                WorkKind.WA_BROADCAST -> if (item.payload.optString("group_target").isNotBlank())
-                    excludedKeys.add(item.dedupeKey) else excludedKinds.add(item.kind)
+                WorkKind.WA_REPLY_INBOUND -> excludedKeys.add(item.dedupeKey)
+                WorkKind.WA_BROADCAST -> excludedKeys.add(item.dedupeKey)
                 else -> excludedKinds.add(item.kind)
             }
         }
@@ -522,6 +678,8 @@ class AmaraWorkLoop(
             // could cancel a valid transaction before its verifier finished.
             WorkKind.WA_REPLY_INBOUND -> 180_000L
             WorkKind.WA_BROADCAST -> 240_000L
+            WorkKind.TIKTOK_COMMENT_REPLY -> 180_000L // Bounded profile/discovery + model + exact comment verification.
+            WorkKind.INSTAGRAM_PUBLISH -> 360_000L
             WorkKind.YOUTUBE_SHORT_PUBLISH -> 600_000L
             WorkKind.TIKTOK_POST_PUBLISH -> 480_000L // Render/session recovery plus the bounded publication transaction.
             WorkKind.TIKTOK_STORY_PUBLISH -> 420_000L
@@ -538,13 +696,16 @@ class AmaraWorkLoop(
 
         internal fun shouldStopForDeviceHealth(snapshot: WorldSnapshot, item: WorkItem? = null, batteryHeld: Boolean = false): Boolean =
             (snapshot.thermalState == ThermalState.HOT &&
+                (item == null || !co.sanaa.agent.core.CreativeQualityHold.isAd(item)) &&
                 item?.payload?.optBoolean("owner_canary", false) != true &&
                 item?.payload?.optBoolean("owner_command", false) != true) ||
-                snapshot.batteryPercent <= 15 || batteryHeld
+                snapshot.batteryPercent <= 15 || batteryHeld ||
+                (item != null && co.sanaa.agent.core.CreativeQualityHold.isAd(item) && !snapshot.networkAvailable)
     }
 
     private fun buildReportSummary(results: List<WorkResult>): String {
         if (results.isEmpty()) return if(waitingReasons.isNotEmpty()) "Waiting: " + waitingReasons.joinToString("; ")
+            else if(queue.pendingCount()>0) "${queue.pendingCount()} queued tasks are waiting for their schedule, permission, or delivery review; other channels continue"
             else "No eligible work is due."
         val succeeded = results.count { it.status == WorkStatus.DONE }
         val failed = results.count { it.status == WorkStatus.FAILED }

@@ -15,6 +15,8 @@ class HealthIssueHistory(context: Context) {
             val record = previous ?: JSONObject().put("firstSeen", now).put("episodes", 0).put("recoveryAttempts", 0)
             if (previous == null || record.optLong("resolvedAt") > 0) record.put("episodes", record.optInt("episodes") + 1)
             record.put("reason", reason).put("lastSeen", now).put("resolvedAt", 0)
+            // A prior disappearance is not recovery evidence for a recurring issue.
+            record.remove("evidence")
             if (recoveryRequested && (reason.contains("loop", true) || reason.contains("background service", true)))
                 record.put("recoveryAttempts", record.optInt("recoveryAttempts") + 1)
             editor.putString(key, record.toString())

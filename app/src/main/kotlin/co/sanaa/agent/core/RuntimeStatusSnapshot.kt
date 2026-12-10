@@ -1,6 +1,11 @@
 package co.sanaa.agent.core
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -11,7 +16,7 @@ import java.util.concurrent.atomic.AtomicReference
  * snapshot is the ONLY object the status handlers read; AgentRuntime /
  * AmaraMemory are touched exclusively by the background [RuntimeStatusRefresher]
  * loop, which calls `AgentRuntime.get(context).awaitReady()` once and then
- * samples the underlying state.
+ * samples the underlying state every two seconds.
  *
  * Thread safety: the snapshot is held in an [AtomicReference]; reads are
  * wait-free and never block, so a 2s poll on the main thread is bounded by
@@ -31,6 +36,10 @@ data class RuntimeStatusSnapshot(
     val autonomyPhase: String = "idle",
     val certificationLevel: Int = 0,
     val updatedAtMillis: Long = 0L,
+    val readinessState: String = "UNKNOWN",
+    val readinessDetail: String = "",
+    val groupHoldCount: Int = 0,
+    val unresolvedEffectCount: Int = 0,
 ) {
     fun toMap(): Map<String, Any> = mapOf(
         "phase" to phase,
@@ -46,6 +55,10 @@ data class RuntimeStatusSnapshot(
         "certificationLevel" to certificationLevel,
         "isReady" to isReady,
         "updatedAtMillis" to updatedAtMillis,
+        "readinessState" to readinessState,
+        "readinessDetail" to readinessDetail,
+        "groupHoldCount" to groupHoldCount,
+        "unresolvedEffectCount" to unresolvedEffectCount,
     )
 }
 
@@ -59,6 +72,7 @@ data class RuntimeStatusSnapshot(
 object RuntimeStatusRegistry {
     private val snapshotRef = AtomicReference(RuntimeStatusSnapshot())
     private val started = AtomicBoolean(false)
+    private var refreshJob: Job? = null
     private val refreshCount = AtomicLong(0L)
     private val lastRefreshError = AtomicReference<String?>(null)
 
@@ -90,11 +104,25 @@ object RuntimeStatusRegistry {
         started.set(true)
     }
 
+    /** One process-wide updater; opening a second activity must not double polling. */
+    @Synchronized
+    internal fun startRefreshJob(scope: kotlinx.coroutines.CoroutineScope, block: suspend () -> Unit): Boolean {
+        if (refreshJob?.isActive == true) return false
+        val job = scope.launch(start = CoroutineStart.LAZY) { block() }
+        refreshJob = job
+        started.set(true)
+        job.start()
+        return true
+    }
+
     /**
      * Test seam: clears the started flag and resets the snapshot/error state.
      * Production code never calls this; tests use it to start a fresh loop.
      */
+    @Synchronized
     internal fun resetForTest() {
+        refreshJob?.cancel()
+        refreshJob = null
         started.set(false)
         snapshotRef.set(RuntimeStatusSnapshot())
         refreshCount.set(0L)
@@ -107,7 +135,7 @@ object RuntimeStatusRegistry {
  * to populate [RuntimeStatusRegistry]. Started by [MainActivity] on
  * `Dispatchers.IO`; suspends until `AgentRuntime.get(context).awaitReady()`
  * completes, then samples the chip state, certification level, and autonomy
- * detail once and atomically swaps the snapshot. The status path on the main
+ * detail periodically and atomically swaps the snapshot. The status path on the main
  * thread never invokes this — it only reads the registry.
  */
 class RuntimeStatusRefresher(
@@ -115,6 +143,8 @@ class RuntimeStatusRefresher(
     private val scope: kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
     ),
+    private val sampleOverride: (suspend () -> RuntimeStatusSnapshot)? = null,
+    private val settle: suspend () -> Unit = { delay(2_000L) },
 ) {
     suspend fun refreshOnce(): RuntimeStatusSnapshot {
         val runtime = AgentRuntime.get(appContext.applicationContext).awaitReady()
@@ -142,19 +172,31 @@ class RuntimeStatusRefresher(
             autonomyPhase = chip.phase.name.lowercase(),
             certificationLevel = certLevel,
             updatedAtMillis = System.currentTimeMillis(),
+            readinessState = when {
+                !runtime.config.whatsAppAutomationEnabled -> "AUTOPILOT_OFF"
+                !runtime.config.whatsAppGroupsEnabled -> "FEATURE_OFF"
+                !co.sanaa.agent.services.AccessibilityAgentService.isBound() -> "ACCESSIBILITY_UNBOUND"
+                else -> "UNKNOWN"
+            },
+            readinessDetail = "Account and destination readiness require a fresh WhatsApp observation",
+            groupHoldCount = runtime.contacts.listAll().count { it.isGroup && runtime.groupSettings.row(it)["paused"] == true },
+            unresolvedEffectCount = runtime.memory.unresolvedGroupEffectCount(),
         )
     }
 
     fun start() {
-        if (!RuntimeStatusRegistry.isStarted()) {
-            RuntimeStatusRegistry.markStarted()
-            scope.launch {
+        RuntimeStatusRegistry.startRefreshJob(scope) {
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
                 try {
-                    val snap = refreshOnce()
-                    RuntimeStatusRegistry.replace(snap)
-                } catch (t: Throwable) {
-                    RuntimeStatusRegistry.recordRefreshError(t.message ?: t::class.java.simpleName)
+                    RuntimeStatusRegistry.replace(sampleOverride?.invoke() ?: refreshOnce())
+                    RuntimeStatusRegistry.recordRefreshError(null)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // Keep the last observation and retry on the next bounded tick.
+                    RuntimeStatusRegistry.recordRefreshError(Redactor.safeDiagnostic(error))
                 }
+                settle()
             }
         }
     }

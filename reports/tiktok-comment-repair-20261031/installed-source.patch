@@ -1,0 +1,471 @@
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -11,8 +11,8 @@
+         applicationId "co.sanaa.agent"
+         minSdk 24
+         targetSdk 36
+-        versionCode 331
+-        versionName "0.10.313"
++        versionCode 354
++        versionName "0.10.336"
+ 
+         // Include only ABIs with a Flutter engine; x86 has native code but no
+         // libflutter.so in the current Flutter dependency.
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialSurface.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialSurface.kt
+@@ -964,9 +964,11 @@
+     }
+     private fun commentEntry(): AccessibilityNodeInfo? {
+         val r = root() ?: return null
+-        val specific = TikTokSocialControls.ids("l8h").filter { it != "v_touch_area" }
++        val specific = (TikTokSocialControls.ids("l8h").filter { it != "v_touch_area" }
+             .flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
+-            .filter { it.isVisibleToUser }.distinct()
++            .filter { it.isVisibleToUser } + r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/eq2")
++            .filter { it.isVisibleToUser && it.isEnabled && it.isClickable && TikTokCommentEntryChoice.observedCommentButton(
++                it.viewIdResourceName.orEmpty(), it.className?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }).distinct()
+         val inline = r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/v_touch_area")
+             .filter { it.isVisibleToUser && TikTokCommentEntryChoice.inlineCommentLabel(all(it).map(::label)) }.distinct()
+         return when (TikTokCommentEntryChoice.choose(specific.size, inline.size)) {
+@@ -980,6 +982,20 @@
+         fun held(stage: String): Boolean {
+             android.util.Log.i("SanaaAgentSocial", "Comment held before dispatch: stage=$stage")
+             AccessibilityAgentService.instance?.applicationContext?.let { context ->
++                if (stage == "comment_entry_unavailable_or_ambiguous") {
++                    val frame = root()?.let(actions::tikTokSoundFrame)
++                    co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_entry_frame", post.key,
++                        org.json.JSONObject().put("package", frame?.packageName.orEmpty())
++                            .put("window_id", frame?.windowId ?: -1)
++                            .put("nodes", org.json.JSONArray(frame?.nodes.orEmpty().filter { frame?.usable(it) == true }.map { node ->
++                                val label = "${node.text} ${node.description}".lowercase()
++                                org.json.JSONObject().put("id", node.id).put("path", node.path).put("parent", node.parent)
++                                    .put("class", node.className).put("clickable", node.clickable).put("editable", node.editable)
++                                    .put("comment_label", "comment" in label).put("reply_label", "reply" in label)
++                                    .put("left", node.bounds.left).put("top", node.bounds.top)
++                                    .put("right", node.bounds.right).put("bottom", node.bounds.bottom)
++                            })).put("publication_attempted", false))
++                }
+                 co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_pre_dispatch_held", post.key,
+                     org.json.JSONObject().put("stage",stage))
+             }
+@@ -996,8 +1012,20 @@
+             delay(250)
+         }
+         val boundEditor=editor ?: return held("comment_editor_unavailable_or_ambiguous")
+-        if(!boundEditor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) })) return held("comment_text_not_staged")
+-        delay(400)
++        if (!tap(boundEditor)) return held("comment_editor_focus_failed")
++        delay(250)
++        // Focusing opens a new composer subtree. Rebind its live editor before staging text.
++        fun liveEditor() = nodes("eg4").singleOrNull()?.takeIf {
++            it.refresh() && it.isEditable && it.isEnabled &&
++                it.text?.toString().orEmpty() in setOf("", "Add comment...", response)
++        }
++        val value = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) }
++        val staged = TikTokReadOnlyTransition.await(
++            owned = { liveEditor()!=null }, ready = { liveEditor()?.text?.toString()==response },
++            semantic = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
++            gesture = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
++            settle = { delay(250) })
++        if(!staged) return held("comment_text_not_staged")
+         // The TPS comment sheet intentionally hides the underlying feed nodes.
+         // It is still bound to the exact post proven immediately before opening;
+         // require the unique sheet/editor transition and exact staged text.
+@@ -1006,7 +1034,9 @@
+         val send=nodes("cz_").singleOrNull()?.takeIf { it.isEnabled } ?: return held("comment_send_control_unavailable_or_ambiguous")
+         return tap(send)
+     }
++    private var exactCommentAuthor: AccessibilityNodeInfo? = null
+     private fun exactCommentVisible(response: String, ownName: String): Boolean {
++        exactCommentAuthor = null
+         val wantedText=ContentHashing.normalize(response)
+         val wantedAuthor=ContentHashing.normalize(ownName)
+         for(comment in nodes("f15").filter { ContentHashing.normalize(it.text?.toString().orEmpty())==wantedText }) {
+@@ -1022,16 +1052,19 @@
+                     val statuses=TikTokSocialControls.ids("ekn")
+                         .flatMap { container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
+                         .map { it.text?.toString().orEmpty() }
+-                    if(authors.size==1 && authors.single()==wantedAuthor && texts.size==1 && texts.single()==wantedText &&
+-                        statuses.isNotEmpty() && statuses.none { it.contains("sending",true) || it.contains("failed",true) })
+-                        return true
++                    if(authors.size==1 && texts.size==1 && texts.single()==wantedText &&
++                        statuses.isNotEmpty() && statuses.none { it.contains("sending",true) || it.contains("failed",true) }) {
++                        if(authors.single()==wantedAuthor) return true
++                        exactCommentAuthor=container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/title")
++                            .singleOrNull { it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable }
++                    }
+                 }
+                 row=row?.parent
+             }
+         }
+         return false
+     }
+-    suspend fun verify(post: Post,response: String,ownName: String): VerificationEvidence {
++    suspend fun verify(post: Post,response: String,ownName: String,ownHandle: String = ""): VerificationEvidence {
+         repeat(12) {
+             if(root()==null) return VerificationEvidence.impossible("TikTok foreground lost",PACKAGE)
+             val commentSurface = nodes("eg4").isNotEmpty() || nodes("comment_header").isNotEmpty()
+@@ -1046,6 +1079,39 @@
+             }
+             if(exactCommentVisible(response,ownName))
+                 return VerificationEvidence(true,0.9,PACKAGE,"comment_visible",System.currentTimeMillis())
++            // TikTok can append an unread badge to the accessibility profile name.
++            // Resolve the exact comment author by its live profile handle instead of trimming names.
++            if(ownHandle.matches(Regex("@[A-Za-z0-9._]{2,40}"))) {
++                val author=exactCommentAuthor
++                if(author!=null && tap(author)) {
++                    var matched=false
++                    var observedHandle: String? = null
++                    for(attempt in 0 until 24) {
++                        val r=root() ?: break
++                        val bounds=Rect().also(r::getBoundsInScreen)
++                        val handles=ownerHandleIds.flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
++                            .filter { node -> node.refresh() && node.isVisibleToUser && node.windowId==r.windowId &&
++                                Rect().also(node::getBoundsInScreen).let { bounds.contains(it) && it.bottom < bounds.top+bounds.height()/2 } }
++                            .map(::label).filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct()
++                        observedHandle=handles.singleOrNull()
++                        if(nodes("eg4").isEmpty() && observedHandle!=null) { matched=observedHandle.equals(ownHandle,true);break }
++                        delay(350)
++                    }
++                    AccessibilityAgentService.instance?.applicationContext?.let { context ->
++                        EvaluationJournal(context).record("tiktok_comment_author_check",post.key,JSONObject()
++                            .put("matched",matched).put("header_observed",observedHandle!=null).put("publication_attempted",false))
++                        actions.captureScreenshot("comment_author_check").path?.let { path ->
++                            context.getExternalFilesDir("evaluation")?.let { dir ->
++                                dir.mkdirs();java.io.File(path).copyTo(java.io.File(dir,"owner-comment-author.png"),overwrite=true)
++                            }
++                        }
++                    }
++                    actions.globalBack()
++                    delay(400)
++                    if(matched) return VerificationEvidence(true,0.95,PACKAGE,"exact_comment_author_handle",System.currentTimeMillis())
++                    return VerificationEvidence.impossible("Exact comment author handle could not be bound",PACKAGE)
++                }
++            }
+             delay(500)
+         }
+         actions.captureScreenshot("tiktok_comment_unverified_${post.key.take(12)}")
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokCommentEntryChoice.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokCommentEntryChoice.kt
+@@ -13,4 +13,7 @@
+     fun inlineCommentLabel(labels: List<String>): Boolean = labels.any {
+         it.trim().trimEnd('.', '…').lowercase() in setOf("add comment", "add a comment")
+     }
++    fun observedCommentButton(id: String, className: String, description: String): Boolean =
++        id == "${TikTokSoundSelection.PACKAGE}:id/eq2" && className == "android.widget.Button" &&
++            Regex("^Read or add comments\\. [0-9,]+ comments$", RegexOption.IGNORE_CASE).matches(description.trim())
+ }
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialControls.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialControls.kt
+@@ -10,13 +10,13 @@
+         // OPPO expanded post/header observed on 30 September 2026.
+         // Keep comments in f15 separate from the actual caption control.
+         "efv" to listOf("eir", "ej4", "ejj"),
+-        "f15" to listOf("f41", "f4d", "f4t"),
++        "f15" to listOf("f41", "f4d", "f4t", "f62"),
+         "ywb" to listOf("z55", "z9p"),
+         "l8h" to listOf("lcl", "lej", "v_touch_area"),
+-        "eg4" to listOf("ej0", "ejc", "ejs"),
+-        "cz_" to listOf("d1h", "d1m"),
+-        "ekn" to listOf("enj", "enw", "eob"),
+-        "comment_header" to listOf("wk7"),
++        "eg4" to listOf("ej0", "ejc", "ejs", "ekm"),
++        "cz_" to listOf("d1h", "d1m", "d1q"),
++        "ekn" to listOf("enj", "enw", "eob", "ep7"),
++        "comment_header" to listOf("wk7", "wla"),
+         "oeg" to listOf("ok0"),
+         // Full text-post viewer observed on OPPO, 19 October. Read-only fields.
+         "k2w" to listOf("k3j"),
+--- a/app/src/main/kotlin/co/sanaa/agent/modules/TikTokSocialCycle.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/modules/TikTokSocialCycle.kt
+@@ -8,7 +8,7 @@
+ import org.json.JSONObject
+ 
+ class TikTokSocialCycle(private val runtime: AgentRuntime) {
+-    suspend fun run(afterPost: Boolean = false, publication: JSONObject? = null, step: Int = 0): JSONObject {
++    suspend fun run(afterPost: Boolean = false, publication: JSONObject? = null, step: Int = 0, ownerRequested: Boolean = false): JSONObject {
+         val started=android.os.SystemClock.elapsedRealtime()
+         val budget=TikTokCommunityBudget(started)
+         co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Finding businesses related to the published offering", RuntimePhase.OBSERVE)
+@@ -19,7 +19,7 @@
+         val shopScope = shop.scope
+         val creativeHold=CreativeQualityHold(runtime.applicationContext)
+         fun upcomingPost():Boolean {
+-            if(creativeHold.active) return false
++            if(creativeHold.active || ownerRequested) return false
+             val tikTokAvailable=!runtime.safetyGovernor.isKindBreakerOpen(co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH)
+             val youtubeAvailable=!runtime.safetyGovernor.isKindBreakerOpen(co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH)
+             val tikTok=tikTokAvailable && runtime.dailyPosting.tikTokHandle().takeIf { it.isNotBlank() }?.let {
+@@ -31,7 +31,7 @@
+                 runtime.dailyPosting.postImminent(co.sanaa.agent.core.work.PostingAccount("youtube",shorts.channel,shopScope)))
+         }
+         fun priorityReady()=upcomingPost() || runtime.workQueue.hasReadyCustomerOrPost(
+-            kindAllowed={ creativeHold.allowsPriority(it) && !runtime.safetyGovernor.isKindBreakerOpen(it) })
++            kindAllowed={ (!ownerRequested || it == co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND) && creativeHold.allowsPriority(it) && !runtime.safetyGovernor.isKindBreakerOpen(it) })
+         if(upcomingPost()) return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK")
+             .put("observed_this_cycle",0).put("priority_reason","Original scheduled post is imminent")
+         val offerings = runtime.soko.promotableOfferings()
+@@ -60,7 +60,7 @@
+                 for (i in 0 until 3) {
+                     val post = surface.readPost()
+                     if (post?.key == claim.key)
+-                        return@withTimeoutOrNull surface.verify(post, claim.response, profile.optString("display_name")).verified
++                        return@withTimeoutOrNull surface.verify(post, claim.response, profile.optString("display_name"), profile.optString("handle")).verified
+                     if (!surface.next()) break
+                 }
+                 false
+@@ -89,8 +89,16 @@
+         for (offset in 0 until minOf(2, queries.size)) {
+             if (priorityReady()) return JSONObject().put("interaction_outcome", "YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle", 0)
+             query = queries[Math.floorMod(step + offset, queries.size)]
+-            targeted = kotlinx.coroutines.withTimeoutOrNull(20_000L) { surface.discover(query) } == true &&
+-                kotlinx.coroutines.withTimeoutOrNull(8_000L) { surface.readPost() } != null
++            val discoveryStarted = android.os.SystemClock.elapsedRealtime()
++            val discoveryResult = kotlinx.coroutines.withTimeoutOrNull(45_000L) { surface.discover(query) }
++            val readable = if (discoveryResult == true)
++                kotlinx.coroutines.withTimeoutOrNull(8_000L) { surface.readPost() } != null else false
++            runtime.evaluation.record("tiktok_community_discovery_attempt", fields = JSONObject()
++                .put("navigation", if (discoveryResult == null) "timeout" else if (discoveryResult) "opened" else "unavailable")
++                .put("post_readable", readable)
++                .put("elapsed_ms", android.os.SystemClock.elapsedRealtime() - discoveryStarted)
++                .put("publication_attempted", false))
++            targeted = readable
+             if (targeted) break
+         }
+         if (!targeted) return JSONObject().put("interaction_outcome", "DISCOVERY_STALLED")
+@@ -107,7 +115,7 @@
+             if(budget.exhausted(android.os.SystemClock.elapsedRealtime())) {
+                 outcome=TikTokCommunityObservation.budgetOutcome(modelDecisions,modelFailureKind);break
+             }
+-            if(runtime.workQueue.hasReadyCustomerOrPost(kindAllowed = { !runtime.safetyGovernor.isKindBreakerOpen(it) })) {
++            if(priorityReady()) {
+                 outcome="YIELDED_TO_PRIORITY_WORK"; break
+             }
+             val post=surface.readPost()
+@@ -204,7 +212,7 @@
+                                 runtime.currentShopScope() != shopScope -> "Shop changed during community discovery"
+                                 else -> null
+                             } },
+-                            act={surface.comment(post,response)},verify={RuntimeStatusBus.queueActivity("Checking the published comment", RuntimePhase.VERIFY); surface.verify(post,response,profile.optString("display_name"))})
++                            act={surface.comment(post,response)},verify={RuntimeStatusBus.queueActivity("Checking the published comment", RuntimePhase.VERIFY); surface.verify(post,response,profile.optString("display_name"),profile.optString("handle"))})
+                         outcome=when(result) { is SideEffectOutcome.Verified->"VERIFIED";is SideEffectOutcome.Uncertain->"UNCERTAIN";is SideEffectOutcome.DuplicateBlocked->if(result.existingState==SideEffectState.VERIFIED) "VERIFIED" else if(result.existingState.noAutoRetry) "UNCERTAIN" else "FAILED";else->"FAILED" }
+                         runtime.evaluation.record("tiktok_comment_dispatch", post.key, JSONObject()
+                             .put("outcome",outcome).put("detail",when(result) {
+@@ -221,7 +229,9 @@
+             }
+             if(index==3) break
+             query = queries[Math.floorMod(step + index + 1, queries.size)]
+-            if (kotlinx.coroutines.withTimeoutOrNull(20_000L) { surface.discover(query) } != true) {
++            val navigationBudget = minOf(50_000L, budget.remaining(android.os.SystemClock.elapsedRealtime()) - 5_000L)
++            if (navigationBudget <= 0L) { outcome=TikTokCommunityObservation.budgetOutcome(modelDecisions,modelFailureKind); break }
++            if (kotlinx.coroutines.withTimeoutOrNull(navigationBudget) { surface.discover(query) } != true) {
+                 if(outcome=="NO_RELEVANT_POST") outcome="DISCOVERY_STALLED"
+                 break
+             }
+--- a/app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt
+@@ -1499,7 +1499,8 @@
+                 outcomeFacts = listOf("Waiting for a verified publication with its offering and account context"))
+             val result = co.sanaa.agent.modules.TikTokSocialCycle(runtime).run(
+                 item.payload.optString("community_post").isNotBlank(), publication,
+-                if (item.payload.has("community_step")) item.payload.optInt("community_step") else (item.createdAt / 180_000L).toInt())
++                if (item.payload.has("community_step")) item.payload.optInt("community_step") else (item.createdAt / 180_000L).toInt(),
++                ownerRequested = item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check"))
+             runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use { ledger ->
+                 val category=if(result.optString("blocked").isNotBlank()) "BLOCKED" else
+                     result.optString("interaction_outcome").takeIf { Regex("[A-Z_]{1,80}").matches(it) } ?: "UNKNOWN"
+--- a/app/src/main/kotlin/co/sanaa/agent/core/work/WorkQueue.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/work/WorkQueue.kt
+@@ -545,6 +545,10 @@
+                 it.payload.optString("conversation_identity") == origin
+             }.minByOrNull { it.payload.optLong("inbound_message_at").takeIf { at -> at > 0 } ?: it.createdAt }
+         }
++        // Explicit owner proof requests run after customer replies and before routine promotions.
++        items.filter { it.kind == WorkKind.TIKTOK_COMMENT_REPLY &&
++            it.dedupeKey.startsWith("owner-community-proof:") && it.payload.optBoolean("manual_social_check") &&
++            it.payload.optBoolean("owner_always_on") }.minByOrNull { it.createdAt }?.let { return it }
+         // Due publication precedes optional engagement/research. Inbound still wins above.
+         items.filter { it.kind in setOf(WorkKind.TIKTOK_POST_PUBLISH, WorkKind.YOUTUBE_SHORT_PUBLISH) ||
+             (it.kind == WorkKind.WA_BROADCAST && it.payload.optString("group_id").isNotBlank() &&
+--- a/app/src/main/kotlin/co/sanaa/agent/core/work/AtomicWorkPriority.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/work/AtomicWorkPriority.kt
+@@ -2,6 +2,6 @@
+ 
+ /** Selecting optional screen work must not hide the publication it is yielding to. */
+ internal object AtomicWorkPriority {
+-    fun yieldsToPublication(item:WorkItem,imminent:Boolean, publicationAdmissible:Boolean=true):Boolean = imminent && publicationAdmissible && Capability.SCREEN in item.requires &&
++    fun yieldsToPublication(item:WorkItem,imminent:Boolean, publicationAdmissible:Boolean=true):Boolean = !(item.kind==WorkKind.TIKTOK_COMMENT_REPLY && item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check")) && imminent && publicationAdmissible && Capability.SCREEN in item.requires &&
+         item.kind!=WorkKind.WA_REPLY_INBOUND && !co.sanaa.agent.core.CreativeQualityHold.isAd(item)
+ }
+--- a/app/src/main/kotlin/co/sanaa/agent/core/work/BusinessActivityCycle.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/work/BusinessActivityCycle.kt
+@@ -53,7 +53,7 @@
+             WorkKind.TIKTOK_POST_PUBLISH -> "tiktok"
+             WorkKind.YOUTUBE_SHORT_PUBLISH -> "youtube"
+             WorkKind.TIKTOK_STORY_PUBLISH -> "tiktok_story"
+-            WorkKind.TIKTOK_COMMENT_REPLY -> "community"
++            WorkKind.TIKTOK_COMMENT_REPLY -> if(item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check")) null else "community"
+             WorkKind.WA_BROADCAST -> when {
+                 item.payload.optString("group_target").isNotBlank() -> "wa_groups"
+                 item.payload.optBoolean("status_media") -> "wa_status"
+--- a/app/src/main/kotlin/co/sanaa/agent/receivers/ProofOfConceptReceiver.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/receivers/ProofOfConceptReceiver.kt
+@@ -263,6 +263,40 @@
+                         }
+                     }
+                 } finally { AgentRuntime.get(context).workLoop.pauseForInspection(0);pending.finish() }
++            }
++            return
++        }
++        if (intent.action == "co.sanaa.agent.action.TEST_TIKTOK_COMMENT_READ") {
++            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("owner-tiktok-comment-read",
++                androidx.work.ExistingWorkPolicy.KEEP,
++                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.TikTokCommentReadWorker>().build())
++            return
++        }
++        if (intent.action == "co.sanaa.agent.action.TEST_TIKTOK_COMMUNITY_QUEUE") {
++            val pending = goAsync()
++            CoroutineScope(Dispatchers.IO).launch {
++                try {
++                    val runtime = AgentRuntime.get(context).awaitReady()
++                    if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
++                        !runtime.config.tikTokSocialEnabled || !runtime.config.tikTokCommentsEnabled) return@launch
++                    val offered = runtime.workQueue.offer(co.sanaa.agent.core.work.WorkItem(
++                        dedupeKey = "owner-community-proof:${System.currentTimeMillis() / 900_000L}",
++                        domain = co.sanaa.agent.core.work.Domain.TIKTOK,
++                        kind = co.sanaa.agent.core.work.WorkKind.TIKTOK_COMMENT_REPLY,
++                        payload = org.json.JSONObject().put("owner_always_on", true).put("manual_social_check", true),
++                        baseValueKes = 1000.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 90,
++                        requires = setOf(co.sanaa.agent.core.work.Capability.SCREEN, co.sanaa.agent.core.work.Capability.NETWORK)))
++                    val best = runtime.workQueue.peekBest(System.currentTimeMillis())
++                    val leases = org.json.JSONArray()
++                    runtime.workQueue.readableDatabase.rawQuery("SELECT kind,status,in_flight_until,deadline FROM work_items WHERE kind='TIKTOK_COMMENT_REPLY' AND status='PENDING'", null).use { c ->
++                        while(c.moveToNext()) leases.put(org.json.JSONObject().put("status",c.getString(1))
++                            .put("lease",if(c.isNull(2)) org.json.JSONObject.NULL else c.getLong(2))
++                            .put("deadline",if(c.isNull(3)) org.json.JSONObject.NULL else c.getLong(3)))
++                    }
++                    runtime.evaluation.record("owner_community_proof_queued", fields = org.json.JSONObject().put("offered", offered)
++                        .put("best_kind",best?.kind?.name.orEmpty()).put("pending_leases",leases))
++                    runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_community_proof", ""))
++                } finally { pending.finish() }
+             }
+             return
+         }
+--- /dev/null
++++ b/app/src/main/kotlin/co/sanaa/agent/workers/TikTokCommentReadWorker.kt
+@@ -0,0 +1,55 @@
++package co.sanaa.agent.workers
++
++import android.content.Context
++import androidx.work.CoroutineWorker
++import androidx.work.WorkerParameters
++import co.sanaa.agent.core.AgentRuntime
++import co.sanaa.agent.actions.TikTokSocialSurface
++import kotlinx.coroutines.withTimeoutOrNull
++import org.json.JSONObject
++import java.io.File
++
++/** Owner-requested inspection of one uncertain comment. Never stages or sends text. */
++class TikTokCommentReadWorker(context: Context, parameters: WorkerParameters):CoroutineWorker(context,parameters) {
++    override suspend fun doWork():Result {
++        val runtime=AgentRuntime.get(applicationContext).awaitReady()
++        runtime.workLoop.pauseForInspection(180_000)
++        var found=false; var verified=false
++        try {
++            withTimeoutOrNull(150_000) {
++                runtime.queue.withExclusiveDeviceAction {
++                    if(runtime.workQueue.activeClaimCount()!=0 || !co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) return@withExclusiveDeviceAction
++                    val row=runtime.tikTokSocialStore.readableDatabase.rawQuery(
++                        "SELECT post_key,creator,payload,response FROM observations WHERE state='UNCERTAIN' ORDER BY reserved_at DESC LIMIT 1",null).use {
++                        if(it.moveToFirst()) listOf(it.getString(0),it.getString(1),it.getString(2),it.getString(3)) else null
++                    } ?: return@withExclusiveDeviceAction
++                    val data=JSONObject(row[2])
++                    val surface=TikTokSocialSurface(runtime.actions)
++                    val profile=surface.profile() ?: return@withExclusiveDeviceAction
++                    val selected=runtime.dailyPosting.tikTokHandle()
++                    if(!profile.optString("handle").equals(selected,true)) return@withExclusiveDeviceAction
++                    val query=data.optString("caption").replace(Regex("[\\r\\n]+")," ").take(70).trim().ifBlank { row[1] }
++                    if(!surface.discover(query)) return@withExclusiveDeviceAction
++                    for(i in 0 until 3) {
++                        val post=surface.readPost()
++                        if(post?.key==row[0] && post.caption==data.optString("caption")) {
++                            found=true
++                            verified=surface.verify(post,row[3],profile.optString("display_name"),profile.optString("handle")).verified
++                            break
++                        }
++                        if(!surface.next())break
++                    }
++                    runtime.actions.captureScreenshot("owner_comment_read").path?.let { path ->
++                        applicationContext.getExternalFilesDir("evaluation")?.let { dir ->
++                            dir.mkdirs();File(path).copyTo(File(dir,"owner-comment-read.png"),overwrite=true)
++                        }
++                    }
++                }
++            }
++            runtime.evaluation.record("owner_comment_read_result",fields=JSONObject().put("post_found",found)
++                .put("comment_verified",verified).put("publication_attempted",false))
++            runtime.evaluation.exportObservation()
++            return Result.success()
++        } finally { runtime.workLoop.pauseForInspection(0) }
++    }
++}
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokCommentEntryChoiceTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokCommentEntryChoiceTest.kt
+@@ -2,6 +2,13 @@
+ import org.junit.Assert.*
+ import org.junit.Test
+ class TikTokCommentEntryChoiceTest {
++    @Test fun observedButtonRequiresExactSemanticLabelAndIdentity() {
++        val id = "${TikTokSoundSelection.PACKAGE}:id/eq2"
++        assertTrue(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Read or add comments. 1,315 comments"))
++        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Share. 1,315 comments"))
++        assertFalse(TikTokCommentEntryChoice.observedCommentButton("other:id/eq2", "android.widget.Button", "Read or add comments. 1,315 comments"))
++        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.TextView", "Read or add comments. 1,315 comments"))
++    }
+     @Test fun specificCommentAndInlinePromptDoNotCreateFalseAmbiguity() {
+         assertEquals(TikTokCommentEntryChoice.Choice.SPECIFIC,TikTokCommentEntryChoice.choose(1,1))
+     }
+--- a/app/src/test/kotlin/co/sanaa/agent/core/work/TikTokManualCheckRetentionTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/core/work/TikTokManualCheckRetentionTest.kt
+@@ -25,6 +25,16 @@
+             requires=setOf(Capability.SCREEN,Capability.NETWORK))
+     private fun manual()=item("owner-social-discovery-check:2026-10-01",
+         JSONObject().put("manual_social_check",true).put("owner_always_on",true))
++
++    @Test fun explicitProofPrecedesPromotionsButCustomerRepliesStillWin() {
++        WorkQueue(context).use { q ->
++            val proof=item("owner-community-proof:123",JSONObject().put("manual_social_check",true).put("owner_always_on",true))
++            q.offer(item("post",kind=WorkKind.TIKTOK_POST_PUBLISH));q.offer(proof)
++            assertEquals(proof.dedupeKey,q.peekBest(System.currentTimeMillis())?.dedupeKey)
++            q.offer(item("customer",kind=WorkKind.WA_REPLY_INBOUND))
++            assertEquals("customer",q.peekBest(System.currentTimeMillis())?.dedupeKey)
++        }
++    }
+ 
+     @Test fun scheduledDiscoveryCannotDeleteTheAcceptedManualCheck() {
+         WorkQueue(context).use { q ->
+--- /dev/null
++++ b/app/src/test/kotlin/co/sanaa/agent/core/work/TikTokOwnerProofPriorityTest.kt
+@@ -0,0 +1,22 @@
++package co.sanaa.agent.core.work
++
++import org.json.JSONObject
++import org.junit.Assert.*
++import org.junit.Test
++
++class TikTokOwnerProofPriorityTest {
++    private fun item(key:String, manual:Boolean)=WorkItem(key,Domain.TIKTOK,WorkKind.TIKTOK_COMMENT_REPLY,
++        JSONObject().put("manual_social_check",manual),baseValueKes=1000.0,urgencyHalfLifeHours=1.0,
++        estimatedScreenSeconds=90,requires=setOf(Capability.SCREEN))
++    @Test fun requestedProofHasNoRecurringLaneAndDoesNotYieldToScheduledPublication() {
++        val proof=item("owner-community-proof:123",true)
++        assertNull(BusinessActivityCycle.lane(proof))
++        assertFalse(AtomicWorkPriority.yieldsToPublication(proof,true,true))
++    }
++    @Test fun ordinaryCommunityStillRespectsPublicationAndTurnLimits() {
++        for(row in listOf(item("routine",true),item("owner-community-proof:123",false))) {
++            assertEquals("community",BusinessActivityCycle.lane(row))
++            assertTrue(AtomicWorkPriority.yieldsToPublication(row,true,true))
++        }
++    }
++}

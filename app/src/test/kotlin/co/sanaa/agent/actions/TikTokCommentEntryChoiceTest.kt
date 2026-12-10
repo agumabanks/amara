@@ -1,0 +1,29 @@
+package co.sanaa.agent.actions
+import org.junit.Assert.*
+import org.junit.Test
+class TikTokCommentEntryChoiceTest {
+    @Test fun observedButtonRequiresExactSemanticLabelAndIdentity() {
+        val id = "${TikTokSoundSelection.PACKAGE}:id/eq2"
+        assertTrue(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Read or add comments. 1,315 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Share. 1,315 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton("other:id/eq2", "android.widget.Button", "Read or add comments. 1,315 comments"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.TextView", "Read or add comments. 1,315 comments"))
+    }
+    @Test fun specificCommentAndInlinePromptDoNotCreateFalseAmbiguity() {
+        assertEquals(TikTokCommentEntryChoice.Choice.SPECIFIC,TikTokCommentEntryChoice.choose(1,1))
+    }
+    @Test fun multipleSpecificControlsNeverChooseByPosition() {
+        assertEquals(TikTokCommentEntryChoice.Choice.NONE,TikTokCommentEntryChoice.choose(2,1))
+    }
+    @Test fun genericUpvoteAreaIsNotACommentControl() {
+        assertFalse(TikTokCommentEntryChoice.inlineCommentLabel(listOf("Upvote","Like","12")))
+        assertEquals(TikTokCommentEntryChoice.Choice.NONE,TikTokCommentEntryChoice.choose(0,0))
+    }
+    @Test fun uniqueExplicitInlinePromptCanOpenTheCommentSheet() {
+        assertTrue(TikTokCommentEntryChoice.inlineCommentLabel(listOf("Add comment…")))
+        assertEquals(TikTokCommentEntryChoice.Choice.INLINE,TikTokCommentEntryChoice.choose(0,1))
+    }
+    @Test fun duplicateInlinePromptsRemainHeld() {
+        assertEquals(TikTokCommentEntryChoice.Choice.NONE,TikTokCommentEntryChoice.choose(0,2))
+    }
+}

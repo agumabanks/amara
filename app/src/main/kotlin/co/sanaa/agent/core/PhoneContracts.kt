@@ -454,6 +454,10 @@ object CapabilityCatalog {
             workflowAuthorized = true,
             recurringAllowed = true,
         ),
+        communicationSpec(CapabilityIds.POST_INSTAGRAM,"Publish Instagram post or reel",
+            "Cross-post verified public promotional artwork to the configured Instagram account",
+            VerifierKind.PUBLICATION_STATE,IdempotencyStrategy.CONTENT_HASH_KEY,setOf("com.instagram.android"),null,recurringAllowed=true
+        ).copy(timeoutMs=240_000),
         communicationSpec(
             CapabilityIds.POST_YOUTUBE_SHORT, "Publish YouTube Short",
             "Cross-post a verified TikTok ad to the configured YouTube channel",

@@ -6,8 +6,15 @@ import androidx.security.crypto.MasterKey
 import org.json.JSONObject
 
 class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
+    private val shopIdentityPrefs = context.getSharedPreferences("terminal_shop_identity", Context.MODE_PRIVATE)
     private val ownerPower = OwnerPower(context)
     fun ownerAllowsWork(): Boolean = ownerPower.isOn()
+    /** Read on every dispatch; configuration sync must remain available to unlock. */
+    fun remoteWorkBlocker(): String? = when {
+        systemLockout -> "System access is locked by remote control"
+        remoteWorkPaused -> "Work is paused by remote control"
+        else -> null
+    }
     private val masterKey = if (!useEncryptedPrefs) null else MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
     private val prefs = if (!useEncryptedPrefs) {
         // Test/JVM mode only: production always constructs with encryption enabled.
@@ -39,7 +46,21 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
     var agentName: String by stringPreference("agent_name", "Amara")
     var businessName: String by stringPreference("business_name", "Sanaa Media")
     var publicAdWhatsApp: String by stringPreference("public_ad_whatsapp")
-    var businessBrief: String by stringPreference("business_brief")
+    /** Bind newly saved owner guidance to the last signed Terminal shop observation.
+     * Legacy unbound guidance stays stored, but is never sent to another shop's customer. */
+    var businessBrief: String
+        get() = prefs.getString("business_brief", "").orEmpty()
+        set(value) {
+            val bounded=value.take(4000)
+            // Repeated backend config sync is not owner consent to move an old
+            // brief to a newly logged-in shop. Preserve its original binding.
+            val scope=if(bounded==businessBrief) prefs.getString("business_brief_scope", "").orEmpty()
+                else shopIdentityPrefs.getString("scope", "").orEmpty()
+            prefs.edit().putString("business_brief", bounded)
+                .putString("business_brief_scope", scope).apply()
+        }
+    fun businessBriefForShop(scope: String): String =
+        businessBrief.takeIf { scope.isNotBlank() && prefs.getString("business_brief_scope", "") == scope }.orEmpty()
     var managerWhatsApp: String by stringPreference("manager_whatsapp")
     var ownerPhone: String by stringPreference("owner_phone")
     var whatsAppGroupsJson: String by stringPreference("whatsapp_groups", "[]")
@@ -92,6 +113,15 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
     var visionConsent: Boolean
         get() = prefs.getBoolean("vision_consent", false)
         set(value) { prefs.edit().putBoolean("vision_consent", value).apply() }
+
+    /**
+     * Live screen sharing with the Cards admin console. Default OFF: streaming a
+     * phone screen is more sensitive than health facts, so it carries its own
+     * consent independent of visionConsent, telemetryOptIn and config sync.
+     */
+    var consoleOptIn: Boolean
+        get() = prefs.getBoolean("console_opt_in", false)
+        set(value) { prefs.edit().putBoolean("console_opt_in", value).apply() }
 
     /**
      * TikTok test mode: when enabled, posts TikTok ads every 10 minutes from Soko Terminal listings.
@@ -157,10 +187,26 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
         get() = prefs.getBoolean("whatsapp_groups_enabled", false)
         set(value) { prefs.edit().putBoolean("whatsapp_groups_enabled", value).apply() }
 
+    /** Public Status campaigns require separate, explicit owner consent. */
+    var whatsAppStatusEnabled: Boolean
+        get() = prefs.getBoolean("whatsapp_status_enabled", false)
+        set(value) { prefs.edit().putBoolean("whatsapp_status_enabled", value).apply() }
+
+    var whatsAppStatusIntervalMinutes: Int
+        get() = prefs.getInt("whatsapp_status_interval_minutes", 120).coerceIn(30, 10080)
+        set(value) { prefs.edit().putInt("whatsapp_status_interval_minutes", value.coerceIn(30, 10080)).apply() }
+
     /** Inbound customer service may ignore quiet hours; campaigns never do. */
     var whatsAppAlwaysOn: Boolean
         get() = prefs.getBoolean("whatsapp_always_on", false)
         set(value) { prefs.edit().putBoolean("whatsapp_always_on", value).apply() }
+
+    /** Owner's chance to answer an inbound WhatsApp conversation before Amara starts. */
+    var whatsAppReplyDelaySeconds: Int
+        get() = co.sanaa.agent.core.work.WhatsAppReplyTiming.normalize(
+            prefs.getInt("whatsapp_reply_delay_seconds", 30))
+        set(value) { prefs.edit().putInt("whatsapp_reply_delay_seconds",
+            co.sanaa.agent.core.work.WhatsAppReplyTiming.normalize(value)).apply() }
 
     /** Explicit permission to store summaries and learning evidence on cards.sanaa.ug. */
     var memoryBackupEnabled: Boolean

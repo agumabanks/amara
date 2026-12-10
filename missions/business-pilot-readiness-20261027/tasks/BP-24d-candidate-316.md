@@ -1,0 +1,7 @@
+# BP-24d — integrate the tested follow-ons into candidate 316
+
+Owner: engineering. Canonical base `6b14bf5`, build 315 installed on OPPO with Amara, reporting and YouTube paused. Integrate isolated commits 34db842, ad90821, aab6737, 14198ee, c696d0e onto that exact canonical base without reverting its build/validation fixes. Reserve version 316 / 0.10.298. This does not complete a pilot or authorise another install.
+
+Review the combined source, retain all existing tests and dependency locks; no SideEffectRunner/grace, permission, account, policy or queue changes. The UI timeout and native error handling preserve evidence and do not turn read failure into empty success. The learning evaluator remains offline with no promotion authority. Run `scripts/release/validate.sh` from clean committed source with persistent output and archive exact results. Do not mutate source during the run. Distinguish debug validation from any later release assembly and verify exact signer/artifact/version before any future install review.
+
+Owner approval applied to the specific 315 APK, not a different 316 artifact. No upgrade, live messaging/posting, policy interaction, reporting backfill or new recipient activation is authorised in this task. Physical Settings latency, selected business signed scope/recipient, full receipt/key continuity, simulated notice reporting and seven-/thirty-day pilots remain unverified. TPS is not updated. If validation fails, retain its original logs and repair the concrete failure without removing tests or hiding outcomes.

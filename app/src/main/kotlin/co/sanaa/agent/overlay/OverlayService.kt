@@ -44,6 +44,7 @@ class OverlayService : Service() {
     private var pulseAnimator: ValueAnimator? = null
     private var pulseActive: Boolean = false
     private val busListener: (WorkStatus?) -> Unit = { renderLatest() }
+    private var handoverVisible = false
     private var expanded = false
     internal var screenWidth = 0
         private set
@@ -153,7 +154,9 @@ class OverlayService : Service() {
     internal fun rightAlignChip() {
         val view = overlayView ?: return
         val p = params ?: return
-        val visibleContent = if (expanded) {
+        val visibleContent = if (handoverVisible) {
+            view.findViewById<View>(R.id.overlay_owner_request)
+        } else if (expanded) {
             view.findViewById<View>(R.id.overlay_expanded)
         } else {
             view.findViewById<View>(R.id.overlay_card)
@@ -379,6 +382,31 @@ class OverlayService : Service() {
             view.visibility = View.GONE
             return
         }
+        val seconds=co.sanaa.agent.core.OwnerDeviceRequest.secondsRemaining()
+        val showHandover=seconds!=null && !chip.acting && !keyguardLocked && co.sanaa.agent.core.OwnerPower(this).isOn()
+        val banner=view.findViewById<LinearLayout>(R.id.overlay_owner_request)
+        val cardForHandover=view.findViewById<View>(R.id.overlay_card)
+        if(showHandover!=handoverVisible) {
+            handoverVisible=showHandover
+            expanded=false
+            view.findViewById<View>(R.id.overlay_expanded)?.visibility=View.GONE
+            banner?.visibility=if(showHandover) View.VISIBLE else View.GONE
+            cardForHandover?.visibility=if(showHandover) View.GONE else View.VISIBLE
+            if(showHandover) banner?.layoutParams=banner?.layoutParams?.apply {
+                width=minOf((360*density).toInt(),(screenWidth*0.85f).toInt()).coerceAtLeast(1)
+            }
+            params?.width=WindowManager.LayoutParams.WRAP_CONTENT
+            runCatching { windowManager?.updateViewLayout(view,params) }
+            mainHandler.postDelayed({ rightAlignChip() },FIRST_LAYOUT_ALIGN_DELAY_MS)
+        }
+        if(showHandover) {
+            view.visibility=View.VISIBLE
+            view.findViewById<TextView>(R.id.overlay_owner_countdown)?.text=
+                if(seconds==0) "Checking availability…" else "Ready after ${seconds}s of idle time"
+            // Notice never consumes touches or grants control at countdown zero.
+            applyActingFlags(true)
+            return
+        }
         applyActingFlags(chip.acting)
         view.visibility = View.VISIBLE
         val working = chip.working || chip.acting
@@ -407,10 +435,13 @@ class OverlayService : Service() {
             mainHandler.postDelayed({ rightAlignChip() }, FIRST_LAYOUT_ALIGN_DELAY_MS)
         }
 
-        phaseView.text = if (!co.sanaa.agent.core.OwnerPower(this).isOn()) "Off" else phaseLabel
-        detailView.text = if (!co.sanaa.agent.core.OwnerPower(this).isOn()) "Work held by owner" else compactDetail
-        expandedPhase?.text = if (!co.sanaa.agent.core.OwnerPower(this).isOn()) "Off — work held" else phaseLabel
-        expandedDetail?.text = if (keyguardLocked) "" else expandedDetailText(chip.status)
+        fun assign(view:android.widget.TextView?,value:String) {
+            if(view!=null && view.text.toString()!=value)view.text=value
+        }
+        assign(phaseView,if (!co.sanaa.agent.core.OwnerPower(this).isOn()) "Off" else phaseLabel)
+        assign(detailView,if (!co.sanaa.agent.core.OwnerPower(this).isOn()) "Work held by owner" else compactDetail)
+        assign(expandedPhase,if (!co.sanaa.agent.core.OwnerPower(this).isOn()) "Off — work held" else phaseLabel)
+        assign(expandedDetail,if (keyguardLocked) "" else expandedDetailText(chip.status))
         if (keyguardLocked && expanded) {
             expanded = false
             expandedPanel?.visibility = View.GONE

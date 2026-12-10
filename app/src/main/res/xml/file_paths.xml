@@ -4,5 +4,6 @@
     <files-path name="bound_tiktok_media" path="tiktok-bound-media/" />
     <files-path name="bound_tiktok_video" path="tiktok-bound-video/" />
     <files-path name="bound_whatsapp_media" path="whatsapp-bound-media/" />
+    <files-path name="bound_youtube_video" path="youtube-bound-video/" />
     <files-path name="bound_youtube_media" path="youtube-bound-media/" />
 </paths>

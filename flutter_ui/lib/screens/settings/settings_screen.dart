@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'whatsapp_groups_screen.dart';
+import 'daily_posting_screen.dart';
 
 import 'package:flutter/material.dart';
 import '../../bridge/agent_channel.dart';
@@ -8,7 +9,8 @@ import '../commercial/commercial_screen.dart';
 import '../contacts/contact_permissions_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.active = true});
+  final bool active;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -16,9 +18,16 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen>
     with WidgetsBindingObserver {
-  Map<String, dynamic> _settings = const {};
+  Map<String, dynamic> _settings = AgentChannel.cachedAmaraSettings;
+  final Map<String, dynamic> _pendingSettings = {};
   bool _loading = true;
+  String? _loadError;
+  bool _detailsRefreshing = false;
+  bool _detailsError = false;
   bool _refreshing = false;
+  bool _checkingUpdate = false;
+  bool _updateChecked = false;
+  Map<String, dynamic> _update = const {};
   Timer? _refreshTimer;
 
   @override
@@ -26,6 +35,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadSettings();
+    _checkAppUpdate();
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 15),
       (_) => _loadSettings(),
@@ -34,7 +44,20 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadSettings();
+    if (state == AppLifecycleState.resumed) {
+      _loadSettings();
+      if (!_updateChecked) _checkAppUpdate();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) {
+      _settings = {...AgentChannel.cachedAmaraSettings, ..._pendingSettings};
+      _loadSettings();
+      if (!_updateChecked) _checkAppUpdate();
+    }
   }
 
   @override
@@ -45,20 +68,81 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _loadSettings() async {
-    if (_refreshing) return;
+    if (!widget.active ||
+        !mounted ||
+        _refreshing ||
+        (WidgetsBinding.instance.lifecycleState != null &&
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed)) {
+      return;
+    }
     _refreshing = true;
     try {
-      final settings = await AgentChannel.amaraSettings();
+      final settings = await AgentChannel.amaraSettings(
+        includeDetails: false,
+      ).timeout(const Duration(seconds: 8));
       if (mounted) {
         setState(() {
-          _settings = settings;
+          _settings = {...settings, ..._pendingSettings};
+          _loadError = null;
           _loading = false;
+        });
+        unawaited(_loadDetails());
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadError =
+              'Settings could not refresh. Your saved choices are kept. Tap refresh to try again.';
+        });
+      }
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  Future<void> _loadDetails() async {
+    if (_detailsRefreshing || !widget.active) return;
+    _detailsRefreshing = true;
+    try {
+      final values = await AgentChannel.amaraSettings().timeout(
+        const Duration(seconds: 10),
+      );
+      if (mounted) {
+        setState(() {
+          _settings = {...values, ..._pendingSettings};
+          _detailsError = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      // Extra activity counts never block the saved controls.
+      if (mounted) setState(() => _detailsError = true);
     } finally {
-      _refreshing = false;
+      _detailsRefreshing = false;
+    }
+  }
+
+  Future<void> _checkAppUpdate() async {
+    if (_checkingUpdate ||
+        !mounted ||
+        !widget.active ||
+        (WidgetsBinding.instance.lifecycleState != null &&
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed)) {
+      return;
+    }
+    _updateChecked = true;
+    setState(() => _checkingUpdate = true);
+    try {
+      final result = await AgentChannel.checkAppUpdate();
+      if (mounted) setState(() => _update = result);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _update = {'status': 'unavailable', 'message': '$e'});
+      }
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
     }
   }
 
@@ -126,6 +210,16 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _moduleStats(String module) {
+    if (!_settings.containsKey('moduleStats')) {
+      return ListTile(
+        title: Text('$module activity'),
+        subtitle: Text(
+          _detailsError
+              ? 'Activity could not refresh. Tap refresh to try again.'
+              : 'Activity counts load in the background.',
+        ),
+      );
+    }
     final all = _settings['moduleStats'] as Map? ?? {};
     final stats = all[module] as Map? ?? {};
     final recent = (stats['recent'] as List? ?? []).whereType<Map>();
@@ -224,12 +318,18 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _updateSetting(String key, dynamic value) async {
+    if (_pendingSettings.containsKey(key)) return;
+    final previous = _settings[key];
+    setState(() {
+      _pendingSettings[key] = value;
+      _settings = {..._settings, key: value};
+    });
     try {
       final saved = await AgentChannel.setAmaraSetting(key, value);
       if (!saved) throw const FormatException('Setting was rejected');
-      await _loadSettings();
     } catch (_) {
       if (mounted) {
+        setState(() => _settings = {..._settings, key: previous});
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -238,6 +338,9 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
         );
       }
+    } finally {
+      _pendingSettings.remove(key);
+      if (mounted) setState(() {});
     }
   }
 
@@ -419,668 +522,986 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text(
-          'Settings',
-          style: TextStyle(fontWeight: FontWeight.w800),
+        toolbarHeight: 76,
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Settings',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 26),
+            ),
+            SizedBox(height: 2),
+            Text(
+              'Posting, channels & device',
+              style: TextStyle(fontSize: 13, color: Color(0xFFA3B8B3)),
+            ),
+          ],
         ),
         actions: [
           IconButton(
             onPressed: _loadSettings,
-            icon: const Icon(Icons.refresh, color: Colors.white38),
+            tooltip: 'Refresh settings',
+            icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
+        children: [
+          if (_loading) const LinearProgressIndicator(minHeight: 2),
+          if (_loadError != null)
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: Text(_loadError!),
+              trailing: IconButton(
+                onPressed: _loadSettings,
+                icon: const Icon(Icons.refresh),
+              ),
+            ),
+          _buildSectionHeader('Device & business'),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.power_settings_new_rounded),
+                    title: Text(
+                      !_settings.containsKey('amaraOn')
+                          ? 'Checking Amara power…'
+                          : _settings['amaraOn'] == false
+                          ? 'Amara is off'
+                          : 'Amara is on',
+                    ),
+                    subtitle: Text(
+                      _pendingSettings.containsKey('amaraOn')
+                          ? 'Saving your choice…'
+                          : 'Pause new work when off. Actions already sent may still finish.',
+                    ),
+                    value: _settings['amaraOn'] == true,
+                    onChanged:
+                        !_settings.containsKey('amaraOn') ||
+                            _pendingSettings.containsKey('amaraOn')
+                        ? null
+                        : (value) => _updateSetting('amaraOn', value),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Connect to Cards admin'),
+                    subtitle: const Text('Pair or reconnect this device.'),
+                    trailing: const Icon(Icons.devices),
+                    onTap: _pairDevice,
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Commercial policy'),
+                    subtitle: const Text(
+                      'Business timezone, outreach rules and consent.',
+                    ),
+                    trailing: const Icon(Icons.tune),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        settings: const RouteSettings(name: '/commercial'),
+                        builder: (_) => const CommercialScreen(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _buildSectionHeader('Posting plan'),
+          Card(
+            child: Column(
               children: [
-                _buildSectionHeader('AMARA POWER'),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    _settings['amaraOn'] == false
-                        ? 'Amara is off'
-                        : 'Amara is on',
-                  ),
-                  subtitle: const Text(
-                    'Pause new work when off. Actions already sent may still finish.',
-                  ),
-                  value: _settings['amaraOn'] != false,
-                  onChanged: (value) => _updateSetting('amaraOn', value),
-                ),
                 ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Connect to Cards admin'),
-                  subtitle: const Text('Pair or reconnect this device.'),
-                  trailing: const Icon(Icons.devices),
-                  onTap: _pairDevice,
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Commercial policy'),
+                  title: const Text('TikTok · posts per day'),
                   subtitle: const Text(
-                    'Business timezone, outreach rules and consent.',
+                    'Choose your count. Amara plans varied times.',
                   ),
-                  trailing: const Icon(Icons.tune),
+                  trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                      settings: const RouteSettings(name: '/commercial'),
-                      builder: (_) => const CommercialScreen(),
+                      builder: (_) =>
+                          const DailyPostingScreen(platform: 'tiktok'),
                     ),
                   ),
                 ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text('Soko Access'),
-                  children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Verify logged-in shop'),
-                      subtitle: Text(
-                        (_settings['terminalShop'] as Map?)?['verified'] == true
-                            ? 'Verified: ${(_settings['terminalShop'] as Map)['shopName']}. Tap to inspect its catalogue.'
-                            : 'Open Terminal to refresh its shop identity. Automation stays held without verification.',
-                      ),
-                      trailing: const Icon(Icons.verified_user_outlined),
-                      onTap: () async {
-                        try {
-                          final shop = await AgentChannel.inspectTerminalShop();
-                          if (!context.mounted) return;
-                          await showDialog<void>(
-                            context: context,
-                            builder: (c) => AlertDialog(
-                              title: Text(
-                                shop['shop']?.toString() ?? 'Terminal shop',
-                              ),
-                              content: Text(
-                                'Verified shop: ${shop['scope']}\n${shop['listingCount']} active listings returned.\n\n${(shop['sampleTitles'] as List? ?? []).join('\n')}\n\nRead-only check. No post was sent.',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(c),
-                                  child: const Text('Close'),
-                                ),
-                              ],
-                            ),
-                          );
-                        } on PlatformException catch (error) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  error.message ??
-                                      'Shop identity could not be verified.',
-                                ),
-                              ),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Choose Soko working folder'),
-                      subtitle: const Text(
-                        'Choose a folder, then open the same folder from Soko Terminal when importing media.',
-                      ),
-                      trailing: const Icon(Icons.folder_open),
-                      onTap: () async {
-                        try {
-                          final chosen =
-                              await AgentChannel.chooseSokoSharedFolder();
-                          if (context.mounted && chosen) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Working folder saved.'),
-                              ),
-                            );
-                          }
-                        } on PlatformException catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  e.message ?? 'Folder access failed.',
-                                ),
-                              ),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Export prepared media to working folder',
-                      ),
-                      subtitle: const Text(
-                        'Copies saved photos and videos. Existing exports are skipped.',
-                      ),
-                      trailing: const Icon(Icons.file_upload_outlined),
-                      onTap: () async {
-                        try {
-                          final count =
-                              await AgentChannel.exportSokoSharedMedia();
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('$count media files exported.'),
-                              ),
-                            );
-                          }
-                        } on PlatformException catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(e.message ?? 'Export failed.'),
-                              ),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Soko Terminal PIN'),
-                      subtitle: Text(
-                        _settings['sokoPinStored'] == true
-                            ? 'Stored securely on this phone'
-                            : 'Not configured or locked — enter a working PIN',
-                      ),
-                      trailing: const Icon(Icons.lock_outline),
-                      onTap: _setSokoPin,
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text('Tiktok'),
-                  children: [
-                    const ListTile(
-                      title: Text('Reusable ad studio'),
-                      subtitle: Text(
-                        'Videos for galleries and services, designed photos for single items and groups. Saved artwork is reused.',
-                      ),
-                    ),
-                    _buildToggleRow(
-                      'Reply to questions on my ads',
-                      _settings['tikTokNotificationRepliesEnabled'] == true,
-                      (v) =>
-                          _updateSetting('tikTokNotificationRepliesEnabled', v),
-                    ),
-                    ListTile(
-                      title: const Text('Comment notification inbox'),
-                      subtitle: Text(
-                        _settings['tiktokCommentInbox'] as String? ??
-                            'Loading…',
-                      ),
-                    ),
-
-                    ListTile(
-                      title: const Text('Public ad WhatsApp'),
-                      subtitle: Text(
-                        (_settings['publicAdWhatsApp'] as String?)
-                                    ?.isNotEmpty ==
-                                true
-                            ? _settings['publicAdWhatsApp'] as String
-                            : 'Use item contact or Soko page',
-                      ),
-                      trailing: const Icon(Icons.edit_outlined),
-                      onTap: _setPublicAdWhatsApp,
-                    ),
-                    _buildToggleRow(
-                      'Enable TikTok posting',
-                      _settings['tikTokEnabled'] == true,
-                      (v) => _updateSetting('tikTokEnabled', v),
-                    ),
-                    _buildToggleRow(
-                      'Share ads to TikTok Stories (up to 6/day)',
-                      _settings['tikTokStoriesEnabled'] == true,
-                      (v) => _updateSetting('tikTokStoriesEnabled', v),
-                    ),
-                    _buildToggleRow(
-                      'Run selected cadence all day',
-                      _settings['tikTokAlwaysOn'] == true,
-                      (v) => _updateSetting('tikTokAlwaysOn', v),
-                    ),
-                    _buildToggleRow(
-                      'Relevant public comments (up to 12 per day)',
-                      _settings['tikTokSocialEnabled'] == true,
-                      (v) => _updateSetting('tikTokSocialEnabled', v),
-                    ),
-                    _buildToggleRow(
-                      'Monitor comments and analytics',
-                      _settings['tikTokCommentsEnabled'] == true,
-                      (v) => _updateSetting('tikTokCommentsEnabled', v),
-                    ),
-                    _buildIntervalRow(
-                      'Posting interval',
-                      _settings['tikTokIntervalMinutes'] ?? 10,
-                      [10, 30, 60, 120, 240, 480],
-                      (v) => _updateSetting('tikTokIntervalMinutes', v),
-                    ),
-                    _buildSliderRow(
-                      'Daily cap',
-                      (_settings['tikTokDailyCap'] ?? 10).toDouble(),
-                      1,
-                      144,
-                      (v) => _updateSetting('tikTokDailyCap', v.toInt()),
-                    ),
-                    _moduleStats('TikTok'),
-                    const SizedBox(height: 24),
-                  ],
-                ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('YouTube Shorts'),
-                  children: [
-                    _buildToggleRow(
-                      'Enable YouTube Shorts',
-                      _settings['youtubeEnabled'] == true,
-                      (v) => _updateSetting('youtubeEnabled', v),
-                    ),
-                    ListTile(
-                      title: const Text('Destination channel'),
-                      subtitle: Text(
-                        (_settings['youtubeChannel'] as String?)?.isNotEmpty ==
-                                true
-                            ? _settings['youtubeChannel'] as String
-                            : 'Choose your @channel',
-                      ),
-                      trailing: const Icon(Icons.edit_outlined),
-                      onTap: _setYouTubeChannel,
-                    ),
-                    const ListTile(
-                      title: Text('Reuse TikTok video and sound'),
-                      subtitle: Text(
-                        'Only verified TikTok ads are eligible. The finished video keeps its soundtrack.',
-                      ),
-                    ),
-                    _buildToggleRow(
-                      'Our soundtracks are cleared for YouTube',
-                      _settings['youtubeAudioCleared'] == true,
-                      (v) => _updateSetting('youtubeAudioCleared', v),
-                    ),
-                    ListTile(
-                      title: const Text('Shorts visibility'),
-                      trailing: DropdownButton<String>(
-                        value:
-                            _settings['youtubeVisibility'] as String? ??
-                            'Public',
-                        items: const ['Public', 'Unlisted', 'Private']
-                            .map(
-                              (value) => DropdownMenuItem(
-                                value: value,
-                                child: Text(value),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (value) {
-                          if (value != null) {
-                            _updateSetting('youtubeVisibility', value);
-                          }
-                        },
-                      ),
-                    ),
-                    _buildToggleRow(
-                      'Made for kids',
-                      _settings['youtubeMadeForKids'] == true,
-                      (v) => _updateSetting('youtubeMadeForKids', v),
-                    ),
-                    _buildIntervalRow(
-                      'Posting interval',
-                      _settings['youtubeIntervalMinutes'] ?? 240,
-                      [10, 30, 60, 120, 240, 480, 1440],
-                      (v) => _updateSetting('youtubeIntervalMinutes', v),
-                    ),
-                    ListTile(
-                      title: const Text('Posting time zone'),
-                      subtitle: Text(
-                        _settings['youtubeTimezone'] as String? ??
-                            'Device time zone',
-                      ),
-                      trailing: const Icon(Icons.schedule_outlined),
-                      onTap: _setYouTubeTimezone,
-                    ),
-                    _buildSliderRow(
-                      'Daily Shorts cap',
-                      (_settings['youtubeDailyCap'] ?? 3).toDouble(),
-                      1,
-                      24,
-                      (v) => _updateSetting('youtubeDailyCap', v.toInt()),
-                    ),
-                    ListTile(
-                      title: const Text('Status'),
-                      subtitle: Text(
-                        _settings['youtubeStatus'] as String? ??
-                            'Not yet checked',
-                      ),
-                    ),
-                    ListTile(
-                      title: const Text('Cross-post queue'),
-                      subtitle: Text(
-                        _settings['youtubeQueue'] as String? ?? 'No queued ads',
-                      ),
-                    ),
-                    ListTile(
-                      title: const Text('Check preparation without uploading'),
-                      subtitle: const Text(
-                        'Amara prepares the latest verified TikTok ad herself and checks its sound, channel and details.',
-                      ),
-                      trailing: const Icon(Icons.fact_check_outlined),
-                      onTap: () async {
-                        final messenger = ScaffoldMessenger.of(context);
-                        try {
-                          final message = await const MethodChannel(
-                            'com.sanaa.agent/core',
-                          ).invokeMethod<String>('checkYouTubePreparation');
-                          if (!mounted) return;
-                          messenger.showSnackBar(
-                            SnackBar(content: Text(message ?? 'Check queued')),
-                          );
-                        } on PlatformException catch (e) {
-                          if (!mounted) return;
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                e.message ?? 'Could not queue check',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                    _moduleStats('YouTube'),
-                  ],
-                ),
-                ExpansionTile(
-                  title: const Text('Module activity and statistics'),
-                  children: [
-                    for (final module in [
-                      'TikTok',
-                      'YouTube',
-                      'WhatsApp',
-                      'Soko',
-                      'Market',
-                      'Doctor',
-                      'Memory',
-                      'General',
-                    ])
-                      _moduleStats(module),
-                  ],
-                ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text('Whatsapp Autopilot'),
-                  children: [
-                    _buildToggleRow(
-                      'Autopilot',
-                      _settings['whatsAppEnabled'] == true,
-                      (v) => _updateSetting('whatsAppEnabled', v),
-                    ),
-                    const Text(
-                      'Replies and follow-ups for approved contacts.',
-                      style: TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                        height: 1.4,
-                      ),
-                    ),
-                    _buildToggleRow(
-                      'Customer replies',
-                      _settings['whatsAppInboundEnabled'] == true,
-                      (v) => _updateSetting('whatsAppInboundEnabled', v),
-                    ),
-                    _buildToggleRow(
-                      'Follow-ups',
-                      _settings['whatsAppFollowUpsEnabled'] == true,
-                      (v) => _updateSetting('whatsAppFollowUpsEnabled', v),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.groups_outlined),
-                      title: const Text('WhatsApp groups'),
-                      subtitle: const Text(
-                        'Permissions, schedules and delivery status',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const WhatsAppGroupsScreen(),
-                        ),
-                      ),
-                    ),
-                    _buildToggleRow(
-                      'Group replies & ads',
-                      _settings['whatsAppGroupsEnabled'] == true,
-                      (v) => _updateSetting('whatsAppGroupsEnabled', v),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.support_agent),
-                      title: const Text('Manager WhatsApp'),
-                      subtitle: Text(
-                        (_settings['managerWhatsApp'] as String?)?.isNotEmpty ==
-                                true
-                            ? _settings['managerWhatsApp'] as String
-                            : 'Inquiries and order updates',
-                      ),
-                      onTap: () => _setPublicAdWhatsApp(manager: true),
-                    ),
-                    _buildToggleRow(
-                      '24/7 inbound cover',
-                      _settings['whatsAppAlwaysOn'] == true,
-                      (v) => _updateSetting('whatsAppAlwaysOn', v),
-                    ),
-                    _buildSliderRow(
-                      'Follow-up days',
-                      (_settings['whatsAppFollowUpDays'] ?? 7).toDouble(),
-                      1,
-                      30,
-                      (v) => _updateSetting('whatsAppFollowUpDays', v.toInt()),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(
-                        Icons.contacts,
-                        color: Color(0xFF50E3C2),
-                      ),
-                      title: const Text('Contact control'),
-                      subtitle: const Text('Manage contact permissions.'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ContactPermissionsScreen(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text('Memory & Recovery'),
-                  children: [
-                    _buildToggleRow(
-                      'Share device health with Cards',
-                      _settings['operationalReportingEnabled'] == true,
-                      (v) => _updateSetting('operationalReportingEnabled', v),
-                    ),
-                    const Text(
-                      'Sends battery, worker availability and queue count about every five minutes while Amara is on. No conversations or product content are included.',
-                    ),
-                    _buildToggleRow(
-                      'Share work evidence with Cards',
-                      _settings['telemetryOptIn'] == true,
-                      (v) => _updateSetting('telemetryOptIn', v),
-                    ),
-                    const Text(
-                      'Sends shop-scoped job status, attempt IDs and error categories after reconnect. No customer messages, raw prompts, phone numbers or product content are included.',
-                    ),
-                    _buildToggleRow(
-                      'Back up relationship memory',
-                      _settings['memoryBackupEnabled'] == true,
-                      (v) => _updateSetting('memoryBackupEnabled', v),
-                    ),
-                    _buildToggleRow(
-                      'Merge memory after reinstall',
-                      _settings['memoryAutoRestoreEnabled'] == true,
-                      (v) => _updateSetting('memoryAutoRestoreEnabled', v),
-                    ),
-                    const Text(
-                      'Only compact customer summaries, catalogue knowledge and learning evidence are stored on cards.sanaa.ug. Raw WhatsApp transcripts and API secrets stay on the phone.',
-                      style: TextStyle(
-                        color: Colors.white38,
-                        fontSize: 11,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: _settings['memoryBackupEnabled'] == true
-                              ? () => _memoryAction(false)
-                              : null,
-                          icon: const Icon(Icons.cloud_upload_outlined),
-                          label: const Text('Back up now'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _settings['memoryBackupEnabled'] == true
-                              ? () => _memoryAction(true)
-                              : null,
-                          icon: const Icon(Icons.cloud_download_outlined),
-                          label: const Text('Restore'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text('Market Intelligence'),
-                  children: [
-                    _buildToggleRow(
-                      'Jiji scraping',
-                      _settings['jijiScrapingEnabled'] == true,
-                      (v) => _updateSetting('jijiScrapingEnabled', v),
-                    ),
-                    _buildToggleRow(
-                      'Jumia intelligence',
-                      _settings['jumiaIntelligenceEnabled'] == true,
-                      (v) => _updateSetting('jumiaIntelligenceEnabled', v),
-                    ),
-                    _buildToggleRow(
-                      'Allow screenshots for Groq vision',
-                      _settings['visionConsent'] == true,
-                      (v) => _updateSetting('visionConsent', v),
-                    ),
-                    const Text(
-                      'Jumia has no usable accessibility text on this phone. This separate consent lets Amara send only its public storefront screenshots to the configured vision model.',
-                      style: TextStyle(color: Colors.white38, fontSize: 11),
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Groq vision model'),
-                      subtitle: Text(
-                        (_settings['groqVisionModel']?.toString().isNotEmpty ??
-                                false)
-                            ? _settings['groqVisionModel'].toString()
-                            : 'Not configured',
-                      ),
-                      trailing: const Icon(Icons.edit_outlined),
-                      onTap: _setVisionModel,
-                    ),
-                    _buildSliderRow(
-                      'Scrape interval (hours)',
-                      (_settings['jijiScrapeIntervalHours'] ?? 4).toDouble(),
-                      1,
-                      24,
-                      (v) =>
-                          _updateSetting('jijiScrapeIntervalHours', v.toInt()),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                ),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text('General'),
-                  children: [
-                    _buildSliderRow(
-                      'Failure cooldown cap (minutes; 0 = off)',
-                      (_settings['maxRetryCooldownMinutes'] ?? 1440).toDouble(),
-                      0,
-                      1440,
-                      (v) =>
-                          _updateSetting('maxRetryCooldownMinutes', v.toInt()),
-                    ),
-                    const Text(
-                      'Limits failure cooldowns. Delivery and device protections stay on.',
-                    ),
-                    _buildToggleRow(
-                      'Morning broadcast',
-                      _settings['morningBroadcastEnabled'] == true,
-                      (v) => _updateSetting('morningBroadcastEnabled', v),
-                    ),
-                    _buildSliderRow(
-                      'Max screen time (min/day)',
-                      (_settings['maxScreenMinutesPerDay'] ?? 90).toDouble(),
-                      10,
-                      1440,
-                      (v) =>
-                          _updateSetting('maxScreenMinutesPerDay', v.toInt()),
-                    ),
-                    _buildTimeRow(
-                      'Quiet hours start',
-                      _settings['quietHoursStart']?.toString() ?? '22:00',
-                      (v) => _updateSetting('quietHoursStart', v),
-                    ),
-                    _buildTimeRow(
-                      'Quiet hours end',
-                      _settings['quietHoursEnd']?.toString() ?? '08:00',
-                      (v) => _updateSetting('quietHoursEnd', v),
-                    ),
-                    _buildToggleRow(
-                      'Nightly Doctor cleanup during quiet hours',
-                      _settings['nightlyDoctorEnabled'] == true,
-                      (v) => _updateSetting('nightlyDoctorEnabled', v),
-                    ),
-                    const Text(
-                      'Learns from blockers, compacts stale queue entries, and clears only orphaned waits. It never retries uncertain sends or posts.',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 28),
-                Center(
-                  child: Text(
-                    'Amara ${_settings['appVersion'] ?? 'Unknown'} '
-                    '(build ${_settings['appBuild'] ?? '—'})\n'
-                    '${_settings['deviceModel'] ?? 'This device'}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white38,
-                      fontSize: 12,
-                      height: 1.5,
+                ListTile(
+                  title: const Text('YouTube · posts per day'),
+                  subtitle: const Text(
+                    'Daily plan, quiet hours and safety limits.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          const DailyPostingScreen(platform: 'youtube'),
                     ),
                   ),
                 ),
               ],
             ),
+          ),
+          _SettingsPanel(
+            title: const Text('Soko Access'),
+            icon: Icons.storefront_outlined,
+            description: 'Shop identity & secure access',
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Verify logged-in shop'),
+                subtitle: Text(
+                  (_settings['terminalShop'] as Map?)?['verified'] == true
+                      ? 'Verified: ${(_settings['terminalShop'] as Map)['shopName']}. Tap to inspect its catalogue.'
+                      : 'Open Terminal to refresh its shop identity. Automation stays held without verification.',
+                ),
+                trailing: const Icon(Icons.verified_user_outlined),
+                onTap: () async {
+                  try {
+                    final shop = await AgentChannel.inspectTerminalShop();
+                    if (!context.mounted) return;
+                    await showDialog<void>(
+                      context: context,
+                      builder: (c) => AlertDialog(
+                        title: Text(
+                          shop['shop']?.toString() ?? 'Terminal shop',
+                        ),
+                        content: Text(
+                          'Verified shop: ${shop['scope']}\n${shop['listingCount']} active listings returned.\n\n${(shop['sampleTitles'] as List? ?? []).join('\n')}\n\nRead-only check. No post was sent.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(c),
+                            child: const Text('Close'),
+                          ),
+                        ],
+                      ),
+                    );
+                  } on PlatformException catch (error) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            error.message ??
+                                'Shop identity could not be verified.',
+                          ),
+                        ),
+                      );
+                    }
+                  }
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Choose Soko working folder'),
+                subtitle: const Text(
+                  'Choose a folder, then open the same folder from Soko Terminal when importing media.',
+                ),
+                trailing: const Icon(Icons.folder_open),
+                onTap: () async {
+                  try {
+                    final chosen = await AgentChannel.chooseSokoSharedFolder();
+                    if (context.mounted && chosen) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Working folder saved.')),
+                      );
+                    }
+                  } on PlatformException catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(e.message ?? 'Folder access failed.'),
+                        ),
+                      );
+                    }
+                  }
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Export prepared media to working folder'),
+                subtitle: const Text(
+                  'Copies saved photos and videos. Existing exports are skipped.',
+                ),
+                trailing: const Icon(Icons.file_upload_outlined),
+                onTap: () async {
+                  try {
+                    final count = await AgentChannel.exportSokoSharedMedia();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('$count media files exported.')),
+                      );
+                    }
+                  } on PlatformException catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.message ?? 'Export failed.')),
+                      );
+                    }
+                  }
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Soko Terminal PIN'),
+                subtitle: Text(
+                  _settings['sokoPinStored'] == true
+                      ? 'Stored securely on this phone'
+                      : 'Not configured or locked — enter a working PIN',
+                ),
+                trailing: const Icon(Icons.lock_outline),
+                onTap: _setSokoPin,
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('Ad publishing'),
+            icon: Icons.image_outlined,
+            description: _settings['adPublishingHold'] == true
+                ? 'Paused for artwork review'
+                : 'Scheduled posts, group ads & Status',
+            children: [
+              _buildToggleRow(
+                'Pause ad publishing',
+                _settings['adPublishingHold'] == true,
+                (v) => _updateSetting('adPublishingHold', v),
+              ),
+              const Text(
+                'Customer replies and lead follow-ups stay available. Turn this off after reviewing the artwork to resume scheduled ads.',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('TikTok'),
+            icon: Icons.play_circle_outline,
+            description: 'Posts, stories & community replies',
+            children: [
+              const ListTile(
+                title: Text('Reusable ad studio'),
+                subtitle: Text(
+                  'Videos for galleries and services, designed photos for single items and groups. Saved artwork is reused.',
+                ),
+              ),
+              _buildToggleRow(
+                'Reply to questions on my ads',
+                _settings['tikTokNotificationRepliesEnabled'] == true,
+                (v) => _updateSetting('tikTokNotificationRepliesEnabled', v),
+              ),
+              ListTile(
+                title: const Text('Comment notification inbox'),
+                subtitle: Text(
+                  _settings['tiktokCommentInbox'] as String? ?? 'Loading…',
+                ),
+              ),
+
+              ListTile(
+                title: const Text('Public ad WhatsApp'),
+                subtitle: Text(
+                  (_settings['publicAdWhatsApp'] as String?)?.isNotEmpty == true
+                      ? _settings['publicAdWhatsApp'] as String
+                      : 'Use item contact or Soko page',
+                ),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: _setPublicAdWhatsApp,
+              ),
+              _buildToggleRow(
+                'Enable TikTok posting',
+                _settings['tikTokEnabled'] == true,
+                (v) => _updateSetting('tikTokEnabled', v),
+              ),
+              _buildToggleRow(
+                'Share ads to TikTok Stories (up to 6/day)',
+                _settings['tikTokStoriesEnabled'] == true,
+                (v) => _updateSetting('tikTokStoriesEnabled', v),
+              ),
+              _buildToggleRow(
+                'Run selected cadence all day',
+                _settings['tikTokAlwaysOn'] == true,
+                (v) => _updateSetting('tikTokAlwaysOn', v),
+              ),
+              _buildToggleRow(
+                'Relevant public comments (up to 12 per day)',
+                _settings['tikTokSocialEnabled'] == true,
+                (v) => _updateSetting('tikTokSocialEnabled', v),
+              ),
+              _buildToggleRow(
+                'Monitor comments and analytics',
+                _settings['tikTokCommentsEnabled'] == true,
+                (v) => _updateSetting('tikTokCommentsEnabled', v),
+              ),
+              _buildIntervalRow(
+                'Posting interval',
+                // Kept available while the owner evaluates daily-plan mode.
+                _settings['tikTokIntervalMinutes'] ?? 10,
+                [10, 19, 30, 60, 120, 240, 480],
+                (v) => _updateSetting('tikTokIntervalMinutes', v),
+              ),
+              ListTile(
+                title: const Text('Posting schedule'),
+                subtitle: const Text('Fixed interval or saved daily plan'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        const DailyPostingScreen(platform: 'tiktok'),
+                  ),
+                ),
+              ),
+              _buildSliderRow(
+                'Daily cap',
+                (_settings['tikTokDailyCap'] ?? 10).toDouble(),
+                1,
+                144,
+                (v) => _updateSetting('tikTokDailyCap', v.toInt()),
+              ),
+              _moduleStats('TikTok'),
+              const SizedBox(height: 24),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('Instagram'),
+            icon: Icons.photo_camera_outlined,
+            description: 'Public promotional posts & reels',
+            children: [
+              _buildToggleRow(
+                'Enable Instagram',
+                _settings['instagramEnabled'] == true,
+                (v) => _updateSetting('instagramEnabled', v),
+              ),
+              ListTile(
+                title: const Text('Detected account'),
+                subtitle: Text(
+                  (_settings['instagramAccount']?.toString() ?? '').isEmpty
+                      ? 'Detected from the signed-in profile when enabled'
+                      : '@${_settings['instagramAccount']}',
+                ),
+                trailing: const Icon(Icons.account_circle_outlined),
+              ),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _settings['instagramMode']?.toString() ?? 'auto',
+                decoration: const InputDecoration(
+                  labelText: 'Publication format',
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'auto',
+                    child: Text(
+                      'Match source',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(value: 'post', child: Text('Photo post')),
+                  DropdownMenuItem(value: 'reel', child: Text('Reel')),
+                ],
+                onChanged: (v) {
+                  if (v != null) _updateSetting('instagramMode', v);
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(_settings['instagramStatus']?.toString() ?? 'Off'),
+              ),
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text(
+                  'Only new verified public TikTok posts and WhatsApp Status ads from this shop are eligible. Private chats and group messages are excluded. The signed-in profile is detected on this phone and rechecked before each publication. An unreadable or changed account is held for review.',
+                ),
+              ),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('YouTube Shorts'),
+            icon: Icons.smart_display_outlined,
+            description: 'Channel, uploads & delivery evidence',
+            children: [
+              _buildToggleRow(
+                'Enable YouTube Shorts',
+                _settings['youtubeEnabled'] == true,
+                (v) => _updateSetting('youtubeEnabled', v),
+              ),
+              ListTile(
+                title: const Text('Destination channel'),
+                subtitle: Text(
+                  (_settings['youtubeChannel'] as String?)?.isNotEmpty == true
+                      ? _settings['youtubeChannel'] as String
+                      : 'Choose your @channel',
+                ),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: _setYouTubeChannel,
+              ),
+              ListTile(
+                title: const Text('Use the signed-in YouTube channel'),
+                subtitle: const Text(
+                  'Read the channel from YouTube and use it for Shorts. No typing needed.',
+                ),
+                trailing: const Icon(Icons.person_search_outlined),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  try {
+                    final channel = await const MethodChannel(
+                      'com.sanaa.agent/core',
+                    ).invokeMethod<String>('detectYouTubeChannel');
+                    if (!mounted) return;
+                    messenger.showSnackBar(
+                      SnackBar(content: Text('Shorts destination: $channel')),
+                    );
+                    await _loadSettings();
+                  } catch (e) {
+                    if (!mounted) return;
+                    messenger.showSnackBar(SnackBar(content: Text('$e')));
+                  }
+                },
+              ),
+              const ListTile(
+                title: Text('Reuse TikTok video and sound'),
+                subtitle: Text(
+                  'Only verified TikTok ads are eligible. The finished video keeps its soundtrack.',
+                ),
+              ),
+              _buildToggleRow(
+                'Our soundtracks are cleared for YouTube',
+                _settings['youtubeAudioCleared'] == true,
+                (v) => _updateSetting('youtubeAudioCleared', v),
+              ),
+              ListTile(
+                title: const Text('Shorts visibility'),
+                trailing: DropdownButton<String>(
+                  value: _settings['youtubeVisibility'] as String? ?? 'Public',
+                  items: const ['Public', 'Unlisted', 'Private']
+                      .map(
+                        (value) =>
+                            DropdownMenuItem(value: value, child: Text(value)),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      _updateSetting('youtubeVisibility', value);
+                    }
+                  },
+                ),
+              ),
+              _buildToggleRow(
+                'Made for kids',
+                _settings['youtubeMadeForKids'] == true,
+                (v) => _updateSetting('youtubeMadeForKids', v),
+              ),
+              _buildToggleRow(
+                'Allow one Soko 24 root link',
+                _settings['youtubeLinksEnabled'] == true,
+                (v) => _updateSetting('youtubeLinksEnabled', v),
+              ),
+              if (_settings['businessActivityCycleEnabled'] == true)
+                ListTile(
+                  title: const Text('Shared cycle interval'),
+                  subtitle: Text(
+                    'Follows TikTok: ${_settings['youtubeIntervalMinutes']} min',
+                  ),
+                )
+              else
+                _buildIntervalRow(
+                  'Posting interval',
+                  _settings['youtubeIntervalMinutes'] ?? 240,
+                  [10, 30, 60, 120, 240, 480, 1440],
+                  (v) => _updateSetting('youtubeIntervalMinutes', v),
+                ),
+              ListTile(
+                title: const Text('Posting schedule'),
+                subtitle: const Text('Fixed interval or saved daily plan'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        const DailyPostingScreen(platform: 'youtube'),
+                  ),
+                ),
+              ),
+              ListTile(
+                title: const Text('Posting time zone'),
+                subtitle: Text(
+                  _settings['youtubeTimezone'] as String? ?? 'Device time zone',
+                ),
+                trailing: const Icon(Icons.schedule_outlined),
+                onTap: _setYouTubeTimezone,
+              ),
+              _buildSliderRow(
+                'Daily Shorts cap',
+                (_settings['youtubeDailyCap'] ?? 2).toDouble(),
+                1,
+                144,
+                (v) => _updateSetting('youtubeDailyCap', v.toInt()),
+              ),
+              if (_settings['youtubePolicyBlocked'] == true)
+                ListTile(
+                  title: const Text('YouTube policy pause is active'),
+                  subtitle: Text(
+                    'Only the owner can release this pause; old queued posts remain parked.\n'
+                    'Notice: ${_settings['youtubePolicyNotice'] ?? ''}\n'
+                    'Screenshot: ${_settings['youtubePolicyScreenshot'] ?? ''}',
+                  ),
+                  trailing: const Icon(Icons.lock_outline),
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      final released = await AgentChannel.setAmaraSetting(
+                        'youtubePolicyRelease',
+                        true,
+                      );
+                      if (!mounted) return;
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            released == true
+                                ? 'YouTube pause released for new posts'
+                                : 'YouTube pause could not be released',
+                          ),
+                        ),
+                      );
+                      await _loadSettings();
+                    } catch (e) {
+                      if (!mounted) return;
+                      messenger.showSnackBar(SnackBar(content: Text('$e')));
+                    }
+                  },
+                ),
+              ListTile(
+                title: const Text('Status'),
+                subtitle: Text(
+                  _settings['youtubeStatus'] as String? ?? 'Not yet checked',
+                ),
+              ),
+              ListTile(
+                title: const Text('Cross-post queue'),
+                subtitle: Text(
+                  _settings['youtubeQueue'] as String? ??
+                      'Queue details have not loaded yet',
+                ),
+              ),
+              ListTile(
+                title: const Text('Recover prepared Shorts'),
+                subtitle: const Text(
+                  'After correcting the destination, retry held Shorts with saved video and no previous upload. Normal posting limits apply.',
+                ),
+                trailing: const Icon(Icons.restore),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  try {
+                    final message = await const MethodChannel(
+                      'com.sanaa.agent/core',
+                    ).invokeMethod<String>('recoverYouTubePreparation');
+                    if (!mounted) return;
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(message ?? 'Recovery checked')),
+                    );
+                    await _loadSettings();
+                  } catch (e) {
+                    if (!mounted) return;
+                    messenger.showSnackBar(SnackBar(content: Text('$e')));
+                  }
+                },
+              ),
+              ListTile(
+                title: const Text('Check preparation without uploading'),
+                subtitle: const Text(
+                  'Amara prepares the latest verified TikTok ad herself and checks its sound, channel and details.',
+                ),
+                trailing: const Icon(Icons.fact_check_outlined),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  try {
+                    final message = await const MethodChannel(
+                      'com.sanaa.agent/core',
+                    ).invokeMethod<String>('checkYouTubePreparation');
+                    if (!mounted) return;
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(message ?? 'Check queued')),
+                    );
+                  } on PlatformException catch (e) {
+                    if (!mounted) return;
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(e.message ?? 'Could not queue check'),
+                      ),
+                    );
+                  }
+                },
+              ),
+              _moduleStats('YouTube'),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('Module activity and statistics'),
+            icon: Icons.insights_outlined,
+            description: 'Recorded attempts & verified outcomes',
+            children: [
+              for (final module in [
+                'TikTok',
+                'YouTube',
+                'WhatsApp',
+                'Soko',
+                'Market',
+                'Doctor',
+                'Memory',
+                'General',
+              ])
+                _moduleStats(module),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('WhatsApp Autopilot'),
+            icon: Icons.chat_bubble_outline,
+            description: 'Customers, groups & follow-ups',
+            children: [
+              _buildToggleRow(
+                'Autopilot',
+                _settings['whatsAppEnabled'] == true,
+                (v) => _updateSetting('whatsAppEnabled', v),
+              ),
+              const Text(
+                'Replies and follow-ups for approved contacts.',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
+              ),
+              _buildToggleRow(
+                'Customer replies',
+                _settings['whatsAppInboundEnabled'] == true,
+                (v) => _updateSetting('whatsAppInboundEnabled', v),
+              ),
+              _buildToggleRow(
+                'Follow-ups',
+                _settings['whatsAppFollowUpsEnabled'] == true,
+                (v) => _updateSetting('whatsAppFollowUpsEnabled', v),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.groups_outlined),
+                title: const Text('WhatsApp groups'),
+                subtitle: const Text(
+                  'Permissions, schedules and delivery status',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const WhatsAppGroupsScreen(),
+                  ),
+                ),
+              ),
+              _buildToggleRow(
+                'Group replies & ads',
+                _settings['whatsAppGroupsEnabled'] == true,
+                (v) => _updateSetting('whatsAppGroupsEnabled', v),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.support_agent),
+                title: const Text('Manager WhatsApp'),
+                subtitle: Text(
+                  (_settings['managerWhatsApp'] as String?)?.isNotEmpty == true
+                      ? _settings['managerWhatsApp'] as String
+                      : 'Inquiries and order updates',
+                ),
+                onTap: () => _setPublicAdWhatsApp(manager: true),
+              ),
+              _buildToggleRow(
+                '24/7 inbound cover',
+                _settings['whatsAppAlwaysOn'] == true,
+                (v) => _updateSetting('whatsAppAlwaysOn', v),
+              ),
+              _buildToggleRow(
+                'Share WhatsApp status',
+                _settings['whatsAppStatusEnabled'] == true,
+                (v) => _updateSetting('whatsAppStatusEnabled', v),
+              ),
+              _buildIntervalRow(
+                'Status interval',
+                _settings['whatsAppStatusIntervalMinutes'] ?? 120,
+                [30, 60, 120, 240, 1440],
+                (v) => _updateSetting('whatsAppStatusIntervalMinutes', v),
+              ),
+              _buildSliderRow(
+                'Follow-up days',
+                (_settings['whatsAppFollowUpDays'] ?? 7).toDouble(),
+                1,
+                30,
+                (v) => _updateSetting('whatsAppFollowUpDays', v.toInt()),
+              ),
+              _buildReplyDelayRow(),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.contacts, color: Color(0xFF50E3C2)),
+                title: const Text('Contact control'),
+                subtitle: const Text('Manage contact permissions.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const ContactPermissionsScreen(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('Memory & Recovery'),
+            icon: Icons.cloud_outlined,
+            description: 'Backups, health reporting & recovery',
+            children: [
+              _buildToggleRow(
+                'Share device health with Cards',
+                _settings['operationalReportingEnabled'] == true,
+                (v) => _updateSetting('operationalReportingEnabled', v),
+              ),
+              const Text(
+                'Sends battery, worker availability and queue count about every five minutes while Amara is on. No conversations or product content are included.',
+              ),
+              _buildToggleRow(
+                'Share work evidence with Cards',
+                _settings['telemetryOptIn'] == true,
+                (v) => _updateSetting('telemetryOptIn', v),
+              ),
+              const Text(
+                'Sends shop-scoped job status, attempt IDs and error categories after reconnect. No customer messages, raw prompts, phone numbers or product content are included.',
+              ),
+              _buildToggleRow(
+                'Back up relationship memory',
+                _settings['memoryBackupEnabled'] == true,
+                (v) => _updateSetting('memoryBackupEnabled', v),
+              ),
+              _buildToggleRow(
+                'Merge memory after reinstall',
+                _settings['memoryAutoRestoreEnabled'] == true,
+                (v) => _updateSetting('memoryAutoRestoreEnabled', v),
+              ),
+              const Text(
+                'Only compact customer summaries, catalogue knowledge and learning evidence are stored on cards.sanaa.ug. Raw WhatsApp transcripts and API secrets stay on the phone.',
+                style: TextStyle(
+                  color: Colors.white60,
+                  fontSize: 11,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _settings['memoryBackupEnabled'] == true
+                        ? () => _memoryAction(false)
+                        : null,
+                    icon: const Icon(Icons.cloud_upload_outlined),
+                    label: const Text('Back up now'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _settings['memoryBackupEnabled'] == true
+                        ? () => _memoryAction(true)
+                        : null,
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    label: const Text('Restore'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('Market Intelligence'),
+            icon: Icons.travel_explore_outlined,
+            description: 'Research sources & review cadence',
+            children: [
+              _buildToggleRow(
+                'Jiji scraping',
+                _settings['jijiScrapingEnabled'] == true,
+                (v) => _updateSetting('jijiScrapingEnabled', v),
+              ),
+              _buildToggleRow(
+                'Jumia intelligence',
+                _settings['jumiaIntelligenceEnabled'] == true,
+                (v) => _updateSetting('jumiaIntelligenceEnabled', v),
+              ),
+              _buildToggleRow(
+                'Allow screenshots for Groq vision',
+                _settings['visionConsent'] == true,
+                (v) => _updateSetting('visionConsent', v),
+              ),
+              _buildToggleRow(
+                'Allow Cards admin to view this screen',
+                _settings['consoleOptIn'] == true,
+                (v) => _updateSetting('consoleOptIn', v),
+              ),
+              const Text(
+                'Screen sharing is separate from vision consent. When enabled, an admin can watch the live screen and tap or swipe only while they hold a session; credential surfaces stay blocked. Turn this off whenever you are not being helped.',
+                style: TextStyle(color: Colors.white60, fontSize: 11),
+              ),
+              const Text(
+                'Work traces (what Amara attempted, decided and completed — never message text, contacts or targets) are included in the opt-in work evidence shared with Cards.',
+                style: TextStyle(color: Colors.white60, fontSize: 11),
+              ),
+              const Text(
+                'Jumia has no usable accessibility text on this phone. This separate consent lets Amara send only its public storefront screenshots to the configured vision model.',
+                style: TextStyle(color: Colors.white60, fontSize: 11),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Groq vision model'),
+                subtitle: Text(
+                  (_settings['groqVisionModel']?.toString().isNotEmpty ?? false)
+                      ? _settings['groqVisionModel'].toString()
+                      : 'Not configured',
+                ),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: _setVisionModel,
+              ),
+              _buildSliderRow(
+                'Scrape interval (hours)',
+                (_settings['jijiScrapeIntervalHours'] ?? 4).toDouble(),
+                1,
+                24,
+                (v) => _updateSetting('jijiScrapeIntervalHours', v.toInt()),
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('General'),
+            icon: Icons.tune_outlined,
+            description: 'Quiet hours, limits & nightly Doctor',
+            children: [
+              _buildSliderRow(
+                'Failure cooldown cap (minutes; 0 = off)',
+                (_settings['maxRetryCooldownMinutes'] ?? 1440).toDouble(),
+                0,
+                1440,
+                (v) => _updateSetting('maxRetryCooldownMinutes', v.toInt()),
+              ),
+              const Text(
+                'Limits failure cooldowns. Delivery and device protections stay on.',
+              ),
+              _buildToggleRow(
+                'Morning broadcast',
+                _settings['morningBroadcastEnabled'] == true,
+                (v) => _updateSetting('morningBroadcastEnabled', v),
+              ),
+              _buildSliderRow(
+                'Max screen time (min/day)',
+                (_settings['maxScreenMinutesPerDay'] ?? 90).toDouble(),
+                10,
+                1440,
+                (v) => _updateSetting('maxScreenMinutesPerDay', v.toInt()),
+              ),
+              _buildTimeRow(
+                'Quiet hours start',
+                _settings['quietHoursStart']?.toString() ?? '22:00',
+                (v) => _updateSetting('quietHoursStart', v),
+              ),
+              _buildTimeRow(
+                'Quiet hours end',
+                _settings['quietHoursEnd']?.toString() ?? '08:00',
+                (v) => _updateSetting('quietHoursEnd', v),
+              ),
+              _buildToggleRow(
+                'Nightly Doctor cleanup during quiet hours',
+                _settings['nightlyDoctorEnabled'] == true,
+                (v) => _updateSetting('nightlyDoctorEnabled', v),
+              ),
+              const Text(
+                'Learns from blockers, compacts stale queue entries, and clears only orphaned waits. It never retries uncertain sends or posts.',
+              ),
+            ],
+          ),
+          _SettingsPanel(
+            title: const Text('App updates'),
+            icon: Icons.system_update_alt,
+            description: 'Check the stable Amara release channel',
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  _update['latestVersion'] == null
+                      ? 'Amara ${_settings['appVersion'] ?? ''}'
+                      : 'Latest release: ${_update['latestVersion']}',
+                ),
+                subtitle: Text(
+                  _checkingUpdate
+                      ? 'Checking for updates…'
+                      : (_update['message']?.toString() ??
+                            'Check for a newer app version.'),
+                ),
+                trailing: _checkingUpdate
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : IconButton(
+                        tooltip: _update['updateAvailable'] == true
+                            ? 'Download update'
+                            : 'Check now',
+                        icon: Icon(
+                          _update['updateAvailable'] == true
+                              ? Icons.download_outlined
+                              : Icons.refresh,
+                        ),
+                        onPressed: () async {
+                          if (_update['updateAvailable'] == true &&
+                              _update['releaseUrl'] is String) {
+                            final messenger = ScaffoldMessenger.of(context);
+                            try {
+                              await AgentChannel.openAppUpdate(
+                                _update['releaseUrl'] as String,
+                              );
+                            } catch (e) {
+                              if (mounted) {
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text('$e')),
+                                );
+                              }
+                            }
+                          } else {
+                            await _checkAppUpdate();
+                          }
+                        },
+                      ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 28),
+          Center(
+            child: Text(
+              'Amara ${_settings['appVersion'] ?? 'Unknown'} '
+              '(build ${_settings['appBuild'] ?? '—'})\n'
+              '${_settings['deviceModel'] ?? 'This device'}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white60,
+                fontSize: 12,
+                height: 1.5,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildSectionHeader(String title) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.only(top: 16, bottom: 10, left: 4),
     child: Text(
       title,
       style: const TextStyle(
-        color: Colors.white38,
+        color: Colors.white60,
         fontSize: 11,
-        letterSpacing: 2,
+        letterSpacing: 0.3,
         fontWeight: FontWeight.w700,
       ),
     ),
@@ -1113,6 +1534,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     ValueChanged<int> onChanged,
   ) {
     final currentVal = (current as num).toInt();
+    final availableOptions = {...options, currentVal}.toList()..sort();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -1121,7 +1543,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           DropdownButton<int>(
             value: currentVal,
             dropdownColor: const Color(0xFF121616),
-            items: options
+            items: availableOptions
                 .map(
                   (o) => DropdownMenuItem(
                     value: o,
@@ -1130,6 +1552,51 @@ class _SettingsScreenState extends State<SettingsScreen>
                 )
                 .toList(),
             onChanged: (v) => v != null ? onChanged(v) : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReplyDelayRow() {
+    final saved = (_settings['whatsAppReplyDelaySeconds'] as num?)?.toInt();
+    final currentVal = {0, 30, 60}.contains(saved) ? saved! : 30;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Reply wait', style: TextStyle(fontSize: 15)),
+                const SizedBox(height: 2),
+                Text(
+                  'Choose no added wait, or give yourself 30 seconds or 1 minute to answer first. Amara checks the chat again before sending.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.white.withValues(alpha: 0.54),
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          DropdownButton<int>(
+            value: currentVal,
+            dropdownColor: const Color(0xFF121616),
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('Now')),
+              DropdownMenuItem(value: 30, child: Text('30 sec')),
+              DropdownMenuItem(value: 60, child: Text('1 min')),
+            ],
+            onChanged: (v) {
+              if (v != null) {
+                _updateSetting('whatsAppReplyDelaySeconds', v);
+              }
+            },
           ),
         ],
       ),
@@ -1185,8 +1652,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: Row(
         children: [
           Expanded(child: Text(label, style: const TextStyle(fontSize: 15))),
-          GestureDetector(
-            onTap: () async {
+          TextButton(
+            onPressed: () async {
               final time = await showTimePicker(
                 context: context,
                 initialTime: TimeOfDay.now(),
@@ -1210,6 +1677,55 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SettingsPanel extends StatelessWidget {
+  const _SettingsPanel({
+    required this.title,
+    required this.icon,
+    required this.description,
+    required this.children,
+  });
+  final Widget title;
+  final IconData icon;
+  final String description;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(top: 10),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: colors.primary.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, size: 21, color: colors.primary),
+        ),
+        title: DefaultTextStyle.merge(
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          child: title,
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(
+            description,
+            style: const TextStyle(fontSize: 12, height: 1.3),
+          ),
+        ),
+        children: children,
       ),
     );
   }

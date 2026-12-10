@@ -98,7 +98,7 @@ data class BrainFailureRecord(
 )
 
 /** Private, device-only memory stored at databases/amara_memory.db. */
-class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, 22) {
+class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, 22), java.io.Closeable {
     private val appContext = context
     private val ownerPower = OwnerPower(context)
     fun ownerAllowsWork(): Boolean = ownerPower.isOn()
@@ -1521,21 +1521,72 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
             evidence = "Multiple current/legacy transaction identities; review without replay") else matches.singleOrNull()
     }
 
-    /** Full transaction listing (audit/certification use). */
+    /** Only unresolved candidates are decoded; status polling never loads the full ledger. */
     @Synchronized
-    fun allSideEffectTransactions(): List<SideEffectTransaction> = readableDatabase.query(
+    fun unresolvedGroupEffectCount(target: String? = null): Int =
+        unresolvedSideEffectTransactions(CapabilityIds.BROADCAST_GROUP_WHATSAPP, target).size
+
+    @Synchronized
+    fun unresolvedSideEffectTransactions(capability: String, target: String? = null): List<SideEffectTransaction> {
+        val archive = OwnerBacklogArchive(appContext)
+        val selection = "capability=? AND state IN ('ACTING','VERIFICATION_PENDING','UNCERTAIN')" +
+            if (target == null) "" else " AND target=?"
+        val args = if (target == null) arrayOf(capability) else arrayOf(capability, target)
+        return querySideEffectTransactions(selection, args).filterNot(archive::contains)
+    }
+
+    @Synchronized
+    fun activeUncertainSideEffectCount(): Int {
+        val archive = OwnerBacklogArchive(appContext)
+        return querySideEffectTransactions("state='UNCERTAIN'", null).count { !archive.contains(it) }
+    }
+
+    @Synchronized
+    fun latestSideEffectAttemptAt(capability: String): Long = readableDatabase.rawQuery(
+        "SELECT MAX(created_at) FROM side_effect_transactions WHERE capability=?", arrayOf(capability),
+    ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
+
+    @Synchronized
+    fun legacyPostingDispatchTimes(capability: String, target: String? = null, excludingKey: String? = null): List<Long> {
+        val selection = "capability=? AND state IN ('ACTING','VERIFICATION_PENDING','UNCERTAIN','VERIFIED')" +
+            " AND substr(idempotency_key,1,6)!='daily:' AND instr(idempotency_key,':daily:')=0" +
+            (if (target == null) "" else " AND target=? COLLATE NOCASE") +
+            (if (excludingKey == null) "" else " AND idempotency_key!=?")
+        val args = (listOf(capability) + listOfNotNull(target, excludingKey)).toTypedArray()
+        return readableDatabase.query("side_effect_transactions", arrayOf("updated_at"),
+            selection, args, null, null, "created_at ASC").use { c ->
+            buildList { while (c.moveToNext()) add(c.getLong(0)) }
+        }
+    }
+
+    /** Active blockers only; full-ledger and exact-key reads retain retired unknowns. */
+    fun activeSideEffectTransactions(): List<SideEffectTransaction> {
+        val archive = OwnerBacklogArchive(appContext)
+        return allSideEffectTransactions().filterNot(archive::contains)
+    }
+
+    @Synchronized
+    fun archivedContentBlocks(capability: String, target: String, contentHash: String): Boolean {
+        val archive = OwnerBacklogArchive(appContext)
+        return querySideEffectTransactions("capability=? AND target=? AND content_hash=? AND state='UNCERTAIN'",
+            arrayOf(capability, target, contentHash)).any(archive::contains)
+    }
+
+    /** Full transaction listing remains available for audit/certification. */
+    @Synchronized
+    fun allSideEffectTransactions(): List<SideEffectTransaction> = querySideEffectTransactions(null, null)
+
+    private fun querySideEffectTransactions(selection: String?, args: Array<String>?): List<SideEffectTransaction> = readableDatabase.query(
         "side_effect_transactions",
         arrayOf("idempotency_key", "capability", "target", "content_hash", "approval_id", "state", "created_at", "updated_at", "evidence"),
-        null, null, null, null, "created_at ASC",
+        selection, args, null, null, "created_at ASC",
     ).use { c ->
         buildList {
-            while (c.moveToNext()) add(
-                SideEffectTransaction(
-                    c.getString(0), c.getString(1), c.getString(2), c.getString(3),
-                    if (c.isNull(4)) null else c.getLong(4),
-                    SideEffectState.valueOf(c.getString(5)), c.getLong(6), c.getLong(7), c.getString(8),
-                ),
-            )
+            while (c.moveToNext()) add(SideEffectTransaction(
+                c.getString(0), c.getString(1), c.getString(2), c.getString(3),
+                if (c.isNull(4)) null else c.getLong(4),
+                SideEffectState.valueOf(c.getString(5)), c.getLong(6), c.getLong(7), c.getString(8),
+            ))
         }
     }
 
@@ -1568,6 +1619,17 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         )
         return true
     }
+
+    /** Atomic across ledger wrappers and database connections; ACTING is never reacquired. */
+    fun beginSideEffectAct(idempotencyKey: String, evidence: String): Boolean =
+        writableDatabase.compileStatement(
+            "UPDATE side_effect_transactions SET state='ACTING', updated_at=?, evidence=? WHERE idempotency_key=? AND state='CLAIMED'",
+        ).use { statement ->
+            statement.bindLong(1, clockNow())
+            statement.bindString(2, evidence.take(2_000))
+            statement.bindString(3, idempotencyKey)
+            statement.executeUpdateDelete() == 1
+        }
 
     /**
      * Atomically applies one legal transition. Returns false for unknown keys, illegal

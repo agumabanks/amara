@@ -1,0 +1,76 @@
+[
+  {
+    "schema": "Money",
+    "valid": true,
+    "value": {
+      "minorUnits": 10000,
+      "currency": "UGX"
+    }
+  },
+  {
+    "schema": "Money",
+    "valid": false,
+    "value": {
+      "minorUnits": -1,
+      "currency": "UGX"
+    }
+  },
+  {
+    "schema": "Money",
+    "valid": false,
+    "value": {
+      "minorUnits": 10.5,
+      "currency": "UGX"
+    }
+  },
+  {
+    "schema": "CommentBatch",
+    "valid": true,
+    "value": {
+      "epoch": 1,
+      "comments": [],
+      "omittedCount": 3,
+      "coverage": "visible_sample"
+    }
+  },
+  {
+    "schema": "CommentBatch",
+    "valid": false,
+    "value": {
+      "epoch": 1,
+      "comments": [],
+      "omittedCount": 0,
+      "coverage": "complete"
+    }
+  },
+  {
+    "schema": "Transition",
+    "valid": false,
+    "value": {
+      "state": "LIVE",
+      "epoch": 0
+    }
+  },
+  {
+    "schema": "Metric",
+    "valid": true,
+    "value": {
+      "value": null,
+      "source": "unavailable",
+      "coverage": "unknown",
+      "observedAt": "2026-09-28T00:00:00Z"
+    }
+  },
+  {
+    "schema": "Problem",
+    "valid": true,
+    "value": {
+      "type": "authorization",
+      "title": "Shop binding changed",
+      "status": 403,
+      "code": "SHOP_BINDING_CHANGED",
+      "requestId": "ca68af70-273f-4208-a3a8-2fa4bffed248",
+      "retryable": false
+    }
+  }
+]

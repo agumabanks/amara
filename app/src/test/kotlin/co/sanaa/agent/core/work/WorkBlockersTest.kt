@@ -20,7 +20,22 @@ class WorkBlockersTest {
         baseValueKes = 1.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 1)
     @Before fun reset() {
         context.getSharedPreferences("work_blockers", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("resolved_work_blockers", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("battery_work_hold", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test fun unchangedUncertaintyAlertsAtMostEverySixHoursAndChangesAlertImmediately() {
+        val store = WorkBlockers(context)
+        val start = 100_000L
+        val reason = "Prior group effect may have been dispatched"
+        repeat(72) { index ->
+            store.flag("group-a", "Group", reason, now = start + index * 5 * 60_000L)
+        }
+        assertEquals(1, store.rows().single()["alertCount"])
+        WorkBlockers(context).flag("group-a", "Group", reason, now = start + 6 * 60 * 60_000L)
+        assertEquals(2, store.rows().single()["alertCount"])
+        store.flag("group-a", "Group", "Group send permission is unavailable", now = start + 6 * 60 * 60_000L + 1)
+        assertEquals(3, store.rows().single()["alertCount"])
     }
 
     @Test fun failureSurvivesRestartAndUnrelatedSuccessUntilItsOwnSuccess() {
@@ -44,7 +59,7 @@ class WorkBlockersTest {
         val count = manager.allNotifications.size
         store.refreshBattery(); assertEquals(count, manager.allNotifications.size)
         battery(15); store.refreshBattery(); assertEquals(1, store.rows().size)
-        battery(16); store.refreshBattery(); assertEquals(1, store.rows().size)
+        battery(16); store.refreshBattery(); assertTrue(store.rows().isEmpty())
         battery(20); store.refreshBattery(); assertTrue(store.rows().isEmpty())
         assertEquals(count - 1, manager.allNotifications.size)
     }
@@ -53,9 +68,10 @@ class WorkBlockersTest {
         val hold = BatteryWorkHold(context)
         assertFalse(hold.observe(-1))
         assertTrue(hold.observe(15))
-        assertTrue(BatteryWorkHold(context).observe(16))
         assertTrue(BatteryWorkHold(context).observe(-1))
-        assertTrue(BatteryWorkHold(context).observe(19))
+        assertFalse(BatteryWorkHold(context).observe(16))
+        assertFalse(BatteryWorkHold(context).observe(-1))
+        assertFalse(BatteryWorkHold(context).observe(19))
         assertFalse(BatteryWorkHold(context).observe(20))
     }
 
@@ -134,5 +150,64 @@ class WorkBlockersTest {
         store.outcome(result, RecoveryDecision.Drop)
         assertEquals(true, store.rows().single()["ownerAction"])
         assertTrue(store.rows().single()["action"].toString().contains("Confirm the outcome"))
+    }
+
+    private fun communityEvidence(outcome:String="NO_RELEVANT_POST",model:Int=1,read:Int=1)=WorkResult(
+        item(WorkKind.TIKTOK_COMMENT_REPLY),WorkStatus.SKIPPED,outcomeFacts=listOf(org.json.JSONObject()
+            .put("interaction_outcome",outcome).put("observed_this_cycle",read)
+            .put("model_decisions_this_cycle",model).put("model_failure_kind","").toString()))
+
+    @Test fun qualifiedNoActionResolvesSameBrainFaultAndRetainsHonestHistory() {
+        val store=WorkBlockers(context)
+        store.outcome(WorkResult(item(WorkKind.TIKTOK_COMMENT_REPLY),WorkStatus.SKIPPED,
+            failure=FailureInfo(FailureClass.TRANSIENT_NETWORK,"Community decision service unavailable; no comment dispatched")),RecoveryDecision.Requeue(300000))
+        WorkBlockers(context).outcome(communityEvidence())
+        assertTrue(store.rows().isEmpty())
+        assertTrue(store.resolved().single()["evidence"].toString().contains("no comment delivery claimed"))
+    }
+
+    @Test fun legacyBrainFaultNeedsRealModelEvidenceNotFallbackOrPriorityYield() {
+        val store=WorkBlockers(context)
+        store.flag("failure:${WorkBlockers.scope(item(WorkKind.TIKTOK_COMMENT_REPLY))}","Community",
+            "Community decision service unavailable; no comment dispatched")
+        store.outcome(communityEvidence(model=0))
+        store.outcome(communityEvidence(outcome="YIELDED_TO_PRIORITY_WORK"))
+        assertEquals(1,store.rows().size)
+        store.outcome(communityEvidence())
+        assertTrue(store.rows().isEmpty())
+    }
+
+    @Test fun qualifiedReadDoesNotClearUnknownDeliveryWarningOrOwnerReview() {
+        val store=WorkBlockers(context)
+        val social=item(WorkKind.TIKTOK_COMMENT_REPLY)
+        for(reason in listOf("Uncertain comment delivery","Platform warning",
+            "Community decision service unavailable; no comment dispatched; warning")) {
+            store.flag("failure:${WorkBlockers.scope(social)}","Community",reason)
+            store.outcome(communityEvidence())
+            assertEquals(reason,store.rows().single()["reason"])
+        }
+        store.flag("failure:${WorkBlockers.scope(social)}","Community",
+            "Community decision service unavailable; no comment dispatched",ownerAction=true)
+        store.outcome(communityEvidence())
+        assertEquals(1,store.rows().size)
+    }
+
+    @Test fun freshReadResolvesOnlyPreDispatchReaderFaultAndNotOtherTasks() {
+        val store=WorkBlockers(context)
+        store.flag("failure:${WorkBlockers.scope(item(WorkKind.TIKTOK_COMMENT_REPLY))}","Community","TikTok feed unavailable")
+        store.outcome(WorkResult(item(WorkKind.MARKET_ANALYSIS),WorkStatus.DONE))
+        store.outcome(communityEvidence(model=0,read=0))
+        assertEquals(1,store.rows().size)
+        store.outcome(communityEvidence(model=0))
+        assertTrue(store.rows().isEmpty())
+    }
+    @Test fun warmBatteryDoesNotRecreateAGlobalPublicationHold() {
+        val store=WorkBlockers(context)
+        store.flag("device:temperature","Device temperature","Old global temperature hold",global=true)
+        val intent=Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL,46)
+            .putExtra(BatteryManager.EXTRA_SCALE,100).putExtra(BatteryManager.EXTRA_TEMPERATURE,470)
+        context.sendStickyBroadcast(intent)
+        store.refreshBattery()
+        assertFalse(store.rows().any { it["id"]=="device:temperature" || it["global"]==true })
     }
 }

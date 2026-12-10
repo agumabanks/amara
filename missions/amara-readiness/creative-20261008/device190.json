@@ -1,0 +1,15 @@
+{
+  "version_code": 190,
+  "apk_identity": "PASS",
+  "accessibility_enabled": true,
+  "accessibility_bound": true,
+  "accessibility_crashed": false,
+  "overlay": "PASS",
+  "notification_listener": "PASS",
+  "battery_exemption": "PASS",
+  "agent_service": "PASS",
+  "agent_service_foreground": "PASS",
+  "recent_fatal_anr": 0,
+  "jobscheduler_matches_reported_by_helper": 0,
+  "note": "Helper initially reported enabled=no while bound=yes; direct follow-up secure-setting read and dumpsys both confirm enabled and bound, no crashed service. Jobs count 0 does not establish scheduled-job readiness. Inspection pause released."
+}

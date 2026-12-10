@@ -43,11 +43,31 @@ internal object ShortsDispatchGuards {
             labels.any { it.startsWith(description.take(40), true) }
     }
 
+    /** A shortened preview may open the editor, but cannot certify its value. */
+    fun descriptionControl(labels:List<String>,description:String):String? {
+        if(!onDetailsScreen(labels) || description.isBlank()) return null
+        if("Add description" in labels)return "Add description"
+        if("Description" in labels)return "Description"
+        fun normalized(value:String)=value.replace(Regex("\\s+")," ").trim()
+        val prefix=normalized(description).take(18)
+        if(prefix.length<12)return null
+        return labels.filter { normalized(it).startsWith(prefix,true) }.distinct().singleOrNull()
+    }
+
     fun visibilityVisible(labels: List<String>, visibility: String): Boolean = visibility in labels
 
     fun audienceMatches(labels: List<String>, madeForKids: Boolean): Boolean = labels.any {
         if (madeForKids) it.equals("Yes, it's made for kids", true) || it.equals("Made for kids", true)
         else it.contains("not made for kids", true)
+    }
+
+    /** A details row may already display a remembered choice. Radio choices on
+     * the selection page cannot masquerade as a confirmed details value. */
+    fun audienceControl(labels:List<String>):String? {
+        if (!onDetailsScreen(labels)) return null
+        val observed=labels.filter { it in setOf("Select audience","Yes, it's made for kids",
+            "No, it's not made for kids","Made for kids") }.distinct()
+        return observed.singleOrNull()
     }
 
     fun titleFilled(fields: List<String>, title: String): Boolean =
@@ -57,8 +77,8 @@ internal object ShortsDispatchGuards {
     fun singleFieldEquals(fields: List<String>, value: String): Boolean =
         fields.singleOrNull() == value
 
-    /** Exact read-back from YouTube's newest own-channel video surface. */
-    fun publicationVisible(labels: List<String>, title: String, channel: String, visibility: String): Boolean =
+    /** Matching publication metadata alone establishes neither freshness nor upload completion. */
+    fun publicationMetadataVisible(labels: List<String>, title: String, channel: String, visibility: String): Boolean =
         labels.any { it.equals(title.take(100), true) } &&
             labels.any { it.equals(channel, true) || it.equals("Go to channel $channel", true) } &&
             labels.any { it.equals(visibility, true) }

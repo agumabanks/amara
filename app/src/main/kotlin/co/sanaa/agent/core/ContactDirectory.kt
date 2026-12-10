@@ -121,7 +121,9 @@ class ContactDirectory(private val store: ContactDirectoryStore) {
             }
         }
         val name = query.name?.trim().orEmpty()
-        if (name.isNotEmpty() && name.length >= MIN_NAME_MATCH) {
+        // A group may legitimately have a short exact name. Keep the minimum for
+        // untyped/person queries; group-only queries still require a unique exact match.
+        if (name.isNotEmpty() && (name.length >= MIN_NAME_MATCH || query.isGroup == true)) {
             val matches = store.exactNameMatches(name, query.isGroup)
             return when {
                 matches.isEmpty() -> Resolution.NotFound

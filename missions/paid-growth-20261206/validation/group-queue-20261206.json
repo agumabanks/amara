@@ -1,0 +1,99 @@
+{
+  "broadcast_rows": 81,
+  "broadcast_states": {
+    "OWNER_CLOSED": 81
+  },
+  "closed_rows_with_absent_group_hash": 57,
+  "group_diagnostic_ms": 1796580501432,
+  "group_hashes_absent_from_current_directory": 12,
+  "group_read_only_rows": 57,
+  "group_rows": 78,
+  "groups": [
+    {
+      "directory_ambiguity": "UNIQUE",
+      "directory_matches": 1,
+      "interval_minutes": 120,
+      "label": "Group 1",
+      "last_dispatch_proven": true,
+      "last_dispatch_state": "VERIFIED",
+      "paused": true,
+      "promote": true,
+      "queue_states": {
+        "OWNER_CLOSED": 3
+      },
+      "retained_unresolved_effects": 30
+    },
+    {
+      "directory_ambiguity": "UNIQUE",
+      "directory_matches": 1,
+      "interval_minutes": 480,
+      "label": "Group 2",
+      "last_dispatch_proven": true,
+      "last_dispatch_state": "VERIFIED",
+      "paused": false,
+      "promote": false,
+      "queue_states": {
+        "OWNER_CLOSED": 9
+      },
+      "retained_unresolved_effects": 9
+    },
+    {
+      "directory_ambiguity": "UNIQUE",
+      "directory_matches": 1,
+      "interval_minutes": 120,
+      "label": "Group 3",
+      "last_dispatch_proven": true,
+      "last_dispatch_state": "VERIFIED",
+      "paused": true,
+      "promote": true,
+      "queue_states": {
+        "OWNER_CLOSED": 9
+      },
+      "retained_unresolved_effects": 13
+    },
+    {
+      "directory_ambiguity": "UNIQUE",
+      "directory_matches": 1,
+      "interval_minutes": 1440,
+      "label": "Group 4",
+      "last_dispatch_proven": false,
+      "last_dispatch_state": "UNKNOWN",
+      "paused": false,
+      "promote": false,
+      "queue_states": {},
+      "retained_unresolved_effects": 0
+    },
+    {
+      "directory_ambiguity": "UNIQUE",
+      "directory_matches": 1,
+      "interval_minutes": 1440,
+      "label": "Group 5",
+      "last_dispatch_proven": false,
+      "last_dispatch_state": "UNKNOWN",
+      "paused": false,
+      "promote": false,
+      "queue_states": {},
+      "retained_unresolved_effects": 0
+    }
+  ],
+  "installed_version": "0.10.412",
+  "noncompleted_queue_rows": 2106,
+  "private_input_sha256": {
+    "groups.json": "9c031d55fb77396d8fd48cc1514d786873dccbc41c9242b711335215b6492c1a",
+    "queue.json": "4001fe30bc4acd93f2238d37b7638ca656bcbb1e6224d828aff95ce63f4ba422"
+  },
+  "promotion_enabled": 2,
+  "promotion_enabled_and_paused": 2,
+  "queue_snapshot_ms": 1796580807028,
+  "tiktok_queue_states": {
+    "TIKTOK_COMMENT_REPLY": {
+      "OWNER_CLOSED": 3,
+      "PENDING": 1
+    },
+    "TIKTOK_POST_PUBLISH": {
+      "NEEDS_REVIEW": 22,
+      "OWNER_CLOSED": 3
+    },
+    "TIKTOK_STORY_PUBLISH": {}
+  }
+}

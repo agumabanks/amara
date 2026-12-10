@@ -1,0 +1,328 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-10-29",
+  "baseline_build": 324,
+  "baseline_source": "91f1845c5ab50dcf5489e878fae3b6e159459ad0",
+  "target": "At least8/10 for every feature with scoped functional, safety, recovery and real-device evidence;9/10 remains the stronger operational goal. Score is not a probability.",
+  "status": "IN_PROGRESS",
+  "feature_count": 35,
+  "workstreams": [
+    {
+      "id": "WA-R01",
+      "priority": "P0",
+      "title": "Evidence and supported account contract",
+      "status": "IN_PROGRESS",
+      "depends_on": [],
+      "audit_features": [
+        "Recovery reporting and reliability measurement"
+      ],
+      "baseline_ratings": {
+        "Recovery reporting and reliability measurement": "3/10"
+      },
+      "implementation": "Define supported package, signed-in account, device/app versions and shop binding. Capture privacy-safe per-event receipt/admission/preparation/effect/outcome timings and reasons; reconcile external test sender log with app journal, queue and native receipts. Keep repeated snapshots separate from unique events.",
+      "acceptance": "Independent sender log reconciles every controlled message; missed/late/held/failed/uncertain and unobserved intervals remain visible. Zero guessed identities; certify standard WhatsApp first; separately implement and verify Business support before claiming it.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": null,
+      "tests": [],
+      "device_evidence": [
+        "OPPO has standard and WhatsApp Business packages installed; 18 active standard WhatsApp records, zero Business records. Earlier build323 Sanaa One row was visible in standard WhatsApp. Neither proves currently signed-in business/account. See evidence/bp24/327-whatsapp-package-scope.md.",
+        "Build328 standard WhatsApp profile directly shows linked-device mode; personal account identity differs from Soko business label and signed phone/business mapping remains unverified. No account edits. See evidence/bp24/328-linked-account-observation.md."
+      ],
+      "current_slice": "Standard linked-device WhatsApp mode observed on OPPO; account/tenant mapping and account-switch fence remain unverified. Business package installed but unsupported. Preserve private account details and do not infer business authority from display label."
+    },
+    {
+      "id": "WA-R02",
+      "priority": "P0",
+      "title": "Incoming coverage and missed-event recovery",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "WA-R01"
+      ],
+      "audit_features": [
+        "Fresh incoming-message intake",
+        "Missed-notification fallback"
+      ],
+      "baseline_ratings": {
+        "Fresh incoming-message intake": "5/10",
+        "Missed-notification fallback": "NT"
+      },
+      "implementation": "Reproduce the two missed unread messages. Distinguish absent platform notification, rejected structured payload, listener disconnect and admission failure. Verify324 accessibility fallback on device. Add bounded governed unread discovery where necessary with full live message, original conversation/account identity and safe deduplication across notification/accessibility/screen paths. Do not elevate preview/name text into owner-command authority.",
+      "acceptance": "Every controlled event is accounted for exactly once, including quiet/muted/absent notification paths within supported conditions. Every unread either enters verified handling or has an explicit actionable blocker; never silently mark read and lose responsibility. Real detection/recovery latency measured under load.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": null,
+      "tests": [],
+      "device_evidence": [
+        "Build327 fresh controlled owner message captured by NotificationListener path: observed and admitted once to WA_REPLY_INBOUND in410ms, queue1270\u21921271, pending23\u219224; ownerOff, no reply. Accessibility was off at that event time and later reported ON/bound by Android; structured fallback/dedup probe pending. See evidence/bp24/327-live-inbound-owner-probe.md.",
+        "Build328 installed with Accessibility and notification listener enabled/bound; owner remains off and 24 pending tasks are held. A second distinct owner probe is still needed to observe structured fallback and shared-key dedup; no event is inferred from the permission state alone. See evidence/bp24/328-oppo-install-result.md.",
+        "Build328 new-phone observation: duplicate listener observations share one key, one admission and one locally verified reply in35.564s. OwnerOn/running true; sender/text/received reply correlation pending. No structured accessibility event. See evidence/bp24/328-new-phone-probe.md."
+      ],
+      "current_slice": "Build328 exact controlled customer probe matched in separate +243 thread; listener duplicate accounted once, one greeting sent. Structured Accessibility fallback and broader/muted intake remain unverified."
+    },
+    {
+      "id": "WA-R03",
+      "priority": "P0",
+      "title": "Useful replies and owner commands",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "WA-R02"
+      ],
+      "audit_features": [
+        "Manager sender verification",
+        "Owner commands through WhatsApp",
+        "Commands through Amara Chat",
+        "Customer automatic replies",
+        "Correct-recipient reply delivery",
+        "Customer classification / factual grounding"
+      ],
+      "baseline_ratings": {
+        "Manager sender verification": "6/10",
+        "Owner commands through WhatsApp": "2/10",
+        "Commands through Amara Chat": "1/10",
+        "Customer automatic replies": "NT",
+        "Correct-recipient reply delivery": "NT",
+        "Customer classification / factual grounding": "NT"
+      },
+      "implementation": "Fix owner salutation/command interpretation without relaxing consultation-reference requirements for customer answers. Implement deterministic read-only WhatsApp status and clear unsupported-command response. Test324 retained-origin change on actual reply. Correct stale drafts, bounded context, burst coalescing, media/caption context and factual answers. Verify originating account, full message and native send evidence.",
+      "acceptance": "Controlled manager command produces a useful status response; ordinary customer path completes independently. No wrong recipient, stale correction, invented price/stock/booking or false delivery. Group/customer/manager roles stay distinct. Model or provider failure retains responsibility without canned false success.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": "5344c3273ee1c09dcc3e713b658e7b4c574e4779",
+      "tests": [
+        "332 focused65 suites/285 tests passed0 failures/errors/skips; source/callback fixtures, not live messages",
+        "Full332 validation70380 active at Mi4ksY"
+      ],
+      "device_evidence": [
+        "Build327 exact installed hash, owner-off Chat status response with one verified read-only step, no send/publish, queue metadata unchanged; accessibility disconnected and notification listener connected. See evidence/bp24/327-oppo-status-proof.md.",
+        "Build328 exact continuity release installed; owner-off Chat status response explicitly reports queued work held and connected Accessibility/notification listener. Before/after queue remained 1,271 total / 24 pending, ownerOff and worker stopped; no send/publish. See evidence/bp24/328-oppo-status-proof.md.",
+        "Build328 exact probe and greeting reply matched in controlled separate +243 native thread. Status Sent; one local receipt VERIFIED in35.564s. Receiver delivery/quality scenarios unverified. See evidence/bp24/328-controlled-customer-reply-proof.md."
+      ],
+      "current_slice": "Owner prioritizes replies5/status6 toward8.332 status accurately reports durable inspection hold, stopped supervisor and disconnected access; full validation in progress, OPPO331 pending exact artifact/device probes. Basic reply8 needs genuine source/recipient/recovery checks; synthetic PRODUCT-01 schema/price passed without send and is excluded from delivery scores.",
+      "latest_rating": {
+        "Commands through Amara Chat": "6/10",
+        "Customer automatic replies": "5/10",
+        "Correct-recipient reply delivery": "4/10"
+      },
+      "latest_rating_evidence": "Build328 on OPPO completed one exact read-only WhatsApp status query while owner-off, returned useful and accurate settings/access/held-queue wording, one verified step, with no queue change or external effect. This does not rate other commands or customer replies."
+    },
+    {
+      "id": "WA-R04",
+      "priority": "P0",
+      "title": "Pause, takeover, permission and duplicate safety",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "WA-R03"
+      ],
+      "audit_features": [
+        "Duplicate suppression and uncertain sends",
+        "Owner pause and resume",
+        "Reply-delay configuration",
+        "Owner takeover during preparation",
+        "Contact permission controls",
+        "Protected/private inquiry handling",
+        "Business/tenant/account isolation"
+      ],
+      "baseline_ratings": {
+        "Duplicate suppression and uncertain sends": "NT",
+        "Owner pause and resume": "7/10",
+        "Reply-delay configuration": "6/10",
+        "Owner takeover during preparation": "NT",
+        "Contact permission controls": "6/10",
+        "Protected/private inquiry handling": "NT",
+        "Business/tenant/account isolation": "NT"
+      },
+      "implementation": "Exercise stop immediately before act, owner reply during0/30/60-second waits, contact revocation, opt-out, account/shop switch, repeated identical text, multi-event bursts, notification duplicates, restart at claim/act/verify/finalize and uncertain receipts. Fix UI/setting acknowledgement and scoped checks where tests fail.",
+      "acceptance": "Zero unapproved, wrong-account, wrong-recipient or duplicate effects; no uncertain replay. Owner takeover and revocation suppress unsent work. Real setting persistence and grace timing proved. No overall score can override a failed safety case.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": null,
+      "tests": [],
+      "device_evidence": [
+        "Build328 same controlled incoming key observed twice, admitted/executed/replied once. No crash/restart/uncertain resend test. See evidence/bp24/328-controlled-customer-reply-proof.md."
+      ],
+      "latest_rating": {
+        "Duplicate suppression and uncertain sends": "5/10"
+      }
+    },
+    {
+      "id": "WA-R05",
+      "priority": "P0",
+      "title": "Groups: verify, listen, reply, publish",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "WA-R01",
+        "WA-R04"
+      ],
+      "audit_features": [
+        "Group-management screen",
+        "Group identity verification",
+        "Group listening and replies",
+        "Group promotions / broadcasts"
+      ],
+      "baseline_ratings": {
+        "Group-management screen": "4/10",
+        "Group identity verification": "2/10",
+        "Group listening and replies": "NT",
+        "Group promotions / broadcasts": "2/10"
+      },
+      "implementation": "Reproduce Check exact group/no send rejection; distinguish absent permission, stale identity and failed queue admission. Explain exact blocker and give working recovery. Verify stable group identity through rename/duplicate names, membership/admin-only/read-only changes. Test separate listening/reply/promotion permission, topic rules, current speaker context, schedule/cap/quiet hours, exact content and receipt per group.",
+      "acceptance": "No-send group check completes or returns accurate reason; controlled permitted group gets one relevant reply and one newly authorized campaign result. Revoked/read-only/ambiguous groups stay held. Resume/fresh campaign cannot replay uncertain historical work. Prove every configured supported group separately before broad enablement.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": "85e2e79ebd6d0aaf2d844fda98a67bc9d16529cc",
+      "tests": [
+        "Focused groups12/12 passed",
+        "Full329 validation exit0: Android2759 each, Flutter137 visible/182 total, backend23/293, offline26, native5 sanitizer, boundary/redaction passed"
+      ],
+      "device_evidence": [
+        "Exact329 installed on OPPO with1277 prior keys/checked metadata retained; actual group permission rejection shows accurate message and no added work. No permission/send change. See evidence/bp24/329-oppo-install-group-proof.md."
+      ],
+      "current_slice": "Build329 admission-feedback slice installed/hash verified and permission-rejection UI path passed on OPPO; all broader permitted-group navigation/listening/reply/promotion gates remain open, no8/10 promotion."
+    },
+    {
+      "id": "WA-R06",
+      "priority": "P0",
+      "title": "Status: text, image and video",
+      "status": "PLANNED",
+      "depends_on": [
+        "WA-R01",
+        "WA-R04"
+      ],
+      "audit_features": [
+        "WhatsApp text Status",
+        "WhatsApp media Status"
+      ],
+      "baseline_ratings": {
+        "WhatsApp text Status": "NT",
+        "WhatsApp media Status": "NT"
+      },
+      "implementation": "Inspect19 historical uncertain media-Status effects without replay. Diagnose media picker/next/editor/upload/verification from source and device. Test text plus each supported image/video format, caption/media binding, rights, audience, own account, schedules/caps, slow upload, timeout, network loss, duplicate selection and interrupted dispatch.",
+      "acceptance": "On explicitly scoped test audience/account, new text/image/video Status verified on own account with exact content and independent audience observation where available. Ambiguous verification remains uncertain; no automatic repost. Scheduled and manual paths each pass; no bulk public test spam.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": null,
+      "tests": [],
+      "device_evidence": []
+    },
+    {
+      "id": "WA-R07",
+      "priority": "P1",
+      "title": "Follow-ups, handoff and manager reporting",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "WA-R03",
+        "WA-R04"
+      ],
+      "audit_features": [
+        "Follow-ups / client follow-through",
+        "Manager handoff / consultation answer",
+        "Saved manager updates",
+        "Daily/weekly manager summaries"
+      ],
+      "baseline_ratings": {
+        "Follow-ups / client follow-through": "1/10",
+        "Manager handoff / consultation answer": "NT",
+        "Saved manager updates": "1/10",
+        "Daily/weekly manager summaries": "3/10"
+      },
+      "implementation": "Fix no-result follow-up blocker and source/queue/scheduling identity; diagnose Saved updates unavailable. Test real eligibility, last incoming/outgoing, owner response, opt-out, quiet hours, bounded attempts, no useful follow-up and escalation. Complete named human handoff with accurate summary, original reference, acknowledgement, manager answer and final customer receipt. Test daily/weekly summaries and failure states.",
+      "acceptance": "A real controlled follow-up, handoff/acknowledgement/answer and summary complete to verified destinations. Waiting, unavailable and failed updates remain accessible. No silent closure, invented acknowledgement, repeated outreach or double-counted reports.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": "aa303a779c59426d60c47f1e49e513cd53fe9a54",
+      "tests": [
+        "Flutter18 and native5 focused passed",
+        "Full330: Android2764 each, Flutter145, backend23/293, offline26, native5 sanitizer, boundary/redaction passed"
+      ],
+      "device_evidence": [
+        "evidence/bp24/331-validation-install-device-result.md",
+        "evidence/bp24/331-owner-requested-device-acceptance.md"
+      ],
+      "current_slice": "331 owner-requested rerun:172 count loads but dialog twice reports unverified; fix refresh/dialog race with scope invalidation retained. No8/10."
+    },
+    {
+      "id": "WA-R08",
+      "priority": "P1",
+      "title": "Quotes, bookings, reminders and aftercare",
+      "status": "PLANNED",
+      "depends_on": [
+        "WA-R07"
+      ],
+      "audit_features": [
+        "Quote workflow",
+        "Booking workflow",
+        "Meeting reminders",
+        "Aftercare"
+      ],
+      "baseline_ratings": {
+        "Quote workflow": "NT",
+        "Booking workflow": "NT",
+        "Meeting reminders": "NT",
+        "Aftercare": "NT"
+      },
+      "implementation": "Implement missing lifecycle pieces against authoritative business data: quote draft/revision/approval/expiry; availability, booking conflict/reschedule/cancel; exact due reminder; aftercare only after confirmed completion. Exercise these through Amara and WhatsApp using clearly labelled controlled scenarios, including missing data and rejection.",
+      "acceptance": "Each scenario is tied to source record and owner approval where required; authoritative state and customer message agree. Changed/cancelled/deleted records suppress stale reminders. No test order is reported as real revenue; no invented completion or appointment.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": null,
+      "tests": [],
+      "device_evidence": []
+    },
+    {
+      "id": "WA-R09",
+      "priority": "P0",
+      "title": "Device stability, wake and recovery",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "WA-R04"
+      ],
+      "audit_features": [
+        "Process restart / data continuity",
+        "Sleep / wake / secure-lock handling",
+        "Accessibility stability",
+        "Health monitoring and diagnosis",
+        "Business hours / timezone /24-hour coverage"
+      ],
+      "baseline_ratings": {
+        "Process restart / data continuity": "6/10",
+        "Sleep / wake / secure-lock handling": "NT",
+        "Accessibility stability": "3/10",
+        "Health monitoring and diagnosis": "4/10",
+        "Business hours / timezone /24-hour coverage": "NT"
+      },
+      "implementation": "Reproduce accessibility destroy/rebind cycles and false phone-access prompts. Fix state reporting and bounded safe recovery. Supervise genuine inbound/scheduled-work wake from screen-off, battery saving, offline/reconnect, reboot/update, app/process termination, storage pressure, keyguard and competing background work. ADB wake is not success evidence. Verify data/receipt continuity beyond1250 metadata keys.",
+      "acceptance": "Phone wakes for eligible work, verifies target and records result; secure lock gives honest owner-unlock blocker. Native access remains stable or promptly alerts with responsibility retained. Real overdue work is prioritized without starving or interrupting in-flight effects. Backup/restore and update retain scoped permissions and transaction evidence.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": "3f6ad40b15e6b09a9be901c956abe9a42422c285",
+      "tests": [
+        "331 focused receiver/request5 passed0 failures/errors/skips",
+        "Full331: Android2769 each, Flutter145, backend23/293, offline26, native5 sanitizer, boundary467/16 and redaction passed"
+      ],
+      "device_evidence": [
+        "330 Android exit-info08:18:36 ANR identifies EXPORT_OBSERVATION. Exact330 installed; app auto-restarted. See evidence/bp24/330-install-cold-export-anr.md.",
+        "evidence/bp24/331-validation-install-device-result.md"
+      ],
+      "current_slice": "Exact331 installed/hash matched. Fresh cold managed diagnostic export completed; no new331 exit/ANR in bounded check, PID stable. Broader wake/recovery/soak gates open."
+    },
+    {
+      "id": "WA-R10",
+      "priority": "P0",
+      "title": "Independent acceptance, ratings and soak",
+      "status": "PLANNED",
+      "depends_on": [
+        "WA-R05",
+        "WA-R06",
+        "WA-R07",
+        "WA-R08",
+        "WA-R09"
+      ],
+      "audit_features": [
+        "Recovery reporting and reliability measurement"
+      ],
+      "baseline_ratings": {
+        "Recovery reporting and reliability measurement": "3/10"
+      },
+      "implementation": "Rerun every audit feature through real Amara UI; reconcile controlled and natural pilot cases independently, inspect answer usefulness and receipts. Publish per-feature score and blockers after each exact build. Perform7-day scoped soak, then30-day operations evaluation with coverage gaps and incidents reported.",
+      "acceptance": "Each claimed9/10 feature meets its functional, safety, recovery, device and measurement gates. NT never becomes a pass from code coverage. No pooled average can hide group/Status failures, and no24/7/mission-complete claim before the original mission gates are satisfied.",
+      "owner": "Codex implementation/test execution; owner supplies controlled external participants/audience when unavailable",
+      "source_commit": null,
+      "tests": [],
+      "device_evidence": []
+    }
+  ],
+  "last_updated": "2026-10-30",
+  "minimum_feature_rating": 8
+}

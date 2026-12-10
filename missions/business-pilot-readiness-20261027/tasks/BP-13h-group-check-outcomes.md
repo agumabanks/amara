@@ -1,0 +1,9 @@
+# BP-13h: truthful group check admission
+
+Owner: Codex. Scope: WA-R05 diagnostic admission and UI feedback, not group publication/replies. Trigger: prior OPPO no-send check displayed a generic permission error. Source hides GROUP_ACCESS and QUEUE_FULL errors and treats a deduped existing item as a newly queued check.
+
+Contract: resolve the selected saved group ID, require monitoring permission and unique directory identity, and honor owner power before offering work. Paused/ambiguous/missing-permission requests add no work and explain the exact reason. New accepted work returns queued; an existing stable work key returns already-known, without implying it ran or queued again. Queue capacity failures remain explicit. UI renders allowlisted local messages by error code, never raw exception/customer text. Unknown/false responses do not claim success. Refresh exposes existing check results.
+
+Existing action-time group identity, owner activity, contact permission, tenant, SideEffectRunner, schedules and uncertain receipts remain required. No permission, account, queue, publication or receipt migration. No group content, number or private identifiers in diagnostics/tests. Input is saved selected ID; directory remains authoritative. No change to background groups or existing pending work.
+
+Files: MainActivity checkWhatsappGroup, WhatsAppGroupsScreen, corresponding Flutter behavioral tests; version329. Tests: selected-ID binding, each actionable error, paused not queued, duplicate versus fresh acceptance, false/unknown response, unknown error text redaction; existing group suite and full release validation. Deploy exact continuity artifact under standing authorization with owner-off/quiet preflight; record reporting-backfill disclosure and exact installed hash. OPPO can verify the paused rejection without opening or sending to a group. Live permitted-group navigation/reply/publication acceptance remains a separate gate requiring a controlled group.

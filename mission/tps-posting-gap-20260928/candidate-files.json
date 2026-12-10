@@ -1,0 +1,17 @@
+[
+  {
+    "path": "app/src/main/kotlin/co/sanaa/agent/actions/AmaraCreativeLibrary.kt",
+    "sha256": "afa9958189fa8de03bd27056168c04251e7d2ad6c04d3dda8fecf69dde6d237b",
+    "matches_test_copy": true
+  },
+  {
+    "path": "app/src/main/kotlin/co/sanaa/agent/actions/ReusableCreativeCache.kt",
+    "sha256": "4bdebbcdf3810fe659505151b18daba338083695ce81726833beb3fffbd0cc0c",
+    "matches_test_copy": true
+  },
+  {
+    "path": "app/src/test/kotlin/co/sanaa/agent/actions/AmaraCreativeLibraryTest.kt",
+    "sha256": "1bec97dbe17e2e91d1cd8340b43147d8593a7ce9191a90a64729d8f7b58a92c7",
+    "matches_test_copy": true
+  }
+]

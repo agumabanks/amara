@@ -11,6 +11,16 @@ import kotlinx.coroutines.delay
 
 /** Download only after exact own-profile content verification; never pick a random gallery video. */
 internal class TikTokFinishedExport(private val context: Context, private val actions: AccessibilityActions) {
+    companion object {
+        /** Only the exact source-bound TikTok export is eligible for recovery. */
+        fun retained(context: Context, key: String): File? = runCatching {
+            val directory = File(context.filesDir, "youtube-bound-media")
+            val file = File(directory, BoundTikTokMedia.sha256(key.toByteArray()) + ".mp4")
+            val manifest = File(directory, file.name + ".sha256")
+            file.takeIf { it.isFile && it.length() in 1..100L * 1024 * 1024 && manifest.isFile &&
+                BoundTikTokMedia.sha256(it.readBytes()) == manifest.readText() }
+        }.getOrNull()
+    }
     private fun candidates(): Set<Long> = context.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
         arrayOf(MediaStore.Video.Media._ID),null,null,null)?.use { c -> buildSet { while(c.moveToNext()) add(c.getLong(0)) } }.orEmpty()
     suspend fun capture(caption: String, key: String): File {

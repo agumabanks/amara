@@ -1,0 +1,214 @@
+[
+  {
+    "id": "R01",
+    "requirement": "Full source audit/modules/dependencies",
+    "tickets": [
+      "LC-00"
+    ],
+    "status": "Phase1 artifact exists; empirical live baseline remains pending"
+  },
+  {
+    "id": "R02",
+    "requirement": "Strict Accessibility-only platform operation",
+    "tickets": [
+      "LC-01",
+      "LC-16",
+      "LC-18",
+      "LC-23"
+    ],
+    "status": "Binding constraint; screen-share transport unverified"
+  },
+  {
+    "id": "R03",
+    "requirement": "Virtual camera/audio input and seller mic excluded",
+    "tickets": [
+      "LC-01",
+      "LC-15",
+      "LC-16"
+    ],
+    "status": "Original injection mechanism impossible on stock phones; native capture route must pass"
+  },
+  {
+    "id": "R04",
+    "requirement": "60 s face/90 s voice onboarding +30 loops",
+    "tickets": [
+      "LC-10",
+      "LC-12",
+      "LC-13",
+      "LC-14"
+    ],
+    "status": "Pending implementation and licensed media capability"
+  },
+  {
+    "id": "R05",
+    "requirement": "Luganda/Swahili/English/French seller voice",
+    "tickets": [
+      "LC-02",
+      "LC-13",
+      "LC-25"
+    ],
+    "status": "Luganda unresolved; no silent language or stock-voice substitution"
+  },
+  {
+    "id": "R06",
+    "requirement": "30 fps/seamless transitions/80 ms6 h drift",
+    "tickets": [
+      "LC-14",
+      "LC-15",
+      "LC-25"
+    ],
+    "status": "Unmeasured"
+  },
+  {
+    "id": "R07",
+    "requirement": "30 s ahead and90 s outage continuity",
+    "tickets": [
+      "LC-15",
+      "LC-20",
+      "LC-25"
+    ],
+    "status": "Local fallback possible; full uplink continuity cannot be guaranteed"
+  },
+  {
+    "id": "R08",
+    "requirement": "Groq full shop/persona/time/deal context",
+    "tickets": [
+      "LC-09",
+      "LC-17"
+    ],
+    "status": "Application-owned session; server inference allowed"
+  },
+  {
+    "id": "R09",
+    "requirement": "Realtime comments/classes/reply8\u201310 s/link/deal/reorder",
+    "tickets": [
+      "LC-01",
+      "LC-17",
+      "LC-18",
+      "LC-25"
+    ],
+    "status": "Accessible comments and actual link behavior unverified"
+  },
+  {
+    "id": "R10",
+    "requirement": "Encrypted Soko cache and30 min sync",
+    "tickets": [
+      "LC-09",
+      "LC-11"
+    ],
+    "status": "Pending; no trustworthy cache may block start"
+  },
+  {
+    "id": "R11",
+    "requirement": "Lifecycle/checklist/reschedule/logging",
+    "tickets": [
+      "LC-05",
+      "LC-06",
+      "LC-19",
+      "LC-20"
+    ],
+    "status": "Pending, extended unknown/failed states specified"
+  },
+  {
+    "id": "R12",
+    "requirement": "Togglable3\u20136 h live schedule + posts1\u20132/2 h",
+    "tickets": [
+      "LC-06",
+      "LC-07",
+      "LC-10"
+    ],
+    "status": "Existing cadence preserved; explicit commerce profile selection"
+  },
+  {
+    "id": "R13",
+    "requirement": "Backend8 s finished chunk",
+    "tickets": [
+      "LC-13",
+      "LC-14",
+      "LC-25"
+    ],
+    "status": "Full-chunk and first-fragment measured separately, no implied pass"
+  },
+  {
+    "id": "R14",
+    "requirement": "Session digital map/analytics/estimated GMV",
+    "tickets": [
+      "LC-19",
+      "LC-22"
+    ],
+    "status": "Unknown metrics null, estimate distinct from verified revenue"
+  },
+  {
+    "id": "R15",
+    "requirement": "3 GB phone/<400 MB/no UI jank",
+    "tickets": [
+      "LC-03",
+      "LC-15",
+      "LC-25"
+    ],
+    "status": "No active live measurement yet"
+  },
+  {
+    "id": "R16",
+    "requirement": "Any component failure survives/3 s restart",
+    "tickets": [
+      "LC-20",
+      "LC-25"
+    ],
+    "status": "In-process restart SLO; OS/platform failures cannot be universally guaranteed"
+  },
+  {
+    "id": "R17",
+    "requirement": "Security/retry/redaction/seller encryption",
+    "tickets": [
+      "LC-08",
+      "LC-11",
+      "LC-12",
+      "LC-19",
+      "LC-21"
+    ],
+    "status": "Pending implementation and tests"
+  },
+  {
+    "id": "R18",
+    "requirement": "Battery exemption/exact OEM flows/zero intervention",
+    "tickets": [
+      "LC-01",
+      "LC-10",
+      "LC-24",
+      "LC-25"
+    ],
+    "status": "Owner-visible initial setup; exact profiles/repeated-start behavior unverified"
+  },
+  {
+    "id": "R19",
+    "requirement": "ADRs/tickets/map/OpenAPI/risks/rollout",
+    "tickets": [
+      "LC-00",
+      "LC-23",
+      "LC-27"
+    ],
+    "status": "Plan artifacts present; not implementation completion"
+  },
+  {
+    "id": "R20",
+    "requirement": "100000 nodes no architecture replacement",
+    "tickets": [
+      "LC-25",
+      "LC-26"
+    ],
+    "status": "Partitioned design; measured concurrency/cost/capacity gate"
+  },
+  {
+    "id": "R21",
+    "requirement": "No regressions/legacy blockers fixed",
+    "tickets": [
+      "LC-03",
+      "LC-04",
+      "LC-07",
+      "LC-23",
+      "LC-26"
+    ],
+    "status": "Legacy PHP exception and actual repairs pending"
+  }
+]

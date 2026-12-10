@@ -9,6 +9,11 @@ class WhatsAppCommerceAssistant internal constructor(
 ) {
     constructor(soko: SokoApiClient) : this(soko::commerceProfile, soko::promotableOfferings)
     suspend fun composeReply(message: String, history: String): String? {
+        // A supplier's package list is not a customer asking us to deliver.
+        // Leave it to the contextual conversation rather than soliciting an address.
+        val packageLines = Regex("(?im)^\\s*package\\s+[a-z0-9]+\\b").findAll(message).count()
+        val purchaseRequest = Regex("(?i)\\b(?:i (?:want|need|would like|will take|choose)|please (?:deliver|ship)|deliver (?:it )?to)\\b")
+        if (packageLines >= 2 && !message.contains('?') && !purchaseRequest.containsMatchIn(message)) return null
         if (!WhatsAppCommerce.paymentQuestion(message) && !WhatsAppCommerce.deliveryQuestion(message)) return null
         return withTimeoutOrNull(12_000) {
             val profile = loadProfile()

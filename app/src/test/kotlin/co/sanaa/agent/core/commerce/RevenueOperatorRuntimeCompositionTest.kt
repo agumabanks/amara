@@ -3,6 +3,8 @@ package co.sanaa.agent.core.commerce
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import co.sanaa.agent.core.AmaraMemory
+import co.sanaa.agent.core.*
+import co.sanaa.agent.modules.HumanConversationEngine
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -51,6 +53,56 @@ class RevenueOperatorRuntimeCompositionTest {
     }
 
     // ---------- Phase 3: production composition proof ----------
+
+    private fun customerEntry() = DirectoryEntry(
+        "customer-identity", "Customer", "+256700000071", emptySet(), false,
+        EntrySource.OWNER_CREATED, 1L, Ambiguity.UNIQUE, Classification.CUSTOMER,
+        CommercialConsent.UNKNOWN, ContactDirectoryStore.operationsForLevel(ContactPermission.REPLY),
+        "owner verified customer", null,
+    )
+
+    private fun observedInquiry(
+        entry: DirectoryEntry = customerEntry(), known: Boolean = true,
+        message: String = "How much is listing-1?", event: String = "shop-12:inbound-71",
+    ) = ops.revenueIngestion.observeInboundCustomerMessage(
+        "whatsapp", entry.normalizedPhone ?: entry.id, null, message,
+        event, System.currentTimeMillis(), "com.whatsapp",
+        HumanConversationEngine.inquiryContactKind(entry, known),
+    )
+
+    @Test fun activeReplyInquiryAdmissionCountsKnownCustomerOnceWithoutCountingASale() {
+        assertTrue(observedInquiry() is RevenueIngestion.IngestionResult.Recorded)
+        assertTrue(observedInquiry() is RevenueIngestion.IngestionResult.Refused)
+        val row = ops.store.inquiries(0, Long.MAX_VALUE).single()
+        assertEquals("shop-12:inbound-71", row.interactionId)
+        assertEquals("listing-1", row.productRef)
+        assertTrue(row.evidenceRef.startsWith("whatsapp_chat:"))
+        assertTrue(ops.store.sales(0, Long.MAX_VALUE).isEmpty())
+    }
+
+    @Test fun activeReplyInquiryExcludesOwnerTestsEnrollmentAndUncertainIdentities() {
+        val base = customerEntry()
+        val refused = Classification.entries.filter { it != Classification.CUSTOMER }
+            .map { base.copy(classification = it) } + listOf(
+                base.copy(isGroup = true),
+                base.copy(ambiguity = Ambiguity.AMBIGUOUS_NAME),
+                base.copy(revocationEvidence = "permission revoked"),
+                base.copy(commercialConsent = CommercialConsent.SUPPRESSED),
+                base.copy(permissions = emptyMap()),
+            )
+        refused.forEach { assertTrue(observedInquiry(it) is RevenueIngestion.IngestionResult.Refused) }
+        assertTrue(observedInquiry(base, known = false) is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(ops.store.inquiries(0, Long.MAX_VALUE).isEmpty())
+    }
+
+    @Test fun activeReplyInquiryRequiresOneApprovedProductAndDurableInteraction() {
+        assertTrue(observedInquiry(message = "How much is an unknown item?") is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(observedInquiry(message = "Compare listing-1 and listing-2 prices") is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(observedInquiry(event = "") is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(ops.store.savePolicy(ownerPolicy.copy(allowedProducts = emptySet()), System.currentTimeMillis()))
+        assertTrue(observedInquiry() is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(ops.store.inquiries(0, Long.MAX_VALUE).isEmpty())
+    }
 
     @Test fun runtimeCompositionConstructsEveryRevenueComponentThroughTheProductionFactory() {
         // The exact create() call AgentRuntime uses must yield fully wired components.

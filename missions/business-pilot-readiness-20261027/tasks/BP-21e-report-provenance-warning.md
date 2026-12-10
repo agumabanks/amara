@@ -1,0 +1,3 @@
+# BP-21e — expose unverified report provenance
+
+The ledger does not independently record ingestion time for all records and does not retain an immutable issued report. Add a conservative, machine-readable provenance status and a plain explanation to every measurement report, including empty and synthetic reports. Do not claim the warning makes historical reconstruction reliable or suppresses numeric results. No migration, behavior change to publishing, runtime, grace or SideEffectRunner. Test that empty and populated reports both carry the warning and still expose their counts. Full bitemporal migration, preserved original/restatement exports, legacy unknown provenance and physical pilot verification remain required.

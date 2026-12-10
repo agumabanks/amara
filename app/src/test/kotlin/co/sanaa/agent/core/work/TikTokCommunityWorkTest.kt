@@ -9,11 +9,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class TikTokCommunityWorkTest {
-    @Test fun sessionEndsAtFourAndPreservesOriginalDeadline() {
-        var item=TikTokCommunityWork.from("post-42",startedAt=1000)!!
+    @Test fun sessionPreservesPublicationContextAndOriginalDeadline() {
+        val context=org.json.JSONObject().put("listing_id","original-stamp").put("caption","Original published content").put("posting_account","@shop")
+        var item=TikTokCommunityWork.from("post-42",startedAt=1000,context=context)!!
         val keys=mutableSetOf(item.dedupeKey)
-        repeat(3) { item=TikTokCommunityWork.next(item)!!;keys.add(item.dedupeKey);assertEquals(1501000L,item.deadline) }
-        assertEquals(4,keys.size);assertNull(TikTokCommunityWork.next(item))
+        repeat(TikTokCommunityWork.MAX_STEPS-1) { item=TikTokCommunityWork.next(item)!!;keys.add(item.dedupeKey);assertEquals(1501000L,item.deadline) }
+        assertEquals(context.toString(),item.payload.getJSONObject("community_context").toString())
+        assertEquals(TikTokCommunityWork.MAX_STEPS,keys.size);assertNull(TikTokCommunityWork.next(item))
     }
     @Test fun unrelatedSocialWorkCannotSpawnSession() {
         assertNull(TikTokCommunityWork.from(""))

@@ -1,0 +1,29 @@
+{
+  "android_debug_focused": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "suites": 20,
+    "tests": 120
+  },
+  "boundary": {
+    "kotlin_files": 515,
+    "result": "PASSED"
+  },
+  "failing_cases": [],
+  "group_queue_summary": "group-queue-20261206.json",
+  "new_regression_cases": 13,
+  "previous_selected_cases_retained": 107,
+  "recorded_at_utc": "2026-12-06T18:25:58.392969+00:00",
+  "selection_patterns": [
+    "*Promote*",
+    "*TikTokCommunity*",
+    "*CommunityTopicsTest",
+    "*TikTokProductContentTest",
+    "*GroupPromotionContentTest",
+    "*AmaraCreativeDirectorTest",
+    "*TikTokSocial*"
+  ],
+  "source_base": "012fff9825c2439fa2649c6ad7e6af276977894c",
+  "source_commit": "e0efec64157990c9f2f433a44ac2ca4528d9c628"
+}

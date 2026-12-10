@@ -1,0 +1,41 @@
+{
+  "export_window_last_utc": "2026-09-28T13:30:23.771000+00:00",
+  "group_outcomes": 145,
+  "reasons": [
+    {
+      "reason": "Prior group effect may have been dispatched; review or reconcile its receipt before retry; no send attempted; next check in 30 minutes",
+      "count": 98
+    },
+    {
+      "reason": "Exact group conversation could not be verified: search_result: no single exact contact result; no send attempted; next check in 30 minutes",
+      "count": 6
+    },
+    {
+      "reason": "Exact group conversation could not be verified: search_surface: search control unavailable after bounded recovery; no send attempted; next check in 30 minutes",
+      "count": 36
+    },
+    {
+      "reason": "Exact group conversation could not be verified: navigation: wait for WhatsApp foreground; no send attempted; next check in 30 minutes",
+      "count": 1
+    },
+    {
+      "reason": "Group send permission is unavailable",
+      "count": 1
+    },
+    {
+      "reason": "Fresh signed shop and promotable catalogue could not both be verified; no send attempted; next check in 30 minutes",
+      "count": 1
+    },
+    {
+      "reason": "Group publication: recipient_not_unique",
+      "count": 1
+    },
+    {
+      "reason": "",
+      "count": 1
+    }
+  ],
+  "accessibility": "bound, not crashed at inspection",
+  "search_manual_inspection": "WhatsApp home and global search editor accessible; intermittent automation failures remain evidenced",
+  "publication_resumed": false
+}

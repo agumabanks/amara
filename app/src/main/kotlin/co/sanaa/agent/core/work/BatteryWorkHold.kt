@@ -18,6 +18,6 @@ class BatteryWorkHold(context: Context) {
 
     companion object {
         const val PAUSE_PERCENT = 15
-        const val RESUME_PERCENT = 20
+        const val RESUME_PERCENT = 16
     }
 }

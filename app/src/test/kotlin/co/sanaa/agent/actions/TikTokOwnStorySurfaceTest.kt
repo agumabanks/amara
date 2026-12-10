@@ -1,0 +1,69 @@
+package co.sanaa.agent.actions
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.w3c.dom.Element
+import javax.xml.parsers.DocumentBuilderFactory
+
+class TikTokOwnStorySurfaceTest {
+    private fun captured(file:String): TikTokSoundSelection.Frame {
+        val doc = javaClass.getResourceAsStream("/tiktok/46.9.3/$file.xml")!!.use {
+            DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
+        }
+        val elements = doc.getElementsByTagName("node")
+        val nodes = (0 until elements.length).map { i ->
+            val e = elements.item(i) as Element
+            val b = Regex("-?\\d+").findAll(e.getAttribute("bounds")).map { it.value.toInt() }.toList()
+            TikTokSoundSelection.Node("$i", null, e.getAttribute("package"), 1,
+                e.getAttribute("resource-id"), e.getAttribute("class"), e.getAttribute("text"),
+                e.getAttribute("content-desc"), TikTokSoundSelection.Bounds(b[0],b[1],b[2],b[3]),
+                enabled=e.getAttribute("enabled")=="true", clickable=e.getAttribute("clickable")=="true",
+                selected=e.getAttribute("selected")=="true",editable=e.getAttribute("class").endsWith("EditText"))
+        }
+        return TikTokSoundSelection.Frame(TikTokSoundSelection.PACKAGE,1,TikTokSoundSelection.Bounds(0,0,720,1600),nodes)
+    }
+    private val text=listOf("SANAA MEDIA","Rubber Stamp","UGX 65,000")
+    private fun fresh(age:String="Just now")=captured("own-story").let { f -> f.copy(nodes=f.nodes.map {
+        if(it.id.endsWith("/tv_post_time")) it.copy(text=age) else it
+    }) }
+    private fun match(f:TikTokSoundSelection.Frame=fresh(),lines:List<String> = text,account:String="@sanaamedia",
+                      observed:String="@sanaamedia",accountAt:Long=1000,attempt:Long=1000,now:Long=1500)=
+        TikTokOwnStorySurface.matches(f,lines,"Rubber Stamp","UGX 65,000","Sanaa Media",account,observed,accountAt,attempt,now)
+    @Test fun nativeOwnReaderHasVisualArtworkWithoutCaptionOrHandle() {
+        val f=captured("own-story")
+        assertTrue(TikTokOwnStorySurface.isOwnViewer(f))
+        assertFalse(match(f)) // the actual captured Story is five hours old
+        assertTrue(match())
+    }
+    @Test fun originalAccountAndRecentTimestampAreRequired() {
+        assertFalse(match(observed="@other"))
+        assertFalse(match(accountAt=1,now=61002))
+        assertFalse(match(attempt=0))
+        assertFalse(match(f=fresh("2h ago")))
+        assertFalse(match(f=fresh("1m ago")))
+        assertTrue(match(f=fresh("1m ago"),attempt=1000,accountAt=60500,now=61500))
+        assertFalse(match(f=fresh("5s ago"),now=30500))
+    }
+    @Test fun exactHeadlinePriceBrandAndOwnerControlsMustMatch() {
+        assertFalse(match(lines=listOf("Sanaa Media","Rubber Stamp","UGX 650,000")))
+        assertFalse(match(lines=listOf("Sanaa Media","Business Cards","UGX 65,000")))
+        assertFalse(match(lines=listOf("Other Shop","Rubber Stamp","UGX 65,000")))
+        assertFalse(match(f=fresh().let { it.copy(nodes=it.nodes.filterNot { n->n.id.endsWith("/tv_viewer_count") }) }))
+        assertFalse(match(f=fresh().copy(packageName="other.app")))
+        assertFalse(match(f=fresh().let { it.copy(nodes=it.nodes+it.nodes.first().copy(text="Post",editable=true)) }))
+    }
+    @Test fun currentProfileAliasesKeepTheSameBoundOpeningPoint() {
+        val f=captured("own-story-profile")
+        val updated=f.copy(nodes=f.nodes.map { node -> node.copy(id=node.id.replace("/oms","/opj").replace("/bni","/bnr")) })
+        assertEquals(TikTokOwnStorySurface.openPoint(f,"@sanaamedia"),TikTokOwnStorySurface.openPoint(updated,"@sanaamedia"))
+    }
+    @Test fun capturedProfilePointAvoidsCreateStoryAndRequiresAccountAndExistingRing() {
+        val f=captured("own-story-profile")
+        val point=TikTokOwnStorySurface.openPoint(f,"@sanaamedia")
+        assertNotNull(point)
+        val create=f.nodes.single { it.description=="Create a Story" }
+        assertFalse(create.bounds.contains(point!!.first,point.second))
+        assertNull(TikTokOwnStorySurface.openPoint(f,"@other"))
+        assertNull(TikTokOwnStorySurface.openPoint(f.copy(nodes=f.nodes.filterNot { it.description.startsWith("storyring") }),"@sanaamedia"))
+    }
+}

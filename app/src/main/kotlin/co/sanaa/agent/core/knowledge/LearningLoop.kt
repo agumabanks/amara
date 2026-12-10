@@ -20,7 +20,7 @@ import org.json.JSONObject
  * 
  * Stored in amara_learning.db
  */
-class LearningDatabase(context: Context) : SQLiteOpenHelper(context, "amara_learning.db", null, 2) {
+class LearningDatabase(context: Context) : SQLiteOpenHelper(context, "amara_learning.db", null, 2), java.io.Closeable {
 
     override fun onCreate(db: SQLiteDatabase) {
         createDecisions(db)

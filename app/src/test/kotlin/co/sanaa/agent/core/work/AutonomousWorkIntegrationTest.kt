@@ -213,6 +213,25 @@ class AutonomousWorkIntegrationTest {
         quiet: Boolean = false,
     ) = WorldSnapshot(ownerActive, false, 80, ThermalState.NORMAL, network, hour, quiet, 0, 0, 0)
 
+    @Test fun disconnectedControlDefersOnlyScreenWorkWithoutAttemptOrBreakerChanges() {
+        WorkQueue(context).use { queue ->
+            var bound=false
+            val budgeter=PhoneTimeBudgeter(context,screenControlAvailable={bound})
+            val screen=WorkItem("unbound-reply",Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,
+                baseValueKes=200.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45,requires=setOf(Capability.SCREEN))
+            val internal=screen.copy(dedupeKey="read-only-health",domain=Domain.INTERNAL,
+                kind=WorkKind.INTERNAL_HEALTH_CHECK,requires=emptySet())
+            queue.offer(screen);queue.offer(internal)
+            val world=snapshot();val reasons=mutableListOf<String>()
+            assertNotNull(budgeter.selectEligible(queue,world) { _,reason -> reasons.add(reason) })
+            assertEquals(1,reasons.size);assertTrue(reasons.single().contains("disconnected"))
+            assertEquals(internal.dedupeKey,queue.peekBest(System.currentTimeMillis())?.dedupeKey)
+            assertEquals(0,queue.allPending().single { it.dedupeKey==screen.dedupeKey }.attempt)
+            assertNull(budgeter.requestSession(world,screen))
+            bound=true
+            assertNotNull(budgeter.requestSession(world,screen))
+        }
+    }
     @Test fun blockedScreenHeadDoesNotStarveBackgroundWorkOrConsumeAnAttempt() {
         WorkQueue(context).use { queue ->
             val screen = WorkItem("blocked-publish", Domain.TIKTOK, WorkKind.TIKTOK_POST_PUBLISH,
@@ -326,6 +345,28 @@ class AutonomousWorkIntegrationTest {
         }
     }
 
+    @Test fun dueShortsCannotBeCrowdedOutAndChannelsTakeTheirOldestTurn() {
+        WorkQueue(context).use { queue ->
+            val now=System.currentTimeMillis()
+            val base=WorkItem("research",Domain.INTERNAL,WorkKind.SOKO_AUDIT,
+                baseValueKes=99999.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=30,createdAt=now-1000)
+            repeat(60) { queue.offer(base.copy(dedupeKey="research-$it")) }
+            queue.offer(base.copy(dedupeKey="short",domain=Domain.YOUTUBE,kind=WorkKind.YOUTUBE_SHORT_PUBLISH,
+                baseValueKes=0.1,createdAt=now-500))
+            queue.offer(base.copy(dedupeKey="tiktok",domain=Domain.TIKTOK,kind=WorkKind.TIKTOK_POST_PUBLISH,
+                baseValueKes=1000.0,createdAt=now))
+            assertEquals("short",queue.peekBest(now)!!.dedupeKey)
+            queue.deferPending("short",now+30*60_000L)
+            assertEquals("tiktok",queue.peekBest(now)!!.dedupeKey)
+            queue.offer(base.copy(dedupeKey="customer",domain=Domain.WHATSAPP,kind=WorkKind.WA_REPLY_INBOUND,
+                baseValueKes=0.01,createdAt=now+1))
+            assertEquals("customer",queue.peekBest(now+1)!!.dedupeKey)
+            queue.deferPending("customer",now+30*60_000L)
+            queue.deferPending("tiktok",now+30*60_000L)
+            assertTrue(queue.peekBest(now+1)!!.dedupeKey.startsWith("research-"))
+        }
+    }
+
     @Test fun brokenOutcomeReporterDoesNotPreventNextReporter(): Unit = runBlocking {
         var failures=0;var nextRan=false
         AmaraWorkLoop.isolateReporting({ throw IllegalStateException("analytics unavailable") }, { failures++ })
@@ -362,6 +403,26 @@ class AutonomousWorkIntegrationTest {
         assertTrue(source.propose(snapshot()).isEmpty())
         targets = listOf(co.sanaa.agent.core.work.sources.GroupDestination("wa-origin:group-1", "Naalya E-Trade"))
         enabled = false
+        assertTrue(source.propose(snapshot()).isEmpty())
+    }
+
+    @Test fun pausedGroupProposesOnlyRecoveryAndDistinctDueTimesDoNotCollide() = runBlocking {
+        val group = co.sanaa.agent.core.work.sources.GroupDestination("group", "Test group")
+        var paused = true
+        var due = 1000L
+        val source = co.sanaa.agent.core.work.sources.WhatsAppGroupSource({ true }, { listOf(group) },
+            nextDue = { due }, isPaused = { paused })
+        val recovery = source.propose(snapshot()).single()
+        assertTrue(recovery.payload.getBoolean("read_only"))
+        assertTrue(recovery.payload.getBoolean("recovery_check"))
+        assertEquals(recovery.dedupeKey, source.propose(snapshot()).single().dedupeKey)
+        paused = false
+        val promotion = source.propose(snapshot()).single()
+        assertFalse(promotion.payload.getBoolean("read_only"))
+        assertTrue(recovery.dedupeKey != promotion.dedupeKey)
+        due += 1
+        assertTrue(promotion.dedupeKey != source.propose(snapshot()).single().dedupeKey)
+        due = Long.MAX_VALUE
         assertTrue(source.propose(snapshot()).isEmpty())
     }
 
@@ -416,6 +477,8 @@ class AutonomousWorkIntegrationTest {
             governor.recordExecution(WorkResult(item, WorkStatus.DONE))
             assertFalse(governor.isKindBreakerOpen(item.kind))
             governor.recordExecution(WorkResult(item, WorkStatus.FAILED))
+            assertEquals(0L,governor.getKindBreakerCooldown(item.kind))
+            repeat(2) { governor.recordExecution(WorkResult(item, WorkStatus.FAILED)) }
             assertTrue(governor.getKindBreakerCooldown(item.kind) in 1..120_000)
         }
     }
@@ -636,9 +699,13 @@ class AutonomousWorkIntegrationTest {
             baseValueKes = 100.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 90))
         assertTrue(queue.hasReadyCustomerOrPost())
         assertFalse(queue.hasReadyCustomerOrPost(kindAllowed = { it != WorkKind.TIKTOK_POST_PUBLISH }))
+        val hold=co.sanaa.agent.core.CreativeQualityHold(context)
+        hold.holdForReview()
+        assertFalse(queue.hasReadyCustomerOrPost(kindAllowed=hold::allowsPriority))
         queue.offer(WorkItem("ready-customer", Domain.WHATSAPP, WorkKind.WA_REPLY_INBOUND,
             baseValueKes = 100.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 30))
         assertTrue(queue.hasReadyCustomerOrPost(kindAllowed = { it != WorkKind.TIKTOK_POST_PUBLISH }))
+        assertTrue(queue.hasReadyCustomerOrPost(kindAllowed=hold::allowsPriority))
         queue.close()
     }
 
@@ -660,8 +727,8 @@ class AutonomousWorkIntegrationTest {
         assertNotNull(budgeter.requestSession(snapshot(hour = 23, quiet = true), item))
         assertNull(budgeter.requestSession(snapshot(hour = 23, ownerActive = true), item))
         assertNull(budgeter.requestSession(snapshot(hour = 23).copy(batteryPercent = 15), item))
-        assertNull(budgeter.requestSession(snapshot(hour = 23).copy(batteryPercent = 16), item))
-        assertNull(budgeter.requestSession(snapshot(hour = 23).copy(batteryPercent = 19), item))
+        assertNotNull(budgeter.requestSession(snapshot(hour = 23).copy(batteryPercent = 16), item))
+        assertNotNull(budgeter.requestSession(snapshot(hour = 23).copy(batteryPercent = 19), item))
         assertNotNull(budgeter.requestSession(snapshot(hour = 23).copy(batteryPercent = 20), item))
         assertNotNull(budgeter.requestSession(snapshot(hour = 23), item.copy(payload = org.json.JSONObject())))
         assertNull(budgeter.requestSession(snapshot(hour = 23, quiet = true), item.copy(payload = org.json.JSONObject())))
@@ -976,11 +1043,61 @@ class AutonomousWorkIntegrationTest {
             assertTrue(governor.isAllowed(post,0,0,world).allowed)
             assertFalse(governor.isAllowed(other,0,0,world).allowed)
             assertNull(budgeter.requestSession(world.copy(batteryPercent=15),post))
-            assertNull(budgeter.requestSession(world.copy(thermalState=ThermalState.HOT),post))
+            assertNotNull(budgeter.requestSession(world.copy(thermalState=ThermalState.HOT),post))
             governor.recordExecution(WorkResult(post,WorkStatus.FAILED,screenSecondsUsed=360))
             assertEquals(120,governor.tikTokPostingSecondsRemaining())
             assertNull(budgeter.requestSession(world,post))
             assertFalse(governor.isAllowed(post,0,0,world).allowed)
+        }
+    }
+    @Test fun olderScheduledGroupCannotStarveItselfAndTheOriginalFeedPublication() {
+        WorkQueue(context).use { queue ->
+            val original=WorkItem("tiktok-due-original",Domain.TIKTOK,WorkKind.TIKTOK_POST_PUBLISH,
+                baseValueKes=1.0,urgencyHalfLifeHours=6.0,estimatedScreenSeconds=60,
+                requires=setOf(Capability.SCREEN),riskTier=RiskTier.MEDIUM)
+            val group=WorkItem("group-due-original",Domain.WHATSAPP,WorkKind.WA_BROADCAST,
+                org.json.JSONObject().put("group_id","saved-id").put("group_target","Exact group"),
+                baseValueKes=1.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=30,
+                requires=setOf(Capability.SCREEN),riskTier=RiskTier.LOW)
+            queue.offer(group);queue.offer(original)
+            // Reproduce the native queue: the due group was created before the feed post.
+            queue.writableDatabase.execSQL("UPDATE work_items SET created_at=? WHERE dedupe_key=?",
+                arrayOf(System.currentTimeMillis()-1000,group.dedupeKey))
+            val first=queue.peekBest(System.currentTimeMillis())!!
+            assertEquals(group.dedupeKey,first.dedupeKey)
+            assertFalse(AtomicWorkPriority.yieldsToPublication(first,true))
+            val publication=queue.peekBest(System.currentTimeMillis(),excludeKeys=setOf(first.dedupeKey))!!
+            assertEquals(original.dedupeKey,publication.dedupeKey)
+            assertFalse(AtomicWorkPriority.yieldsToPublication(publication,true))
+            val readOnly=group.copy(payload=org.json.JSONObject(group.payload.toString()).put("read_only",true))
+            assertTrue(AtomicWorkPriority.yieldsToPublication(readOnly,true))
+            assertEquals(2,queue.allPending().size)
+            assertEquals(group.payload.toString(),queue.boundPayload(group.dedupeKey).toString())
+            for(key in listOf(group.dedupeKey,original.dedupeKey)) {
+                assertEquals("PENDING",queue.readableDatabase.rawQuery("SELECT status FROM work_items WHERE dedupe_key=?",arrayOf(key)).use { it.moveToFirst();it.getString(0) })
+                assertEquals(0L,queue.readableDatabase.rawQuery("SELECT not_before FROM work_items WHERE dedupe_key=?",arrayOf(key)).use { it.moveToFirst();it.getLong(0) })
+            }
+        }
+    }
+    @Test fun scheduledGroupsAndStatusRemainPublicationsAndCustomerRepliesKeepPriority() {
+        for(kind in listOf(WorkKind.WA_BROADCAST,WorkKind.WA_REPLY_INBOUND,WorkKind.TIKTOK_POST_PUBLISH,
+            WorkKind.TIKTOK_STORY_PUBLISH,WorkKind.YOUTUBE_SHORT_PUBLISH)) {
+            val item=WorkItem("preserved",Domain.WHATSAPP,kind,baseValueKes=1.0,
+                urgencyHalfLifeHours=1.0,estimatedScreenSeconds=1,requires=setOf(Capability.SCREEN))
+            assertFalse(AtomicWorkPriority.yieldsToPublication(item,true))
+        }
+    }
+    @Test fun deferredOptionalWorkBecomesSelectableAfterPublicationWithoutMovingItsClock() {
+        WorkQueue(context).use { queue ->
+            val optional=WorkItem("research-original",Domain.TIKTOK,WorkKind.TIKTOK_COMMENT_REPLY,
+                baseValueKes=1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=1,requires=setOf(Capability.SCREEN))
+            queue.offer(optional)
+            assertTrue(AtomicWorkPriority.yieldsToPublication(optional,true))
+            assertFalse(AtomicWorkPriority.yieldsToPublication(optional,true,publicationAdmissible=false))
+            assertFalse(AtomicWorkPriority.yieldsToPublication(optional,false))
+            assertEquals(optional.dedupeKey,queue.peekBest(System.currentTimeMillis())?.dedupeKey)
+            assertEquals(optional.payload.toString(),queue.boundPayload(optional.dedupeKey).toString())
+            assertFalse(AtomicWorkPriority.yieldsToPublication(optional.copy(requires=emptySet()),true))
         }
     }
 }

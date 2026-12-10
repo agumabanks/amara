@@ -1,0 +1,9 @@
+{
+  "promotionEnabled": 17,
+  "paused": 12,
+  "truncatedSavedNames": 3,
+  "ambiguousDirectoryEntries": 4,
+  "unmatchedDirectoryEntries": 1,
+  "entriesWithUnresolvedEffects": 9,
+  "note": "Categories overlap; receipt counts by name can overlap between duplicate entries."
+}

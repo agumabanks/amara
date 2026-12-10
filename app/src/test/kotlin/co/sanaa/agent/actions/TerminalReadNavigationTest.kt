@@ -1,0 +1,12 @@
+package co.sanaa.agent.actions
+import org.junit.Assert.*
+import org.junit.Test
+class TerminalReadNavigationTest {
+    @Test fun capturedCashSummaryOnlyPermitsSellNavigation() {
+        val labels=listOf("Shifts & Cash","Cash in","Cash out","End shift & count cash","Sell","Today","Alerts","Me")
+        assertTrue(TerminalReadNavigation.canReturnToSell("com.soko24.soko_seller_terminal",labels))
+        assertFalse(TerminalReadNavigation.canReturnToSell("other.app",labels))
+        assertFalse(TerminalReadNavigation.canReturnToSell("com.soko24.soko_seller_terminal",labels-"Sell"))
+        assertFalse(TerminalReadNavigation.canReturnToSell("com.soko24.soko_seller_terminal",listOf("Cash in","Sell")))
+    }
+}

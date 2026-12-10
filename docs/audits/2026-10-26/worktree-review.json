@@ -1,0 +1,24 @@
+{
+  "starting_status_counts": {
+    " M": 195,
+    "??": 334
+  },
+  "current_status_counts": {
+    " M": 197,
+    "??": 341
+  },
+  "starting_status_entries_missing": [],
+  "new_status_entries": [
+    "amara-intel-staging/tests/Feature/AmaraDeviceManagementTest.php",
+    "app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppPhoneDispatch.kt",
+    "app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppPhotoVerification.kt",
+    "app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppPhoneDispatchTest.kt",
+    "app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppPhotoVerificationTest.kt",
+    "app/src/test/kotlin/co/sanaa/agent/core/FlutterBridgeParityTest.kt",
+    "app/src/test/kotlin/co/sanaa/agent/core/RemoteDispatchGuardTest.kt",
+    "app/src/test/kotlin/co/sanaa/agent/core/SideEffectDispatchRaceTest.kt",
+    "docs/audits/2026-10-26/"
+  ],
+  "diff_check_exit": 0,
+  "dependency_manifest_diff": ""
+}

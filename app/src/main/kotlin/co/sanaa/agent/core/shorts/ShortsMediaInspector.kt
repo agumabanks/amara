@@ -9,6 +9,9 @@ object ShortsMediaInspector {
     data class Tracks(val videoDurationUs: Long, val audioDurationUs: Long, val width: Int, val height: Int) {
         val usable: Boolean get() = videoDurationUs in 1..180_000_000L && audioDurationUs > 0 &&
             width > 0 && height >= width
+        fun readyForImport(allowSilentOriginal: Boolean = false): Boolean =
+            (usable && !audioEndsEarly) || (allowSilentOriginal && audioDurationUs == 0L &&
+                videoDurationUs in 1..180_000_000L && width > 0 && height >= width)
         // Some TikTok exports have audio shorter than video. Preserve all video frames
         // by padding the audio tail before import if YouTube trims to the shorter track.
         val audioEndsEarly: Boolean get() = audioDurationUs + 100_000L < videoDurationUs

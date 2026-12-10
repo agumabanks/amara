@@ -176,7 +176,7 @@ class _DoctorScreenState extends State<DoctorScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Only selected obsolete media will be removed. Active and uncertain publication evidence stays protected. Publication history and binding records remain; this does not retry or publish anything.',
+                      'Amara cleans safe old media automatically every 30 minutes and when it needs space. Its media allowance scales with this phone’s storage, leaving space for Android and other apps. You can also remove the safe items below. Unfinished uploads and unconfirmed deliveries stay protected.',
                     ),
                     const SizedBox(height: 12),
                     for (final store in stores)
@@ -320,6 +320,29 @@ class _DoctorScreenState extends State<DoctorScreen>
     final operational = (health['blockers'] as List? ?? [])
         .map((e) => e.toString())
         .toList();
+    final ownerAlert = health['ownerAlert'] as Map? ?? {};
+    const progressLabels = {
+      'DISABLED': 'Switched off by the owner',
+      'WAITING_FOR_DUE_WORK': 'Waiting for scheduled work',
+      'QUIET_HOURS': 'Scheduled quiet hours',
+      'CLOCK_CHANGED': 'Phone clock needs review',
+      'NEEDS_OWNER': 'Owner attention required',
+      'STALLED': 'No verified result; recovery requested',
+      'WORK_DUE': 'Work is due',
+    };
+    const alertLabels = {
+      'VERIFIED': 'Delivery verified',
+      'QUEUED_NOT_VERIFIED': 'Queued; delivery unconfirmed',
+      'NOT_ADMITTED_CHECK_CONFIGURATION':
+          'Unable to queue; check owner contact and settings',
+      'CLAIMED': 'Preparing to send; delivery unconfirmed',
+      'ACTING': 'Sending; delivery unconfirmed',
+      'VERIFICATION_PENDING': 'Checking delivery',
+      'UNCERTAIN': 'Delivery uncertain; inspect WhatsApp',
+      'FAILED': 'Delivery failed',
+      'CANCELLED': 'Send cancelled',
+      'EXPIRED': 'Alert expired',
+    };
     final issues = rows('issues');
     final resolved = rows('resolved');
     return Scaffold(
@@ -349,6 +372,30 @@ class _DoctorScreenState extends State<DoctorScreen>
                 'Last checked: ${DateTime.fromMillisecondsSinceEpoch((health['lastCheckAt'] as num).toInt()).toLocal()}',
               ),
             const SizedBox(height: 16),
+            if ((ownerAlert['attemptedAt'] as num? ?? 0) > 0)
+              Text(
+                'Owner WhatsApp alert: ${alertLabels[ownerAlert["status"]] ?? 'Delivery unconfirmed'}. An unresolved alert stays visible here.',
+              ),
+            const Text(
+              'Running is not proof of results. Posts and replies require verified receipts; income requires recorded sales.',
+            ),
+            for (final progress
+                in (health['businessProgress'] as List? ?? []).whereType<Map>())
+              ListTile(
+                title: Text(
+                  '${progress['channel'] ?? 'Business work'}${(progress['destination']?.toString() ?? '').isEmpty ? '' : ' · ${progress['destination']}'}',
+                ),
+                subtitle: Text(
+                  '${progressLabels[progress['status']] ?? 'Progress needs review'} · ${progress['eligibleMinutesWithoutResult']} eligible minutes without a result\n'
+                  '${(progress['lastVerifiedAt'] as num? ?? 0) > 0 ? "Last verified: ${DateTime.fromMillisecondsSinceEpoch((progress['lastVerifiedAt'] as num).toInt()).toLocal()}" : "No verified result recorded by the progress monitor yet"}',
+                ),
+                leading: Icon(
+                  progress['status'] == 'NEEDS_OWNER' ||
+                          progress['status'] == 'STALLED'
+                      ? Icons.warning_amber
+                      : Icons.receipt_long,
+                ),
+              ),
             FilledButton.icon(
               onPressed: busy ? null : () => load(repair: true),
               icon: const Icon(Icons.health_and_safety),

@@ -42,8 +42,10 @@ class SokoEditModule(
             return SokoEditResult(false, productName, "Could not open the edit form for $productName.")
         }
         val before = readRelevantFields(fieldName)
-        val observedCurrent = fieldValue(before, fieldName).ifBlank { currentValue }
-        val beforeJson = buildJson(mapOf(fieldName to observedCurrent))
+        if (shopScope() != scope) return SokoEditResult(false, productName, "Shop changed while reading the edit form. Nothing was proposed.")
+        val observedCurrent = SokoEditApprovalGuard.observed(before, fieldName)
+            ?: return SokoEditResult(false, productName, "The exact field could not be read. Nothing was proposed.")
+        val beforeJson = buildJson(mapOf(fieldName to observedCurrent, "shop_scope" to scope))
         val afterJson = buildJson(mapOf(fieldName to proposedValue,"shop_scope" to scope))
         val description = "Edit $productName: change $fieldName from '$observedCurrent' to '$proposedValue'."
         memory.createApprovalRequest(
@@ -66,11 +68,19 @@ class SokoEditModule(
             content = newValue,
             initiator = Initiator.OWNER_CHAT,
             inputs = mapOf("product" to productName, "field" to fieldName, "value" to newValue,"shop_scope" to scope),
-            preflight = { if(shopScope()!=scope) "Shop changed since edit approval" else null },
+            preflight = {
+                when {
+                    shopScope()!=scope -> "Shop changed since edit approval"
+                    !actions.openSokoEditForm(productName) -> "Could not reopen the approved listing; nothing was changed"
+                    shopScope()!=scope -> "Shop changed while reopening the approved listing"
+                    else -> SokoEditApprovalGuard.blocker(approval.beforeJson, fieldName,
+                        SokoEditApprovalGuard.observed(readRelevantFields(fieldName), fieldName), scope)
+                }
+            },
             approvalId = approval.id,
             approvalValidator = { id -> memory.approvalStillValid(id, EDIT_CAPABILITY, productName, afterJson) },
-            act = { performApprovedSave(productName, fieldName, newValue, approval.id, scope) },
-            verify = { verifySavedField(productName, fieldName, newValue) },
+            act = { performApprovedSave(productName, fieldName, newValue, approval.id, scope, approval.beforeJson) },
+            verify = { verifySavedField(productName, fieldName, newValue, scope) },
         )
         val before = emptyMap<String, String>()
         return when (outcome) {
@@ -105,8 +115,10 @@ class SokoEditModule(
      * nothing was saved (form unreachable, field unset, or approval invalidated first).
      */
     // TRANSACTION-ACT: this helper runs exclusively inside the apply_soko_edit act lambda.
-    private suspend fun performApprovedSave(productName: String, fieldName: String, newValue: String, approvalId: Long, scope: String): Boolean {
+    private suspend fun performApprovedSave(productName: String, fieldName: String, newValue: String, approvalId: Long, scope: String, beforeJson: String): Boolean {
         if (!actions.openSokoEditForm(productName)) return false
+        if (shopScope()!=scope || SokoEditApprovalGuard.blocker(beforeJson, fieldName,
+                SokoEditApprovalGuard.observed(readRelevantFields(fieldName), fieldName), scope)!=null) return false
         val set=actions.setSokoEditField(fieldName,newValue)
         if (!set) return false
         // Consume the exact approval immediately before the save click so a crash can
@@ -115,7 +127,7 @@ class SokoEditModule(
         return actions.transacted { saveEditForm() }
     }
 
-    private suspend fun verifySavedField(productName: String, fieldName: String, newValue: String): VerificationEvidence {
+    private suspend fun verifySavedField(productName: String, fieldName: String, newValue: String, scope: String): VerificationEvidence {
         delay(HumanPacing.delayMillis(InteractionKind.NETWORK_CONTENT))
         // Reopen the saved form and compare the exact field against the approved value.
         val reopened = actions.openSokoEditForm(co.sanaa.agent.actions.SokoFieldBinding.reopenTitle(productName,fieldName,newValue))
@@ -124,7 +136,7 @@ class SokoEditModule(
             SokoSaveVerification.ReopenObservation(
                 reopened = reopened,
                 observedPackage = if (reopened) SokoSaveVerification.SOKO_PACKAGE else "",
-                fieldMatchesApprovedValue = reopened && actions.verifyEditFormFields(mapOf(fieldName to newValue)),
+                fieldMatchesApprovedValue = reopened && shopScope()==scope && actions.verifyEditFormFields(mapOf(fieldName to newValue)),
                 observedAtMs = System.currentTimeMillis(),
             ),
         )
@@ -133,24 +145,12 @@ class SokoEditModule(
 
     private suspend fun readRelevantFields(fieldName: String): Map<String, String> {
         val form = actions.readSokoEditForm()
-        return mapOf(
-            "Product Name" to form.productName,
-            "Selling Price" to form.sellingPrice,
-            "Stock Qty" to form.stockQty,
-            "Product Description" to form.description,
-        ) + form.rawFields
+        // Missing editors are not empty values. rawFields records only observed bindings.
+        return form.rawFields
     }
 
     private fun buildJson(fields: Map<String, String>): String =
         org.json.JSONObject().apply { fields.forEach { (k, v) -> put(k, v) } }.toString()
-
-    private fun fieldValue(fields: Map<String, String>, requested: String): String {
-        val normalized = requested.lowercase().filter(Char::isLetterOrDigit)
-        return fields.entries.firstOrNull {
-            val candidate = it.key.lowercase().filter(Char::isLetterOrDigit)
-            candidate == normalized || candidate.contains(normalized) || normalized.contains(candidate)
-        }?.value.orEmpty()
-    }
 
     companion object { private const val EDIT_CAPABILITY = CapabilityIds.APPLY_SOKO_EDIT }
 }

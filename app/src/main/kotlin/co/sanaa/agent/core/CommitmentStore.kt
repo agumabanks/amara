@@ -21,7 +21,7 @@ import java.time.ZonedDateTime
  * restart-safe and idempotent per commitment revision and reminder instance: a reschedule
  * invalidates old queued reminders, and cancellation wins over stale work before dispatch.
  */
-class CommitmentStore(private val appContext: Context) : SQLiteOpenHelper(appContext, "amara_commitments.db", null, 1) {
+class CommitmentStore(private val appContext: Context) : SQLiteOpenHelper(appContext, "amara_commitments.db", null, 1), java.io.Closeable {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""

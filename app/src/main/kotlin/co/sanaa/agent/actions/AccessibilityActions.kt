@@ -55,8 +55,10 @@ data class WhatsAppChatContext(
     val isGroup: Boolean,
     val deliveryState: String?,
     val alreadyAnswered: Boolean = false,
+    val threadEvidence: String? = null,
 ) {
     fun asPrompt(): String = visibleLines.takeLast(60).joinToString("\n")
+    fun beforeSendEvidence(): String = threadEvidence ?: asPrompt()
 }
 
 data class SokoStudioAd(
@@ -74,7 +76,7 @@ data class ScreenshotEvidence(
 
 class AccessibilityActions(private val context: Context, private val memory: AmaraMemory? = null) :
     WorkflowDeviceSurface {
-    fun isAvailable() = AccessibilityAgentService.instance != null
+    fun isAvailable() = AccessibilityAgentService.isBound()
 
     fun isScreenshotSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
         AccessibilityAgentService.instance?.serviceInfo?.capabilities?.and(
@@ -133,10 +135,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     @RequiresTransaction(reason = "owner-directed WhatsApp send")
     private suspend fun sendToWhatsAppPhone(phone: String, message: String): Boolean {
-        if (!openWhatsAppChat(phone, message)) return failed("open owner WhatsApp chat")
-        pause(InteractionKind.APP_LOAD)
-        if (!typeAndSendInCurrentChat(message)) return failed("send owner WhatsApp message")
-        return true
+        return WhatsAppPhoneDispatch.send(phone,
+            openVerified = { openWhatsAppTarget(it) },
+            dispatch = { target -> sendInCurrentChatGuarded(message) { isExactWhatsAppConversation(target) } })
     }
 
     fun typeAndSendInCurrentChat(message: String): Boolean {
@@ -153,7 +154,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     @RequiresTransaction(reason = "in-chat send dispatch")
-    private suspend fun sendInCurrentChat(message: String): Boolean {
+    private suspend fun sendInCurrentChat(message: String): Boolean = sendInCurrentChatGuarded(message) { true }
+
+    private suspend fun sendInCurrentChatGuarded(message: String, canDispatch: () -> Boolean): Boolean {
         val service = AccessibilityAgentService.instance ?: return false
         val root = service.rootInActiveWindow ?: return false
         if (root.packageName?.toString() != "com.whatsapp") return false
@@ -184,6 +187,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         val trigger=send ?: return false
         val beforeSend = snapshot().signature
+        if (!canDispatch()) return false
         if (!trigger.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             throw IllegalStateException("WhatsApp send trigger returned no acknowledgement; dispatch is uncertain")
         waitForScreenChange(beforeSend, 2_500)
@@ -192,12 +196,32 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return true
     }
 
+    internal fun foregroundRoot():AccessibilityNodeInfo? {
+        val service=AccessibilityAgentService.instance ?: return null
+        val active=service.rootInActiveWindow
+        val windows=service.windows
+        val selected=ForegroundWindowPolicy.select(active?.windowId,windows.map { window ->
+            ForegroundWindowPolicy.Window(window.id,when(window.type) {
+                android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION -> ForegroundWindowPolicy.Kind.APPLICATION
+                android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM -> ForegroundWindowPolicy.Kind.SYSTEM
+                android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD -> ForegroundWindowPolicy.Kind.INPUT_METHOD
+                android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> ForegroundWindowPolicy.Kind.OVERLAY
+                else -> ForegroundWindowPolicy.Kind.OTHER
+            },window.isFocused,window.isActive)
+        }) ?: return null
+        return if(selected==active?.windowId) active else windows.singleOrNull { it.id==selected }?.root
+
+    }
     override fun snapshot(): WhatsAppScreenSnapshot {
-        val service = AccessibilityAgentService.instance
-        val root = service?.rootInActiveWindow
-        val lines = if (root == null) emptyList() else collectVisibleLabels(root).distinct()
-        val packageName = root?.packageName?.toString().orEmpty()
-        return WhatsAppScreenSnapshot(packageName, lines, "$packageName|${lines.joinToString("|")}".take(8_000))
+        val root=foregroundRoot()
+        val lines=if(root==null)emptyList() else collectVisibleLabels(root).distinct()
+        val packageName=root?.packageName?.toString().orEmpty()
+        return WhatsAppScreenSnapshot(packageName,lines,"$packageName|${lines.joinToString("|")}".take(8_000))
+    }
+
+    internal fun localTextDiagnostic(stage:String,elapsedMs:Long=0,windowMatched:Boolean=false,lineCount:Int=0) {
+        runCatching { co.sanaa.agent.core.EvaluationJournal(context).record("local_text_read",fields=org.json.JSONObject()
+            .put("stage",stage).put("elapsed_ms",elapsedMs).put("window_matched",windowMatched).put("line_count",lineCount)) }
     }
 
     fun readAllVisibleText(): List<String> = snapshot().visibleText
@@ -233,22 +257,32 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return service.dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 80)).build(), null, null)
     }
 
-    /** A gesture is successful only when Android completes it and the UI changes. */
-    suspend fun swipeUpAndConfirm(expectedPackage: String, durationMs: Long = 450L): Boolean {
+    /** Completion is not navigation proof: the caller must verify the new post identity. */
+    suspend fun swipeUpForPostNavigation(expectedPackage: String, durationMs: Long = 450L): Boolean {
+        if(!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val service = AccessibilityAgentService.instance ?: return false
         val before = snapshot()
         if (before.packageName != expectedPackage) return false
         val root = service.rootInActiveWindow ?: return false
+        if(root.packageName?.toString()!=expectedPackage) return false
         val bounds = Rect().also(root::getBoundsInScreen)
-        if (bounds.width() <= 0 || bounds.height() <= 0) return false
+        val metrics=android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.getRealMetrics(metrics)
+        val coordinates=FeedSwipeGeometry.plan(bounds.left,bounds.top,bounds.right,bounds.bottom,metrics.widthPixels,metrics.heightPixels)
+            ?: return false
         val path = Path().apply {
-            moveTo(bounds.exactCenterX(), bounds.top + bounds.height() * 0.72f)
-            lineTo(bounds.exactCenterX(), bounds.top + bounds.height() * 0.28f)
+            moveTo(coordinates.x,coordinates.startY)
+            lineTo(coordinates.x,coordinates.endY)
         }
-        val completed = suspendCancellableCoroutine<Boolean> { continuation ->
-            val accepted = service.dispatchGesture(
+        var accepted=false
+        val completed = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+        if(!co.sanaa.agent.core.OwnerPower(context).isOn() || snapshot().packageName!=expectedPackage) return@withContext false
+        suspendCancellableCoroutine<Boolean> { continuation ->
+            accepted = service.dispatchGesture(
                 GestureDescription.Builder().addStroke(
-                    GestureDescription.StrokeDescription(path, 0, durationMs),
+                    GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(100L,1_000L)),
                 ).build(),
                 object : AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {
@@ -258,16 +292,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         if (continuation.isActive) continuation.resume(false)
                     }
                 },
-                null,
+                android.os.Handler(android.os.Looper.getMainLooper()),
             )
             if (!accepted && continuation.isActive) continuation.resume(false)
         }
-        return completed && waitForScreenChange(before.signature, 2_500L)
+        }
+        } == true
+        Log.i("SanaaAgentSocial","Feed gesture accepted=$accepted completed=$completed root=${bounds.flattenToString()} screen=${metrics.widthPixels}x${metrics.heightPixels}")
+        return completed && snapshot().packageName==expectedPackage
     }
 
     fun packageNameForApp(name: String): String? = when (name.trim().lowercase()) {
         "whatsapp" -> "com.whatsapp"
         "tiktok" -> "com.zhiliaoapp.musically"
+        "instagram" -> "com.instagram.android"
         "jiji", "jiji ug", "jiji.ug" -> "com.olx.ssa.ug"
         "jumia", "jumia ug", "jumia.ug" -> "com.jumia.android"
         "soko", "soko terminal", "soko seller terminal" -> SOKO_PACKAGE
@@ -298,15 +336,102 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     fun openAppByName(name: String): Boolean = packageNameForApp(name)?.let(::launchPackage) == true
 
+    /** Fleet `open_app` uses the same guarded launch path as the rest of Amara. */
+    fun launchTrustedPackage(packageName: String): Boolean {
+        if (packageName.isBlank() || !packageName.matches(Regex("[A-Za-z0-9_.]{3,150}"))) return false
+        return launchPackage(packageName)
+    }
+
+    // ---- Remote console surface (operator-driven, memory-only) ----
+
+    /** Credential surfaces are never driven by the remote console. */
+    fun isOwnerCredentialSurface(): Boolean {
+        val pkg = AccessibilityAgentService.instance?.rootInActiveWindow?.packageName?.toString().orEmpty()
+        return pkg.contains("com.android.settings") || pkg.contains("com.android.systemui") ||
+            pkg.contains("keychain") || pkg.contains("credential") || pkg.contains("password")
+    }
+
+    /** Captures a downscaled JPEG in memory only. Nothing is written to disk. */
+    suspend fun captureConsoleFrame(width: Int = 720, quality: Int = 60): ByteArray? {
+        val service = AccessibilityAgentService.instance ?: return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !isScreenshotSupported()) return null
+        return kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            service.takeScreenshot(Display.DEFAULT_DISPLAY, context.mainExecutor,
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        try {
+                            val full = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                                ?.copy(Bitmap.Config.ARGB_8888, false)
+                            result.hardwareBuffer.close()
+                            if (full == null) { continuation.resume(null); return }
+                            val scale = width.toFloat() / full.width.coerceAtLeast(1)
+                            val small = Bitmap.createScaledBitmap(full, width, (full.height * scale).toInt().coerceAtLeast(1), true)
+                            val bytes = java.io.ByteArrayOutputStream().use {
+                                small.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(30, 90), it); it.toByteArray()
+                            }
+                            full.recycle(); small.recycle()
+                            continuation.resume(bytes)
+                        } catch (_: Exception) { continuation.resume(null) }
+                    }
+                    override fun onFailure(@Suppress("UNUSED_PARAMETER") errorCode: Int) { continuation.resume(null) }
+                })
+        }
+    }
+
+    /** Remotely-driven tap using the same bounds guard as local taps. */
+    fun consoleTap(nx: Float, ny: Float): Boolean {
+        if (!co.sanaa.agent.core.OwnerPower(context).isOn() || isOwnerCredentialSurface()) return false
+        val service = AccessibilityAgentService.instance ?: return false
+        val root = service.rootInActiveWindow ?: return false
+        val bounds = android.graphics.Rect().also(root::getBoundsInScreen)
+        val x = (bounds.left + nx * bounds.width()).toInt()
+        val y = (bounds.top + ny * bounds.height()).toInt()
+        if (!co.sanaa.agent.core.DeviceSurfaceBounds.contains(bounds.left, bounds.top, bounds.right, bounds.bottom, x, y)) return false
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        return service.dispatchGesture(GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 80)).build(), null, null)
+    }
+
+    fun consoleSwipe(nx1: Float, ny1: Float, nx2: Float, ny2: Float, durationMs: Long): Boolean {
+        if (!co.sanaa.agent.core.OwnerPower(context).isOn() || isOwnerCredentialSurface()) return false
+        val service = AccessibilityAgentService.instance ?: return false
+        val root = service.rootInActiveWindow ?: return false
+        val bounds = android.graphics.Rect().also(root::getBoundsInScreen)
+        fun point(nx: Float, ny: Float): Pair<Int, Int> {
+            val x = (bounds.left + nx * bounds.width()).toInt(); val y = (bounds.top + ny * bounds.height()).toInt()
+            return x to y
+        }
+        val (x1, y1) = point(nx1.coerceIn(0f, 1f), ny1.coerceIn(0f, 1f))
+        val (x2, y2) = point(nx2.coerceIn(0f, 1f), ny2.coerceIn(0f, 1f))
+        if (!co.sanaa.agent.core.DeviceSurfaceBounds.contains(bounds.left, bounds.top, bounds.right, bounds.bottom, x1, y1) ||
+            !co.sanaa.agent.core.DeviceSurfaceBounds.contains(bounds.left, bounds.top, bounds.right, bounds.bottom, x2, y2)) return false
+        val path = Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }
+        return service.dispatchGesture(GestureDescription.Builder().addStroke(
+            GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(100L, 1000L))).build(), null, null)
+    }
+
+    fun consoleGlobalAction(action: String): Boolean {
+        if (!co.sanaa.agent.core.OwnerPower(context).isOn() || isOwnerCredentialSurface()) return false
+        val a = when (action) {
+            "back" -> AccessibilityService.GLOBAL_ACTION_BACK
+            "home" -> AccessibilityService.GLOBAL_ACTION_HOME
+            "recents" -> AccessibilityService.GLOBAL_ACTION_RECENTS
+            else -> return false
+        }
+        return performGlobalAction(a)
+    }
+
     suspend fun waitForForegroundPackage(packageName: String, timeoutMs: Long = 8_000): WhatsAppScreenSnapshot? {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        var candidate = snapshot()
-        while (System.currentTimeMillis() < deadline) {
-            candidate = snapshot()
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        AccessibilityAgentService.instance?.refreshScreenObservation()
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val candidate = snapshot()
             if (candidate.packageName == packageName && candidate.visibleText.isNotEmpty()) {
-                // A package transition can complete before Flutter/native content has settled.
                 pause(InteractionKind.APP_LOAD)
-                return snapshot()
+                val settled=snapshot()
+                // Settling can change app/window; never report an unrelated screen
+                // as readiness simply because the requested package appeared earlier.
+                if(settled.packageName==packageName && settled.visibleText.isNotEmpty()) return settled
             }
             delay(200)
         }
@@ -596,29 +721,197 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         delay(1_200)
         if (!clickLabel("Add status", "My status", "Text")) return false
         delay(1_000)
-        return sendInCurrentChat(message)
+        return sendInCurrentChatGuarded(message) { co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null }
     }
+
+    private var mediaStatusSentAt = 0L
 
     @RequiresTransaction(reason = "public media Status publish")
     private suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String = ""): Boolean {
+        mediaStatusSentAt = 0L
         if (!isAvailable()) return false
         val started = runCatching {
             context.startActivity(Intent(Intent.ACTION_SEND).apply {
                 type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uri)
+                if (caption.isNotBlank()) putExtra(Intent.EXTRA_TEXT, caption)
+                clipData = android.content.ClipData.newRawUri("Ad", uri)
                 setPackage("com.whatsapp")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
             true
         }.getOrDefault(false)
         if (!started) return false
-        delay(1_200)
-        if (!clickLabel("My status", "Status")) return false
+        if (waitForForegroundPackage("com.whatsapp", 10_000) == null) return false
+        delay(800)
+        fun pickerFrame() = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame)
+        val initial = pickerFrame() ?: return false
+        run {
+            if (!WhatsAppStatusPicker.permitted(initial)) return false
+            val filter = WhatsAppStatusPicker.filter(initial)
+            if (filter != null) {
+                fun boundField(): AccessibilityNodeInfo? {
+                    if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return null
+                    val root=AccessibilityAgentService.instance?.rootInActiveWindow ?: return null
+                    val live=tikTokSoundFrame(root) ?: return null
+                    val field=WhatsAppStatusPicker.filter(live) ?: return null
+                    if (!WhatsAppStatusPicker.sameFilter(initial,live))
+                        return null
+                    return root.findAccessibilityNodeInfosByViewId(field.id).singleOrNull { it.refresh() && it.isVisibleToUser &&
+                        it.windowId == initial.windowId && it.isEditable && it.isEnabled }
+                }
+                val cleared=WhatsAppStatusPicker.clear(
+                    read={ boundField()?.let { if (it.isShowingHintText) "" else it.text?.toString().orEmpty() } },
+                    write={
+                        val field=boundField()
+                        field != null && field.text?.toString().orEmpty() == filter.text &&
+                            field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                            })
+                    }, settle={ delay(250) })
+                co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_picker_filter",
+                    fields=org.json.JSONObject().put("empty_readback",cleared).put("publication_confirmed",false))
+                if (!cleared) return false
+            }
+            // Select only the unique Status recipient after the filter is proven empty.
+            if (!WhatsAppRecipientWait.select(
+                permitted={ co.sanaa.agent.core.OwnerPower(context).isOn() && WhatsAppStatusPicker.permitted(pickerFrame()) },
+                choose={ clickSearchResult("My status") },settle={ delay(250) },attempts=30,timeBudgetMs=7_500L)) return false
+        }
         delay(500)
-        clickLabel("Next")
-        delay(500)
-        if (caption.isNotBlank()) setFirstEditable(caption)
-        return clickLabel("Send")
+        return WhatsAppMediaStatusFlow.publish(
+            preview = {
+                val frame = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame)
+                when {
+                    !co.sanaa.agent.core.OwnerPower(context).isOn() || frame?.packageName != "com.whatsapp" ->
+                        WhatsAppMediaStatusFlow.Preview.BLOCKED
+                    WhatsAppMediaStatusFlow.composer(frame) != null -> WhatsAppMediaStatusFlow.Preview.READY
+                    frame.nodes.any { it.visible && (it.id == "com.whatsapp:id/media_composer_layout" ||
+                        it.id == "com.whatsapp:id/caption") } -> WhatsAppMediaStatusFlow.Preview.BLOCKED
+                    frame.nodes.any { frame.usable(it) && it.id == "com.whatsapp:id/contactpicker_row_name" &&
+                        it.text.trim() == "My status" } -> WhatsAppMediaStatusFlow.Preview.WAITING
+                    else -> WhatsAppMediaStatusFlow.Preview.BLOCKED
+                }
+            },
+            advance = {
+                val accepted = clickExactLabel("Send", "Next")
+                if (accepted) co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_picker_advanced",
+                    fields = org.json.JSONObject().put("publication_confirmed", false))
+                accepted
+            },
+            sendFinal = {
+                val root = AccessibilityAgentService.instance?.rootInActiveWindow
+                val frame = root?.let(::tikTokSoundFrame)
+                val composer = frame?.let(WhatsAppMediaStatusFlow::composer)
+                if (root == null || frame == null || composer == null) false else {
+                    var field: AccessibilityNodeInfo? = root
+                    for (index in composer.field.path.split('/').drop(1)) field = field?.getChild(index.toInt())
+                    val wrote = WhatsAppPickerSearch.matches(composer.field.text, caption) ||
+                        field?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, caption)
+                        }) == true
+                    delay(350)
+                    val currentRoot = AccessibilityAgentService.instance?.rootInActiveWindow
+                    val current = currentRoot?.let(::tikTokSoundFrame)
+                    val bound = current?.let(WhatsAppMediaStatusFlow::composer)
+                    if (!wrote || co.sanaa.agent.core.PublicationDeviceGate(context).blocker() != null || !co.sanaa.agent.core.OwnerPower(context).isOn() || current == null || bound == null ||
+                        current.windowId != frame.windowId || current.bounds != frame.bounds ||
+                        !WhatsAppPickerSearch.matches(bound.field.text, caption)) false else {
+                        var send: AccessibilityNodeInfo? = currentRoot
+                        for (index in bound.send.path.split('/').drop(1)) send = send?.getChild(index.toInt())
+                        val accepted = send?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                        if (accepted) mediaStatusSentAt = System.currentTimeMillis()
+                        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_final_send",
+                            fields = org.json.JSONObject().put("acknowledged", accepted).put("publication_confirmed", false))
+                        accepted
+                    }
+                }
+            },
+            settle = { delay(250) },
+        )
+    }
+
+    /** Navigate only to the owner's published Status; never opens the add-Status composer. */
+    internal suspend fun openOwnWhatsAppStatus(): Boolean {
+        if (mediaStatusSentAt <= 0) return false
+        if (snapshot().packageName != "com.whatsapp") return false
+        // Verification must leave an unfinished photo preview or discard prompt intact.
+        val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val frame = tikTokSoundFrame(root) ?: return false
+        val entries = mutableListOf<AccessibilityNodeInfo>()
+        collectNodes(root, entries) { it.isVisibleToUser && it.isEditable && it.viewIdResourceName == "com.whatsapp:id/entry" }
+        val inputs = entries.map { WhatsAppMediaStatusFlow.ConversationInput(it.text?.toString().orEmpty(),
+            android.os.Build.VERSION.SDK_INT >= 26 && it.isShowingHintText) }
+        if (WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame, inputs)) return false
+        if (WhatsAppStatusNavigation.publishedLabel(frame) == null) {
+            if (!ensureWhatsAppHome()) return false
+            var current = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame) ?: return false
+            if (WhatsAppStatusNavigation.canReopenChats(current)) {
+                // Observed HomeActivity can lose its bottom navigation. Reopen it
+                // once only from the exact empty Chats surface; no draft or text is touched.
+                if (!globalBack()) return false
+                delay(400)
+                if (!launchPackage("com.whatsapp") || waitForForegroundPackage("com.whatsapp") == null) return false
+                for (attempt in 0 until 20) {
+                    current = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame) ?: return false
+                    if (WhatsAppStatusNavigation.publishedLabel(current) != null || current.nodes.any {
+                        current.usable(it) && it.id == "com.whatsapp:id/navigation_bar_item_large_label_view" && it.text == "Updates"
+                    }) break
+                    delay(250)
+                }
+            }
+            if (WhatsAppStatusNavigation.publishedLabel(current) == null) {
+                if (!clickExactLabel("Updates")) return false
+                delay(700)
+            }
+        }
+        val liveRoot = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val live = tikTokSoundFrame(liveRoot) ?: return false
+        val label = WhatsAppStatusNavigation.publishedLabel(live) ?: return false
+        if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
+        // The lower label is disjoint from New status, unlike the tile centre.
+        if (!tapByPosition(label.bounds.left + (label.bounds.right - label.bounds.left) / 2,
+            label.bounds.top + (label.bounds.bottom - label.bounds.top) / 2)) return false
+        // The tile opens the owner's status list. Only a unique item timestamped
+        // to this final Send may be opened; older statuses and overflow controls stay untouched.
+        for (attempt in 0 until 20) {
+            delay(250)
+            val status = AccessibilityAgentService.instance?.rootInActiveWindow?.let(::tikTokSoundFrame) ?: return false
+            val date = WhatsAppStatusNavigation.recentEntry(status, mediaStatusSentAt, System.currentTimeMillis()) ?: continue
+            if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
+            return tapByPosition(date.bounds.left + (date.bounds.right - date.bounds.left) / 2,
+                date.bounds.top + (date.bounds.bottom - date.bounds.top) / 2)
+        }
+        return false
+    }
+
+    /** Read-only proof gate: preview/recipient chooser text is never a published Status. */
+    internal fun observeOwnMediaStatus(caption: String): co.sanaa.agent.core.VerificationEvidence {
+        val root = AccessibilityAgentService.instance?.rootInActiveWindow
+            ?: return co.sanaa.agent.core.VerificationEvidence.impossible("WhatsApp Status surface is unavailable")
+        val packageName = root.packageName?.toString().orEmpty()
+        val wanted = co.sanaa.agent.core.ContentHashing.normalize(caption)
+        var ownStatus = false
+        var captionInReadOnly = false
+        var draftVisible = false
+        var sendVisible = false
+        val labels = mutableListOf<String>()
+        fun visit(node: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 35 || !node.isVisibleToUser) return
+            val label = listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).joinToString(" ")
+            labels += listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+            val normalized = co.sanaa.agent.core.ContentHashing.normalize(label)
+            if (normalized.contains("my status")) ownStatus = true
+            if (wanted.isNotBlank() && normalized.contains(wanted)) {
+                if (node.isEditable) draftVisible = true else captionInReadOnly = true
+            }
+            if (node.isClickable && normalized == "send") sendVisible = true
+            for (index in 0 until node.childCount) node.getChild(index)?.let { visit(it, depth + 1) }
+        }
+        visit(root, 0)
+        return co.sanaa.agent.actions.MediaStatusObservationRule.evaluate(
+            packageName, ownStatus, captionInReadOnly, draftVisible, sendVisible,
+            co.sanaa.agent.actions.MediaStatusFreshness.matches(labels, mediaStatusSentAt, System.currentTimeMillis()))
     }
 
     @RequiresTransaction(reason = "group broadcast send")
@@ -641,29 +934,65 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     internal suspend fun openWhatsAppOrigin(identity: String, label: String, inbound: String): Boolean {
         lastWhatsAppNavigationFailure = ""
-        if (isVerifiedWhatsAppOrigin(label,inbound)) return true
-        // If the intended chat is already open, give its Read more expansion a
-        // bounded moment to expose the full text before launching the route.
-        if (lastWhatsAppNavigationFailure.startsWith("Full incoming WhatsApp message remains collapsed")) {
-            repeat(5) {
-                delay(200)
-                if (isVerifiedWhatsAppOrigin(label,inbound,expandCollapsed=false)) return true
-            }
-        }
-        if(!co.sanaa.agent.modules.WhatsAppConversationRoutes.open(identity)) {
-            lastWhatsAppNavigationFailure = "The original WhatsApp notification route is unavailable or expired"
+        // Equal display names and repeated message text do not identify an origin.
+        // Always launch this event's WhatsApp-owned route before accepting its UI.
+        if(!co.sanaa.agent.modules.WhatsAppOriginRouteRecovery.open(identity,
+                attempt={ co.sanaa.agent.modules.WhatsAppConversationRoutes.open(it) },
+                listenerBound={ co.sanaa.agent.services.AgentNotificationListenerService.instance!=null },
+                requestRebind={ try { android.service.notification.NotificationListenerService.requestRebind(
+                    android.content.ComponentName(context,co.sanaa.agent.services.AgentNotificationListenerService::class.java)) }
+                    catch(_: SecurityException) { /* Revoked permission is an owner-only setting; never grant it here. */ } },
+                settle={ delay(250) })) {
+            lastWhatsAppNavigationFailure = co.sanaa.agent.modules.WhatsAppOriginRouteRecovery.UNAVAILABLE
             return false
         }
         lastWhatsAppNavigationFailure = ""
+        // ColorOS may keep Amara/Terminal's old nodes after the WhatsApp-owned
+        // PendingIntent opened a new window. Refresh observation, never identity.
+        AccessibilityAgentService.instance?.refreshScreenObservation()
         var expandedAfterRoute=false
-        repeat(60) {
+        var movedToLatest=false
+        repeat(60) { attempt ->
             if(isVerifiedWhatsAppOrigin(label,inbound,expandCollapsed=!expandedAfterRoute)) return true
             if (lastWhatsAppNavigationFailure.startsWith("Full incoming WhatsApp message remains collapsed"))
                 expandedAfterRoute=true
+            if(attempt==20) AccessibilityAgentService.instance?.refreshScreenObservation()
+            // A notification can reopen the exact chat at an older scroll position.
+            // Read toward the latest messages once, and still require exact full
+            // inbound text before proceeding. Never scroll a different conversation.
+            if(attempt==30 && !movedToLatest && !expandedAfterRoute && isExactWhatsAppConversation(label)) {
+                val root=AccessibilityAgentService.instance?.rootInActiveWindow
+                val panels=root?.takeIf { it.packageName?.toString()=="com.whatsapp" }
+                    ?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/message_text")
+                    ?.filter { it.isVisibleToUser }?.mapNotNull { row ->
+                        var parent=row.parent
+                        while(parent!=null && !parent.isScrollable) parent=parent.parent
+                        parent
+                    }?.distinct().orEmpty()
+                movedToLatest=panels.singleOrNull()?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)==true
+                co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_origin_latest_read",identity,
+                    org.json.JSONObject().put("scroll_acknowledged",movedToLatest).put("dispatch_attempted",false))
+            }
             delay(200)
         }
         if (lastWhatsAppNavigationFailure.isBlank())
             lastWhatsAppNavigationFailure = "WhatsApp opened but the exact conversation and incoming message were not visible together"
+        // Distinguish header drift from an off-screen/collapsed incoming row in the
+        // next unattended audit. Export counts only, never customer names or text.
+        val observedRoot = AccessibilityAgentService.instance?.rootInActiveWindow
+        val exactHeader = isExactWhatsAppConversation(label)
+        val visibleRows = if (observedRoot?.packageName?.toString() == "com.whatsapp")
+            observedRoot.findAccessibilityNodeInfosByViewId("com.whatsapp:id/message_text")
+                .filter { it.isVisibleToUser } else emptyList()
+        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_origin_navigation_failed", identity,
+            fields = org.json.JSONObject()
+                .put("package", observedRoot?.packageName?.toString().orEmpty())
+                .put("exact_header", exactHeader).put("visible_message_rows", visibleRows.size)
+                .put("matching_message_rows", visibleRows.count {
+                    WhatsAppOriginText.matches(it.text?.toString().orEmpty(), inbound) })
+                .put("collapsed_matching_rows", visibleRows.count {
+                    WhatsAppOriginText.expandablePrefix(it.text?.toString().orEmpty(), inbound) })
+                .put("route_opened", true).put("dispatch_attempted", false))
         return false
     }
 
@@ -694,6 +1023,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     private data class PhoneChatProof(val phone: String, val title: String, val windowId: Int, val expiresAt: Long)
     private var phoneChatProof: PhoneChatProof? = null
+    private var groupChatProof: WhatsAppGroupHeaderProof? = null
 
     /** Read WhatsApp's contact information; a display name never establishes phone identity. */
     internal suspend fun verifyWhatsAppPhone(phone: String): Boolean {
@@ -731,13 +1061,79 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return isExactWhatsAppConversation(phone)
     }
 
+    /**
+     * WG-03: Open a specific group with full identity binding.
+     * Carries group ID/package/expected identity through navigation.
+     */
     suspend fun openWhatsAppGroup(groupId: String, target: String): Boolean {
         if (groupId.isBlank() || target.isBlank() || !co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         return WhatsAppGroupNavigation.open(
-            exact = { isExactWhatsAppConversation(target) },
+            groupIdHash = co.sanaa.agent.core.ContentHashing.hash(groupId),
+            targetPackage = "com.whatsapp",
+            expectedName = target,
+            exact = { ensureExactWhatsAppConversation(target, requireComposer = false) },
             route = { co.sanaa.agent.modules.WhatsAppConversationRoutes.open(groupId) },
             settle = { delay(250) },
-            search = { openWhatsAppTarget(target, searchChats = true) })
+            search = { openWhatsAppTarget(target, searchChats = true) }
+        ) is co.sanaa.agent.actions.WhatsAppNavigationOutcome.NavigationResult.Success
+    }
+
+    /**
+     * WG-03: Read-only verification of a group conversation.
+     * Does NOT imply posting permission — admin-only/read-only groups can be inspected.
+     */
+    suspend fun verifyGroupReadable(groupId: String, target: String): co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification {
+        if (groupId.isBlank() || target.isBlank()) {
+            return co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Unreadable(
+                co.sanaa.agent.actions.WhatsAppNavigationOutcome.FailureCode.TARGET_MISMATCH,
+                "Invalid group identity"
+            )
+        }
+        val root = AccessibilityAgentService.instance?.rootInActiveWindow
+            ?: return co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Unreadable(
+                co.sanaa.agent.actions.WhatsAppNavigationOutcome.FailureCode.NO_FOREGROUND,
+                "No foreground window available"
+            )
+        if (root.packageName?.toString() != "com.whatsapp") {
+            return co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Unreadable(
+                co.sanaa.agent.actions.WhatsAppNavigationOutcome.FailureCode.NO_FOREGROUND,
+                "WhatsApp is not in foreground"
+            )
+        }
+        if (!ensureExactWhatsAppConversation(target, requireComposer = false)) {
+            return co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Unreadable(
+                co.sanaa.agent.actions.WhatsAppNavigationOutcome.FailureCode.TARGET_MISMATCH,
+                "Title does not match expected group name"
+            )
+        }
+        val checkedRoot = AccessibilityAgentService.instance?.rootInActiveWindow
+        val hasComposer = checkedRoot?.packageName?.toString() == "com.whatsapp" &&
+            checkedRoot.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
+                .any { it.isVisibleToUser && it.isEditable }
+        return if (hasComposer) {
+            co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Readable(target, hasComposer = true)
+        } else {
+            co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly(target)
+        }
+    }
+
+    /**
+     * WG-03: Send authorization check — requires fresh permission + exact target.
+     * This is the writable/send-authorized check, separate from read verification.
+     */
+    suspend fun authorizeGroupSend(
+        groupId: String,
+        target: String,
+        checkDirectory: suspend () -> Boolean,
+        checkOwnerPermission: suspend () -> Boolean
+    ): co.sanaa.agent.actions.WhatsAppNavigationOutcome.SendAuthorization {
+        return co.sanaa.agent.actions.WhatsAppGroupNavigation.authorizeSend(
+            targetPackage = "com.whatsapp",
+            expectedName = target,
+            checkDirectory = checkDirectory,
+            checkOwnerPermission = checkOwnerPermission,
+            checkExactTarget = { isExactWhatsAppConversation(target) }
+        )
     }
 
     override suspend fun openWhatsAppTarget(contact: String): Boolean = openWhatsAppTarget(contact, searchChats = false)
@@ -762,29 +1158,43 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         phoneChatProof = null
         // Reading and sending commonly happen in the same chat. Do not relaunch
         // WhatsApp and lose its current conversation before testing this fast path.
-        if (isExactWhatsAppConversation(contact)) return true
+        if (ensureExactWhatsAppConversation(contact)) return true
         if (!launchPackage("com.whatsapp")) return false
         if (waitForForegroundPackage("com.whatsapp") == null) return failed("wait for WhatsApp foreground")
-        if (isExactWhatsAppConversation(contact)) return true
+        if (ensureExactWhatsAppConversation(contact)) return true
         if (!openWhatsAppSearch(searchChats)) return failed("open Search")
         // ACTION_SET_TEXT may succeed before the old node reflects the new value.
         // Read a fresh tree before deciding that the search input is unavailable.
-        if (!fillWhatsAppSearch(WhatsAppTargetMatching.searchQuery(contact))) return failed("enter contact")
+        val searchQuery = WhatsAppTargetMatching.searchQuery(contact)
+        if (!fillWhatsAppSearch(searchQuery)) return failed("enter contact")
+        val searchKeyboard = AccessibilityAgentService.instance?.windows.orEmpty().any {
+            it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                !Rect().also(it::getBoundsInScreen).isEmpty
+        }
+        if (searchKeyboard) {
+            if (!co.sanaa.agent.core.OwnerPower(context).isOn() || snapshot().packageName != "com.whatsapp" || !globalBack())
+                return failed("close observed search keyboard")
+            delay(300)
+            if (!fillWhatsAppSearch(searchQuery)) return failed("revalidate search after keyboard")
+        }
         var opened = false
         for (attempt in 0 until 20) {
-            if (isExactWhatsAppConversation(contact)) return true
+            if (ensureExactWhatsAppConversation(contact)) return true
             if (clickSearchResult(contact)) { opened = true; break }
             delay(250)
         }
         if (!opened) return failed("open exact contact result")
         repeat(12) {
-            if (isExactWhatsAppConversation(contact)) return true
+            if (ensureExactWhatsAppConversation(contact)) return true
             delay(250)
         }
         return failed("verify target and conversation composer")
     }
 
-    internal fun isExactWhatsAppConversation(contact: String): Boolean {
+    internal fun isExactWhatsAppConversation(contact: String): Boolean =
+        isExactWhatsAppConversation(contact, requireComposer = true)
+
+    internal fun isExactWhatsAppConversation(contact: String, requireComposer: Boolean): Boolean {
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         if (root.packageName?.toString() != "com.whatsapp") return false
         val composer = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
@@ -796,7 +1206,87 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             proof.windowId == root.windowId && proof.expiresAt > android.os.SystemClock.elapsedRealtime() &&
             root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact_name")
                 .any { it.isVisibleToUser && it.text?.toString() == proof.title }
-        return composer && (title || boundPhone)
+        val boundGroup = groupChatProof?.matches(contact, root.packageName?.toString().orEmpty(),
+            root.windowId, groupHeader(root), groupStatus(root), android.os.SystemClock.elapsedRealtime()) == true
+        return (!requireComposer || composer) && (title || boundPhone || boundGroup)
+    }
+
+    private fun groupHeader(root: AccessibilityNodeInfo): String =
+        root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact_name")
+            .singleOrNull { it.isVisibleToUser }?.text?.toString().orEmpty()
+
+    private fun groupStatus(root: AccessibilityNodeInfo): String {
+        val statuses = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact_status")
+            .filter { it.isVisibleToUser }
+        if (statuses.isNotEmpty()) return statuses.singleOrNull()?.text?.toString().orEmpty()
+        fun nodes(id: String) = root.findAccessibilityNodeInfosByViewId(id).filter { it.isVisibleToUser }
+        fun box(node: AccessibilityNodeInfo): WhatsAppGroupHeaderStructure.Box {
+            val b = Rect().also(node::getBoundsInScreen)
+            return WhatsAppGroupHeaderStructure.Box(node.windowId, b.left, b.top, b.right, b.bottom)
+        }
+        val holders = nodes("com.whatsapp:id/conversation_contact_status_holder")
+        return WhatsAppGroupHeaderStructure.marker(root.packageName?.toString().orEmpty(), root.windowId, box(root),
+            nodes("com.whatsapp:id/conversation_contact").filter { it.isClickable && it.isEnabled }.map(::box),
+            nodes("com.whatsapp:id/conversation_contact_name").map(::box), holders.map(::box),
+            nodes("com.whatsapp:id/entry").any { it.isEditable && it.isEnabled },
+            holders.flatMap { collectVisibleLabels(it) }) ?: ""
+    }
+
+    /** A shortened toolbar label is only a locator. The group-info title proves the full name. */
+    private suspend fun ensureExactWhatsAppConversation(target: String, requireComposer: Boolean = true): Boolean {
+        if (isExactWhatsAppConversation(target, requireComposer)) return true
+        groupChatProof = null
+        val before = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val title = groupHeader(before)
+        val status = groupStatus(before)
+        if (before.packageName?.toString() != "com.whatsapp" ||
+            !WhatsAppGroupHeaderProof.canInspect(title, target) || status.isBlank() ||
+            !co.sanaa.agent.core.OwnerPower(context).isOn()) return false
+        val header = before.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact")
+            .singleOrNull { it.isVisibleToUser && it.isClickable && it.isEnabled } ?: return false
+        val bounds = Rect().also(header::getBoundsInScreen)
+        val window = Rect().also(before::getBoundsInScreen)
+        if (bounds.isEmpty || !window.contains(bounds)) return false
+        if (!header.performAction(AccessibilityNodeInfo.ACTION_CLICK) && !tapByPosition(bounds.centerX(), bounds.centerY())) return false
+        val observed = WhatsAppGroupInfoAwait.await(read = {
+            val info = AccessibilityAgentService.instance?.rootInActiveWindow
+            if (info?.packageName?.toString() != "com.whatsapp") WhatsAppGroupInfoAwait.Info(null, false)
+            else WhatsAppGroupInfoAwait.Info(
+                WhatsAppGroupInfoAwait.uniqueFullName(info.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_title")
+                    .filter { it.isVisibleToUser }.mapNotNull { WhatsAppGroupInfoAwait.titleValue(it.text?.toString(), it.contentDescription?.toString()) }),
+                info.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_details_card_subtitle")
+                    .any { it.isVisibleToUser && WhatsAppGroupInfoAwait.isGroupDetails(it.text?.toString().orEmpty()) })
+        }, settle = { delay(250) })
+        val nativeTitles = AccessibilityAgentService.instance?.rootInActiveWindow
+            ?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_title").orEmpty()
+        val fullName = observed.fullName
+        val groupInfo = observed.groupDetails
+        co.sanaa.agent.core.EvaluationJournal(context).record("group_header_identity_check", fields = org.json.JSONObject()
+            .put("full_title_seen", fullName != null).put("group_details_seen", groupInfo)
+            .put("title_nodes", nativeTitles.size).put("visible_title_nodes", nativeTitles.count { it.isVisibleToUser })
+            .put("nonempty_title_nodes", nativeTitles.count { !it.text.isNullOrBlank() })
+            .put("described_title_nodes", nativeTitles.count { !it.contentDescription.isNullOrBlank() })
+            .put("full_title_matches", fullName?.let { WhatsAppTargetMatching.matches(it, target) } == true))
+        // Return only from the observed group-info surface, never press Back in an unknown app.
+        if (fullName == null) return false
+        if (!globalBack()) return false
+        var after: AccessibilityNodeInfo? = null
+        repeat(20) {
+            if (after == null) {
+                val returned = AccessibilityAgentService.instance?.rootInActiveWindow
+                if (returned?.packageName?.toString() == "com.whatsapp" && groupHeader(returned) == title)
+                    after = returned
+                else delay(250)
+            }
+        }
+        val returned = after ?: return false
+        groupChatProof = WhatsAppGroupHeaderProof.bind(target, fullName!!, groupInfo,
+            before.windowId, title, status, returned.packageName?.toString().orEmpty(), returned.windowId,
+            groupHeader(returned), groupStatus(returned), android.os.SystemClock.elapsedRealtime())
+        co.sanaa.agent.core.EvaluationJournal(context).record("group_header_identity_return", fields = org.json.JSONObject()
+            .put("same_window", before.windowId == returned.windowId).put("same_status", status == groupStatus(returned))
+            .put("proof_bound", groupChatProof != null))
+        return isExactWhatsAppConversation(target, requireComposer)
     }
 
     suspend fun readWhatsAppConversation(
@@ -843,7 +1333,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val lines = all.filterNot(::isWhatsAppChrome)
         val joined = all.joinToString(" ").lowercase()
         val group = joined.contains("participants") || joined.contains("group info")
-        return WhatsAppChatContext(target, lines, group, deliveryState(all), alreadyAnswered)
+        val thread = WhatsAppThreadEvidence.read(AccessibilityAgentService.instance?.rootInActiveWindow)
+        return WhatsAppChatContext(target, lines, group, deliveryState(all), alreadyAnswered, thread)
     }
 
     private fun hasOutgoingReplyAfter(root: AccessibilityNodeInfo, incoming: String): Boolean {
@@ -909,10 +1400,17 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         repeat(maxScrolls.coerceIn(1, 15)) {
             dismissCommonWhatsAppObstruction()
             val root = AccessibilityAgentService.instance?.rootInActiveWindow
-            val found = root?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversations_row_contact_name")
-                ?.mapNotNull { it.text?.toString()?.trim() }
-                ?.filter { it.isNotBlank() && it != "WhatsApp" && it.length > 1 && !WhatsAppTargetMatching.isTruncated(it) }
-                ?.toSet() ?: emptySet()
+            if (root?.packageName?.toString() != "com.whatsapp") return all.toList()
+            val groupNames = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contact_photo")
+                .filter { it.isVisibleToUser }
+                .mapNotNull { WhatsAppTargetMatching.fullGroupName(it.contentDescription?.toString().orEmpty()) }
+            // An unavailable Groups filter must not turn personal chats into groups.
+            // Full icon labels also recover names ellipsized in the visible row title.
+            val found = if (groupsOnly) groupNames.toSet() else (
+                root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversations_row_contact_name")
+                    .filter { it.isVisibleToUser }.mapNotNull { it.text?.toString()?.trim() }
+                    .filter { it.isNotBlank() && it != "WhatsApp" && !WhatsAppTargetMatching.isTruncated(it) } + groupNames
+                ).toSet()
             if (found.isNotEmpty()) all.addAll(found)
             if (!scrollDown()) return@repeat
             delay(300)
@@ -941,8 +1439,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         private set
 
     @RequiresTransaction(reason = "attachment dispatch")
-    private suspend fun sendWhatsAppAttachment(target: String, uri: Uri, mimeType: String, caption: String = ""): Boolean {
+    private suspend fun sendWhatsAppAttachment(target: String, uri: Uri, mimeType: String, caption: String = "", canSend: () -> Boolean = { true }): Boolean {
         lastWhatsAppPhotoBlocker = null
+        val ownerPower=co.sanaa.agent.core.OwnerPower(context)
         suspend fun stopped(stage: String): Boolean {
             lastWhatsAppPhotoBlocker = stage
             co.sanaa.agent.core.EvaluationJournal(context).record("group_photo_blocked", fields = org.json.JSONObject().put("stage",stage))
@@ -951,6 +1450,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             return false
         }
         if (!isAvailable()) return stopped("accessibility")
+        groupChatProof = null
         val started = runCatching {
             context.startActivity(Intent(Intent.ACTION_SEND).apply {
                 type = mimeType
@@ -970,30 +1470,66 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             return findFirst(root) { it.isVisibleToUser && it.isEditable &&
                 it.viewIdResourceName == "com.whatsapp:id/search_src_text" }
         }
-        val searchReady = WhatsAppPickerSearch.enter(WhatsAppTargetMatching.searchQuery(target),
-            read = { pickerSearchField()?.let { it.text?.toString().orEmpty() } },
-            write = { query -> pickerSearchField()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
-                Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query) }) == true },
-            open = { snapshot().packageName == "com.whatsapp" && clickExactLabel("Search") },
-            settle = { delay(250) })
-        if (!searchReady) return stopped("picker_search")
         var selected = false
-        repeat(16) {
-            if (!selected) { selected = clickSearchResult(target); if (!selected) delay(250) }
+        for (query in WhatsAppTargetMatching.searchQueries(target)) {
+            val searchReady = WhatsAppPickerSearch.enter(query,
+                read = { pickerSearchField()?.let { it.text?.toString().orEmpty() } },
+                write = { text -> pickerSearchField()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,
+                    Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }) == true },
+                open = { snapshot().packageName == "com.whatsapp" && clickExactLabel("Search") },
+                settle = { delay(250) })
+            if (!searchReady) return stopped("picker_search")
+            // The captured OPPO picker kept its keyboard up after a name gesture.
+            // Dismiss only an observed input-method window; Back without that proof
+            // could leave the picker. Revalidate the app and grant before selecting.
+            val keyboardVisible = AccessibilityAgentService.instance?.windows.orEmpty().any {
+                it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                    !Rect().also(it::getBoundsInScreen).isEmpty
+            }
+            if (keyboardVisible) {
+                if (!ownerPower.isOn() || !(canSend() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null) || snapshot().packageName != "com.whatsapp") return stopped("permission_revoked")
+                if (!globalBack()) return stopped("picker_keyboard")
+                delay(300)
+                if (snapshot().packageName != "com.whatsapp" || pickerSearchField() == null) return stopped("picker_search_changed")
+            }
+            selected = WhatsAppRecipientWait.select(
+                permitted = { ownerPower.isOn() && (canSend() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null) && snapshot().packageName == "com.whatsapp" },
+                choose = { clickSearchResult(target) }, settle = { delay(250) },
+                attempts = 30, timeBudgetMs = 7_500L)
+            if (selected) break
+            if (!ownerPower.isOn() || !(canSend() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null) || snapshot().packageName != "com.whatsapp") return stopped("permission_revoked")
         }
         if (!selected) {
+            if(!ownerPower.isOn() || !(canSend() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null)) return stopped("permission_revoked")
             val root = AccessibilityAgentService.instance?.rootInActiveWindow
             val noResults = root?.packageName?.toString()=="com.whatsapp" && findFirst(root) {
                 it.isVisibleToUser && it.text?.toString()?.startsWith("No results found",true)==true
             } != null
-            return stopped(if(noResults) "recipient_unavailable" else "recipient_not_unique")
+            val exactRows=root?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contactpicker_row_name")
+                ?.count { it.isVisibleToUser && WhatsAppTargetMatching.matches(it.text?.toString().orEmpty(),target) } ?: 0
+            co.sanaa.agent.core.EvaluationJournal(context).record("group_picker_readiness",fields=org.json.JSONObject()
+                .put("exact_name_rows",exactRows).put("explicit_no_results",noResults))
+            return stopped(when {
+                noResults -> "recipient_unavailable"
+                exactRows>1 -> "recipient_not_unique"
+                else -> "recipient_not_loaded"
+            })
         }
         delay(400)
         // Some WhatsApp builds dispatch directly from the picker when EXTRA_TEXT
         // is supplied. Once Send is accepted, never report "not dispatched" or
         // click another Send. The transaction verifier determines the outcome.
-        if (clickExactLabel("Send")) return true
-        if (!clickExactLabel("Next")) return stopped("picker_next")
+        if (!(canSend() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null)) return stopped("permission_revoked")
+        if (snapshot().packageName != "com.whatsapp") return stopped("dispatch_foreground")
+        when(WhatsAppPickerAdvance.await(
+            permitted={ (canSend() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null) && snapshot().packageName=="com.whatsapp" },
+            send={ clickExactLabel("Send") },next={ clickExactLabel("Next") },
+            settle={ delay(250) },
+        )) {
+            WhatsAppPickerAdvance.Result.DISPATCHED -> return true
+            WhatsAppPickerAdvance.Result.PREVIEW -> Unit
+            WhatsAppPickerAdvance.Result.NOT_READY -> return stopped("picker_next")
+        }
         var captionField: AccessibilityNodeInfo? = null
         repeat(60) {
             if (captionField == null) {
@@ -1021,6 +1557,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val captionPresent = findFirst(preview) { it.isEditable && it.isVisibleToUser && it.text?.toString() == caption }
         if (caption.isNotBlank() && captionPresent == null) return stopped("caption_readback")
         // Only the final preview Send dispatches. Delivery is established separately.
+        if (!(canSend() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null)) return stopped("permission_revoked")
+        if (snapshot().packageName != "com.whatsapp") return stopped("dispatch_foreground")
         if (clickExactLabel("Send")) return true
         val buttons = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(preview, buttons) { it.isVisibleToUser &&
@@ -1030,6 +1568,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val bounds = Rect().also(button::getBoundsInScreen)
         val window = Rect().also(preview::getBoundsInScreen)
         if (bounds.isEmpty || !window.contains(bounds)) return stopped("preview_send_bounds")
+        if (!(canSend() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null)) return stopped("permission_revoked")
         return tapByPosition(bounds.centerX(), bounds.centerY())
     }
 
@@ -1047,13 +1586,19 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var completeCaptionSeen = false
         var delivery: String? = null
         repeat(18) { attempt ->
+            if (!isExactWhatsAppConversation(target)) return co.sanaa.agent.core.VerificationEvidence.impossible(
+                "Exact photo destination changed during verification; do not resend")
             // Busy groups can bury yesterday's outgoing ad hundreds of rows back.
             // Search only inside the already verified chat; the full row still proves delivery.
             if (attempt == 6) locatePhotoCaptionInChat(caption)
+            // Refresh only the observation; a stale imported-preview tree can
+            // outlive the return to this chat on the captured Android 11 device.
+            if (attempt % 3 == 0) AccessibilityAgentService.instance?.refreshScreenObservation()
             val root = AccessibilityAgentService.instance?.rootInActiveWindow
             if (root?.packageName?.toString() == "com.whatsapp") {
                 val captions = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption")
                 for (node in captions) {
+                    if (!node.isVisibleToUser || node.isEditable) continue
                     val observed = co.sanaa.agent.core.ContentHashing.normalize(node.text?.toString().orEmpty())
                     val truncated = observed.replace(Regex("(?:\\.\\.\\.|…)\\s*Read more\\s*$", RegexOption.IGNORE_CASE), "").trim()
                     val complete = observed == wanted
@@ -1073,8 +1618,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     val status = container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status")
                         .firstOrNull { it.isVisibleToUser }?.contentDescription?.toString()?.lowercase()
                     delivery = status?.takeIf { it in setOf("sent", "delivered", "read") }
-                    if (photoSeen && completeCaptionSeen && delivery != null)
-                        return co.sanaa.agent.core.VerificationEvidence(true, 0.9, "com.whatsapp", delivery!!, System.currentTimeMillis())
+                    val evidence = WhatsAppPhotoVerification.evaluate(root.packageName?.toString().orEmpty(),
+                        isExactWhatsAppConversation(target), photoSeen, completeCaptionSeen, delivery)
+                    if (evidence.verified) return evidence
                     if (!complete) {
                         val expand = findFirst(container) { it.isVisibleToUser && it.contentDescription?.toString().equals("Read more", true) }
                         if (expand != null) {
@@ -1121,6 +1667,18 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             }
             delay(500)
         }
+        val observed = AccessibilityAgentService.instance?.rootInActiveWindow
+        val captions = observed?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption").orEmpty()
+        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_photo_verification_unproven", fields = org.json.JSONObject()
+            .put("observed_package", observed?.packageName?.toString().orEmpty())
+            .put("target_hash", co.sanaa.agent.core.ContentHashing.hash(target))
+            .put("caption_hash", co.sanaa.agent.core.ContentHashing.hash(caption))
+            .put("exact_conversation", isExactWhatsAppConversation(target))
+            .put("visible_caption_count", captions.count { it.isVisibleToUser })
+            .put("matching_caption_count", captions.count {
+                it.isVisibleToUser && co.sanaa.agent.core.ContentHashing.normalize(it.text?.toString().orEmpty()) == wanted })
+            .put("photo_seen", photoSeen).put("complete_caption_seen", completeCaptionSeen)
+            .put("delivery_marker", delivery.orEmpty()).put("resend_attempted", false))
         return co.sanaa.agent.core.VerificationEvidence.impossible("Photo, complete caption and delivery marker were not proven in the same outgoing row")
     }
 
@@ -1164,10 +1722,33 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private suspend fun openWhatsAppSearch(searchChats: Boolean = false): Boolean {
+        groupChatProof = null
         if (!ensureWhatsAppHome()) return false
         // Search existing chats directly instead of depending on contact-picker membership.
-        if (searchChats) return clickViewId("com.whatsapp:id/menuitem_search") ||
-            clickViewId("com.whatsapp:id/search_bar_inner_layout") || clickExactLabel("Search")
+        if (searchChats) return WhatsAppSearchTransition.withFallback(
+            primary = { WhatsAppSearchTransition.open(
+            ready = {
+                val root = AccessibilityAgentService.instance?.rootInActiveWindow
+                root?.packageName?.toString() == "com.whatsapp" &&
+                    root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_input")
+                        .any { it.isVisibleToUser && it.isEditable && it.isEnabled } &&
+                    root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
+                        .none { it.isVisibleToUser }
+            },
+            foreground = { snapshot().packageName == "com.whatsapp" },
+            click = {
+                clickViewId("com.whatsapp:id/menuitem_search") ||
+                    clickViewId("com.whatsapp:id/search_bar_inner_layout") || clickExactLabel("Search")
+            },
+            settle = { delay(250) }
+        ) },
+            foreground = { snapshot().packageName == "com.whatsapp" },
+            fallback = { ensureWhatsAppHome() && openWhatsAppPickerSearch() }
+        )
+        return openWhatsAppPickerSearch()
+    }
+
+    private suspend fun openWhatsAppPickerSearch(): Boolean {
         // Prefer the contact picker: global search duplicates the same identity
         // under Chats and Contacts and may retain an earlier Meta AI query.
         repeat(12) {
@@ -1241,7 +1822,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 var entered = false
                 repeat(4) {
                     if (!entered) {
-                        entered = setFirstEditable(pin)
+                        entered = setSokoStaffPin(pin)
                         if (!entered) delay(250)
                     }
                 }
@@ -1256,6 +1837,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if (screen.contains("Enter your phone number") ||
                 (screen.contains("We’ll check if you already have an account") && screen.contains("Continue"))) return false
             if (screen.contains("Point of Sale")) return true
+            // Terminal can retain a read-only cash summary when reopened. Use its
+            // observed Sell navigation, never any cash/shift operation.
+            if (TerminalReadNavigation.canReturnToSell(screen.packageName,screen.visibleText)) {
+                if (!clickExactLabel("Sell")) return false
+                delay(700)
+                return@repeat
+            }
             if (screen.contains("SELLER TERMINAL") || screen.contains("Soko24")) {
                 delay(600)
                 return@repeat
@@ -1339,23 +1927,52 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private fun clickSearchResult(label: String): Boolean {
+        groupChatProof = null
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         // Android's literal substring search misses phone numbers formatted with spaces.
         // Compare all visible labels using the same full-identity matcher as the header.
         if (root.packageName?.toString() != "com.whatsapp") return false
+        val windowBounds = Rect().also(root::getBoundsInScreen)
+        fun contained(node: AccessibilityNodeInfo): Boolean = Rect().also(node::getBoundsInScreen).let {
+            !it.isEmpty && windowBounds.contains(it)
+        }
+        val resultPanels = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/result_list")
+            .filter { it.isVisibleToUser }
+        // Global chat search leaves its underlying home list in the accessibility tree.
+        // Scope to the overlay only after fresh query/window proof; malformed overlays
+        // must not fall back to the background list. Recipient pickers have no overlay.
+        val searchRoot = if (resultPanels.isNotEmpty()) {
+            val editors = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_input")
+                .filter { it.isVisibleToUser }
+            if (!WhatsAppSearchScope.accepts(root.packageName.toString(), root.windowId,
+                    WhatsAppTargetMatching.searchQuery(label),
+                    resultPanels.map { WhatsAppSearchScope.Panel(it.windowId, it.isVisibleToUser, contained(it)) },
+                    editors.map { WhatsAppSearchScope.Editor(it.windowId, it.isVisibleToUser, it.isEnabled,
+                        it.isEditable, contained(it), it.text?.toString()) },
+                    root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").any { it.isVisibleToUser })) return false
+            resultPanels.single()
+        } else root
         val matches = mutableListOf<AccessibilityNodeInfo>()
-        collectNodes(root, matches) { it.isVisibleToUser && it.className != "android.widget.EditText" &&
+        collectNodes(searchRoot, matches) { it.isVisibleToUser && it.className != "android.widget.EditText" &&
             (WhatsAppTargetMatching.matches(it.text?.toString().orEmpty(), label) ||
                 WhatsAppTargetMatching.matches(it.contentDescription?.toString().orEmpty(), label)) }
         val nameIds=setOf("com.whatsapp:id/contactpicker_row_name","com.whatsapp:id/conversations_row_contact_name")
         val identified=matches.filter { it.viewIdResourceName in nameIds }.ifEmpty {
             // Chat search ellipsizes long names but exposes the complete group name on its icon.
-            root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contact_photo")
-                .filter { it.isVisibleToUser && WhatsAppTargetMatching.groupIconMatches(it.contentDescription?.toString().orEmpty(), label) }
-                .mapNotNull { icon -> icon.parent?.parent?.takeIf {
-                    it.viewIdResourceName == "com.whatsapp:id/contact_row_container"
-                }?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversations_row_contact_name")
-                    ?.singleOrNull { it.isVisibleToUser } }
+            searchRoot.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contact_photo")
+                .filter { it.isVisibleToUser && WhatsAppTargetMatching.searchThumbnailMatches(it.contentDescription?.toString().orEmpty(), label) }
+                .mapNotNull { icon ->
+                    var row = icon.parent
+                    var found: AccessibilityNodeInfo? = null
+                    repeat(6) {
+                        if (found == null && row != null && row != searchRoot) {
+                            found = nameIds.flatMap { row?.findAccessibilityNodeInfosByViewId(it).orEmpty() }
+                                .singleOrNull { it.isVisibleToUser }
+                            row = row?.parent
+                        }
+                    }
+                    found
+                }
         }
         if(identified.isNotEmpty()) {
             // Tap the exact visible name, not a broad ancestor that can consume a click without selecting a row.
@@ -1363,6 +1980,24 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val bounds=Rect().also(name::getBoundsInScreen)
             val window=Rect().also(root::getBoundsInScreen)
             if(bounds.isEmpty || !window.contains(bounds)) return false
+            if (name.viewIdResourceName == "com.whatsapp:id/contactpicker_row_name") {
+                // Only the immediate list item containing one exact picker name is
+                // a semantic selection control. Never click a broad list ancestor.
+                var item: AccessibilityNodeInfo? = name
+                repeat(6) {
+                    val candidate = item
+                    if (candidate?.parent?.viewIdResourceName == "android:id/list") {
+                        val names = candidate.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contactpicker_row_name")
+                            .filter { it.isVisibleToUser }
+                        val itemBounds = Rect().also(candidate::getBoundsInScreen)
+                        if (names.size == 1 && WhatsAppTargetMatching.matches(names[0].text?.toString().orEmpty(), label) &&
+                            candidate.windowId == root.windowId && candidate.isVisibleToUser && candidate.isEnabled &&
+                            candidate.isClickable && window.contains(itemBounds) && itemBounds.contains(bounds) &&
+                            candidate.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+                    }
+                    item = candidate?.parent
+                }
+            }
             return tapByPosition(bounds.centerX(),bounds.centerY())
         }
         val rows = matches.mapNotNull { node ->
@@ -1417,7 +2052,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (!scrollUntil("Products", 8)) return false
         if (!clickAndLearn(SOKO_PACKAGE, "open_products_catalog", "Products")) return false
         pause(InteractionKind.APP_LOAD)
-        if (!clickLabel(productName)) return false
+        if (!clickUniqueExactLabel(productName)) return false
         delay(800)
         val hasActions = clickExactLabel("Product actions")
         if (!hasActions) return false
@@ -1513,8 +2148,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
     }
 
-    private fun normalizedPhotoBytes(imageUrl: String): ByteArray {
-        val response = OkHttpClient.Builder().callTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+    private fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long = 45L): ByteArray {
+        val response = OkHttpClient.Builder().callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
             .build().newCall(Request.Builder().url(imageUrl).build()).execute()
         return response.use { download ->
             check(download.isSuccessful) { "TikTok image download HTTP ${download.code}" }
@@ -1588,11 +2223,46 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return accepted
     }
 
-    fun prepareBoundTikTokAd(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec, ensureActive: () -> Unit = {}): File {
+    /** Reversible candidate check before a recurring ad is bound to a listing.
+     * Probe only this listing's photos, retain the gallery requirement and never
+     * suppress cancellation. This cannot publish or substitute a pinned item. */
+    suspend fun catalogueAdPhotosReady(imageUrl: String, ad: co.sanaa.agent.modules.AmaraAdSpec): Boolean =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val fingerprint=listOf(imageUrl, ad.gallery.distinct().joinToString("|"), ad.stampWording,
+                ad.format, ad.motion?.version.orEmpty(), ad.catalogueTitle, ad.brand).joinToString("\u0000")
+            val availability=CatalogueMediaAvailability(context)
+            availability.remembered(fingerprint)?.let { return@withContext it }
+            val ready=try {
+                co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(ad)
+                val available = (listOf(imageUrl) + ad.gallery).filter(String::isNotBlank).distinct().size
+                val minimum = if (ad.format != "photo" && ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION)
+                    minOf(3, available) else 1
+                if (minimum < 1) return@withContext false
+                val photoJob=kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+                TikTokPhotoSelection.decode(imageUrl, ad.gallery, minimum, minimum = minimum) { url ->
+                    photoJob?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Photo candidate check cancelled") }
+                    normalizedPhotoBytes(url, timeoutSeconds = 5L).also { bytes ->
+                        photoJob?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Photo candidate check cancelled") }
+                        require(ad.stampWording.isBlank() || LocalStampPhotoText.matches(bytes, ad.stampWording))
+                    }
+                    Unit // Do not retain several decoded photographs just to test availability.
+                }
+                true
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                false
+            }
+            availability.record(fingerprint,ready)
+            ready
+        }
+
+    fun prepareBoundTikTokAd(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec, mediaStore: String? = null, ensureActive: () -> Unit = {}): File {
         ensureActive()
+        co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(ad)
         val video=ad.format!="photo"
         val extension=if(video) "mp4" else "jpg"
-        val directory=File(context.filesDir,if(video) "tiktok-bound-video" else "tiktok-bound-media")
+        require(mediaStore == null || (video && mediaStore == "youtube-bound-video") || mediaStore == "whatsapp-bound-media")
+        val directory=File(context.filesDir,mediaStore ?: if(video) "tiktok-bound-video" else "tiktok-bound-media")
         val file=BoundTikTokMedia.prepare(directory,bindingKey,extension=extension,maxBytes=40*1024*1024,reclaimSpace={ store, needed ->
             val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
             val freed=BoundMediaCleanupPolicy(context.filesDir,runtime.memory,runtime.workQueue).autoReclaimSpace(store,needed)
@@ -1603,12 +2273,26 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             ensureActive()
             val decodePhoto: (String) -> ByteArray = { url ->
                 ensureActive()
-                normalizedPhotoBytes(url).also { ensureActive() }
+                normalizedPhotoBytes(url).also { bytes ->
+                    ensureActive()
+                    if(ad.stampWording.isNotBlank()) {
+                        val matches=LocalStampPhotoText.matches(bytes,ad.stampWording)
+                        if(!matches) {
+                            co.sanaa.agent.core.EvaluationJournal(context).record("ad_photo_wording_held",bindingKey,
+                                org.json.JSONObject().put("reason","Named stamp wording was not uniquely verified in this photo")
+                                    .put("photo_sha256",BoundTikTokMedia.sha256(bytes)).put("dispatch_started",false))
+                            throw IllegalArgumentException("Named stamp wording does not match this catalogue photo; no ad dispatch")
+                        }
+                    }
+                    ensureActive()
+                }
             }
             AmaraCreativeLibrary.prepare(File(context.filesDir,"amara-creative-library"),imageUrl,ad) {
-                if(!video) AmaraAdRenderer.render(TikTokPhotoSelection.decode(imageUrl,ad.gallery,1,decodePhoto).single(),ad)
+                if(!video) AmaraAdRenderer.render(TikTokPhotoSelection.decode(imageUrl,ad.gallery,1,decoder=decodePhoto).single(),ad)
                 else {
-                    val photos=TikTokPhotoSelection.decode(imageUrl,ad.gallery,4,decodePhoto)
+                    val available=(listOf(imageUrl)+ad.gallery).filter(String::isNotBlank).distinct().size
+                    val minimum=if(ad.motion?.version==co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) minOf(3,available) else 1
+                    val photos=TikTokPhotoSelection.decode(imageUrl,ad.gallery,4,minimum=minimum,decoder=decodePhoto)
                     val temp=File.createTempFile("amara-motion-",".mp4",context.cacheDir)
                     try { AmaraVideoEncoder.render(temp,ad,photos,ensureActive);temp.readBytes() } finally { temp.delete() }
                 }
@@ -1621,10 +2305,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     fun prepareBoundWhatsAppPhoto(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec? = null): Pair<Uri, String> {
-        val file = BoundTikTokMedia.prepare(File(context.filesDir, "whatsapp-bound-media"), bindingKey) {
-            if(ad==null) normalizedPhotoBytes(imageUrl)
-            else prepareBoundTikTokAd(imageUrl,"group-creative:"+BoundTikTokMedia.sha256((imageUrl+ad.toJson()).toByteArray()),ad.copy(format="photo")).readBytes()
-        }
+        // Check before a cached static file can be reused, as well as on first render.
+        ad?.let { co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(it.copy(format="photo")) }
+        val file = if(ad!=null) prepareBoundTikTokAd(imageUrl,bindingKey,ad.copy(format="photo"),mediaStore="whatsapp-bound-media")
+        else BoundTikTokMedia.prepare(File(context.filesDir, "whatsapp-bound-media"), bindingKey, reclaimSpace={ store,needed ->
+            val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+            BoundMediaCleanupPolicy(context.filesDir,runtime.memory,runtime.workQueue).autoReclaimSpace(store,needed)
+        }) { normalizedPhotoBytes(imageUrl) }
+        return FileProvider.getUriForFile(context, "${context.packageName}.files", file) to BoundTikTokMedia.sha256(file.readBytes())
+    }
+
+    fun prepareBoundWhatsAppStatusMedia(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec): Pair<Uri, String> {
+        // Existing bound photo receipts retain their bytes and MIME type across upgrades.
+        if (ad.format == "photo") return prepareBoundWhatsAppPhoto(imageUrl, bindingKey, ad)
+        val file = prepareBoundTikTokAd(imageUrl, bindingKey, ad,mediaStore="whatsapp-bound-media")
         return FileProvider.getUriForFile(context, "${context.packageName}.files", file) to BoundTikTokMedia.sha256(file.readBytes())
     }
 
@@ -1665,6 +2359,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val sound = frame?.let(TikTokSoundSelection::composerSound)
         return org.json.JSONObject().put("package", frame?.packageName.orEmpty())
             .put("window_id", frame?.windowId ?: -1)
+            .put("read_failure", if (frame == null) lastSoundFrameFailure else "")
             .put("editor_detected", sound != null)
             .put("attached_sound_confirmed", frame != null && sound != null &&
                 TikTokSoundSelection.composerConfirmed(frame, sound.text.trim()))
@@ -1687,6 +2382,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     private suspend fun ensureTikTokSound(): Boolean {
         val attempted = linkedSetOf<String>()
+        val capturedMismatch = mutableSetOf<Int>()
         repeat(3) {
             val selected = TikTokSoundSelection.select(
                 observe = ::observeTikTokSound,
@@ -1705,8 +2401,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     val live = observeTikTokSound()
                     val current = live?.let { TikTokSoundSelection.matchingRow(it, row) }
                     val point = live?.let(TikTokSoundSelection::outsidePoint)
-                    live != null && frame.sameWindow(live) && current != null && point != null &&
-                        tapByPosition(point.first, point.second)
+                    // TikTok can close the picker itself between the decision and
+                    // this fresh observation. Let the caller verify the composer;
+                    // do not report a dismissal failure after the track attached.
+                    live != null && (TikTokSoundSelection.composerSound(live) != null ||
+                        (frame.sameWindow(live) && current != null && point != null &&
+                            tapByPosition(point.first, point.second)))
                 },
                 pause = { delay(300) },
                 allowed = { co.sanaa.agent.core.OwnerPower(context).isOn() },
@@ -1720,6 +2420,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         .put("evidence", "track_controls_and_composer")
                         .put("frame_failure", lastSoundFrameFailure)
                         .put("service_connected", AccessibilityAgentService.instance != null))
+                    if(state=="COMPOSER_SOUND_MISMATCH" && capturedMismatch.add(attempted.size)) {
+                        val observed=observeTikTokSound()
+                        if(observed!=null && TikTokSoundSelection.composerSound(observed)!=null)
+                            co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_sound_mismatch_frame",
+                                fields=TikTokSoundEvidence.capture(observed,title.orEmpty()))
+                    }
                     if (state == "SELECTED") co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_sound_selected",
                         fields = org.json.JSONObject().put("track", title?.take(160)).put("selection_verified", true)
                             .put("evidence", "attached_track_and_composer"))
@@ -1734,11 +2440,29 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     @RequiresTransaction(reason = "public TikTok publish or draft creation")
-    private suspend fun postTikTok(imageUrl: String, caption: String, publish: Boolean = false, mediaBindingKey: String = "", story: Boolean = false): Boolean {
-        val shopScope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope }.getOrElse {
-            return tikTokPreparationFailed("terminal_shop_unverified")
+    private suspend fun postTikTok(imageUrl: String, caption: String, publish: Boolean = false, mediaBindingKey: String = "", story: Boolean = false, canDispatch: () -> Boolean = { true }): Boolean {
+        suspend fun freshShopScope(minimumRemainingSeconds:Long=30L):String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context,minimumRemainingSeconds).scope }.onFailure {
+                co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_shop_verification_failed",
+                    fields=org.json.JSONObject().put("error_class",it.javaClass.simpleName)
+                        .put("reason",it.message.orEmpty().take(180)).put("publication_attempted",false))
+            }.getOrNull()
         }
-        fun shopStillMatches() = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope == shopScope }.getOrDefault(false)
+        val shopScope = freshShopScope() ?: return tikTokPreparationFailed("terminal_shop_unverified")
+        val preparedScope = try {
+            co.sanaa.agent.core.ShopSessionRecovery(
+                read = { checkNotNull(freshShopScope(150L)) { "Fresh shop proof required before TikTok import" } },
+                reopen = {
+                    co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                        co.sanaa.agent.core.DeviceAvailabilityGuard.checkOrWake(context).available &&
+                        co.sanaa.agent.core.TerminalSessionScreenRecovery.reopen(context,this)
+                },
+                settle = { delay(1000) },
+            ).ensure()
+        } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch(_:Exception) { return tikTokPreparationFailed("terminal_shop_refresh_unavailable") }
+        if(preparedScope!=shopScope)return tikTokPreparationFailed("terminal_shop_changed_or_expired")
+        suspend fun shopStillMatches() = freshShopScope() == shopScope
         lastTikTokPreparationFailure = ""
         if (!isAvailable() || imageUrl.isBlank()) return tikTokPreparationFailed("prepare_step_3")
         if (mediaBindingKey.isBlank()) return tikTokPreparationFailed("prepare_step_4")
@@ -1797,6 +2521,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     if (!shopStillMatches()) return tikTokPreparationFailed("terminal_shop_changed_or_expired")
                     if (android.os.SystemClock.elapsedRealtime() >= composerDeadline)
                         return tikTokPreparationFailed("story_preparation_deadline")
+                    co.sanaa.agent.core.PublicationDeviceGate(context).blocker()?.let { return tikTokPreparationFailed(it) }
+                    if (!canDispatch()) return tikTokPreparationFailed("daily_schedule_dispatch_blocked")
                     storyDispatchAt = System.currentTimeMillis()
                     return clickExactLabel("Your Story")
                 }
@@ -1842,28 +2568,55 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (!shopStillMatches()) return tikTokPreparationFailed("terminal_shop_changed_or_expired")
         if (android.os.SystemClock.elapsedRealtime() >= composerDeadline)
             return tikTokPreparationFailed("publication_preparation_deadline")
-        return if (publish) clickExactLabel("Post") else clickLabel("Drafts", "Save draft")
+        return if (publish) {
+            PostingAccountWarning.reason(snapshot().visibleText)?.let { return tikTokPreparationFailed(it) }
+            co.sanaa.agent.core.PublicationDeviceGate(context).blocker()?.let { return tikTokPreparationFailed(it) }
+            if(!canDispatch()) return tikTokPreparationFailed("daily_schedule_dispatch_blocked")
+            clickExactLabel("Post")
+        } else clickLabel("Drafts", "Save draft")
     }
 
 
     @Volatile private var storyDispatchAt = 0L
-    suspend fun verifyTikTokStory(): co.sanaa.agent.core.VerificationEvidence {
+    suspend fun verifyTikTokStory(caption: String = "", account: String = "",
+                                  headline: String = "", price: String = "", brand: String = ""): co.sanaa.agent.core.VerificationEvidence {
         val started = storyDispatchAt
-        if (started <= 0) return co.sanaa.agent.core.VerificationEvidence.impossible("No Story dispatch to verify")
-        repeat(90) {
-            val confirmation = co.sanaa.agent.modules.TikTokStoryConfirmation.latest
-            if (confirmation != null && confirmation.first >= started) {
-                return co.sanaa.agent.core.VerificationEvidence(true,0.9,"com.zhiliaoapp.musically","story_published",confirmation.first)
+        if (started <= 0 || caption.isBlank()) return co.sanaa.agent.core.VerificationEvidence.impossible("No bound Story dispatch to verify")
+        val result = kotlinx.coroutines.withTimeoutOrNull(90_000L) {
+            if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return@withTimeoutOrNull null
+            if (TikTokOwnStorySurface.isOwnViewer(observeTikTokSound())) {
+                if (!globalBack()) return@withTimeoutOrNull null
+                delay(500)
             }
-            val screen = snapshot()
-            if (screen.packageName.isNotBlank() && screen.packageName != "com.zhiliaoapp.musically")
-                return co.sanaa.agent.core.VerificationEvidence.impossible("Story verification yielded to another app")
-            if (co.sanaa.agent.modules.TikTokStoryConfirmation.isConfirmation(screen.visibleText.joinToString("\n")))
-                return co.sanaa.agent.core.VerificationEvidence(true,0.9,screen.packageName,"story_published",System.currentTimeMillis())
-            delay(500)
+            val profile = TikTokSocialSurface(this@AccessibilityActions).profile() ?: return@withTimeoutOrNull null
+            val observedAccount = profile.optString("handle")
+            if (!observedAccount.equals(account,true)) return@withTimeoutOrNull null
+            val accountAt = System.currentTimeMillis()
+            val before = observeTikTokSound() ?: return@withTimeoutOrNull null
+            val point = TikTokOwnStorySurface.openPoint(before, account) ?: return@withTimeoutOrNull null
+            val fresh = observeTikTokSound() ?: return@withTimeoutOrNull null
+            if (!before.sameWindow(fresh) || TikTokOwnStorySurface.openPoint(fresh,account)!=point ||
+                !co.sanaa.agent.core.OwnerPower(context).isOn() || !tapByPosition(point.first,point.second)) return@withTimeoutOrNull null
+            val ocr = LocalScreenText(this@AccessibilityActions)
+            repeat(60) {
+                val frame = observeTikTokSound()
+                if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                    (frame!=null && frame.packageName!=TikTokSoundSelection.PACKAGE)) return@withTimeoutOrNull null
+                if (TikTokOwnStorySurface.isOwnViewer(frame)) {
+                    val text = ocr.read(TikTokSoundSelection.PACKAGE).map { it.text }
+                    val after = observeTikTokSound()
+                    if (frame!!.sameWindow(after ?: return@withTimeoutOrNull null) &&
+                        TikTokOwnStorySurface.matches(after,text,headline,price,brand,account,observedAccount,accountAt,started,System.currentTimeMillis()))
+                        return@withTimeoutOrNull co.sanaa.agent.core.VerificationEvidence(true,0.95,frame.packageName,
+                            "matching_artwork_on_fresh_own_account_story",System.currentTimeMillis())
+                }
+                delay(500)
+            }
+            null
         }
+        if (result != null) return result
         captureScreenshot("tiktok_story_unconfirmed")
-        return co.sanaa.agent.core.VerificationEvidence.impossible("Story tapped but no fresh TikTok publication confirmation; review without reposting")
+        return co.sanaa.agent.core.VerificationEvidence.impossible("Story tapped but fresh matching artwork on the selected account’s own Story was not observed; review without reposting")
     }
 
     @Volatile var lastTikTokPreparationFailure: String = ""
@@ -1914,7 +2667,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     profileOpened = true
                     break
                 }
-                val root = AccessibilityAgentService.instance?.rootInActiveWindow
+                val root = foregroundRoot()
                 val tab = root?.let { findFirst(it) { node -> node.isVisibleToUser &&
                     node.contentDescription?.toString()?.equals("Profile", true) == true } }
                 val bounds = tab?.let { Rect().also(it::getBoundsInScreen) }
@@ -1942,7 +2695,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val visiblePackage = snapshot().packageName
             if (visiblePackage.isBlank()) return@repeat
             if (visiblePackage != "com.zhiliaoapp.musically") return false
-            val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return@repeat
+            val root = foregroundRoot() ?: return@repeat
             val tiles = mutableListOf<AccessibilityNodeInfo>()
             collectNodes(root, tiles) { node ->
                 node.isVisibleToUser && node.isClickable &&
@@ -1966,7 +2719,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     fun clickLabel(vararg labels: String): Boolean {
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
-        val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val root = foregroundRoot() ?: return false
         labels.forEach { label ->
             root.findAccessibilityNodeInfosByText(label).firstOrNull()?.let { node ->
                 var clickable: AccessibilityNodeInfo? = node
@@ -1981,7 +2734,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     fun clickExactLabel(vararg labels: String): Boolean {
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
-        val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val root = foregroundRoot() ?: return false
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, nodes) { it.isVisibleToUser }
         for (label in labels) {
@@ -1998,6 +2751,24 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return false
     }
 
+    /** Listing names must be exact and unique; a prefix or duplicate must never pick a different product. */
+    private fun clickUniqueExactLabel(label: String): Boolean {
+        if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
+        val root = foregroundRoot() ?: return false
+        if (root.packageName?.toString() != SOKO_PACKAGE) return false
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        collectNodes(root, nodes) { it.isVisibleToUser }
+        val candidates = nodes.filter {
+            it.text?.toString()?.trim().equals(label.trim(), true) ||
+                it.contentDescription?.toString()?.trim().equals(label.trim(), true)
+        }.mapNotNull { node ->
+            var clickable: AccessibilityNodeInfo? = node
+            while (clickable != null && !clickable.isClickable) clickable = clickable.parent
+            clickable?.takeIf { it.isEnabled && it.isVisibleToUser }
+        }.distinct()
+        return candidates.singleOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    }
+
     /** Read navigation must scroll a clipped category row fully into view first. */
     fun clickFullyVisibleLabel(label: String): Boolean {
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
@@ -2011,7 +2782,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     fun clickViewId(viewId: String): Boolean {
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
-        val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
+        val root = foregroundRoot() ?: return false
         val node = root.findAccessibilityNodeInfosByViewId(viewId).firstOrNull() ?: return false
         var clickable: AccessibilityNodeInfo? = node
         while (clickable != null && !clickable.isClickable) clickable = clickable.parent
@@ -2019,6 +2790,19 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     @RequiresTransaction(reason = "writes into whatever field is focused on screen")
+    private fun setSokoStaffPin(pin:String):Boolean {
+        val root=foregroundRoot() ?: return false
+        val fields=mutableListOf<AccessibilityNodeInfo>();collectEditable(root,fields)
+        val input=fields.filter { it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId }.singleOrNull()
+        if(!SokoStaffPinSurfacePolicy.allowed(root.packageName?.toString().orEmpty(),collectVisibleLabels(root),input!=null) ||
+            !co.sanaa.agent.core.OwnerPower(context).isOn() || pin.isBlank())return false
+        val bundle=Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,pin) }
+        // Password widgets may expose bullets or no text. Acceptance of this
+        // role-bound edit is preparation only; login/home and signed shop proof
+        // still determine success before any business action can proceed.
+        return input!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,bundle)
+    }
+
     private fun setFirstEditable(text: String): Boolean {
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         val input = findFirst(root) { it.className == "android.widget.EditText" && it.isEditable } ?: return false
@@ -2046,6 +2830,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private fun launchPackage(packageName: String): Boolean = runCatching {
+        groupChatProof = null
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
         (AccessibilityAgentService.instance ?: context).startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
@@ -2181,7 +2966,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return match
     }
 
-    fun globalBack(): Boolean = performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+    fun globalBack(): Boolean {
+        groupChatProof = null
+        return performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+    }
 
     fun globalHome(): Boolean = performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
 
@@ -2306,13 +3094,16 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         suspend fun sendToWhatsAppPhone(phone: String, message: String): Boolean
         suspend fun sendToWhatsAppContact(contact: String, message: String): Boolean
         suspend fun sendToWhatsAppGroup(group: String, message: String): Boolean
-        suspend fun sendWhatsAppAttachment(target: String, uri: Uri, mimeType: String, caption: String): Boolean
+        suspend fun sendWhatsAppAttachment(target: String, uri: Uri, mimeType: String, caption: String, canSend: () -> Boolean = { true }): Boolean
         suspend fun sendInCurrentChat(message: String): Boolean
         suspend fun postWhatsAppTextStatus(message: String): Boolean
         suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String): Boolean
+        suspend fun publishInstagram(account:String,caption:String):Boolean
         suspend fun publishYouTubeShort(channel: String, title: String, description: String): Boolean
         suspend fun postTikTokStory(imageUrl: String, caption: String, mediaBindingKey: String): Boolean
         suspend fun postTikTok(imageUrl: String, caption: String, publish: Boolean, mediaBindingKey: String = ""): Boolean
+        suspend fun postScheduledTikTok(imageUrl: String, caption: String, mediaBindingKey: String, canDispatch: () -> Boolean): Boolean = false
+        suspend fun publishScheduledYouTubeShort(channel: String, title: String, description: String, canDispatch: () -> Boolean): Boolean = false
         suspend fun updateSokoListing(currentTitle: String, newTitle: String, newDescription: String): Boolean
         suspend fun saveEditForm(): Boolean
         fun setFirstEditable(text: String): Boolean
@@ -2322,14 +3113,15 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     override suspend fun <T> transacted(block: suspend TransactionScope.() -> T): T = block(TransactionScopeImpl())
 
     private inner class TransactionScopeImpl : TransactionScope {
+        override suspend fun publishInstagram(account:String,caption:String):Boolean = InstagramDeviceSurface.dispatchPrepared(account,caption)
         override suspend fun sendToWhatsAppPhone(phone: String, message: String): Boolean =
             this@AccessibilityActions.sendToWhatsAppPhone(phone, message)
         override suspend fun sendToWhatsAppContact(contact: String, message: String): Boolean =
             this@AccessibilityActions.sendToWhatsAppContact(contact, message)
         override suspend fun sendToWhatsAppGroup(group: String, message: String): Boolean =
             this@AccessibilityActions.sendToWhatsAppGroup(group, message)
-        override suspend fun sendWhatsAppAttachment(target: String, uri: Uri, mimeType: String, caption: String): Boolean =
-            this@AccessibilityActions.sendWhatsAppAttachment(target, uri, mimeType, caption)
+        override suspend fun sendWhatsAppAttachment(target: String, uri: Uri, mimeType: String, caption: String, canSend: () -> Boolean): Boolean =
+            this@AccessibilityActions.sendWhatsAppAttachment(target, uri, mimeType, caption, canSend)
         override suspend fun sendInCurrentChat(message: String): Boolean =
             this@AccessibilityActions.sendInCurrentChat(message)
         override suspend fun postWhatsAppTextStatus(message: String): Boolean =
@@ -2342,6 +3134,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             this@AccessibilityActions.postTikTok(imageUrl, caption, true, mediaBindingKey, story = true)
         override suspend fun postTikTok(imageUrl: String, caption: String, publish: Boolean, mediaBindingKey: String): Boolean =
             this@AccessibilityActions.postTikTok(imageUrl, caption, publish, mediaBindingKey)
+        override suspend fun postScheduledTikTok(imageUrl: String, caption: String, mediaBindingKey: String, canDispatch: () -> Boolean): Boolean =
+            this@AccessibilityActions.postTikTok(imageUrl,caption,true,mediaBindingKey,canDispatch=canDispatch)
+        override suspend fun publishScheduledYouTubeShort(channel: String, title: String, description: String, canDispatch: () -> Boolean): Boolean =
+            ShortsDeviceSurface(context,this@AccessibilityActions).dispatch(channel,title,description,canDispatch)
         override suspend fun updateSokoListing(currentTitle: String, newTitle: String, newDescription: String): Boolean =
             this@AccessibilityActions.updateSokoListing(currentTitle, newTitle, newDescription)
         override suspend fun saveEditForm(): Boolean = this@AccessibilityActions.saveEditForm()

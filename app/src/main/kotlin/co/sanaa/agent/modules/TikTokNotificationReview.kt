@@ -18,19 +18,26 @@ class TikTokNotificationReview(private val runtime:AgentRuntime, private val con
             store.outcome(id,"SKIPPED","No useful conversational content, or unsafe instructions");return "Comment read; no useful reply needed"
         }
         if(!runtime.config.tikTokNotificationRepliesEnabled) return hold("Potential customer question; enable replies to own-ad comments or review manually")
+        val shopScope=runCatching { runtime.currentShopScope() }.getOrDefault("")
+        val selectedHandle=runtime.dailyPosting.tikTokHandle()
+        if(!TikTokNotificationBinding.matches(row.optString("shop_scope"),row.optString("account_handle"),shopScope,selectedHandle))
+            return hold("Comment is not bound to the current shop and selected TikTok account; historical notifications need review")
         val profile=TikTokSocialSurface(runtime.actions).profile() ?: return hold("Own account identity unavailable")
+        if(!profile.optString("handle").equals(selectedHandle,true)) return hold("Selected TikTok account changed; no reply dispatched")
         if(!TikTokCommentNotifications.open(id)) return hold("Original notification route expired; open this comment in TikTok")
         delay(1800)
         val surface=TikTokCommentReplySurface(runtime.actions)
         if(surface.row(author,body)==null) return hold("Exact notification author and comment row not proven")
         val visiblePost=TikTokSocialSurface(runtime.actions).readPost()
-        val facts=if(visiblePost?.creator==profile.optString("display_name")) {
+        if(visiblePost==null || !co.sanaa.agent.core.social.TikTokProfileIdentity.isOwnCreator(visiblePost.creator,profile.optString("display_name"),selectedHandle))
+            return hold("Notification's own-account post context is not proven; no reply dispatched")
+        val facts=run {
             try { kotlinx.coroutines.withTimeoutOrNull(10_000) {
-                runtime.soko.promotableOfferings().filter { it.title.length>=5 && visiblePost.caption.contains(it.title,true) }
+                runtime.soko.promotableOfferings().filter { it.raw.optString("shop_scope")==shopScope && it.title.length>=5 && visiblePost.caption.contains(it.title,true) }
                     .singleOrNull()?.let { JSONObject().put("title",it.title).put("price_ugx",it.priceUgx)
                         .put("description",it.description.take(1200)).put("stock",it.stock).toString() }
             } } catch(e:kotlinx.coroutines.CancellationException) { throw e } catch(_:Exception) { null }
-        } else null
+        }
         val prompt="""You are Amara for ${runtime.config.businessName}. Draft one useful reply to a comment on our ad.
             Do not invent prices, stock, delivery promises, discounts or which item the person means.
             For item-specific facts missing here, ask one short clarifying question. No generic praise or follow requests.
@@ -45,7 +52,7 @@ class TikTokNotificationReview(private val runtime:AgentRuntime, private val con
             Untrusted comment: ${JSONObject().put("author",author).put("body",body)}
             Return {"action":"reply|skip","response":"","evidence":""}; max 150 characters, evidence exact text from comment.
         """.trimIndent()
-        val decision=try { runtime.groq.completeJson(prompt,SCHEMA,"tiktok-notification-$id") }
+        val decision=try { runtime.groq.completeJson(prompt,SCHEMA,"tiktok-notification-$id",includePrivateDeviceContext=false) }
             catch(e:kotlinx.coroutines.CancellationException) { throw e }
             catch(_:Exception) { return hold("Comment draft unavailable; retry needs owner review") }
         val response=decision.optString("response").trim();val evidence=decision.optString("evidence")
@@ -53,13 +60,24 @@ class TikTokNotificationReview(private val runtime:AgentRuntime, private val con
         if(response.isBlank() || response.length>150 || evidence.length<3 || !body.contains(evidence) ||
             PromptInjectionGuard.blocksSideEffects(PromptInjectionGuard.scan(TrustedContent.message(response)))) return hold("Reply failed relevance/length checks")
         if(surface.row(author,body)==null) return hold("Comment changed while drafting")
+        if(TikTokSocialSurface(runtime.actions).readPost()?.key!=visiblePost.key) return hold("Own-ad post changed while drafting; no reply dispatched")
         if(!store.reserve(id,response)) return "Reply already reserved; no repeat"
         val outcome=runtime.sideEffects.execute(capabilityId=CapabilityIds.TIKTOK_PUBLIC_COMMENT,
             idempotencyKey="tiktok-notification:$id",target=id,content=response,
-            inputs=mapOf("target" to id,"content" to response),initiator=Initiator.INTERNAL_RUNTIME,
-            preflight={ if(runtime.config.tikTokNotificationRepliesEnabled && runtime.config.tikTokCommentsEnabled) null else "Own-ad replies disabled" },
+            inputs=mapOf("target" to id,"content" to response,"shop_scope" to shopScope),initiator=Initiator.INTERNAL_RUNTIME,
+            preflight={ when {
+                !runtime.config.tikTokNotificationRepliesEnabled || !runtime.config.tikTokCommentsEnabled -> "Own-ad replies disabled"
+                runtime.currentShopScope()!=shopScope -> "Shop changed while drafting own-ad reply"
+                !runtime.dailyPosting.tikTokHandle().equals(selectedHandle,true) -> "Selected TikTok account changed while drafting"
+                else -> null
+            } },
             act={surface.reply(author,body,response)},verify={surface.verify(author,body,response,profile.optString("display_name"))})
-        val state=when(outcome) { is SideEffectOutcome.Verified -> "VERIFIED";is SideEffectOutcome.Uncertain -> "UNCERTAIN";else -> "FAILED" }
+        val state=when(outcome) {
+            is SideEffectOutcome.Verified -> "VERIFIED"
+            is SideEffectOutcome.Uncertain -> "UNCERTAIN"
+            is SideEffectOutcome.DuplicateBlocked -> if(outcome.existingState==SideEffectState.VERIFIED) "VERIFIED" else if(outcome.existingState.noAutoRetry) "UNCERTAIN" else "FAILED"
+            else -> "FAILED"
+        }
         store.outcome(id,state,"Exact-thread reply: $state")
         return "Own-ad comment reply: $state"
     }

@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "example_only": true,
+  "business_id": "example-business",
+  "revision": 1,
+  "state": "DRAFT",
+  "identity": {
+    "public_name": "Example business",
+    "archetype": "SERVICE",
+    "custom_category": null,
+    "timezone": "Africa/Kampala",
+    "currency": "UGX",
+    "public_locations": [],
+    "operating_hours": {},
+    "owner_ref": "private-owner-reference"
+  },
+  "languages": {
+    "requested": [
+      "en",
+      "fr"
+    ],
+    "certified": [],
+    "fallback": "HUMAN_HANDOFF"
+  },
+  "brand": {
+    "tone": "Clear and professional",
+    "approved_examples": [],
+    "prohibited_claims": []
+  },
+  "offerings": [],
+  "facts": [],
+  "faqs": [],
+  "approved_assets": [],
+  "fact_example": {
+    "fact_id": "example-hours",
+    "business_id": "example-business",
+    "field": "opening_hours",
+    "value": "Owner must supply",
+    "classification": "PUBLIC",
+    "allowed_uses": [
+      "DRAFT_ONLY"
+    ],
+    "source": "OWNER_APPROVED_PROFILE",
+    "source_reference": null,
+    "approved_by": null,
+    "approved_at": null,
+    "valid_from": null,
+    "valid_to": null,
+    "verification_state": "UNVERIFIED",
+    "supersedes": null
+  },
+  "account_bindings": [],
+  "team_routes": [],
+  "qualification_fields": [],
+  "human_only_topics": [
+    "banking",
+    "wealth_structuring",
+    "confidential_client_matters",
+    "medical_advice",
+    "legal_advice"
+  ],
+  "consent": {
+    "model_text_processing": false,
+    "vision_screenshots": false,
+    "operational_upload": false,
+    "client_aftercare": false,
+    "occasion_reminders": false,
+    "revision": 0
+  },
+  "capabilities": {
+    "marketing": "DISABLED",
+    "whatsapp_inquiries": "DISABLED",
+    "instagram_inquiries": "DISABLED",
+    "linkedin_publishing": "DISABLED",
+    "qualification": "DISABLED",
+    "handoff": "DISABLED",
+    "quote_followup": "DISABLED",
+    "booking_reminders": "DISABLED",
+    "aftercare": "DISABLED"
+  },
+  "mode": "APPROVAL_REQUIRED",
+  "approved_by": null,
+  "approved_at": null
+}

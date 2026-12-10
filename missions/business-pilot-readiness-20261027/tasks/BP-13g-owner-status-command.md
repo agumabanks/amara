@@ -1,0 +1,5 @@
+# BP-13g — useful read-only WhatsApp status
+
+Reproduction: build324 Amara Chat request `Check WhatsApp status. Read only. Do not send or publish anything.` planned unsupported wait and returned0 verified steps. Verified manager input `Amara status324` hit consultation guard instead of a useful status response.
+
+Implement a strict read-only status-query grammar and deterministic current settings/access response before model planning. Reuse grammar for consultation bypass after existing manager route/phone verification; do not alter manager answers, references, approvals, receipts or command claims. Do not match composite status-plus-send/edit requests. Include honest separation of settings/access from delivery proof. Test exact observed queries, ordinary requests, composite adversarial cases and state rendering. Full regression, exact APK installation under standing authorization and OPPO Chat status test required. Fresh manager test remains separate. Work/Market loading is a secondary newly reported issue; trace independently and do not mix untested performance claims into this fix.

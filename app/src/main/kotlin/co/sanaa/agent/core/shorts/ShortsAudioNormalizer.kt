@@ -11,9 +11,10 @@ import java.nio.ByteBuffer
 
 /** Keep original video packets and soundtrack; pad only its missing audio tail with silence. */
 object ShortsAudioNormalizer {
-    fun normalize(source: File): File {
+    fun normalize(source: File, allowSilentOriginal: Boolean = false): File {
         val tracks=ShortsMediaInspector.inspect(source)
-        require(tracks.usable)
+        if(allowSilentOriginal && tracks.audioDurationUs == 0L && tracks.readyForImport(true)) return source
+        require(tracks.usable) { "Export has no usable soundtrack or portrait video; no upload attempted" }
         if(!tracks.audioEndsEarly) return source
         val output=File(source.parentFile,source.nameWithoutExtension+"-full.mp4")
         if(output.exists()) output.delete()

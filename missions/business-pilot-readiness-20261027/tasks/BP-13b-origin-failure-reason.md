@@ -1,0 +1,5 @@
+# BP-13b — retain exact WhatsApp route failure reason
+
+Owner: engineering; baseline `29d07e6`. OPPO showed repeated origin failures with a blank reason. A fallback phone read can reset the shared navigation-failure field after an exact notification-route failure, hiding the original cause and causing `recoverableFailure("")` to treat an expired route as retryable. Preserve the original failure before fallback, use a nonblank fallback reason if available, otherwise use the original, and use a neutral explicit unknown reason if both are blank. Classify the resulting retained reason using existing recovery rules.
+
+No new fallback, identity inference, recipient permission, dispatch, owner takeover, grace, queue or SideEffectRunner semantics; a proven exact fallback still behaves as before. Tests cover expired origin plus blank fallback (nonretryable), genuine fallback diagnostic, generic unknown, and existing route/cancellation safety. Full regression and supervised device verification remain required. Do not retry uncertain sends. Files: HumanConversationEngine, WhatsAppOriginRouteRecovery and focused test.

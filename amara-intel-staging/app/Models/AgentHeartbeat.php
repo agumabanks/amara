@@ -9,6 +9,7 @@ class AgentHeartbeat extends Model
 {
     protected $fillable = [
         'agent_device_id',
+        'sample_id',
         'device_id',
         'agent_version',
         'uptime_ms',
@@ -25,6 +26,7 @@ class AgentHeartbeat extends Model
         'remote_work_paused',
         'system_lockout',
         'observed_fields',
+        'operational_alerts',
         'reported_at',
     ];
 
@@ -42,6 +44,7 @@ class AgentHeartbeat extends Model
         'remote_work_paused' => 'boolean',
         'system_lockout' => 'boolean',
         'observed_fields' => 'array',
+        'operational_alerts' => 'array',
         'reported_at' => 'datetime',
     ];
 

@@ -1,0 +1,146 @@
+[
+  {
+    "id": "F01",
+    "severity": "High",
+    "description": "Duplicate external dispatch after overlapping preflights",
+    "status": "fixed and verified",
+    "sources": "SideEffectRunner.execute / AmaraMemory.beginSideEffectAct",
+    "evidence_and_action": "SQLite regression reproduced 2 sends for 1 key before fix; overlapping-preflight and separate-helper CAS tests now pass. Atomic database CLAIMED -> ACTING; losing caller stops."
+  },
+  {
+    "id": "F02",
+    "severity": "High",
+    "description": "Remote hold bypass through owner commands and side-effect dispatch",
+    "status": "fixed and verified",
+    "sources": "SecureConfig.remoteWorkBlocker / AgentRuntime.sideEffects / AutonomyController.execute",
+    "evidence_and_action": "Three runtime/SQLite tests pass: all external capabilities, direct owner commands, hold arriving during preflight. Config sync retains independent owner gate."
+  },
+  {
+    "id": "F03",
+    "severity": "High",
+    "description": "Phone-target send typed into unverified foreground UI",
+    "status": "fixed and verified",
+    "sources": "AccessibilityActions.sendToWhatsAppPhone / WhatsAppPhoneDispatch.send",
+    "evidence_and_action": "Replaced wa.me plus generic EditText/Send with normalized phone, exact phone verification and exact WhatsApp composer/send path. Two success/refusal/error propagation tests pass; no live send."
+  },
+  {
+    "id": "F04",
+    "severity": "High",
+    "description": "Attachment verification accepted unrelated delivery ticks",
+    "status": "fixed and verified",
+    "sources": "TargetBoundVerifiers.verifyAttachment / AccessibilityActions.verifyCaptionedPhoto / WhatsAppPhotoVerification",
+    "evidence_and_action": "Captioned photos require exact chat, visible read-only full caption, photo and supported status from one row. Captionless/unsupported attachments remain uncertain. Two rule tests pass; no server/media-byte proof claimed."
+  },
+  {
+    "id": "F05",
+    "severity": "High",
+    "description": "Origin navigation reused matching labels/text without opening origin route",
+    "status": "fixed but unverified",
+    "sources": "AccessibilityActions.openWhatsAppOrigin",
+    "evidence_and_action": "Removed early return based on labels/text before route launch. Existing route recovery/identity tests pass, but equal-name/equal-text live routing was not reproduced on the installed build. Requires controlled notification/device verification."
+  },
+  {
+    "id": "F06",
+    "severity": "High",
+    "description": "Memory backup could overwrite concurrent remote command JSON",
+    "status": "fixed but unverified",
+    "sources": "AgentController.saveMemory / AmaraRemoteCommands.issue",
+    "evidence_and_action": "Both writers now acquire the device-row lock before reading configuration. Isolated backup preservation test passes; PostgreSQL concurrent-process serialization remains unverified."
+  },
+  {
+    "id": "F07",
+    "severity": "High",
+    "description": "Advertised API 24 compatibility fails Android lint",
+    "status": "unresolved",
+    "sources": "app/build.gradle and app/src/main Kotlin",
+    "evidence_and_action": "Fresh lint: 472 errors (464 NewApi, 8 WrongConstant), 285 warnings. Choose supported OS policy; add guards/desugaring and review flag mappings. A debug build is insufficient proof."
+  },
+  {
+    "id": "F08",
+    "severity": "Medium",
+    "description": "Catalogue read mutated shop identity outside binding history",
+    "status": "fixed and verified",
+    "sources": "AgentController.sokoData",
+    "evidence_and_action": "Removed identity mutation from the read endpoint. Isolated regression verifies signed query scope remains separate from observed shop and binding revision; authenticated observeShop remains the writer."
+  },
+  {
+    "id": "F09",
+    "severity": "Medium",
+    "description": "Flutter autonomyStatus has no matching native handler",
+    "status": "fixed and verified",
+    "sources": "MainActivity.configureFlutterEngine",
+    "evidence_and_action": "Corrected autonomzStatus typo. Initial full Android run had two related parity failures. Final full-suite result is recorded in verification; status handler still uses cached lightweight state."
+  },
+  {
+    "id": "F10",
+    "severity": "Medium",
+    "description": "Hidden Settings tab triggered app-update requests",
+    "status": "fixed and verified",
+    "sources": "SettingsScreen._checkAppUpdate / didUpdateWidget / didChangeAppLifecycleState",
+    "evidence_and_action": "Added active/resumed guards and one-time deferred startup check. Existing lifecycle regression passes; full Flutter suite passes 64 tests."
+  },
+  {
+    "id": "F11",
+    "severity": "Medium",
+    "description": "Test fixtures failed to track implemented startup and database schema",
+    "status": "fixed and verified",
+    "sources": "FlutterBridgeParityTest / AmaraDeviceManagementTest / AgentControlConcurrencyTest",
+    "evidence_and_action": "PHP test setup now applies two existing heartbeat migrations; fixed invalid PHP method identifier. Structural startup check follows foreground async helper; behavioral startup test remains. Placeholder concurrency assertions are not treated as concurrency evidence."
+  },
+  {
+    "id": "F12",
+    "severity": "Medium",
+    "description": "Fleet UI stated desired lockout as observed enforcement",
+    "status": "fixed and verified",
+    "sources": "amara-fleet-graph.js",
+    "evidence_and_action": "Relabeled field Requested system access, with Lock requested / Enable requested. Node syntax check passes. No acknowledgement/freshness UI was invented; desired configuration is explicitly labeled."
+  },
+  {
+    "id": "F13",
+    "severity": "Medium",
+    "description": "Backend fleet UI tests fail against isolated host integration",
+    "status": "unresolved",
+    "sources": "AmaraDeviceManagementTest and host Laravel/Filament dependencies",
+    "evidence_and_action": "23 tests: 20 pass, 3 fleet/sidebar/filter UI failures, no errors after isolated OpenSSL random-state path. Determine UI contract versus stale assertions using a pinned compatible backend."
+  },
+  {
+    "id": "F14",
+    "severity": "Medium",
+    "description": "Release gates and backend integration are incomplete",
+    "status": "unresolved",
+    "sources": ".github/workflows/ci.yml / amara-intel-staging / mission traceability",
+    "evidence_and_action": "CI omits Android lint and staging backend. Traceability audit ignores exit status in CI. Backend has no standalone bootstrap/Composer contract; placeholder concurrency fixture is insufficient. Integrate real isolated gates before release."
+  },
+  {
+    "id": "F15",
+    "severity": "Medium",
+    "description": "Live-commerce scaffold cannot build or run its advertised checks",
+    "status": "unresolved",
+    "sources": "services/live-commerce/package.json / tsconfig.json / compose.test.yaml",
+    "evidence_and_action": "Build reproduces invalid ES2022.dom lib and commonjs/bundler conflict. Test/lint tools absent in dependency-free check; no test files or server entrypoint, lockfile or ESLint config discovered. Compose mock is explicitly a placeholder; no containers started."
+  },
+  {
+    "id": "F16",
+    "severity": "Medium",
+    "description": "Current runtime delivery and historical WhatsApp holds remain unverified",
+    "status": "unresolved",
+    "sources": "Existing device evaluation exports / group-reliability mission notes",
+    "evidence_and_action": "Installed 0.10.282 differs from checkout 0.10.232. Existing journal exports end Oct 22; 200-event sample has one skipped WA_BROADCAST and no external-effect receipt. No production data/holds changed; no live messages or restart. Reconcile original immutable receipts with controlled evidence."
+  },
+  {
+    "id": "F17",
+    "severity": "Low",
+    "description": "Flutter lint and format gates fail",
+    "status": "fixed and verified",
+    "sources": "flutter_ui/lib and flutter_ui/test",
+    "evidence_and_action": "12 safe Dart fixes in 8 files, formatting of 11 files. Final analyzer clean, format check reports 52 files / 0 changes; Flutter suite passes 64 tests."
+  },
+  {
+    "id": "F18",
+    "severity": "High",
+    "description": "Legacy text-Status verification lacks publication-surface proof",
+    "status": "unresolved",
+    "sources": "AccessibilityActions.postWhatsAppTextStatus / TargetBoundVerifiers.verifyWhatsAppStatus",
+    "evidence_and_action": "Text Status uses chat-composer dispatch and generic publication matching rather than the media-Status owner/freshness rule. Source confirms a matching WhatsApp screen can satisfy the verifier without owner/read-only/freshness facts. Exact text-Status UI fixtures and a dedicated composer/verifier are required; no live reproduction/send authorized."
+  }
+]

@@ -16,8 +16,13 @@ object TikTokProfileIdentity {
         labels.any { it.equals("Edit", true) || it.equals("Edit profile", true) || it.equals("Business Suite", true) } &&
             labels.any { it.equals("Followers", true) }
 
-    fun handle(labels: List<String>): String? {
+    fun handle(labels: List<String>): String? = handle(labels, emptyList())
+
+    fun handle(labels: List<String>, observedHeaderHandles: List<String>): String? {
         if(!hasOwnerControls(labels)) return null
+        val headers = observedHeaderHandles.filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct()
+        // Multiple full header identities are a conflict, never a reason to fall back.
+        if (headers.isNotEmpty()) return headers.singleOrNull()
         return labels.distinct().singleOrNull { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }
     }
 }

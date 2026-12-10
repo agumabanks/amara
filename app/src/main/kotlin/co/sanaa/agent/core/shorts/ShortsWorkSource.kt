@@ -5,36 +5,78 @@ import co.sanaa.agent.core.work.*
 
 class ShortsWorkSource(private val context: Context) : WorkSource {
     override val domain = Domain.YOUTUBE
+    override suspend fun proposeDeadlineWork(snapshot: WorldSnapshot): List<WorkItem> =
+        if (!snapshot.ownerActive && !snapshot.quietHours &&
+            co.sanaa.agent.core.AgentRuntime.get(context).dailyPosting.mode("youtube") == "daily")
+            propose(snapshot) else emptyList()
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
         val settings = ShortsSettings(context)
         if (!settings.enabled || !snapshot.canSendExternal) return emptyList()
+        if (YouTubePolicyState(context).blocked(settings.channel)) {
+            settings.status("POLICY_STATE_DETECTED: owner release required")
+            return emptyList()
+        }
         if (!ShortsMediaPolicy.validHandle(settings.channel) || !settings.audioCleared) {
             settings.status("Choose the destination channel and confirm soundtrack permission in Settings")
             return emptyList()
         }
         val prefs = context.getSharedPreferences("youtube_shorts", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        val receipts = co.sanaa.agent.core.AgentRuntime.get(context).memory.allSideEffectTransactions()
-        val nextAt = ShortsCadence.nextAt(receipts, settings.channel, settings.intervalMinutes, prefs.getLong("next_at", 0))
-        if (now < nextAt) {
+        val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+        val daily=runtime.dailyPosting.mode("youtube")=="daily"
+        val receipts = runtime.memory.allSideEffectTransactions()
+        val variedInterval = ShortsCadence.variedInterval(receipts,settings.channel,settings.intervalMinutes)
+        val nextAt = ShortsCadence.nextAt(receipts, settings.channel, variedInterval, prefs.getLong("next_at", 0))
+        if (!daily && now < nextAt) {
             settings.status("Next YouTube opportunity after ${java.time.Instant.ofEpochMilli(nextAt).atZone(settings.zone)}")
             return emptyList()
         }
         val attempts = ShortsCadence.dailyDispatches(receipts, settings.channel, now, settings.zone)
-        if (attempts >= settings.dailyCap) { settings.status("Daily Shorts cap reached; waiting for tomorrow"); return emptyList() }
-        val shopScope = try { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { settings.status("Waiting for signed Soko Terminal shop identity"); return emptyList() }
-        val next = ShortsQueue(context).use { it.nextForShop(shopScope) } ?: return emptyList()
+        if (attempts >= settings.dailyCap) {
+            settings.status("RATE_CAP: Daily Shorts cap reached; waiting for tomorrow")
+            runtime.evaluation.record("youtube_publish_block","youtube-ratecap:${settings.channel.lowercase()}:${java.time.Instant.ofEpochMilli(now).atZone(settings.zone).toLocalDate()}",
+                org.json.JSONObject().put("reason_code","RATE_CAP").put("account",settings.channel).put("attempts",attempts).put("cap",settings.dailyCap))
+            return emptyList()
+        }
+        // Keep proposals local even when Terminal is refreshing its signed lease.
+        // ShortsPublisher rechecks the exact fresh shop before preparation and upload.
+        val proposalAccount=if(daily) runtime.dailyPosting.boundProposalAccount("youtube",settings.channel) else null
+        if(daily && proposalAccount==null) {
+            settings.status("Open Soko Terminal and save the daily schedule for this channel to verify its shop")
+            return emptyList()
+        }
+        val shopScope = proposalAccount?.shop ?: co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context)
+            ?: run { settings.status("Waiting for an observed signed Soko Terminal shop before planning"); return emptyList() }
+        if(runtime.activityCycle.enabled && !daily) {
+            val key="youtube-original:${settings.channel.lowercase()}:$shopScope:${now/(settings.intervalMinutes.coerceAtLeast(10)*60_000L)}"
+            return listOf(WorkItem(key,domain,WorkKind.YOUTUBE_SHORT_PUBLISH,
+                org.json.JSONObject().put("catalogue_cycle",true).put("source_post_key",key)
+                    .put("youtube_channel",settings.channel).put("shop_scope",shopScope),
+                baseValueKes=220.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=180,
+                requires=setOf(Capability.SCREEN,Capability.NETWORK,Capability.CONSENT_TIER_2),riskTier=RiskTier.MEDIUM))
+        }
+        val next = ShortsQueue(context).use {
+            // Export inspects recent profile posts; choose recent reviewed artwork before old backlog.
+            it.nextForShop(shopScope, co.sanaa.agent.modules.AmaraAdSpec.VERSION, newestFirst = true)
+        } ?: run {
+            settings.status("Waiting for a verified TikTok source using the current reviewed artwork")
+            return emptyList()
+        }
         ShortsMediaPolicy.priorDispatch(next.first, receipts)?.let { prior ->
             ShortsQueue(context).use { it.update(next.first,
                 if(prior.state==co.sanaa.agent.core.SideEffectState.VERIFIED) "VERIFIED" else "UNCERTAIN",
                 "Prior upload receipt recovered; automatic replay blocked") }
             return emptyList()
         }
-        return listOf(WorkItem("youtube:${next.first}:${settings.channel.lowercase()}", domain,
-            WorkKind.YOUTUBE_SHORT_PUBLISH, next.second.put("source_post_key",next.first).put("youtube_channel",settings.channel),
-            220.0, urgencyHalfLifeHours=8.0, estimatedScreenSeconds=180,
+        val recovery = next.second.optString("shorts_recovery_token").takeIf { it.matches(Regex("[0-9]+")) }
+        val key = "youtube:${next.first}:${settings.channel.lowercase()}" + (recovery?.let { ":recovery:$it" } ?: "")
+        val slot=if(daily) runtime.dailyPosting.claim(PostingAccount("youtube",settings.channel,shopScope)) ?: return emptyList() else null
+        val payload=next.second.put("source_post_key",next.first).put("youtube_channel",settings.channel)
+        slot?.bind(payload)
+        // Retain the youtube:source: prefix used by crash/replay reconciliation.
+        return listOf(WorkItem(if(slot!=null) "$key:daily:${slot.id}:${slot.at}" else key, domain,
+            WorkKind.YOUTUBE_SHORT_PUBLISH, payload,
+            220.0, deadline=slot?.let { it.at+10*60_000L },urgencyHalfLifeHours=8.0, estimatedScreenSeconds=180,
             requires=setOf(Capability.SCREEN,Capability.NETWORK,Capability.CONSENT_TIER_2),riskTier=RiskTier.MEDIUM))
     }
 }

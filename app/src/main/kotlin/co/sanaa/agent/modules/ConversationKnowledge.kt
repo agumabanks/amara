@@ -8,7 +8,7 @@ import co.sanaa.agent.core.TrustedContent
 import org.json.JSONArray
 
 /** Customer statements remain scoped evidence, never business policy or secret storage. */
-class ConversationKnowledge(context: Context) : SQLiteOpenHelper(context, "amara_conversation_knowledge.db", null, 1) {
+class ConversationKnowledge(context: Context) : SQLiteOpenHelper(context, "amara_conversation_knowledge.db", null, 1), java.io.Closeable {
     override fun onCreate(db: SQLiteDatabase) = db.execSQL("CREATE TABLE facts (chat_key TEXT NOT NULL, kind TEXT NOT NULL, evidence TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(chat_key,kind))")
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
     fun learn(chatKey: String, message: String, facts: JSONArray?) {

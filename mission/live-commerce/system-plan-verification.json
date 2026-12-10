@@ -1,0 +1,11 @@
+{
+  "scope": "System-media plan revision only; no implementation/device/model claim",
+  "local_links": "PASS",
+  "system_tickets": 10,
+  "changed_application_code": false,
+  "existing_package_verification": "Earlier architecture only; superseded portions require SM-01 reconciliation",
+  "sha256": {
+    "SYSTEM-MEDIA-PLAN.md": "78da17a6aedc878a7e42c07a6c89d137e21bbf7184c446d7c1e73ae3a2527e6f",
+    "SYSTEM-AGENT-PROMPT.md": "a379cbd4b067b4c3db79a692087ab19619e40be05d5e51306ad77bc3e333509b"
+  }
+}

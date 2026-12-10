@@ -1,0 +1,5 @@
+# BP-13d: Identify WhatsApp pre-send thread changes
+
+On OPPO build 322 two freshly observed inbound work items reached model validation and the initial pre-send thread check, but failed the SideEffectRunner preflight comparison after reopening the originating notification route. Both effects were cancelled before acting. Existing logs contain only hashes and lengths, so the reason for the difference is unknown.
+
+Add bounded privacy-preserving structural difference diagnostics to the existing failed comparison. Record aggregate categories only, never message text, node labels, identifiers from arbitrary UI, message hashes or customer identifiers. Preserve the exact comparison, identity, owner takeover, transaction and replay guards. Test diagnostics on changed message content, message rows and UI-only structure, malformed inputs and length limits. Record source and test evidence. Device validation requires a future approved, fully validated artifact and real observed traffic; the diagnostics do not prove the underlying cause or fix WhatsApp.

@@ -1,0 +1,33 @@
+{
+  "source": "parent Cards host logs; deployed code differs from staging",
+  "logging_settings": {
+    "LOG_CHANNEL": "stack",
+    "LOG_STACK": "single",
+    "LOG_LEVEL": "debug"
+  },
+  "files": [
+    {
+      "file": "laravel.log",
+      "size_bytes": 40597778,
+      "tail_bytes_read": 2000000,
+      "first_tail_timestamp": "2026-10-12 06:21:06",
+      "last_tail_timestamp": "2026-10-26 02:21:55",
+      "exception_class_counts": {
+        "Illuminate\\\\Database\\\\QueryException": 1,
+        "Symfony\\\\Component\\\\Console\\\\Exception\\\\RuntimeException": 1,
+        "LogicException": 1,
+        "Livewire\\\\Exceptions\\\\MethodNotFoundException": 1,
+        "ErrorException": 1,
+        "handleError": 1
+      },
+      "keyword_counts_not_incident_counts": {
+        "amara_mentions": 1109,
+        "config_failures": 0,
+        "http_401": 0,
+        "http_429": 0,
+        "database_errors": 2,
+        "timeouts": 0
+      }
+    }
+  ]
+}

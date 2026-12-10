@@ -19,6 +19,25 @@ import org.junit.Test
  * separately by AmaraMemoryTest (Robolectric).
  */
 class SideEffectTransactionTest {
+    @Test fun physicalConditionChangesDuringPreparationCancelBeforeActing() = runBlocking {
+        for (change in listOf("battery", "internet")) {
+            val ledger = FakeLedger()
+            var charge = 40
+            var online = true
+            val runner = SideEffectRunner(ledger).apply {
+                businessScopeGuard = { _, _ -> PublicationDeviceGate.reason(charge, online) }
+            }
+            val result = runner.execute("post_tiktok", "physical-$change", "tiktok", "ad",
+                initiator = Initiator.RECURRING_SCHEDULE,
+                inputs = mapOf("shop_scope" to "1:2", "target" to "tiktok", "message" to "ad"),
+                preflight = { if(change == "battery") charge = 15 else online = false; null },
+                act = { error("A changed physical condition must prevent dispatch") },
+                verify = { error("Nothing was dispatched") })
+            assertTrue(result is SideEffectOutcome.Rejected)
+            assertEquals(SideEffectState.CANCELLED, ledger.find("physical-$change")?.state)
+        }
+    }
+
     @Test fun receiptCarriesWorkKeyWithoutChangingSendIdempotency() = runBlocking {
         val ledger = FakeLedger()
         val receipts = mutableListOf<Pair<String, String>>()

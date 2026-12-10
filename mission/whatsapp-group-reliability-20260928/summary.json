@@ -1,0 +1,496 @@
+{
+  "oppo": {
+    "integrity": {
+      "evaluation-1789972269651.jsonl": {
+        "sha256": "c38a2b28269cb2902783b36739cde5a49741b633a8a4cfc694eda3bf69a9eb01",
+        "matches_device_export": true
+      },
+      "evaluation-1790058670585.jsonl": {
+        "sha256": "1f54f298f6983554ffb9dab95e584af37ca04ce2bf9bebf31ceb914abc183f52",
+        "matches_device_export": true
+      },
+      "evaluation-1790145071357.jsonl": {
+        "sha256": "bc306ca0a48dbc29f0e9c7e5504e028c91652f88d2394539b3ff9364e11566e9",
+        "matches_device_export": true
+      },
+      "evaluation-1790231489670.jsonl": {
+        "sha256": "843f6d1f2010a33766ba86cba8e5783db2aa7454052de5930209f01aa07201d5",
+        "matches_device_export": true
+      },
+      "evaluation-1790317909076.jsonl": {
+        "sha256": "813122adad700cdbee5024256152f6685912b1d71c4dec9a1aaeb3428cb0d872",
+        "matches_device_export": true
+      },
+      "evaluation-1790404329535.jsonl": {
+        "sha256": "fd4b91868de995d6dd06f142fa86d0e0accb85e5753400e3fa960b4f22a7d91d",
+        "matches_device_export": true
+      },
+      "evaluation-1790490739719.jsonl": {
+        "sha256": "8f517e82428642de35f7b370a97cb4e0c2b430246a4a4df7f514d911891cc2a7",
+        "matches_device_export": true
+      }
+    },
+    "rows": 253958,
+    "build_segments": {
+      "amara-release-observation:1789938739498": 26516,
+      "amara-release-observation:1790001462325": 1563,
+      "amara-release-observation:1790002863350": 2309,
+      "amara-release-observation:1790004795200": 357,
+      "amara-release-observation:1790005154557": 2127,
+      "amara-release-observation:1790006746541": 4141,
+      "amara-release-observation:1790010028973": 955,
+      "amara-release-observation:1790010935622": 1423,
+      "amara-release-observation:1790012087489": 5665,
+      "amara-release-observation:1790019981173": 1153,
+      "amara-release-observation:1790020918102": 4382,
+      "amara-release-observation:1790024443307": 43208,
+      "amara-release-observation:1790091122482": 32179,
+      "amara-release-observation:1790118260810": 63758,
+      "amara-release-observation:1790212376035": 574,
+      "amara-release-observation:1790213633218": 402,
+      "amara-release-observation:1790215539897": 65,
+      "amara-release-observation:1790216306363": 176,
+      "amara-release-observation:1790218002103": 216,
+      "amara-release-observation:1790220140294": 66,
+      "amara-release-observation:1790221395516": 14,
+      "amara-release-observation:1790222117205": 4173,
+      "amara-release-observation:1790247211028": 223,
+      "amara-release-observation:1790248424415": 261,
+      "amara-release-observation:1790250095631": 300,
+      "amara-release-observation:1790252056778": 8109,
+      "amara-release-observation:1790287233020": 256,
+      "amara-release-observation:1790289809671": 86,
+      "amara-release-observation:1790290855930": 129,
+      "amara-release-observation:1790292143855": 519,
+      "amara-release-observation:1790295879604": 312,
+      "amara-release-observation:1790298909393": 8600,
+      "amara-release-observation:1790334518027": 650,
+      "amara-release-observation:1790336716743": 1437,
+      "amara-release-observation:1790340151633": 1156,
+      "amara-release-observation:1790345928351": 409,
+      "amara-release-observation:1790349875708": 357,
+      "amara-release-observation:1790366635381": 191,
+      "amara-release-observation:1790367929306": 1079,
+      "amara-release-observation:1790371690998": 8279,
+      "amara-release-observation:1790422817331": 3420,
+      "amara-release-observation:1790440798125": 1351,
+      "amara-release-observation:1790445153262": 2914,
+      "amara-release-observation:1790446973768": 1058,
+      "amara-release-observation:1790451476213": 17440
+    },
+    "current_build_segment": "amara-release-observation:1790451476213",
+    "all_retained": {
+      "firstAt": "2026-09-21T06:31:09.651000+00:00",
+      "lastAt": "2026-09-28T00:02:25.434000+00:00",
+      "work_outcomes": {
+        "WA_REPLY_INBOUND:DONE": 443,
+        "INTERNAL_COMMERCIAL_CYCLE:SKIPPED": 38,
+        "SOKO_INVENTORY_CHECK:FAILED": 3,
+        "WA_REPLY_INBOUND:FAILED": 156,
+        "TIKTOK_POST_PUBLISH:FAILED": 128,
+        "MARKET_ANALYSIS:DONE": 338,
+        "INTERNAL_RECONCILIATION:DONE": 25,
+        "INTERNAL_BRIEFING_PREP:DONE": 7,
+        "INTERNAL_HEALTH_CHECK:DONE": 262,
+        "TIKTOK_COMMENT_REPLY:DONE": 104,
+        "WA_BROADCAST:SKIPPED": 1773,
+        "SOKO_AUDIT:DONE": 32,
+        "SOKO_INVENTORY_CHECK:DONE": 20,
+        "TIKTOK_COMMENT_REPLY:FAILED": 261,
+        "TIKTOK_POST_PUBLISH:DONE": 280,
+        "TIKTOK_STORY_PUBLISH:FAILED": 7,
+        "YOUTUBE_SHORT_PUBLISH:ESCALATED": 254,
+        "INTERNAL_CONFIG_SYNC:DONE": 11,
+        "WA_BROADCAST:FAILED": 197,
+        "TIKTOK_COMMENT_REPLY:PARTIAL": 141,
+        "YOUTUBE_SHORT_PUBLISH:DONE": 27,
+        "TIKTOK_COMMENT_REPLY:ESCALATED": 53,
+        "YOUTUBE_SHORT_PUBLISH:FAILED": 7,
+        "SOKO_ORDER_CONFIRM:ESCALATED": 14,
+        "SOKO_RESTOCK_DRAFT:DONE": 6,
+        "WA_REPLY_INBOUND:ESCALATED": 89,
+        "INTERNAL_CONFIG_SYNC:FAILED": 7,
+        "SOKO_AUDIT:FAILED": 5,
+        "MARKET_ANALYSIS:FAILED": 25,
+        "TIKTOK_COMMENT_REPLY:SKIPPED": 191,
+        "SOKO_AUDIT:PARTIAL": 8,
+        "INTERNAL_COMMERCIAL_CYCLE:DONE": 1,
+        "WA_REPLY_INBOUND:SKIPPED": 9,
+        "TIKTOK_POST_PUBLISH:ESCALATED": 52,
+        "WA_BROADCAST:DONE": 4,
+        "TIKTOK_POST_PUBLISH:SKIPPED": 1
+      },
+      "wa_broadcast_reasons": {
+        "": 437,
+        "Group schedule is paused or not due": 12,
+        "Group send permission is unavailable": 10,
+        "Terminal session still unavailable after reopening; open Terminal and complete sign-in or shop selection. No business action attempted.": 189,
+        "Terminal session recovery could not open the installed app; no business action attempted": 2,
+        "Group recovery check unresolved; no send attempted; next check in 30 minutes": 254,
+        "One or more broadcast legs were not verified": 2,
+        "Group destination identity changed or is missing; no send attempted": 13,
+        "Prior group effect may have been dispatched; review or reconcile its receipt before retry; no send attempted; next check in 30 minutes": 735,
+        "Exact group conversation could not be verified: search_input: editable search field unavailable; no send attempted; next check in 30 minutes": 48,
+        "Exact group conversation could not be verified: search_surface: search control unavailable after bounded recovery; no send attempted; next check in 30 minutes": 55,
+        "Exact group conversation could not be verified: search_result: no single exact contact result; no send attempted; next check in 30 minutes": 204,
+        "other_reason_sha256:db6dc6cc837d4aed": 2,
+        "Exact group conversation could not be verified: navigation: wait for WhatsApp foreground; no send attempted; next check in 30 minutes": 8,
+        "Fresh signed shop and promotable catalogue could not both be verified; no send attempted; next check in 30 minutes": 1,
+        "Group publication: recipient_not_unique": 1,
+        "Morning broadcast could not compose content safely; nothing was posted": 1
+      },
+      "wa_broadcast_unique_work_keys": 1869,
+      "latest_effect_state_by_capability": {
+        "post_tiktok:VERIFIED": 280,
+        "post_tiktok_story:UNCERTAIN": 5,
+        "reply_whatsapp:VERIFIED": 88,
+        "post_youtube_short:FAILED": 7,
+        "post_tiktok:FAILED": 86,
+        "post_tiktok:UNCERTAIN": 11,
+        "post_youtube_short:UNCERTAIN": 1,
+        "post_youtube_short:VERIFIED": 27,
+        "tiktok_public_comment:FAILED": 8,
+        "post_tiktok:VERIFICATION_PENDING": 2,
+        "notify_owner_whatsapp:VERIFIED": 296,
+        "notify_owner_whatsapp:UNCERTAIN": 3,
+        "post_tiktok_story:FAILED": 1,
+        "post_tiktok:ACTING": 2,
+        "broadcast_group_whatsapp:FAILED": 3,
+        "post_tiktok_story:VERIFICATION_PENDING": 1,
+        "broadcast_group_whatsapp:VERIFIED": 4,
+        "notify_owner_whatsapp:FAILED": 1
+      },
+      "group_photo_stages": {
+        "picker_search": 2,
+        "recipient_not_unique": 1
+      }
+    },
+    "current_build": {
+      "firstAt": "2026-09-26T19:38:05.645000+00:00",
+      "lastAt": "2026-09-28T00:02:25.434000+00:00",
+      "work_outcomes": {
+        "TIKTOK_COMMENT_REPLY:SKIPPED": 128,
+        "TIKTOK_POST_PUBLISH:DONE": 72,
+        "YOUTUBE_SHORT_PUBLISH:ESCALATED": 72,
+        "TIKTOK_COMMENT_REPLY:ESCALATED": 10,
+        "TIKTOK_COMMENT_REPLY:FAILED": 85,
+        "WA_BROADCAST:SKIPPED": 530,
+        "TIKTOK_POST_PUBLISH:FAILED": 19,
+        "INTERNAL_COMMERCIAL_CYCLE:SKIPPED": 8,
+        "INTERNAL_HEALTH_CHECK:DONE": 57,
+        "SOKO_AUDIT:PARTIAL": 4,
+        "SOKO_AUDIT:DONE": 8,
+        "INTERNAL_RECONCILIATION:DONE": 5,
+        "TIKTOK_POST_PUBLISH:ESCALATED": 27,
+        "SOKO_INVENTORY_CHECK:DONE": 4,
+        "INTERNAL_CONFIG_SYNC:DONE": 3,
+        "SOKO_ORDER_CONFIRM:ESCALATED": 5,
+        "SOKO_RESTOCK_DRAFT:DONE": 2,
+        "INTERNAL_BRIEFING_PREP:DONE": 1,
+        "WA_REPLY_INBOUND:FAILED": 21,
+        "YOUTUBE_SHORT_PUBLISH:FAILED": 1,
+        "SOKO_AUDIT:FAILED": 2,
+        "WA_BROADCAST:FAILED": 1,
+        "MARKET_ANALYSIS:DONE": 53,
+        "WA_REPLY_INBOUND:DONE": 16,
+        "TIKTOK_STORY_PUBLISH:FAILED": 1,
+        "WA_BROADCAST:DONE": 2
+      },
+      "wa_broadcast_reasons": {
+        "Prior group effect may have been dispatched; review or reconcile its receipt before retry; no send attempted; next check in 30 minutes": 371,
+        "Exact group conversation could not be verified: search_result: no single exact contact result; no send attempted; next check in 30 minutes": 100,
+        "Exact group conversation could not be verified: search_surface: search control unavailable after bounded recovery; no send attempted; next check in 30 minutes": 53,
+        "Exact group conversation could not be verified: navigation: wait for WhatsApp foreground; no send attempted; next check in 30 minutes": 6,
+        "Morning broadcast could not compose content safely; nothing was posted": 1,
+        "": 2
+      },
+      "wa_broadcast_unique_work_keys": 533,
+      "latest_effect_state_by_capability": {
+        "post_tiktok:VERIFIED": 72,
+        "post_tiktok:UNCERTAIN": 3,
+        "post_tiktok:FAILED": 15,
+        "reply_whatsapp:VERIFIED": 13,
+        "post_tiktok_story:UNCERTAIN": 1,
+        "broadcast_group_whatsapp:VERIFIED": 2,
+        "post_tiktok:ACTING": 1
+      },
+      "group_photo_stages": {}
+    },
+    "latest_24h_observed": {
+      "firstAt": "2026-09-27T00:02:34.448000+00:00",
+      "lastAt": "2026-09-28T00:02:25.434000+00:00",
+      "work_outcomes": {
+        "TIKTOK_COMMENT_REPLY:SKIPPED": 102,
+        "SOKO_INVENTORY_CHECK:DONE": 4,
+        "INTERNAL_CONFIG_SYNC:DONE": 3,
+        "INTERNAL_HEALTH_CHECK:DONE": 49,
+        "SOKO_AUDIT:DONE": 7,
+        "SOKO_ORDER_CONFIRM:ESCALATED": 5,
+        "SOKO_RESTOCK_DRAFT:DONE": 2,
+        "WA_BROADCAST:SKIPPED": 448,
+        "TIKTOK_POST_PUBLISH:DONE": 57,
+        "TIKTOK_COMMENT_REPLY:ESCALATED": 8,
+        "YOUTUBE_SHORT_PUBLISH:ESCALATED": 57,
+        "TIKTOK_POST_PUBLISH:ESCALATED": 25,
+        "TIKTOK_POST_PUBLISH:FAILED": 17,
+        "TIKTOK_COMMENT_REPLY:FAILED": 72,
+        "INTERNAL_RECONCILIATION:DONE": 4,
+        "INTERNAL_COMMERCIAL_CYCLE:SKIPPED": 6,
+        "INTERNAL_BRIEFING_PREP:DONE": 1,
+        "WA_REPLY_INBOUND:FAILED": 21,
+        "YOUTUBE_SHORT_PUBLISH:FAILED": 1,
+        "SOKO_AUDIT:FAILED": 2,
+        "WA_BROADCAST:FAILED": 1,
+        "MARKET_ANALYSIS:DONE": 53,
+        "WA_REPLY_INBOUND:DONE": 16,
+        "TIKTOK_STORY_PUBLISH:FAILED": 1,
+        "SOKO_AUDIT:PARTIAL": 3,
+        "WA_BROADCAST:DONE": 2
+      },
+      "wa_broadcast_reasons": {
+        "Exact group conversation could not be verified: search_result: no single exact contact result; no send attempted; next check in 30 minutes": 78,
+        "Prior group effect may have been dispatched; review or reconcile its receipt before retry; no send attempted; next check in 30 minutes": 314,
+        "Exact group conversation could not be verified: search_surface: search control unavailable after bounded recovery; no send attempted; next check in 30 minutes": 50,
+        "Exact group conversation could not be verified: navigation: wait for WhatsApp foreground; no send attempted; next check in 30 minutes": 6,
+        "Morning broadcast could not compose content safely; nothing was posted": 1,
+        "": 2
+      },
+      "wa_broadcast_unique_work_keys": 451,
+      "latest_effect_state_by_capability": {
+        "post_tiktok:VERIFIED": 57,
+        "post_tiktok:FAILED": 14,
+        "post_tiktok:UNCERTAIN": 2,
+        "reply_whatsapp:VERIFIED": 13,
+        "post_tiktok_story:UNCERTAIN": 1,
+        "broadcast_group_whatsapp:VERIFIED": 2,
+        "post_tiktok:ACTING": 1
+      },
+      "group_photo_stages": {}
+    },
+    "recent_logcat_counts": {
+      "FATAL EXCEPTION": 0,
+      "ANR in co.sanaa.agent": 0,
+      "WhatsApp photo preparation stopped": 0,
+      "WhatsApp contact send failed": 0,
+      "Terminal session still unavailable": 0
+    },
+    "accessibility_lines": [
+      "Bound services:{Service[label=Sanaa Agent, feedbackType[FEEDBACK_GENERIC], capabilities=161, eventTypes=TYPES_ALL_MASK, notificationTimeout=150, requestA11yBtn=false]}",
+      "Enabled services:{{co.sanaa.agent/co.sanaa.agent.services.AccessibilityAgentService}}",
+      "Crashed services:{}]"
+    ]
+  },
+  "tps": {
+    "integrity": {
+      "evaluation-1789985660113.jsonl": {
+        "sha256": "f89ba14046e1a676a3d26d9006f1a88be5ba5f7878f62005ddf880dba0c265e3",
+        "matches_device_export": true
+      },
+      "evaluation-1790072060158.jsonl": {
+        "sha256": "ef05560a9f9cffad56b20a7ac217dc9ab8c24a3da99aa31abcd56e7c1056f06c",
+        "matches_device_export": true
+      },
+      "evaluation-1790158460193.jsonl": {
+        "sha256": "ee3453f0dddedaf4eb42acbc93a6a0767e901da600ad6f834f4d126714dd3bc0",
+        "matches_device_export": true
+      },
+      "evaluation-1790244860238.jsonl": {
+        "sha256": "517ac26c00a3efd2541294b63344fb93748f03c5bb488820072a4c7e90f5216e",
+        "matches_device_export": true
+      },
+      "evaluation-1790331270825.jsonl": {
+        "sha256": "0e6be439c5a4fe62d5af0d7e0c1ef97531477dbdde26885ada0a1e34e1cfd4ed",
+        "matches_device_export": true
+      },
+      "evaluation-1790417692237.jsonl": {
+        "sha256": "95766414f77ab8e02197e4762c8f45ff6c5d33849b2a72a47c0d9894780a070d",
+        "matches_device_export": true
+      },
+      "evaluation-1790504092374.jsonl": {
+        "sha256": "17b409d451959f5c7a5fc13df3df4a2d7e1737f299618c8f1ca4232c1562ece0",
+        "matches_device_export": true
+      }
+    },
+    "rows": 269014,
+    "build_segments": {
+      "amara-release-observation:1789938737705": 17959,
+      "amara-release-observation:1790001846134": 1230,
+      "amara-release-observation:1790002928026": 2326,
+      "amara-release-observation:1790004847010": 435,
+      "amara-release-observation:1790005214210": 17247,
+      "amara-release-observation:1790019209861": 1048,
+      "amara-release-observation:1790020076573": 1157,
+      "amara-release-observation:1790021019908": 4238,
+      "amara-release-observation:1790024530568": 68602,
+      "amara-release-observation:1790090831059": 3323,
+      "amara-release-observation:1790093477340": 5467,
+      "amara-release-observation:1790098122196": 1353,
+      "amara-release-observation:1790099180423": 970,
+      "amara-release-observation:1790099968339": 980,
+      "amara-release-observation:1790100740935": 111256,
+      "amara-release-observation:1790212125955": 136,
+      "amara-release-observation:1790213467624": 199,
+      "amara-release-observation:1790215375764": 67,
+      "amara-release-observation:1790216165309": 156,
+      "amara-release-observation:1790217831048": 247,
+      "amara-release-observation:1790220267898": 104,
+      "amara-release-observation:1790221382387": 18,
+      "amara-release-observation:1790221525067": 58,
+      "amara-release-observation:1790222246256": 2100,
+      "amara-release-observation:1790247352256": 106,
+      "amara-release-observation:1790248562448": 155,
+      "amara-release-observation:1790250332075": 146,
+      "amara-release-observation:1790251894044": 240,
+      "amara-release-observation:1790254205103": 3358,
+      "amara-release-observation:1790285384217": 238,
+      "amara-release-observation:1790287434397": 274,
+      "amara-release-observation:1790289953540": 135,
+      "amara-release-observation:1790290998917": 96,
+      "amara-release-observation:1790292273804": 69,
+      "amara-release-observation:1790293045951": 315,
+      "amara-release-observation:1790295972348": 276,
+      "amara-release-observation:1790298908033": 2029,
+      "amara-release-observation:1790334548229": 127,
+      "amara-release-observation:1790336756080": 395,
+      "amara-release-observation:1790340147833": 548,
+      "amara-release-observation:1790345841673": 328,
+      "amara-release-observation:1790349857326": 1533,
+      "amara-release-observation:1790367927153": 5062,
+      "amara-release-observation:1790422840410": 920,
+      "amara-release-observation:1790430762514": 1454,
+      "amara-release-observation:1790445340594": 164,
+      "amara-release-observation:1790447138760": 530,
+      "amara-release-observation:1790451727737": 9840
+    },
+    "current_build_segment": "amara-release-observation:1790451727737",
+    "all_retained": {
+      "firstAt": "2026-09-21T10:14:20.113000+00:00",
+      "lastAt": "2026-09-28T00:02:25.357000+00:00",
+      "work_outcomes": {
+        "MARKET_ANALYSIS:DONE": 572,
+        "TIKTOK_COMMENT_REPLY:FAILED": 209,
+        "TIKTOK_POST_PUBLISH:FAILED": 158,
+        "INTERNAL_HEALTH_CHECK:DONE": 293,
+        "INTERNAL_COMMERCIAL_CYCLE:SKIPPED": 37,
+        "INTERNAL_CONFIG_SYNC:DONE": 10,
+        "SOKO_AUDIT:DONE": 5,
+        "INTERNAL_RECONCILIATION:DONE": 25,
+        "SOKO_INVENTORY_CHECK:PARTIAL": 50,
+        "TIKTOK_COMMENT_REPLY:DONE": 13,
+        "TIKTOK_POST_PUBLISH:DONE": 135,
+        "SOKO_AUDIT:FAILED": 13,
+        "TIKTOK_COMMENT_REPLY:ESCALATED": 38,
+        "TIKTOK_STORY_PUBLISH:FAILED": 6,
+        "SOKO_INVENTORY_CHECK:FAILED": 4,
+        "INTERNAL_BRIEFING_PREP:DONE": 6,
+        "WA_BROADCAST:SKIPPED": 5,
+        "TIKTOK_COMMENT_REPLY:PARTIAL": 103,
+        "SOKO_ORDER_CONFIRM:ESCALATED": 20,
+        "INTERNAL_CONFIG_SYNC:FAILED": 6,
+        "WA_BROADCAST:FAILED": 2,
+        "MARKET_ANALYSIS:FAILED": 3,
+        "JIJI_SCRAPE:DONE": 8,
+        "JIJI_SCRAPE:FAILED": 5,
+        "TIKTOK_COMMENT_REPLY:SKIPPED": 238,
+        "INTERNAL_COMMERCIAL_CYCLE:DONE": 1,
+        "TIKTOK_POST_PUBLISH:ESCALATED": 168,
+        "TIKTOK_POST_PUBLISH:SKIPPED": 1
+      },
+      "wa_broadcast_reasons": {
+        "WhatsApp autopilot is off": 5,
+        "Terminal session still unavailable after reopening; open Terminal and complete sign-in or shop selection. No business action attempted.": 2
+      },
+      "wa_broadcast_unique_work_keys": 6,
+      "latest_effect_state_by_capability": {
+        "post_tiktok:FAILED": 35,
+        "post_tiktok:UNCERTAIN": 45,
+        "post_tiktok:VERIFIED": 135,
+        "post_tiktok_story:UNCERTAIN": 5,
+        "post_tiktok:ACTING": 2,
+        "tiktok_public_comment:UNCERTAIN": 5,
+        "tiktok_public_comment:FAILED": 4
+      },
+      "group_photo_stages": {}
+    },
+    "current_build": {
+      "firstAt": "2026-09-26T19:42:13.274000+00:00",
+      "lastAt": "2026-09-28T00:02:25.357000+00:00",
+      "work_outcomes": {
+        "TIKTOK_POST_PUBLISH:ESCALATED": 110,
+        "MARKET_ANALYSIS:DONE": 98,
+        "TIKTOK_COMMENT_REPLY:SKIPPED": 190,
+        "TIKTOK_POST_PUBLISH:DONE": 6,
+        "TIKTOK_COMMENT_REPLY:ESCALATED": 6,
+        "INTERNAL_COMMERCIAL_CYCLE:SKIPPED": 7,
+        "INTERNAL_HEALTH_CHECK:DONE": 48,
+        "INTERNAL_RECONCILIATION:DONE": 4,
+        "TIKTOK_COMMENT_REPLY:FAILED": 9,
+        "TIKTOK_COMMENT_REPLY:PARTIAL": 1,
+        "INTERNAL_CONFIG_SYNC:DONE": 2,
+        "SOKO_INVENTORY_CHECK:PARTIAL": 9,
+        "INTERNAL_BRIEFING_PREP:DONE": 1,
+        "WA_BROADCAST:SKIPPED": 1,
+        "JIJI_SCRAPE:FAILED": 3,
+        "SOKO_AUDIT:FAILED": 1,
+        "TIKTOK_STORY_PUBLISH:FAILED": 1,
+        "TIKTOK_POST_PUBLISH:FAILED": 3
+      },
+      "wa_broadcast_reasons": {
+        "WhatsApp autopilot is off": 1
+      },
+      "wa_broadcast_unique_work_keys": 1,
+      "latest_effect_state_by_capability": {
+        "post_tiktok:VERIFIED": 6,
+        "tiktok_public_comment:FAILED": 1,
+        "post_tiktok_story:UNCERTAIN": 1,
+        "tiktok_public_comment:UNCERTAIN": 1
+      },
+      "group_photo_stages": {}
+    },
+    "latest_24h_observed": {
+      "firstAt": "2026-09-27T00:02:30.611000+00:00",
+      "lastAt": "2026-09-28T00:02:25.357000+00:00",
+      "work_outcomes": {
+        "SOKO_INVENTORY_CHECK:PARTIAL": 9,
+        "TIKTOK_COMMENT_REPLY:SKIPPED": 144,
+        "TIKTOK_POST_PUBLISH:ESCALATED": 96,
+        "MARKET_ANALYSIS:DONE": 82,
+        "INTERNAL_HEALTH_CHECK:DONE": 40,
+        "INTERNAL_RECONCILIATION:DONE": 3,
+        "INTERNAL_COMMERCIAL_CYCLE:SKIPPED": 5,
+        "INTERNAL_BRIEFING_PREP:DONE": 1,
+        "WA_BROADCAST:SKIPPED": 1,
+        "JIJI_SCRAPE:FAILED": 3,
+        "TIKTOK_POST_PUBLISH:DONE": 1,
+        "TIKTOK_COMMENT_REPLY:FAILED": 8,
+        "INTERNAL_CONFIG_SYNC:DONE": 1,
+        "SOKO_AUDIT:FAILED": 1,
+        "TIKTOK_STORY_PUBLISH:FAILED": 1,
+        "TIKTOK_COMMENT_REPLY:ESCALATED": 4,
+        "TIKTOK_POST_PUBLISH:FAILED": 3
+      },
+      "wa_broadcast_reasons": {
+        "WhatsApp autopilot is off": 1
+      },
+      "wa_broadcast_unique_work_keys": 1,
+      "latest_effect_state_by_capability": {
+        "post_tiktok:VERIFIED": 1,
+        "post_tiktok_story:UNCERTAIN": 1,
+        "tiktok_public_comment:UNCERTAIN": 1
+      },
+      "group_photo_stages": {}
+    },
+    "recent_logcat_counts": {
+      "FATAL EXCEPTION": 0,
+      "ANR in co.sanaa.agent": 0,
+      "WhatsApp photo preparation stopped": 0,
+      "WhatsApp contact send failed": 0,
+      "Terminal session still unavailable": 0
+    },
+    "accessibility_lines": [
+      "Bound services:{}",
+      "Enabled services:{}",
+      "Crashed services:{}]"
+    ]
+  }
+}

@@ -2,6 +2,17 @@ package co.sanaa.agent.core.social
 import org.junit.Assert.*
 import org.junit.Test
 class TikTokSocialPolicyTest {
+    @Test fun topicalSalesPitchesDoNotPassAsUsefulCommunityComments() {
+        val post="A well fitted uniform tabard makes a professional first impression"
+        val evidence="uniform tabard"
+        listOf("Our wrap-around tunic adds logo space.", "MY printed tabard is available.",
+            "We offer matching uniforms.", "We can print this for you.",
+            "We’re your uniform supplier.", "A neat uniform! #branding").forEach {
+            assertFalse(it, TikTokSocialPolicy.validResponse(it,evidence,post,emptyList()))
+        }
+        assertTrue(TikTokSocialPolicy.validResponse("Does the tabard stay comfortable over a full shift?",evidence,post,emptyList()))
+    }
+
     @Test fun commentsNeedGroundedEvidenceAndCannotSolicitFollowsOrRepeat() {
         val post="A guide to choosing paper for business cards"
         assertTrue(TikTokSocialPolicy.validResponse("Which paper weight works best here?","choosing paper",post,emptyList()))

@@ -1,0 +1,231 @@
+{
+  "cutoff_ms": 1796575833399,
+  "distinct_records": 11022,
+  "effects_by_latest_state": {
+    "broadcast_group_whatsapp": {
+      "FAILED": 1,
+      "VERIFIED": 7
+    },
+    "post_tiktok": {
+      "FAILED": 1,
+      "VERIFIED": 4
+    },
+    "post_tiktok_story": {
+      "UNCERTAIN": 2
+    },
+    "reply_whatsapp": {
+      "VERIFIED": 2
+    }
+  },
+  "event_counts": {
+    "accepted": 828,
+    "ad_headline_rejected": 1,
+    "adaptive_public_navigation": 245,
+    "business_cycle_plan": 52,
+    "business_cycle_summary": 52,
+    "business_cycle_turn": 69,
+    "catalogue_media_candidate_read": 1,
+    "completed": 343,
+    "conversation_learning_status": 1,
+    "deferred": 148,
+    "device_unavailable": 2,
+    "external_effect": 66,
+    "fixed_posting_recovery_plan": 4,
+    "group_caption_prepared": 8,
+    "group_photo_blocked": 1,
+    "group_photo_composer_unverified": 1,
+    "health_recovery_requested": 124,
+    "inbound_admission_deferred": 40,
+    "inbound_admission_restored": 32,
+    "inbound_observed": 777,
+    "inbound_queue_deferred": 186,
+    "inbound_reply_result": 4,
+    "model_failure_summary": 2,
+    "module_readiness": 2,
+    "morning_broadcast_scope": 2,
+    "needs_review": 38,
+    "nightly_doctor_cleanup": 1,
+    "offered": 877,
+    "offering_selection_pool": 13,
+    "operational_health": 319,
+    "outcome": 529,
+    "owner_archived_pending": 2,
+    "owner_group_campaign_restart": 3,
+    "owner_resume_recalibrated": 3,
+    "owner_resume_return_unavailable": 16,
+    "policy_deferred": 112,
+    "posting_outcome": 27,
+    "queue_inspection": 2,
+    "rejected_capacity": 9,
+    "release_updated": 1,
+    "reply_preparation": 19,
+    "return_to_amara_owner_yield": 112,
+    "return_to_amara_unverified": 6,
+    "returned_to_amara": 169,
+    "scheduled_post_priority_yield": 6,
+    "session_budget_deferred": 657,
+    "shorts_source_diagnostics": 2,
+    "social_search_read": 1,
+    "social_surface_read": 3,
+    "square_ad_selected": 8,
+    "started": 529,
+    "terminal_home_recovery_observation": 170,
+    "terminal_identity_observed": 443,
+    "terminal_identity_refreshed": 88,
+    "terminal_session_screen_recovery": 87,
+    "tiktok_active_profile_observed": 38,
+    "tiktok_cadence_settled_recovery": 2,
+    "tiktok_community_discovery_attempt": 8,
+    "tiktok_community_result": 22,
+    "tiktok_community_stage": 4,
+    "tiktok_fixed_opportunity_expired": 1,
+    "tiktok_preparation_blocked": 1,
+    "tiktok_preparation_stage": 139,
+    "tiktok_profile_read_check": 210,
+    "tiktok_profile_transition": 1015,
+    "tiktok_publication_candidate": 4,
+    "tiktok_shop_verification_failed": 1,
+    "tiktok_sound_selected": 6,
+    "tiktok_sound_stage": 41,
+    "tiktok_sound_surface": 2,
+    "unfinished_whatsapp_checked": 60,
+    "unfinished_whatsapp_current_incoming": 1,
+    "verified_media_cleanup": 72,
+    "whatsapp_previous_day_receipts_reviewed": 1,
+    "whatsapp_reply_cases": 2,
+    "whatsapp_status_delivery_audit": 2,
+    "whatsapp_structured_accessibility_intake": 73,
+    "window_started": 1,
+    "world": 1962,
+    "youtube_public_recovery_deferred": 111
+  },
+  "first_ms": 1796425569388,
+  "input_sha256_uncompressed": [
+    "a0b73e20d8b5d54d3105ac1640012a980688b31ec632ba59db709d7348ec31dc",
+    "c45c794dd6750447dc0350eb735b8e80961ab1b171a02776fe8ebd7fd1d24200"
+  ],
+  "jobs_by_latest_outcome": {
+    "INTERNAL_BRIEFING_PREP": {
+      "DONE": 1
+    },
+    "INTERNAL_COMMERCIAL_CYCLE": {
+      "DONE": 6
+    },
+    "INTERNAL_CONFIG_SYNC": {
+      "DONE": 3
+    },
+    "INTERNAL_HEALTH_CHECK": {
+      "DONE": 171,
+      "ESCALATED": 5,
+      "FAILED": 19
+    },
+    "INTERNAL_RECONCILIATION": {
+      "DONE": 4
+    },
+    "MARKET_ANALYSIS": {
+      "DONE": 44,
+      "FAILED": 19
+    },
+    "SOKO_AUDIT": {
+      "DONE": 5,
+      "FAILED": 1
+    },
+    "SOKO_INVENTORY_CHECK": {
+      "DONE": 3,
+      "FAILED": 1
+    },
+    "SOKO_ORDER_CONFIRM": {
+      "ESCALATED": 5
+    },
+    "SOKO_RESTOCK_DRAFT": {
+      "DONE": 4
+    },
+    "TIKTOK_COMMENT_REPLY": {
+      "FAILED": 18,
+      "SKIPPED": 19
+    },
+    "TIKTOK_POST_PUBLISH": {
+      "DONE": 4,
+      "ESCALATED": 8,
+      "FAILED": 16
+    },
+    "TIKTOK_STORY_PUBLISH": {
+      "ESCALATED": 1,
+      "FAILED": 2
+    },
+    "WA_BROADCAST": {
+      "DONE": 7,
+      "FAILED": 2,
+      "SKIPPED": 7
+    },
+    "WA_REPLY_INBOUND": {
+      "DONE": 6,
+      "ESCALATED": 1,
+      "FAILED": 47,
+      "SKIPPED": 1
+    }
+  },
+  "last_ms": 1796575833399,
+  "raw_work_outcomes": {
+    "INTERNAL_BRIEFING_PREP": {
+      "DONE": 1
+    },
+    "INTERNAL_COMMERCIAL_CYCLE": {
+      "DONE": 6
+    },
+    "INTERNAL_CONFIG_SYNC": {
+      "DONE": 3
+    },
+    "INTERNAL_HEALTH_CHECK": {
+      "DONE": 171,
+      "ESCALATED": 5,
+      "FAILED": 19
+    },
+    "INTERNAL_RECONCILIATION": {
+      "DONE": 4
+    },
+    "MARKET_ANALYSIS": {
+      "DONE": 44,
+      "FAILED": 19
+    },
+    "SOKO_AUDIT": {
+      "DONE": 5,
+      "FAILED": 3
+    },
+    "SOKO_INVENTORY_CHECK": {
+      "DONE": 3,
+      "FAILED": 2
+    },
+    "SOKO_ORDER_CONFIRM": {
+      "ESCALATED": 5
+    },
+    "SOKO_RESTOCK_DRAFT": {
+      "DONE": 4
+    },
+    "TIKTOK_COMMENT_REPLY": {
+      "FAILED": 18,
+      "SKIPPED": 19
+    },
+    "TIKTOK_POST_PUBLISH": {
+      "DONE": 4,
+      "ESCALATED": 8,
+      "FAILED": 35
+    },
+    "TIKTOK_STORY_PUBLISH": {
+      "ESCALATED": 1,
+      "FAILED": 2
+    },
+    "WA_BROADCAST": {
+      "DONE": 7,
+      "FAILED": 3,
+      "SKIPPED": 7
+    },
+    "WA_REPLY_INBOUND": {
+      "DONE": 6,
+      "ESCALATED": 1,
+      "FAILED": 123,
+      "SKIPPED": 1
+    }
+  },
+  "segment": "amara-release-observation:1796425556676"
+}

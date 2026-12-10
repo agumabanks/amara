@@ -39,6 +39,7 @@ class RevenueIngestion(
         interactionId: String,
         atMs: Long,
         sourcePackage: String,
+        contactKind: RevenueMetricEngine.ContactKind = RevenueMetricEngine.ContactKind.CUSTOMER,
     ): IngestionResult {
         if (interactionId.isBlank()) return IngestionResult.Refused("an observation needs its source interaction id")
         val evidenceKind = when {
@@ -49,7 +50,7 @@ class RevenueIngestion(
         val evidenceRef = "$evidenceKind:${ContentHashing.hash("$sourcePackage|$interactionId|$messageText")}" 
         val resolvedProduct = metrics.resolveObservedProduct(productRef, messageText)
         return when (val admission = metrics.recordQualifiedInquiry(
-            channel = channel, contactKey = contactKey, contactKind = RevenueMetricEngine.ContactKind.CUSTOMER,
+            channel = channel, contactKey = contactKey, contactKind = contactKind,
             productRef = resolvedProduct, interactionId = interactionId, messageText = messageText,
             atMs = atMs, evidenceKind = evidenceKind, evidenceRef = evidenceRef,
         )) {

@@ -1,0 +1,12 @@
+{
+  "command": "adb shell dumpsys accessibility",
+  "exit": 0,
+  "bound_service_labels": [
+    "Accessibility menu",
+    "Sanaa Agent"
+  ],
+  "sanaa_enabled": true,
+  "sanaa_bound_by_label": true,
+  "sanaa_crashed": false,
+  "note": "Nested/multiline parsing corrected; enabled setting alone is insufficient."
+}

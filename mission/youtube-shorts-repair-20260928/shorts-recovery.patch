@@ -1,0 +1,256 @@
+diff --git a/app/src/main/kotlin/co/sanaa/agent/MainActivity.kt b/app/src/main/kotlin/co/sanaa/agent/MainActivity.kt
+index c649c32..65a0032 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/MainActivity.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/MainActivity.kt
+@@ -694,6 +694,63 @@ class MainActivity : FlutterActivity() {
+                         result.success(true)
+                     } catch(e:Exception) { result.error("GROUP_SETTING",e.message,null) }
+                 }
++                "detectYouTubeChannel" -> CoroutineScope(Dispatchers.IO).launch {
++                    runCatching {
++                        check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Enable Amara first" }
++                        runtime.workLoop.pauseForInspection(90_000)
++                        try {
++                            val channel = runtime.queue.withExclusiveDeviceAction {
++                                co.sanaa.agent.actions.YouTubeChannelReader(applicationContext, runtime.actions).read()
++                            }
++                            check(co.sanaa.agent.core.shorts.ShortsSettings(applicationContext).set("youtubeChannel", channel)) { "YouTube returned an unsupported handle" }
++                            channel
++                        } finally {
++                            withContext(Dispatchers.Main) {
++                                startActivity(Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
++                            }
++                            runtime.workLoop.pauseForInspection(0)
++                            runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("youtube_channel_detected", ""))
++                        }
++                    }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
++                        { withContext(Dispatchers.Main) { result.error("YOUTUBE_CHANNEL", it.message, null) } })
++                }
++                "recoverYouTubePreparation" -> CoroutineScope(Dispatchers.IO).launch {
++                    runCatching {
++                        val settings = co.sanaa.agent.core.shorts.ShortsSettings(applicationContext)
++                        check(settings.enabled && co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Enable Amara and YouTube first" }
++                        check(settings.audioCleared && co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(settings.channel)) { "Confirm the destination and soundtrack permission first" }
++                        val scope = runtime.queue.withExclusiveDeviceAction {
++                            co.sanaa.agent.core.ShopSessionRecovery(
++                                read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext) },
++                                reopen = { runtime.actions.openSokoTerminal() && runtime.actions.waitForForegroundPackage("com.soko24.soko_seller_terminal") != null },
++                                settle = { kotlinx.coroutines.delay(1000) },
++                            ).ensure().scope
++                        }
++                        val receipts = runtime.memory.allSideEffectTransactions()
++                        val token = System.currentTimeMillis().toString()
++                        val count = co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { queue ->
++                            queue.recoverPrepared(scope, token) { source ->
++                                val sourceVerified = runtime.memory.findSideEffectTransaction(source)?.let {
++                                    it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
++                                } == true
++                                val closed = runtime.workQueue.readableDatabase.rawQuery(
++                                    "SELECT payload FROM work_items WHERE kind='YOUTUBE_SHORT_PUBLISH' AND status='OWNER_CLOSED'", null,
++                                ).use { rows ->
++                                    var found = false
++                                    while (rows.moveToNext()) if (org.json.JSONObject(rows.getString(0)).optString("source_post_key") == source) found = true
++                                    found
++                                }
++                                sourceVerified && !closed &&
++                                    co.sanaa.agent.core.shorts.ShortsMediaPolicy.priorDispatch(source, receipts) == null &&
++                                    co.sanaa.agent.actions.TikTokFinishedExport.retained(applicationContext, source) != null
++                            }
++                        }
++                        settings.status("Recovered $count prepared Shorts; normal channel, interval and daily limits still apply")
++                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_shorts_recovery", token))
++                        "$count held Shorts recovered. Published, uncertain and missing-media items remain unchanged."
++                    }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
++                        { withContext(Dispatchers.Main) { result.error("SHORTS_RECOVERY", it.message, null) } })
++                }
+                 "checkYouTubePreparation" -> CoroutineScope(Dispatchers.IO).launch {
+                     runCatching {
+                         val settings=co.sanaa.agent.core.shorts.ShortsSettings(applicationContext)
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokFinishedExport.kt b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokFinishedExport.kt
+index 4e70b0b..c0da85c 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokFinishedExport.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokFinishedExport.kt
+@@ -11,6 +11,16 @@ import kotlinx.coroutines.delay
+ 
+ /** Download only after exact own-profile content verification; never pick a random gallery video. */
+ internal class TikTokFinishedExport(private val context: Context, private val actions: AccessibilityActions) {
++    companion object {
++        /** Only the exact source-bound TikTok export is eligible for recovery. */
++        fun retained(context: Context, key: String): File? = runCatching {
++            val directory = File(context.filesDir, "youtube-bound-media")
++            val file = File(directory, BoundTikTokMedia.sha256(key.toByteArray()) + ".mp4")
++            val manifest = File(directory, file.name + ".sha256")
++            file.takeIf { it.isFile && it.length() in 1..100L * 1024 * 1024 && manifest.isFile &&
++                BoundTikTokMedia.sha256(it.readBytes()) == manifest.readText() }
++        }.getOrNull()
++    }
+     private fun candidates(): Set<Long> = context.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+         arrayOf(MediaStore.Video.Media._ID),null,null,null)?.use { c -> buildSet { while(c.moveToNext()) add(c.getLong(0)) } }.orEmpty()
+     suspend fun capture(caption: String, key: String): File {
+diff --git a/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt b/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt
+index 5b5cb41..b3fad23 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt
+@@ -82,6 +82,39 @@ class ShortsQueue(context: Context) : SQLiteOpenHelper(context, "shorts_queue.db
+         writableDatabase.update("shorts", ContentValues().apply { put("state", state); put("detail", detail.take(500)) },
+             "source=? AND state NOT IN ('UNCERTAIN','VERIFIED')", arrayOf(source))
+     }
++    /** Owner-requested recovery only for proven preparation failures with retained exports.
++     * The caller also checks the publication ledger and owner-closed work items.
++     * Keep a distinct work attempt while retaining the original source identity.
++     */
++    fun recoverPrepared(scope: String, token: String, eligible: (String) -> Boolean): Int {
++        require(scope.isNotBlank() && token.matches(Regex("[0-9]+")))
++        val db = writableDatabase
++        var count = 0
++        db.beginTransaction()
++        try {
++            val rows = db.rawQuery("SELECT source,payload,detail FROM shorts WHERE state='HELD' AND source_kind='tiktok_export'", null).use { c ->
++                buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getString(2))) }
++            }
++            for ((source, raw, detail) in rows) {
++                val payload = JSONObject(raw)
++                if (payload.optString("shop_scope") != scope || !recoverablePreparation(detail) || !eligible(source)) continue
++                payload.put("shorts_recovery_token", token)
++                count += db.update("shorts", ContentValues().apply {
++                    put("state", "PENDING"); put("payload", payload.toString())
++                    put("detail", "Owner requested preparation recovery; upload guards will run again")
++                }, "source=? AND state='HELD'", arrayOf(source))
++            }
++            db.setTransactionSuccessful()
++        } finally { db.endTransaction() }
++        return count
++    }
++    companion object {
++        internal fun recoverablePreparation(detail: String): Boolean = detail in setOf(
++            "YouTube details_channel could not be verified; no upload dispatched; editor closed",
++            "YouTube import could not be verified; no upload dispatched; editor closed",
++            "YouTube visibility could not be verified; no upload dispatched; editor closed",
++        )
++    }
+     fun summary(): String = readableDatabase.rawQuery("SELECT state,COUNT(*) FROM shorts GROUP BY state", null).use { c ->
+         buildList { while(c.moveToNext()) add("${c.getInt(1)} ${c.getString(0).lowercase()}") }.joinToString(" · ").ifBlank { "No verified TikTok ads queued" }
+     }
+diff --git a/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt b/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt
+index 784c9a9..d1f067f 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt
+@@ -32,7 +32,9 @@ class ShortsWorkSource(private val context: Context) : WorkSource {
+                 "Prior upload receipt recovered; automatic replay blocked") }
+             return emptyList()
+         }
+-        return listOf(WorkItem("youtube:${next.first}:${settings.channel.lowercase()}", domain,
++        val recovery = next.second.optString("shorts_recovery_token").takeIf { it.matches(Regex("[0-9]+")) }
++        val key = "youtube:${next.first}:${settings.channel.lowercase()}" + (recovery?.let { ":recovery:$it" } ?: "")
++        return listOf(WorkItem(key, domain,
+             WorkKind.YOUTUBE_SHORT_PUBLISH, next.second.put("source_post_key",next.first).put("youtube_channel",settings.channel),
+             220.0, urgencyHalfLifeHours=8.0, estimatedScreenSeconds=180,
+             requires=setOf(Capability.SCREEN,Capability.NETWORK,Capability.CONSENT_TIER_2),riskTier=RiskTier.MEDIUM))
+diff --git a/app/src/test/kotlin/co/sanaa/agent/core/shorts/ShortsQueueTest.kt b/app/src/test/kotlin/co/sanaa/agent/core/shorts/ShortsQueueTest.kt
+index f313e21..a46352c 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/core/shorts/ShortsQueueTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/core/shorts/ShortsQueueTest.kt
+@@ -11,6 +11,35 @@ import org.robolectric.annotation.Config
+ @RunWith(RobolectricTestRunner::class)
+ @Config(sdk=[28])
+ class ShortsQueueTest {
++    @Test fun recoveryOnlyRequeuesProvenPreparationFailuresWithEligibleMediaInCurrentShop() {
++        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
++        context.deleteDatabase("shorts_queue.db")
++        val reason = "YouTube details_channel could not be verified; no upload dispatched; editor closed"
++        try {
++            ShortsQueue(context).use { q ->
++                for (source in listOf("ready", "missing-media", "ledger-dispatched", "verified", "uncertain", "source-missing", "other-shop", "pending", "editor-open")) {
++                    q.offer(source, JSONObject().put("shop_scope", if (source == "other-shop") "2:3" else "1:2").put("caption", "Exact ad"))
++                    q.update(source, when (source) {
++                        "verified" -> "VERIFIED"
++                        "uncertain" -> "UNCERTAIN"
++                        "pending" -> "PENDING"
++                        else -> "HELD"
++                    }, when (source) {
++                        "source-missing" -> "The verified queued ad was not found among the recent own-profile posts; review the source before export"
++                        "editor-open" -> "YouTube details_channel could not be verified; no upload dispatched; editor needs review"
++                        else -> reason
++                    })
++                }
++                assertEquals(1, q.recoverPrepared("1:2", "123") { it !in setOf("missing-media", "ledger-dispatched") })
++                assertEquals("123", q.sourcePayload("ready")!!.getString("shorts_recovery_token"))
++                assertFalse(q.sourcePayload("uncertain")!!.has("shorts_recovery_token"))
++                assertFalse(q.sourcePayload("verified")!!.has("shorts_recovery_token"))
++                assertFalse(q.sourcePayload("other-shop")!!.has("shorts_recovery_token"))
++                assertEquals(0, q.recoverPrepared("1:2", "124") { it !in setOf("missing-media", "ledger-dispatched") })
++                assertEquals("5 held · 2 pending · 1 uncertain · 1 verified", q.summary())
++            }
++        } finally { context.deleteDatabase("shorts_queue.db") }
++    }
+     @Test fun pendingLegacySourcesUseFifoAndCatalogueRowsStayHeld() {
+         val context=ApplicationProvider.getApplicationContext<android.content.Context>()
+         context.deleteDatabase("shorts_queue.db")
+diff --git a/flutter_ui/lib/screens/settings/settings_screen.dart b/flutter_ui/lib/screens/settings/settings_screen.dart
+index e184e15..f91111f 100644
+--- a/flutter_ui/lib/screens/settings/settings_screen.dart
++++ b/flutter_ui/lib/screens/settings/settings_screen.dart
+@@ -692,6 +692,31 @@ class _SettingsScreenState extends State<SettingsScreen>
+                       trailing: const Icon(Icons.edit_outlined),
+                       onTap: _setYouTubeChannel,
+                     ),
++                    ListTile(
++                      title: const Text('Use the signed-in YouTube channel'),
++                      subtitle: const Text(
++                        'Read the channel from YouTube and use it for Shorts. No typing needed.',
++                      ),
++                      trailing: const Icon(Icons.person_search_outlined),
++                      onTap: () async {
++                        final messenger = ScaffoldMessenger.of(context);
++                        try {
++                          final channel = await const MethodChannel(
++                            'com.sanaa.agent/core',
++                          ).invokeMethod<String>('detectYouTubeChannel');
++                          if (!mounted) return;
++                          messenger.showSnackBar(
++                            SnackBar(
++                              content: Text('Shorts destination: $channel'),
++                            ),
++                          );
++                          await _loadSettings();
++                        } catch (e) {
++                          if (!mounted) return;
++                          messenger.showSnackBar(SnackBar(content: Text('$e')));
++                        }
++                      },
++                    ),
+                     const ListTile(
+                       title: Text('Reuse TikTok video and sound'),
+                       subtitle: Text(
+@@ -764,6 +789,31 @@ class _SettingsScreenState extends State<SettingsScreen>
+                         _settings['youtubeQueue'] as String? ?? 'No queued ads',
+                       ),
+                     ),
++                    ListTile(
++                      title: const Text('Recover prepared Shorts'),
++                      subtitle: const Text(
++                        'After correcting the destination, retry held Shorts with saved video and no previous upload. Normal posting limits apply.',
++                      ),
++                      trailing: const Icon(Icons.restore),
++                      onTap: () async {
++                        final messenger = ScaffoldMessenger.of(context);
++                        try {
++                          final message = await const MethodChannel(
++                            'com.sanaa.agent/core',
++                          ).invokeMethod<String>('recoverYouTubePreparation');
++                          if (!mounted) return;
++                          messenger.showSnackBar(
++                            SnackBar(
++                              content: Text(message ?? 'Recovery checked'),
++                            ),
++                          );
++                          await _loadSettings();
++                        } catch (e) {
++                          if (!mounted) return;
++                          messenger.showSnackBar(SnackBar(content: Text('$e')));
++                        }
++                      },
++                    ),
+                     ListTile(
+                       title: const Text('Check preparation without uploading'),
+                       subtitle: const Text(

@@ -1,0 +1,3 @@
+# BP-02d — reject empty or malformed manifest evidence references
+
+Owner engineering. Structural validator only. Gate PASS must have a nonempty list of nonblank string evidence references, rather than any truthy value. ACTIVE/SIGNED must use nonempty approved-scope strings and nonblank signer/time; ACTIVE consent and release identity fields must be nonblank strings. Refuse malformed values without claiming a reference is authentic, a signature valid, a hash correct or a pilot authorised. Retain pending G4/G5 for ACTIVE supervised operation; no runtime/device effect. Synthetic tests for malformed evidence, scope, signer/time, consent and release values; valid DRAFT example remains valid.

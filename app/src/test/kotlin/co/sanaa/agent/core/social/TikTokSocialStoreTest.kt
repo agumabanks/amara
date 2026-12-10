@@ -12,6 +12,47 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class TikTokSocialStoreTest {
+    @Test fun damagedHistoryDoesNotPoisonNewPromptsOrGetDeleted() {
+        val s=store();val good="1".repeat(64);val bad="2".repeat(64)
+        s.observe(good,"creator-good",JSONObject().put("shop_scope","1:2").put("caption","Grounded catalogue question"),100)
+        s.decision(good,JSONObject().put("action","skip").put("relevance",0.8))
+        s.writableDatabase.execSQL("INSERT INTO observations(post_key,creator,payload,observed_at) VALUES(?,?,?,?)",arrayOf(bad,"creator-bad","{broken",200))
+        assertEquals(1,s.recentLearning(shopScope="1:2").length())
+        assertEquals(1,s.summary().getInt("unreadable_history_rows"))
+        assertFalse(s.eligible(bad,"creator-bad"))
+        assertFalse(s.needsReview(bad))
+        s.observe(bad,"creator-bad",JSONObject().put("shop_scope","1:2"))
+        s.readableDatabase.rawQuery("SELECT payload FROM observations WHERE post_key=?",arrayOf(bad)).use {
+            assertTrue(it.moveToFirst());assertEquals("{broken",it.getString(0))
+        }
+        s.close()
+    }
+    @Test fun damagedClaimSurvivesBackupWithoutBecomingSendable() {
+        val s=store();val key="3".repeat(64);val at=200_000_000L
+        s.observe(key,"creator",JSONObject().put("shop_scope","1:2"),at)
+        assertTrue(s.reserve(key,"creator","A useful question",at));s.outcome(key,"UNCERTAIN")
+        s.writableDatabase.execSQL("UPDATE observations SET payload=? WHERE post_key=?",arrayOf("{broken",key))
+        assertNull(s.nextReconciliation(at+3_600_001,"1:2","@owner"))
+        val backup=s.exportMemory();assertEquals(1,backup.getJSONArray("claims").length());s.close()
+        val restored=store();restored.importMemory(backup)
+        assertFalse(restored.eligible(key,"creator",at+86_400_001))
+        assertFalse(restored.reserve(key,"creator","Different wording",at+86_400_001))
+        restored.close()
+    }
+    @Test fun damagedMetricDoesNotStopSummaryOrBackup() {
+        val s=store()
+        s.metrics(JSONObject().put("handle","@owner"),100)
+        s.writableDatabase.execSQL("INSERT INTO metrics VALUES(?,?)",arrayOf(200,"{broken"))
+        assertEquals(1,s.summary().getInt("profile_samples"))
+        assertEquals(1,s.exportMemory().getJSONArray("metrics").length());s.close()
+    }
+    @Test fun nonFiniteLegacyRelevanceCannotCrashThePrompt() {
+        val s=store();val key="4".repeat(64)
+        s.observe(key,"creator",JSONObject().put("shop_scope","1:2"))
+        s.decision(key,JSONObject().put("action","skip").put("relevance","NaN"))
+        assertEquals(0.0,s.recentLearning(shopScope="1:2").getJSONObject(0).getDouble("relevance"),0.0)
+        s.close()
+    }
     @Test fun scopedLearningIsNotHiddenByAnotherShopsNewerObservations() {
         val s = store()
         s.observe("a".repeat(64), "creator-a", JSONObject().put("shop_scope", "shop-a").put("caption", "Printing work"), 100)

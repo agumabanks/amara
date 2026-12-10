@@ -33,4 +33,22 @@ class OwnerPostQueueTest {
             assertEquals(WorkQueue.OfferResult.DEDUPED, queue.offer(item("owner", JSONObject().put("owner_command", true))))
         }
     }
+    @Test fun dueGroupPromotionGetsFairPublicationPriorityWhileRecoveryDoesNotReplaceAReply() {
+        val context=ApplicationProvider.getApplicationContext<Context>();context.deleteDatabase("amara_work_queue.db")
+        WorkQueue(context).use { q ->
+            val now=System.currentTimeMillis()
+            fun group(key:String,recovery:Boolean,at:Long)=WorkItem(key,Domain.WHATSAPP,WorkKind.WA_BROADCAST,
+                JSONObject().put("group_id","approved-id").put("group_target","Approved group").put("recovery_check",recovery),
+                240.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=60,createdAt=at)
+            q.offer(group("recovery",true,now-3000));q.offer(group("promotion",false,now-2000))
+            q.offer(item("post").copy(createdAt=now-1000))
+            assertEquals("promotion",q.peekBest(now,successRate={0.01})?.dedupeKey)
+            q.offer(WorkItem("customer",Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,JSONObject(),300.0,
+                urgencyHalfLifeHours=1.0,estimatedScreenSeconds=30,createdAt=now))
+            assertEquals("customer",q.peekBest(now,successRate={0.01})?.dedupeKey)
+            q.writableDatabase.execSQL("UPDATE work_items SET status='COMPLETED' WHERE dedupe_key IN ('customer','promotion')")
+            assertEquals("post",q.peekBest(now,successRate={0.01})?.dedupeKey)
+        }
+    }
+
 }

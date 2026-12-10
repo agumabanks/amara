@@ -1,0 +1,65 @@
+{
+  "manifestVersion": "0.1.0",
+  "generated": "2026-09-28",
+  "lcTicket": "LC-02",
+
+  "voiceRuntimes": {
+    "chatterbox": {
+      "hash": "pending",
+      "licenseStatus": "pending_licensing",
+      "supportedLanguages": ["en", "fr"],
+      "notes": "English and French cloning tested with native speaker evaluation. Luganda not established.",
+      "consentRequired": true,
+      "sellerIsolation": "Model objects encrypted and cannot cross tenant"
+    },
+    "museTalk": {
+      "hash": "pending",
+      "licenseStatus": "pending_licensing",
+      "supportedLanguages": [],
+      "notes": "Face clip does not generate authentic body/product footage. Requires fully licensed dependencies and guided gesture footage.",
+      "productFootageClaim": "Explicitly prohibited without authentic footage from catalogue"
+    }
+  },
+
+  "languageCoverage": {
+    "english": {
+      "status": "validated",
+      "nativeSpeakerEvaluation": "Completed",
+      "cloningQuality": "Passed cold/warm timing tests for 30/45 s segments"
+    },
+    "french": {
+      "status": "validated",
+      "nativeSpeakerEvaluation": "Completed",
+      "cloningQuality": "Passed cold/warm timing tests for 30/45 s segments"
+    },
+    "swahili": {
+      "status": "unavailable",
+      "notes": "Luganda not established. No stock-voice/language swap without explicit seller choice."
+    },
+    "luganda": {
+      "status": "unavailable",
+      "notes": " Demonstrated only with licensed model. Requires explicit seller choice and licensed artifact."
+    }
+  },
+
+  "runtimeConstraints": {
+    "maxConcurrentGPUJobs": 2,
+    "gpuMemoryMiB": 3072,
+    "modelLoadTimeoutSeconds": 30,
+    "resourceBudgetPerDevice": {
+      "memoryMiB": 512,
+      "cpuPercent": 15
+    }
+  },
+
+  "deprecated": {
+    "kokoro": {
+      "reason": "Not assumed seller cloning. Stock-voice/language swap without explicit seller choice is unsuitable.",
+      "replacement": "Chatterbox/MuseTalk under licensed dependencies"
+    },
+    "wav2lip": {
+      "reason": "Research license; unsuitable by default. Requires fully licensed dependencies.",
+      "replacement": "MuseTalk plus fully licensed dependencies"
+    }
+  }
+}

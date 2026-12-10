@@ -44,41 +44,15 @@ class AttentionCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              '${first['task']} · ${first['ownerAction'] == true ? 'Owner action needed' : 'Waiting / recovery'}',
+              first['ownerAction'] == true
+                  ? 'Owner action needed'
+                  : 'Waiting / recovery',
               style: const TextStyle(color: Color(0xFFEAC48A), fontSize: 12),
             ),
-            const SizedBox(height: 6),
-            Text(
-              '${first['reason'] ?? 'Details unavailable'}',
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if ((first['action'] ?? '').toString().isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                '${first['action']}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white70),
-              ),
-            ],
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                TextButton(
-                  onPressed: () => _details(context, ordered),
-                  child: const Text('View all issues'),
-                ),
-                TextButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const DoctorScreen()),
-                  ),
-                  icon: const Icon(Icons.health_and_safety_outlined, size: 18),
-                  label: const Text('Check & repair'),
-                ),
-              ],
+            TextButton(
+              onPressed: () => _details(context, ordered),
+              child: const Text('Details'),
             ),
           ],
         ),

@@ -74,9 +74,19 @@ object Redactor {
         }
     }
 
-    fun fingerprint(value: String): String =
-        MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-            .joinToString("") { "%02x".format(it) }.take(8)
+    fun fingerprint(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
+        // The marker has always used the first four bytes. Avoid constructing a
+        // locale-aware Formatter for all 32 bytes on every dashboard redaction.
+        val hex = "0123456789abcdef"
+        return buildString(8) {
+            for (index in 0 until 4) {
+                val byte = digest[index].toInt() and 0xff
+                append(hex[byte ushr 4])
+                append(hex[byte and 0x0f])
+            }
+        }
+    }
 
     const val REDACTION_PREFIX = "[REDACTED:"
     const val REDACTION_SUFFIX = "]"

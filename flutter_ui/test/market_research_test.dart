@@ -80,4 +80,56 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
+  testWidgets(
+    'stale research and catalogue gaps stay visible and query selection updates input',
+    (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'marketDashboard') {
+              return {
+                'totalListings': 120,
+                'sources': [],
+                'evidenceStatus': 'NO_RECENT_EVIDENCE',
+                'researchAvailability': [
+                  {'source': 'Jiji', 'enabled': false, 'installed': true},
+                ],
+                'coverage': {
+                  'comparedOfferings': 2,
+                  'sufficientComparisons': 0,
+                },
+                'researchNextSteps': [
+                  {
+                    'offering': 'Office Chair',
+                    'query': 'Office Chair',
+                    'recentComparableOffers': 0,
+                    'action': 'Research matching condition.',
+                  },
+                ],
+              };
+            }
+            return <String, dynamic>{};
+          });
+      await tester.pumpWidget(const MaterialApp(home: MarketScreen()));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('No competitor offers observed'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Jiji research is turned off'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text('Use query'));
+      await tester.tap(find.text('Use query'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(TextField));
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Office Chair',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    },
+  );
 }

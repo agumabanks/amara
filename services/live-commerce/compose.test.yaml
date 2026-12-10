@@ -1,0 +1,38 @@
+# compose.test.yaml — Sanaa Live Commerce isolated test composition
+# This compose file bootstraps isolated dependencies for contract validation.
+# It does NOT start any production Laravel host or touch production databases.
+
+version: "3.9"
+
+services:
+  live-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: live_commerce_test
+      POSTGRES_USER: test_user
+      POSTGRES_PASSWORD: test_pass
+    volumes:
+      - test-db-data:/var/lib/postgresql/data
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test_user -d live_commerce_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  live-redis:
+    image: redis:7-alpine
+    volumes:
+      - test-redis-data:/data
+    ports: ["6379:6379"]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  mock-sanaa-api:
+    image: appropriate/curl:latest
+    command: ["sh", "-c", "while ! curl -s http://localhost:8080/health; do sleep 1; done; echo 'API ready'"]
+    ports: ["8080:8080"]
+    # Placeholder; LC-08 will replace with real adapter
+
+volumes:
+  test-db-data:
+  test-redis-data:

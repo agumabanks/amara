@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries>
         <package android:name="com.google.android.youtube" />
+        <package android:name="com.instagram.android" />
         <package android:name="com.whatsapp" />
         <package android:name="com.zhiliaoapp.musically" />
         <package android:name="co.soko24.terminal" />
@@ -15,6 +16,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -69,8 +71,12 @@
         <service
             android:name=".services.AgentService"
             android:exported="false"
-            android:foregroundServiceType="dataSync"
-            android:stopWithTask="false" />
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Owner-enabled on-device business assistant: maintains scheduled customer-service work, permitted notification response coordination, and accessibility-service health with a persistent notification and owner stop controls. Cloud backups run separately and are not the service purpose." />
+        </service>
 
         <service
             android:name=".services.AccessibilityAgentService"

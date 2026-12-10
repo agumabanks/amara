@@ -1,0 +1,10 @@
+{
+  "version": "0.10.83 (96)",
+  "promotionEnabled": 17,
+  "paused": 12,
+  "truncatedSavedNames": 3,
+  "ambiguousDirectoryEntries": 4,
+  "unmatchedDirectoryEntries": 0,
+  "entriesWithUnresolvedEffects": 9,
+  "note": "Categories overlap; display names alone cannot establish a merge or delivery."
+}

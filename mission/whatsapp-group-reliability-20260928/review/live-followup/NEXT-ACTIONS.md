@@ -1,0 +1,14 @@
+# Remaining WhatsApp closure work
+
+Evidence: `oppo-group-diagnostics92.json`; no group names or message bodies are included in this report. Both earlier devices had live service certificates; TPS subsequently disconnected from ADB.
+
+1. Correct saved identities: three enabled entries end in ellipsis (hash prefixes e7694660, 99c743b5, e4978ecb). Match a retained origin route to the actual conversation, read the complete name from group info, and update that same durable ID only after identity is established. If no route exists, use explicit owner correction. Never transfer SEND authority using a prefix match. Recheck no unresolved receipts before resuming normal cadence.
+2. Resolve directory ambiguity: enabled entries 2c276f62, 43e0de42, 24f48c95, 38dc9b87 have two matching identities. Audit the stable IDs/origins and owner permissions before any merge. Same display name alone is not proof of one real group. Keep history and revocations intact.
+3. Short group identity: fe4f11d2 resolves to zero candidates although promotion is enabled. Group-only exact short-name resolution is fixed in follow-up source with regression coverage; verify the saved full name on-device after deployment. Person/untyped short queries remain rejected.
+4. One additional exact UI selection failure remains at 2e66b400: unique directory name, not truncated, no unresolved receipt; prior send FAILED. Use its read-only Settings check and inspect the actual search result/title. Do not generalize from another group's fixture.
+5. Reconcile historical receipts: eight enabled directory entries have unresolved legacy effects. Original receipts and content dedupe must remain immutable. A delivery proof must identify the original attempt, destination, content/media and time; an old same-caption message is insufficient. If such evidence is unavailable, require an explicit recorded owner review for those receipts. Do not silently declare success or bulk clear holds.
+6. Re-observe ordinary scheduled promotions for each corrected eligible group, recording VERIFIED receipt and next due time. A passing read-only check is not a delivery result. No synthetic send is authorized by these diagnostics.
+
+Code already installed: OPPO 0.10.79 (92), TPS 0.10.78 (91). Follow-up group-name discovery and short-name resolution changes are not installed yet. Avatar Ads files remain untouched. Full client readiness remains open until all applicable group cases and broader lint/release gates are closed.
+
+Update: both phones now run 0.10.83 (96), which includes the follow-up short-name and group-discovery source fixes. The unmatched short-name case is cleared at directory resolution (zero no-matches), but no successful group delivery is claimed. Consult diagnostics96 for current holds: nine enabled entries now have unresolved receipts. Intermittent search-surface failures also remain open despite successful manual navigation.

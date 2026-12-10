@@ -105,6 +105,9 @@ class HealthWorker(context: Context, params: WorkerParameters) : AgentWorker(con
     override suspend fun doWork(): Result {
         // Inspect independently of the queue we are monitoring, including offline.
         runtime.awaitReady().health.run()
+        val cleanup = co.sanaa.agent.actions.BoundMediaCleanupPolicy(
+            applicationContext.filesDir, runtime.memory, runtime.workQueue).reclaimOldVerified()
+        runtime.evaluation.record("verified_media_cleanup", fields = org.json.JSONObject(cleanup))
         runtime.awaitReady().workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("health_check_due", ""))
         return Result.success()
     }
@@ -115,7 +118,7 @@ class NightlyDoctorWorker(context: Context, params: WorkerParameters) : AgentWor
         val runtime = AgentRuntime.get(applicationContext).awaitReady()
         val result = co.sanaa.agent.core.work.NightlyDoctorCleanup(applicationContext).run(runtime)
         if (result.ran) runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("nightly_doctor_complete", ""))
-        return Result.success()
+        return if(co.sanaa.agent.core.work.MaintenanceReadiness.shouldRetry(result)) Result.retry() else Result.success()
     }
 }
 

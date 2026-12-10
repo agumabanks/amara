@@ -6,6 +6,7 @@ use App\Models\AgentDevice;
 use App\Services\AgentDeviceManagement;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Livewire\Attributes\Url;
 use Livewire\WithPagination;
 use Illuminate\Support\Facades\DB;
 
@@ -30,15 +31,23 @@ class AmaraDevices extends Page
 
     protected static string $view = 'filament.pages.amara-devices';
 
+    #[Url]
     public string $search = '';
 
+    #[Url]
     public string $reporting = '';
 
+    #[Url]
     public string $logSearch = '';
 
+    #[Url]
     public string $logOutcome = '';
 
+    #[Url]
     public string $shop = '';
+
+    #[Url]
+    public string $workspace = 'fleet';
 
     public string $detailTab = 'activity';
 
@@ -60,7 +69,20 @@ class AmaraDevices extends Page
 
     public function getWorkspaceProperty(): string
     {
-        return static::$section;
+        return in_array($this->workspace, ['fleet', 'logs', 'nodes', 'compare'], true) ? $this->workspace : 'fleet';
+    }
+
+    public function setWorkspace(string $workspace): void
+    {
+        abort_unless(in_array($workspace, ['fleet', 'logs', 'nodes', 'compare'], true), 422);
+        $this->workspace = $workspace;
+        if ($workspace === 'nodes') {
+            static::$section = 'nodes';
+        } elseif ($workspace === 'logs') {
+            static::$section = 'logs';
+        } else {
+            static::$section = 'fleet';
+        }
     }
 
     public function selectDevice(int $id): void
@@ -220,7 +242,7 @@ class AmaraDevices extends Page
         $total = (clone $query)->count();
         $workers = $query->select('id', 'device_id', 'agent_name', 'label', 'business_name',
             'observed_seller_id', 'observed_shop_id', 'observed_shop_name', 'updated_at')
-            ->with('latestHeartbeat')->orderByDesc('updated_at')->orderByDesc('id')->limit(200)->get();
+            ->with('latestHeartbeat')->orderByDesc('updated_at')->orderByDesc('id')->limit(500)->get();
 
         $nodes = [[
             'id' => 'registry', 'kind' => 'registry', 'label' => 'Cards registry',
@@ -257,7 +279,7 @@ class AmaraDevices extends Page
         }
 
         return ['nodes' => $nodes, 'edges' => $edges, 'shownWorkers' => $workers->count(),
-            'totalWorkers' => $total, 'shopCount' => count($shops), 'limit' => 200];
+            'totalWorkers' => $total, 'shopCount' => count($shops), 'limit' => 500];
     }
 
     public function getShopsProperty()
@@ -338,7 +360,7 @@ class AmaraDevices extends Page
     {
         abort_unless(static::canAccess(), 403);
 
-        return $this->selected?->heartbeats()->select('id', 'agent_device_id', 'reported_at', 'agent_version', 'battery_level', 'is_charging', 'accessibility_bound', 'pending_tasks', 'completed_tasks_24h', 'failed_tasks_24h', 'observed_fields')
+        return $this->selected?->heartbeats()->select('id', 'agent_device_id', 'reported_at', 'agent_version', 'battery_level', 'is_charging', 'accessibility_bound', 'pending_tasks', 'completed_tasks_24h', 'failed_tasks_24h', 'observed_fields', 'operational_alerts')
             ->orderByDesc('reported_at')->orderByDesc('id')->paginate(25, pageName: 'heartbeatPage');
     }
 
@@ -372,5 +394,69 @@ class AmaraDevices extends Page
         abort_unless(static::canAccess(), 403);
 
         return $this->selectedId ? DB::table('agent_admin_changes')->where('agent_device_id', $this->selectedId)->latest('id')->limit(15)->get() : collect();
+    }
+
+    public function getPendingCommandsProperty()
+    {
+        abort_unless(static::canAccess(), 403);
+
+        return DB::table('agent_remote_commands as commands')
+            ->join('agent_devices as devices', 'devices.id', '=', 'commands.agent_device_id')
+            ->select('commands.id', 'commands.agent_device_id', 'commands.command', 'commands.reason',
+                'commands.created_at', 'commands.acknowledged_at',
+                'devices.label', 'devices.device_id', 'devices.observed_shop_name')
+            ->whereNull('commands.acknowledged_at')
+            ->orderByDesc('commands.created_at')
+            ->limit(20)
+            ->get();
+    }
+
+    public function getShopComparisonProperty()
+    {
+        abort_unless(static::canAccess(), 403);
+
+        $threshold = now()->subMinutes(15);
+
+        return DB::table('agent_devices')
+            ->selectRaw('observed_seller_id, observed_shop_id, max(observed_shop_name) as observed_shop_name,
+                count(*) as device_count,
+                sum(case when exists (select 1 from agent_heartbeats h where h.agent_device_id = agent_devices.id and h.reported_at >= ?) then 1 else 0 end) as recent_count,
+                sum(case when exists (select 1 from agent_heartbeats h where h.agent_device_id = agent_devices.id and h.reported_at < ?) then 1 else 0 end) as stale_count,
+                sum(case when not exists (select 1 from agent_heartbeats h where h.agent_device_id = agent_devices.id) then 1 else 0 end) as never_count',
+                [$threshold, $threshold])
+            ->groupBy('observed_seller_id', 'observed_shop_id')
+            ->orderByDesc('device_count')
+            ->orderBy('observed_shop_id')
+            ->get()
+            ->map(function ($row) {
+                $scope = $row->observed_seller_id && $row->observed_shop_id
+                    ? $row->observed_seller_id.':'.$row->observed_shop_id
+                    : 'unverified';
+                $pending = DB::table('agent_remote_commands as commands')
+                    ->join('agent_devices as devices', 'devices.id', '=', 'commands.agent_device_id')
+                    ->whereNull('commands.acknowledged_at')
+                    ->where(function ($q) use ($row) {
+                        if ($row->observed_seller_id && $row->observed_shop_id) {
+                            $q->where('devices.observed_seller_id', $row->observed_seller_id)
+                              ->where('devices.observed_shop_id', $row->observed_shop_id);
+                        } else {
+                            $q->where(function ($q) {
+                                $q->whereNull('devices.observed_seller_id')->orWhereNull('devices.observed_shop_id');
+                            });
+                        }
+                    })
+                    ->count();
+                return (object) [
+                    'scope' => $scope,
+                    'name' => $row->observed_shop_name ?: 'Unverified shop',
+                    'seller_id' => $row->observed_seller_id,
+                    'shop_id' => $row->observed_shop_id,
+                    'device_count' => (int) $row->device_count,
+                    'recent_count' => (int) $row->recent_count,
+                    'stale_count' => (int) $row->stale_count,
+                    'never_count' => (int) $row->never_count,
+                    'pending_commands' => $pending,
+                ];
+            });
     }
 }

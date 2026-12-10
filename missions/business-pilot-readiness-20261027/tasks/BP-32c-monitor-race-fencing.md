@@ -1,0 +1,7 @@
+# BP-32c — fence stale monitoring scans and device rebindings
+
+Review found the monitor fetches a device sample before locking its enrollment. An enrollment could be reassigned between the fetch and update, and two scans can return observations out of order. Require the expected device ID to match the locked enrollment when applying either an observation or a scan-failure incident. Persist the maximum accepted observation time per enrollment and reject a regressing observation rather than closing or rewriting an incident with older data. Server scan time also remains nondecreasing. A failed scope/device match must not create an incident for the new assignment. Keep the existing disabled/enrollment behavior and never interpret a device heartbeat as proof of successful work. Scope provisioning and authoritative binding verification remain separate blockers.
+
+Test synthetic rebind between fetch and apply, old observation after a newer one, unchanged repeated sample aging to a gap, wrong scope/device and safe same-time behavior; retain all prior backend checks. SQLite concurrency and direct reassignment fixtures do not certify production database concurrency, real authorization or device behavior. No live data, alerts, deployment or runtime publication changes.
+
+Add a bounded concurrent-process test against a temporary file-backed SQLite database; simultaneous scans may report a lock failure but must never create duplicate open incidents or lose the recorded event. This does not substitute for a production database concurrency test.

@@ -17,6 +17,9 @@ class JijiWorkSource(
     private val jumiaEnabled: () -> Boolean = { false },
     private val jumiaVisionAllowed: () -> Boolean = { false },
     private val intervalHours: () -> Int = { 4 },
+    private val reviewEnabled: () -> Boolean = { enabled() || jumiaEnabled() },
+    private val shopScopeHint: () -> String? = { null },
+    private val reviewIntervalMinutes: () -> Long = { 1440L },
 ) : WorkSource {
 
     override val domain: Domain = Domain.INTERNAL  // Market research is internal
@@ -48,7 +51,7 @@ class JijiWorkSource(
             ))
         }
 
-        if (jumiaEnabled() && jumiaVisionAllowed() && hour in 8..20 && jumia?.isInstalled() == true) {
+        if (jumiaEnabled() && hour in 8..20 && jumia?.isInstalled() == true) {
             val intervalMs = intervalHours().coerceIn(1, 24) * 3_600_000L
             items.add(WorkItem(
                 dedupeKey = "jumia-capture-${System.currentTimeMillis() / intervalMs}",
@@ -58,14 +61,15 @@ class JijiWorkSource(
                 baseValueKes = 140.0,
                 urgencyHalfLifeHours = 8.0,
                 estimatedScreenSeconds = 90,
-                requires = setOf(Capability.SCREEN, Capability.NETWORK, Capability.GROQ),
+                requires = setOf(Capability.SCREEN, Capability.NETWORK),
                 riskTier = RiskTier.LOW,
             ))
         }
 
         // Propose market analysis once per day
-        if ((enabled() || jumiaEnabled()) && hour in 8..20) {
-            val analysisKey = "market-analysis-${System.currentTimeMillis() / 86400000}"
+        if (reviewEnabled() && hour in 8..20) {
+            val scope=shopScopeHint()?.takeIf{it.matches(Regex("[1-9][0-9]*:[1-9][0-9]*"))}
+            val analysisKey = "market-analysis-${scope ?: "unbound"}-${System.currentTimeMillis() / (reviewIntervalMinutes().coerceIn(10,1440)*60_000L)}"
             items.add(WorkItem(
                 dedupeKey = analysisKey,
                 domain = Domain.INTERNAL,
@@ -74,7 +78,7 @@ class JijiWorkSource(
                 baseValueKes = 100.0,
                 urgencyHalfLifeHours = 12.0,
                 estimatedScreenSeconds = 60,
-                requires = setOf(Capability.NETWORK),
+                requires = setOf(Capability.SCREEN, Capability.NETWORK),
                 riskTier = RiskTier.LOW,
             ))
         }

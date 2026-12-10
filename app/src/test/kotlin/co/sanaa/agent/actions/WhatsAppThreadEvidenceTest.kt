@@ -1,0 +1,43 @@
+package co.sanaa.agent.actions
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[28])
+class WhatsAppThreadEvidenceTest {
+    private fun text(value: String) = WhatsAppThreadEvidence.Node("com.whatsapp:id/message_text", value, "")
+    private fun list(vararg nodes: WhatsAppThreadEvidence.Node) = WhatsAppThreadEvidence.Node("android:id/list", "", "", nodes.toList())
+    private fun evidence(vararg nodes: WhatsAppThreadEvidence.Node) = WhatsAppThreadEvidence.encode(list(*nodes))
+
+    @Test fun deliveryIndicatorChangesDoNotInvalidateAnUnchangedMessageList() {
+        val row = text("Hello how much are the stamps")
+        assertEquals(evidence(row, WhatsAppThreadEvidence.Node("com.whatsapp:id/status", "", "Delivered")),
+            evidence(row, WhatsAppThreadEvidence.Node("com.whatsapp:id/status", "", "Read")))
+    }
+    @Test fun correctionsEditsAndRepeatedMessagesRemainDistinct() {
+        val original = text("10 red stamps")
+        assertNotEquals(evidence(original), evidence(original, text("Actually 20 blue stamps")))
+        assertNotEquals(evidence(original), evidence(text("20 red stamps")))
+        assertNotEquals(evidence(original), evidence(original, original))
+    }
+    @Test fun wordsThatLookLikeInterfaceLabelsAreStillCustomerContent() {
+        for (value in listOf("Read", "typing", "16:40", "Search", "Message"))
+            assertNotEquals(evidence(text("Question")), evidence(text("Question"), text(value)))
+    }
+    @Test fun mediaAndDeletedMessageChangesArePreserved() {
+        val incoming = text("Send to this address")
+        assertNotEquals(evidence(incoming), evidence(incoming,
+            WhatsAppThreadEvidence.Node("com.whatsapp:id/conversation_row", "", "Location: Kampala")))
+        assertNotEquals(evidence(incoming), evidence(incoming,
+            WhatsAppThreadEvidence.Node("com.whatsapp:id/conversation_row", "This message was deleted", "")))
+    }
+    @Test fun missingListOrTextEvidenceFailsClosed() {
+        assertEquals("", WhatsAppThreadEvidence.encode(WhatsAppThreadEvidence.Node("toolbar", "Question", "")))
+        assertEquals("", evidence())
+        assertEquals("", evidence(WhatsAppThreadEvidence.Node("com.whatsapp:id/status", "", "Read")))
+    }
+}

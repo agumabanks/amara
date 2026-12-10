@@ -1,0 +1,538 @@
+--- installed187/app/build.gradle
++++ candidate189/app/build.gradle
+@@ -11,8 +11,8 @@
+         applicationId "co.sanaa.agent"
+         minSdk 24
+         targetSdk 36
+-        versionCode 187
+-        versionName "0.10.174"
++        versionCode 189
++        versionName "0.10.176"
+ 
+         // Include only ABIs with a Flutter engine; x86 has native code but no
+         // libflutter.so in the current Flutter dependency.
+--- installed187/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
+@@ -853,6 +853,22 @@
+         }
+         if (lastWhatsAppNavigationFailure.isBlank())
+             lastWhatsAppNavigationFailure = "WhatsApp opened but the exact conversation and incoming message were not visible together"
++        // Distinguish header drift from an off-screen/collapsed incoming row in the
++        // next unattended audit. Export counts only, never customer names or text.
++        val observedRoot = AccessibilityAgentService.instance?.rootInActiveWindow
++        val exactHeader = isExactWhatsAppConversation(label)
++        val visibleRows = if (observedRoot?.packageName?.toString() == "com.whatsapp")
++            observedRoot.findAccessibilityNodeInfosByViewId("com.whatsapp:id/message_text")
++                .filter { it.isVisibleToUser } else emptyList()
++        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_origin_navigation_failed", identity,
++            fields = org.json.JSONObject()
++                .put("package", observedRoot?.packageName?.toString().orEmpty())
++                .put("exact_header", exactHeader).put("visible_message_rows", visibleRows.size)
++                .put("matching_message_rows", visibleRows.count {
++                    WhatsAppOriginText.matches(it.text?.toString().orEmpty(), inbound) })
++                .put("collapsed_matching_rows", visibleRows.count {
++                    WhatsAppOriginText.expandablePrefix(it.text?.toString().orEmpty(), inbound) })
++                .put("route_opened", true).put("dispatch_attempted", false))
+         return false
+     }
+ 
+@@ -1075,9 +1091,22 @@
+         root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact_name")
+             .singleOrNull { it.isVisibleToUser }?.text?.toString().orEmpty()
+ 
+-    private fun groupStatus(root: AccessibilityNodeInfo): String =
+-        root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact_status")
+-            .singleOrNull { it.isVisibleToUser }?.text?.toString().orEmpty()
++    private fun groupStatus(root: AccessibilityNodeInfo): String {
++        val statuses = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact_status")
++            .filter { it.isVisibleToUser }
++        if (statuses.isNotEmpty()) return statuses.singleOrNull()?.text?.toString().orEmpty()
++        fun nodes(id: String) = root.findAccessibilityNodeInfosByViewId(id).filter { it.isVisibleToUser }
++        fun box(node: AccessibilityNodeInfo): WhatsAppGroupHeaderStructure.Box {
++            val b = Rect().also(node::getBoundsInScreen)
++            return WhatsAppGroupHeaderStructure.Box(node.windowId, b.left, b.top, b.right, b.bottom)
++        }
++        val holders = nodes("com.whatsapp:id/conversation_contact_status_holder")
++        return WhatsAppGroupHeaderStructure.marker(root.packageName?.toString().orEmpty(), root.windowId, box(root),
++            nodes("com.whatsapp:id/conversation_contact").filter { it.isClickable && it.isEnabled }.map(::box),
++            nodes("com.whatsapp:id/conversation_contact_name").map(::box), holders.map(::box),
++            nodes("com.whatsapp:id/entry").any { it.isEditable && it.isEnabled },
++            holders.flatMap { collectVisibleLabels(it) }) ?: ""
++    }
+ 
+     /** A shortened toolbar label is only a locator. The group-info title proves the full name. */
+     private suspend fun ensureExactWhatsAppConversation(target: String, requireComposer: Boolean = true): Boolean {
+--- installed187/app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt
+@@ -678,7 +678,9 @@
+     private fun runHeavyInit() {
+         initScope.launch {
+             try {
+-                if (!co.sanaa.agent.BuildConfig.DEBUG) evaluation.startReleaseObservation()
++                // Device-continuity builds also need unattended diagnostics. A manual
++                // evaluation deadline must not silence subsequent operational evidence.
++                evaluation.startReleaseObservation()
+                 memory.markInterruptedTasks()
+                 memory.markOrphanedTransactionsUncertain()
+                 runCatching { memory.scrubSecrets(vault) }
+--- installed187/app/src/main/kotlin/co/sanaa/agent/core/EvaluationJournal.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/core/EvaluationJournal.kt
+@@ -15,14 +15,17 @@
+     fun start(durationMs: Long = 5 * 3_600_000L): JSONObject = synchronized(lock) {
+         val now = System.currentTimeMillis()
+         val end = now + durationMs.coerceIn(60_000, 7 * 24 * 3_600_000L)
+-        val file = File(context.filesDir, "evaluation-$now.jsonl")
++        var stamp = now
++        while (File(context.filesDir, "evaluation-$stamp.jsonl").exists()) stamp++
++        val file = File(context.filesDir, "evaluation-$stamp.jsonl")
+         check(prefs.edit().putLong("start", now).putLong("end", end).putString("file", file.name).putBoolean("capacity_reached", false).putBoolean("rolling_release", false).commit())
+         record("window_started", fields = JSONObject().put("ends_at", end).put("version", co.sanaa.agent.BuildConfig.VERSION_NAME))
+         JSONObject().put("start", now).put("end", end).put("file", file.name)
+     }
+-    /** One bounded observation window per installed release, retained across restarts. */
++    /** Rolling diagnostics for installed builds, retained across restarts and manual windows. */
+     fun startReleaseObservation() = synchronized(lock) {
+         val installedAt = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
++        check(prefs.edit().putBoolean("continuous_observation", true).commit())
+         if (prefs.getLong("release_install", -1) != installedAt) {
+             // Preserve an active owner observation across an APK update.
+             val active = prefs.getLong("end", 0) > System.currentTimeMillis() &&
+@@ -39,11 +42,26 @@
+         if (!source.isFile) return null
+         val directory = context.getExternalFilesDir("evaluation") ?: return null
+         directory.mkdirs()
++        // Export time must not be mistaken for fresh event coverage.
++        File(directory, "observation-status.json").writeText(JSONObject()
++            .put("exported_at", System.currentTimeMillis())
++            .put("version", co.sanaa.agent.BuildConfig.VERSION_NAME)
++            .put("active_file", name).put("last_recorded_at", source.lastModified())
++            .put("window_start", prefs.getLong("start", 0)).put("window_end", prefs.getLong("end", 0))
++            .put("continuous_observation", prefs.getBoolean("continuous_observation", false))
++            .put("rolling_release", prefs.getBoolean("rolling_release", false))
++            .put("capacity_reached", prefs.getBoolean("capacity_reached", false)).toString())
+         // Export retained windows too; a fresh active file is not 24h coverage.
+         context.filesDir.listFiles().orEmpty().filter {
+             it.name.matches(Regex("evaluation-[0-9]+\\.jsonl")) && it != source
+-        }.forEach { it.copyTo(File(directory, it.name), overwrite = true) }
+-        source.copyTo(File(directory, name), overwrite = true)
++        }.forEach { retained ->
++            val exported = File(directory, retained.name)
++            if (!exported.isFile || exported.length() != retained.length() || exported.lastModified() != retained.lastModified()) {
++                retained.copyTo(exported, overwrite = true)
++                exported.setLastModified(retained.lastModified())
++            }
++        }
++        source.copyTo(File(directory, name), overwrite = true).also { it.setLastModified(source.lastModified()) }
+     }
+ 
+     /** Proof for repairing legacy session delays; bounded diagnostic file only. */
+@@ -77,7 +95,8 @@
+             try {
+                 val now = System.currentTimeMillis()
+                 if (now >= prefs.getLong("end", 0)) {
+-                    if (!prefs.getBoolean("rolling_release", false)) return
++                    if (!prefs.getBoolean("rolling_release", false) &&
++                        !prefs.getBoolean("continuous_observation", false)) return
+                     start(24 * 3_600_000L)
+                     check(prefs.edit().putBoolean("rolling_release", true).commit())
+                     val cutoff = now - 7 * 24 * 3_600_000L
+--- installed187/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt
+@@ -46,7 +46,7 @@
+         if(it.moveToFirst()) it.getString(0) to JSONObject(it.getString(1)) else null
+     }
+     /** Keep another shop's rows intact while selecting this shop's oldest eligible source. */
+-    fun nextForShop(scope: String): Pair<String, JSONObject>? {
++    fun nextForShop(scope: String, requiredAdVersion: String? = null): Pair<String, JSONObject>? {
+         if (scope.isBlank()) return null
+         return readableDatabase.rawQuery(
+             "SELECT source,payload FROM shorts WHERE state='PENDING' AND source_kind='tiktok_export' ORDER BY at ASC,rowid ASC", null
+@@ -54,7 +54,10 @@
+             var match: Pair<String, JSONObject>? = null
+             while (rows.moveToNext()) {
+                 val payload = runCatching { JSONObject(rows.getString(1)) }.getOrNull() ?: continue
+-                if (payload.optString("shop_scope") == scope) {
++                // Retired immutable exports remain retained, but cannot monopolise
++                // future slots ahead of eligible, newly reviewed artwork.
++                if (payload.optString("shop_scope") == scope &&
++                    (requiredAdVersion == null || payload.optJSONObject("ad")?.optString("version") == requiredAdVersion)) {
+                     match = rows.getString(0) to payload
+                     break
+                 }
+--- installed187/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt
+@@ -37,7 +37,12 @@
+         }
+         val shopScope = proposalAccount?.shop ?: co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context)
+             ?: run { settings.status("Waiting for an observed signed Soko Terminal shop before planning"); return emptyList() }
+-        val next = ShortsQueue(context).use { it.nextForShop(shopScope) } ?: return emptyList()
++        val next = ShortsQueue(context).use {
++            it.nextForShop(shopScope, co.sanaa.agent.modules.AmaraAdSpec.VERSION)
++        } ?: run {
++            settings.status("Waiting for a verified TikTok source using the current reviewed artwork")
++            return emptyList()
++        }
+         ShortsMediaPolicy.priorDispatch(next.first, receipts)?.let { prior ->
+             ShortsQueue(context).use { it.update(next.first,
+                 if(prior.state==co.sanaa.agent.core.SideEffectState.VERIFIED) "VERIFIED" else "UNCERTAIN",
+--- installed187/app/src/main/kotlin/co/sanaa/agent/modules/ConversationCommitmentPolicy.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/modules/ConversationCommitmentPolicy.kt
+@@ -8,12 +8,15 @@
+     private val fulfilment = Regex("(?i)\\b(?:we|I)\\s+(?:can|will|shall|have|already)\\b.{0,100}\\b(?:deliver(?:ed)?|dispatch(?:ed)?|ship(?:ped)?|ready|book(?:ed)?|reserv(?:e|ed))\\b")
+     private val settled = Regex("(?i)\\b(?:your (?:order|booking|payment|delivery)|(?:order|booking|payment|delivery))\\s+(?:is|has been|was)\\s+(?:confirmed|received|completed|dispatched|booked|ready)\\b")
+     private val timedReady = Regex("(?i)\\bready\\s+(?:by|at)\\s+\\d")
++    private val quotePromise = Regex("(?i)\\b(?:i|we)(?:['’]ll|\\s+(?:will|shall))\\s+(?:prepare|create|send|issue)\\b.{0,40}\\b(?:quote|quotation|invoice)\\b")
+     private val unconfirmed = Regex("(?i)\\b(?:cannot|can['’]t|not (?:yet )?confirmed|need(?:s)? (?:to be )?confirm|unable to confirm|could not confirm|can['’]t guarantee|cannot guarantee|not guaranteed)\\b")
+     fun blocker(reply: String): String? {
+         for (sentence in reply.split(Regex("[.!?\\n]+"))) {
+             if (unconfirmed.containsMatchIn(sentence)) continue
+             if (employerClaim.containsMatchIn(sentence) || availableJobs.containsMatchIn(sentence))
+                 return "Employment availability requires verified owner evidence; generated claim held"
++            if (quotePromise.containsMatchIn(sentence))
++                return "Quote or invoice promise requires a saved business artifact; generated promise held"
+             if (fulfilment.containsMatchIn(sentence) || settled.containsMatchIn(sentence) || timedReady.containsMatchIn(sentence))
+                 return "Order, booking or delivery commitment requires a verified business workflow; generated promise held"
+         }
+--- installed187/app/src/main/kotlin/co/sanaa/agent/modules/ConversationReplyPolicy.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/modules/ConversationReplyPolicy.kt
+@@ -16,6 +16,14 @@
+         return closingReply.matches(previous.text.trim())
+     }
+ 
++    /** Short identity checks must not inherit a previous human persona from chat history. */
++    fun identityReply(incoming: String, businessName: String): String? {
++        val text = incoming.trim()
++        if (text.length > 160 || Regex("(?i)\\b(price|cost|order|buy|deliver|service|product|stamp|design|quote)\\b").containsMatchIn(text)) return null
++        val identity = Regex("(?i)\\b(?:(?:that['’]s|that is|is (?:that|this|it))\\s+you+|who (?:are you|is this)|are you (?:an? )?(?:bot|ai|human|real person|automated)|is this (?:an? )?(?:bot|ai|automated))\\b")
++        return if (identity.containsMatchIn(text)) "I’m Amara, the AI business assistant for $businessName." else null
++    }
++
+     fun groundedStage(proposed: ConversationStage): ConversationStage =
+         if (proposed == ConversationStage.CONFIRMED) ConversationStage.CLOSING else proposed
+ 
+--- installed187/app/src/main/kotlin/co/sanaa/agent/modules/HealthIssueHistory.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/modules/HealthIssueHistory.kt
+@@ -15,6 +15,8 @@
+             val record = previous ?: JSONObject().put("firstSeen", now).put("episodes", 0).put("recoveryAttempts", 0)
+             if (previous == null || record.optLong("resolvedAt") > 0) record.put("episodes", record.optInt("episodes") + 1)
+             record.put("reason", reason).put("lastSeen", now).put("resolvedAt", 0)
++            // A prior disappearance is not recovery evidence for a recurring issue.
++            record.remove("evidence")
+             if (recoveryRequested && (reason.contains("loop", true) || reason.contains("background service", true)))
+                 record.put("recoveryAttempts", record.optInt("recoveryAttempts") + 1)
+             editor.putString(key, record.toString())
+--- installed187/app/src/main/kotlin/co/sanaa/agent/modules/HumanConversationEngine.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/modules/HumanConversationEngine.kt
+@@ -95,13 +95,14 @@
+             - Answer their actual latest question first using the visible thread and stored facts.
+             - Do not repeat greetings, ask questions already answered, or send generic sales filler.
+             - If they complain about a previous reply, acknowledge the specific mistake and correct it.
+-            - You are the business's AI assistant; never pretend to be a human when asked.
++            - You are Amara, the business's AI assistant, never the owner or another human. A familiar greeting such as "that's you" is not permission to impersonate the owner; identify yourself as Amara when identity is in question.
++            - Distinguish a customer buying from this shop from a supplier selling to this shop. A supplier's prices or packages are not our catalogue. Do not order from suppliers, commit the owner's budget, or ask them for our customer's delivery address.
+             - Never claim to have checked stock, booked, posted, or received payment without verified evidence.
+             - Never write more than 2 sentences per message
+             - Ask ONE question at a time, never lists of questions
+             - Use the customer's name once you know it, not every message
+             - Prices in UGX, written like "45k" or "45,000"
+-            - When a customer is ready to order, establish the item and quantity, then ask for delivery location or pickup. Never invent a delivery fee, payment number or payment URL.
++            - For a physical product order, establish the item and quantity before asking for delivery location or pickup. For digital services such as design or social media management, ask only for a missing brief, scope or deadline; do not ask for a delivery pin or pickup unless the customer explicitly needs a physical or onsite service. Never invent a delivery fee, payment number or payment URL.
+             - When a fact is missing, name the specific detail that needs confirmation. Do not repeat "let me confirm" or promise a callback time you cannot guarantee.
+             - Match the customer's energy: short replies get short replies
+         """.trimIndent()
+@@ -242,7 +243,7 @@
+                 if (isGroup) groupContext(contact.id) else "", originalMessageAt,
+             )
+ 
+-            val commerce = if(isGroup) null else try {
++            val commerce = ConversationReplyPolicy.identityReply(message, shop.name) ?: if(isGroup) null else try {
+                 commerceReply(message, recentMessages.filter { it.direction == "received" }.joinToString("\n") { it.text })
+             } catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+             catch(_: Exception) { "I couldn’t retrieve the shop’s current details. Let me ask the manager to confirm." }
+--- installed187/app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppCommerceAssistant.kt
++++ candidate189/app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppCommerceAssistant.kt
+@@ -9,6 +9,11 @@
+ ) {
+     constructor(soko: SokoApiClient) : this(soko::commerceProfile, soko::promotableOfferings)
+     suspend fun composeReply(message: String, history: String): String? {
++        // A supplier's package list is not a customer asking us to deliver.
++        // Leave it to the contextual conversation rather than soliciting an address.
++        val packageLines = Regex("(?im)^\\s*package\\s+[a-z0-9]+\\b").findAll(message).count()
++        val purchaseRequest = Regex("(?i)\\b(?:i (?:want|need|would like|will take|choose)|please (?:deliver|ship)|deliver (?:it )?to)\\b")
++        if (packageLines >= 2 && !message.contains('?') && !purchaseRequest.containsMatchIn(message)) return null
+         if (!WhatsAppCommerce.paymentQuestion(message) && !WhatsAppCommerce.deliveryQuestion(message)) return null
+         return withTimeoutOrNull(12_000) {
+             val profile = loadProfile()
+--- installed187/app/src/test/kotlin/co/sanaa/agent/core/EvaluationJournalTest.kt
++++ candidate189/app/src/test/kotlin/co/sanaa/agent/core/EvaluationJournalTest.kt
+@@ -11,7 +11,7 @@
+ @RunWith(RobolectricTestRunner::class)
+ @Config(sdk = [28])
+ class EvaluationJournalTest {
+-    @Test fun releaseLoggingContinuesAfterItsFirstDayButManualWindowRemainsBounded() {
++    @Test fun continuousLoggingResumesAfterManualWindowWithoutExtendingItsFile() {
+         val context = ApplicationProvider.getApplicationContext<Context>()
+         val prefs = context.getSharedPreferences("evaluation_window", Context.MODE_PRIVATE)
+         prefs.edit().clear().commit()
+@@ -22,9 +22,13 @@
+         assertTrue(prefs.getLong("end", 0) > System.currentTimeMillis())
+         assertTrue(journal.exportObservation()!!.readText().contains("next_day"))
+         journal.start()
++        val manual = java.io.File(context.filesDir, prefs.getString("file", null)!!)
++        val original = manual.readBytes()
+         prefs.edit().putLong("end", 1).commit()
+         journal.record("past_manual_deadline")
+-        assertFalse(journal.exportObservation()!!.readText().contains("past_manual_deadline"))
++        assertArrayEquals(original, manual.readBytes())
++        assertNotEquals(manual.name, prefs.getString("file", null))
++        assertTrue(journal.exportObservation()!!.readText().contains("past_manual_deadline"))
+     }
+     @Test fun releaseWindowSurvivesRestartAndExports() {
+         val context = ApplicationProvider.getApplicationContext<Context>()
+@@ -110,6 +114,7 @@
+         val context=ApplicationProvider.getApplicationContext<Context>()
+         val prefs=context.getSharedPreferences("evaluation_window",Context.MODE_PRIVATE)
+         prefs.edit().clear().commit()
++        prefs.edit().clear().commit()
+         val journal=EvaluationJournal(context,512);journal.start()
+         val segment=prefs.getString("file",null)!!
+         val original=java.io.File(context.filesDir,segment);original.appendText("x".repeat(600))
+@@ -119,4 +124,43 @@
+         assertArrayEquals(bytes,original.readBytes())
+     }
+ 
++    @Test fun sameInstallRestartRestoresContinuousLoggingAfterLegacyManualWindow() {
++        val context = ApplicationProvider.getApplicationContext<Context>()
++        val prefs = context.getSharedPreferences("evaluation_window", Context.MODE_PRIVATE)
++        prefs.edit().clear().commit()
++        val journal = EvaluationJournal(context)
++        journal.startReleaseObservation()
++        journal.start(60_000)
++        val manual = java.io.File(context.filesDir, prefs.getString("file", null)!!)
++        val bytes = manual.readBytes()
++        // Reproduce the Oppo: same installed build, expired manually started window.
++        prefs.edit().remove("continuous_observation").putLong("end", 1).commit()
++        EvaluationJournal(context).startReleaseObservation()
++        EvaluationJournal(context).record("unattended_recovery")
++        assertArrayEquals(bytes, manual.readBytes())
++        assertTrue(journal.exportObservation()!!.readText().contains("unattended_recovery"))
++        assertTrue(prefs.getBoolean("rolling_release", false))
++    }
++
++    @Test fun exportReportsStaleCoverageAndPreservesEventFileTimestamp() {
++        val context = ApplicationProvider.getApplicationContext<Context>()
++        val prefs = context.getSharedPreferences("evaluation_window", Context.MODE_PRIVATE)
++        prefs.edit().clear().commit()
++        val journal = EvaluationJournal(context)
++        journal.start(60_000)
++        val source = java.io.File(context.filesDir, prefs.getString("file", null)!!)
++        assertTrue(source.setLastModified(1_000L))
++        prefs.edit().putLong("end", 1L).commit()
++        val exported = journal.exportObservation()!!
++        val status = org.json.JSONObject(java.io.File(exported.parentFile, "observation-status.json").readText())
++        assertEquals(1_000L, status.getLong("last_recorded_at"))
++        assertEquals(1_000L, exported.lastModified())
++        assertTrue(status.getLong("exported_at") > status.getLong("window_end"))
++        assertFalse(status.getBoolean("continuous_observation"))
++        assertFalse(status.getBoolean("rolling_release"))
++        val bytes = source.readBytes()
++        journal.record("expired_manual_only")
++        assertArrayEquals(bytes, source.readBytes())
++    }
++
+ }
+--- installed187/app/src/test/kotlin/co/sanaa/agent/core/shorts/ShortsQueueTest.kt
++++ candidate189/app/src/test/kotlin/co/sanaa/agent/core/shorts/ShortsQueueTest.kt
+@@ -138,4 +138,36 @@
+         assertEquals("@sanaa",restored.channel);assertEquals(24,restored.dailyCap);assertEquals(10,restored.intervalMinutes)
+         assertEquals("Africa/Kampala", restored.zone.id)
+     }
++    @Test fun retiredExportsCannotStarveCurrentArtworkOrReopenDispatchHolds() {
++        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
++        context.deleteDatabase("shorts_queue.db")
++        val version = co.sanaa.agent.modules.AmaraAdSpec.VERSION
++        fun payload(scope: String, revision: String?) = JSONObject()
++            .put("shop_scope", scope).put("caption", "Retained exact caption")
++            .apply { if (revision != null) put("ad", JSONObject().put("version", revision)) }
++        try {
++            ShortsQueue(context).use { q ->
++                q.offer("retired-first", payload("1:2", "amara-creative-v7"))
++                q.offer("missing-revision", payload("1:2", null))
++                q.offer("other-shop", payload("2:3", version))
++                q.offer("unknown-upload", payload("1:2", version))
++                q.update("unknown-upload", "UNCERTAIN", "Upload may have happened")
++                q.offer("already-uploaded", payload("1:2", version))
++                q.update("already-uploaded", "VERIFIED", "Upload verified")
++                q.offer("current-first", payload("1:2", version))
++                q.offer("current-second", payload("1:2", version))
++                val original = q.sourcePayload("retired-first")!!.toString()
++                assertEquals("current-first", q.nextForShop("1:2", version)!!.first)
++                q.update("current-first", "HELD", "Preparation needs review")
++                assertEquals("current-second", q.nextForShop("1:2", version)!!.first)
++                q.update("current-second", "VERIFIED", "Upload verified")
++                assertNull(q.nextForShop("1:2", version))
++                assertEquals("retired-first", q.nextForShop("1:2")!!.first)
++                assertEquals(original, q.sourcePayload("retired-first")!!.toString())
++                assertEquals("other-shop", q.nextForShop("2:3", version)!!.first)
++                assertEquals("1 held · 3 pending · 1 uncertain · 2 verified", q.summary())
++            }
++        } finally { context.deleteDatabase("shorts_queue.db") }
++    }
++
+ }
+--- installed187/app/src/test/kotlin/co/sanaa/agent/modules/ConversationCommitmentPolicyTest.kt
++++ candidate189/app/src/test/kotlin/co/sanaa/agent/modules/ConversationCommitmentPolicyTest.kt
+@@ -22,4 +22,14 @@
+     @Test fun `an honest opening sentence cannot excuse a later unsupported promise`() {
+         assertNotNull(ConversationCommitmentPolicy.blocker("I cannot confirm a fee yet. We will deliver by 11."))
+     }
++    @Test fun `quote promises require an actual artifact while requests remain usable`() {
++        for (reply in listOf("Great, I'll prepare the quote.", "I’ll send you a quotation.", "We will issue your invoice.")) {
++            assertNotNull(reply, ConversationCommitmentPolicy.blocker(reply))
++        }
++        for (reply in listOf("Would you like a quote?", "Please share the scope for a quote.",
++            "The manager needs to confirm the quote.", "I cannot send a quote yet.")) {
++            assertNull(reply, ConversationCommitmentPolicy.blocker(reply))
++        }
++    }
++
+ }
+--- installed187/app/src/test/kotlin/co/sanaa/agent/modules/ConversationReplyPolicyTest.kt
++++ candidate189/app/src/test/kotlin/co/sanaa/agent/modules/ConversationReplyPolicyTest.kt
+@@ -25,4 +25,16 @@
+             ConversationReplyPolicy.relevantOfferings(rows, "Do you offer wedding photography?", emptyList()).first())
+         assertEquals(5, ConversationReplyPolicy.relevantOfferings(rows, "Hello", emptyList()).size)
+     }
++    @Test fun familiarIdentityCheckNamesAmaraInsteadOfImpersonatingOwner() {
++        for (message in listOf("Broooo, that's youuuuu", "Is that you?", "Who is this?", "Are you a bot?", "Are you human?")) {
++            val reply = ConversationReplyPolicy.identityReply(message, "Example Shop")!!
++            assertTrue(reply.contains("Amara"))
++            assertTrue(reply.contains("AI business assistant"))
++            assertFalse(reply.contains("it's me", true))
++        }
++        assertNull(ConversationReplyPolicy.identityReply("Are you available?", "Example Shop"))
++        assertNull(ConversationReplyPolicy.identityReply("Who are you and what is the stamp price?", "Example Shop"))
++        assertNull(ConversationReplyPolicy.identityReply("Can you deliver?", "Example Shop"))
++    }
++
+ }
+--- installed187/app/src/test/kotlin/co/sanaa/agent/modules/HealthIssueHistoryTest.kt
++++ candidate189/app/src/test/kotlin/co/sanaa/agent/modules/HealthIssueHistoryTest.kt
+@@ -21,9 +21,11 @@
+         store.observe(emptyList(),200)
+         val restarted = HealthIssueHistory(context)
+         assertEquals(200L,(restarted.rows().single()["resolvedAt"] as Number).toLong())
++        assertTrue(restarted.rows().single().containsKey("evidence"))
+         restarted.observe(listOf("Autonomous loop stalled"),300)
+         assertEquals(2,(restarted.rows().single()["episodes"] as Number).toInt())
+         assertEquals(0L,(restarted.rows().single()["resolvedAt"] as Number).toLong())
++        assertFalse(restarted.rows().single().containsKey("evidence"))
+     }
+     @Test fun managerMessageIncludesNextStepWithoutInventingRecovery() {
+         val message = co.sanaa.agent.core.work.ManagerReportWork.blockerMessage(listOf("Battery is 7%; screen work pauses at 15% or lower"))
+--- installed187/app/src/test/kotlin/co/sanaa/agent/modules/WhatsAppCommerceAssistantTest.kt
++++ candidate189/app/src/test/kotlin/co/sanaa/agent/modules/WhatsAppCommerceAssistantTest.kt
+@@ -32,4 +32,14 @@
+     @Test fun paymentComplaintGoesToConversationRatherThanPaymentInstructions() = runBlocking {
+         assertNull(assistant().composeReply("I paid using momo but you haven't received it", ""))
+     }
++    @Test fun supplierPackageListDoesNotTriggerCustomerDeliveryOrPaymentLookup() = runBlocking {
++        var reads = 0
++        val service = WhatsAppCommerceAssistant({ reads++; JSONObject() }, { reads++; emptyList() })
++        val list = "PACKAGE A (70000 ugx)\nMedium branded cakes\n\nPACKAGE B (120000 ugx)\nLarge branded cake\nDelivery\n\nPACKAGE C (10000 ugx for a pack of 4)\nIndividual cupcakes"
++        assertNull(service.composeReply(list, "We are offering corporate cakes. May I share our packages?"))
++        assertEquals(0, reads)
++        assertTrue(assistant().composeReply("$list\nWhat is the delivery fee?", "")!!.contains("Google Maps pin"))
++        assertTrue(assistant().composeReply("$list\nI want package B, please deliver to Ntinda", "")!!.contains("Google Maps pin"))
++    }
++
+ }
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppGroupHeaderStructure.kt b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppGroupHeaderStructure.kt
+new file mode 100644
+index 0000000..502765e
+--- /dev/null
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppGroupHeaderStructure.kt
+@@ -0,0 +1,23 @@
++package co.sanaa.agent.actions
++
++/** A locator/return marker when WhatsApp hides the drawn subtitle from accessibility.
++ * This never proves a group name: the full Group Info title remains mandatory. */
++internal object WhatsAppGroupHeaderStructure {
++    data class Box(val window: Int, val left: Int, val top: Int, val right: Int, val bottom: Int) {
++        fun contains(other: Box) = left <= other.left && top <= other.top &&
++            right >= other.right && bottom >= other.bottom
++        val nonempty get() = right > left && bottom > top
++    }
++    fun marker(packageName: String, window: Int, root: Box, headers: List<Box>,
++        titles: List<Box>, holders: List<Box>, composer: Boolean, holderLabels: List<String>): String? {
++        if (packageName != "com.whatsapp" || window < 0 || !composer || holderLabels.any { it.isNotBlank() }) return null
++        val header = headers.singleOrNull() ?: return null
++        val title = titles.singleOrNull() ?: return null
++        val holder = holders.singleOrNull() ?: return null
++        if (listOf(root, header, title, holder).any { it.window != window || !it.nonempty } ||
++            !root.contains(header) || !header.contains(title) || !header.contains(holder) ||
++            holder.top < title.bottom || holder.left != title.left) return null
++        return "unreadable-subtitle-holder:${holder.left-header.left}:${holder.top-header.top}:" +
++            "${holder.right-header.left}:${holder.bottom-header.top}"
++    }
++}
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppGroupHeaderStructureTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppGroupHeaderStructureTest.kt
+new file mode 100644
+index 0000000..2fa658d
+--- /dev/null
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppGroupHeaderStructureTest.kt
+@@ -0,0 +1,54 @@
++package co.sanaa.agent.actions
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class WhatsAppGroupHeaderStructureTest {
++    private val root = WhatsAppGroupHeaderStructure.Box(4365, 0, 0, 720, 1600)
++    private val header = WhatsAppGroupHeaderStructure.Box(4365, 216, 64, 467, 190)
++    private val title = WhatsAppGroupHeaderStructure.Box(4365, 225, 80, 444, 132)
++    private val holder = WhatsAppGroupHeaderStructure.Box(4365, 225, 132, 467, 169)
++    private fun marker(headers: List<WhatsAppGroupHeaderStructure.Box> = listOf(header),
++        titles: List<WhatsAppGroupHeaderStructure.Box> = listOf(title),
++        holders: List<WhatsAppGroupHeaderStructure.Box> = listOf(holder),
++        pkg: String = "com.whatsapp", composer: Boolean = true, labels: List<String> = emptyList()): String? =
++        WhatsAppGroupHeaderStructure.marker(pkg, 4365, root, headers, titles, holders, composer, labels)
++
++    @Test fun capturedHiddenSubtitleProvidesOnlyReturnStructure() {
++        val m = requireNotNull(marker())
++        assertTrue(m.startsWith("unreadable-subtitle-holder:"))
++        val name = "THE GREAT STAHIZA OBs & OGs 1994-date 👩🏼‍🎓"
++        val proof = WhatsAppGroupHeaderProof.bind(name, name, true, 4365, "THE GREAT…", m,
++            "com.whatsapp", 4365, "THE GREAT…", m, 100)
++        assertNotNull(proof)
++        assertNull(WhatsAppGroupHeaderProof.bind(name, "THE GREAT OTHER GROUP", true, 4365, "THE GREAT…", m,
++            "com.whatsapp", 4365, "THE GREAT…", m, 100))
++        assertNull(WhatsAppGroupHeaderProof.bind(name, name, false, 4365, "THE GREAT…", m,
++            "com.whatsapp", 4365, "THE GREAT…", m, 100))
++    }
++    @Test fun duplicateOrMissingHeaderTitleHolderFailClosed() {
++        assertNull(marker(headers = listOf(header, header)))
++        assertNull(marker(titles = listOf(title, title)))
++        assertNull(marker(holders = listOf(holder, holder)))
++        assertNull(marker(holders = emptyList()))
++    }
++    @Test fun foreignWindowPackageOrMissingComposerCannotLocateGroupInfo() {
++        assertNull(marker(pkg = "co.sanaa.agent"))
++        assertNull(marker(holders = listOf(holder.copy(window = 1))))
++        assertNull(marker(composer = false))
++    }
++    @Test fun holderMustBeUnderSameTitleAndInsideSameHeader() {
++        assertNull(marker(holders = listOf(holder.copy(top = 120))))
++        assertNull(marker(holders = listOf(holder.copy(left = 224))))
++        assertNull(marker(holders = listOf(holder.copy(right = 468))))
++        assertNull(marker(holders = listOf(holder.copy(bottom = 132))))
++    }
++    @Test fun readableStatusOrChangedReturnShapeCannotUseMissingSubtitleProof() {
++        assertNull(marker(labels = listOf("Someone")))
++        val original = requireNotNull(marker())
++        val changed = requireNotNull(marker(holders = listOf(holder.copy(bottom = 170))))
++        val name = "THE GREAT STAHIZA OBs & OGs 1994-date 👩🏼‍🎓"
++        assertNull(WhatsAppGroupHeaderProof.bind(name, name, true, 4365, "THE GREAT…", original,
++            "com.whatsapp", 4365, "THE GREAT…", changed, 100))
++    }
++}

@@ -1,10 +1,23 @@
 package co.sanaa.agent.actions
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WhatsAppTargetMatchingTest {
+    @Test fun pictureThumbnailIsAnExactLocatorNotGroupDiscoveryEvidence() {
+        assertTrue(WhatsAppTargetMatching.searchThumbnailMatches("WORLD NEWS FORUM 2025 picture", "WORLD NEWS FORUM 2025"))
+        assertFalse(WhatsAppTargetMatching.searchThumbnailMatches("WORLD NEWS FORUM… picture", "WORLD NEWS FORUM 2025"))
+        assertFalse(WhatsAppTargetMatching.searchThumbnailMatches("WORLD NEWS FORUM 2025 Sales picture", "WORLD NEWS FORUM 2025"))
+        org.junit.Assert.assertNull(WhatsAppTargetMatching.fullGroupName("WORLD NEWS FORUM 2025 picture"))
+    }
+    @Test fun discoveryRequiresAnExplicitCompleteGroupIcon() {
+        org.junit.Assert.assertEquals("Long group name", WhatsAppTargetMatching.fullGroupName("Long group name, group profile icon"))
+        org.junit.Assert.assertNull(WhatsAppTargetMatching.fullGroupName("Long group…, group profile icon"))
+        org.junit.Assert.assertNull(WhatsAppTargetMatching.fullGroupName("Personal contact picture"))
+        org.junit.Assert.assertNull(WhatsAppTargetMatching.fullGroupName(", group profile icon"))
+    }
     @Test fun searchReadbackIgnoresWhatsAppsInvisiblePrefixWithoutAcceptingPartialText() {
         assertTrue(WhatsAppPickerSearch.matches("\u200bNaalya Community Neighborhood", "Naalya Community Neighborhood"))
         assertFalse(WhatsAppPickerSearch.matches("\u200bNaalya Community", "Naalya Community Neighborhood"))
@@ -64,4 +77,15 @@ class WhatsAppTargetMatchingTest {
         assertTrue(WhatsAppOriginText.expandablePrefix("$prefix… Read more", "$prefix other details"))
         assertFalse(WhatsAppOriginText.matches("$prefix… Read more", "$prefix other details"))
     }
+    @Test fun longGroupSearchCanUseShortLocatorButNeverShortDeliveryIdentity() {
+        val group="THE GREAT STAHIZA OBs & OGs 1994-date 👩🏻‍🎓"
+        val queries=WhatsAppTargetMatching.searchQueries(group)
+        assertEquals(group,queries.first())
+        assertTrue(queries.size<=2 && queries.last().length<group.length)
+        assertFalse(WhatsAppTargetMatching.matches(queries.last(),group))
+        assertFalse(WhatsAppTargetMatching.matches("THE GREAT STAHIZA…",group))
+        assertTrue(WhatsAppTargetMatching.matches(group,group))
+        assertTrue(WhatsAppTargetMatching.searchQueries("  ").isEmpty())
+    }
+
 }

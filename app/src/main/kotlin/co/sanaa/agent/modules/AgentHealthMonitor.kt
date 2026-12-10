@@ -25,12 +25,15 @@ class AgentHealthMonitor(
     private val retentionDays: () -> Int = { 90 },
     /** Safe callbacks supplied by the runtime; neither changes system settings. */
     private val selfHeal: () -> Unit = {},
-    private val managerReport: (String, String) -> Unit = { _, _ -> },
+    private val managerReport: (String, String) -> Boolean = { _, _ -> false },
     private val loopDiagnostics: () -> Map<String, Any> = { emptyMap() },
     private val scheduleBlockers: () -> List<String> = { emptyList() },
     private val reconcile: () -> Unit = {},
     private val governorDashboard: () -> Map<String, Any> = { emptyMap() },
     private val pendingWorkCount: () -> Int? = { null },
+    private val queueSummary: () -> Map<String, Any> = { emptyMap() },
+    private val businessProgress: (Long) -> List<Map<String, Any>> = { emptyList() },
+    private val backgroundReport: (Map<String, Any>) -> Unit = {},
 ) {
     private val alertDelivery = HealthAlertDelivery(context)
     fun acknowledgeAlerts() {
@@ -57,6 +60,7 @@ class AgentHealthMonitor(
         val startedAt = loop["startedAt"] as? Long ?: 0L
         val lastCycleAt = loop["lastCycleAt"] as? Long ?: 0L
         val loopStale = startedAt > 0L && (loop["jobActive"] == false || now - maxOf(lastCycleAt, startedAt) > LOOP_STALE_MS)
+        val progress = businessProgress(now)
         val governor = governorDashboard()
         val openBreakers = (governor["openBreakers"] as? List<*>)
             ?.mapNotNull { it as? String }
@@ -67,11 +71,29 @@ class AgentHealthMonitor(
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
         val backendStatus = backendReadiness.snapshot()
         val blockers = buildList {
+            progress.filter { it["status"] in setOf("STALLED", "NEEDS_OWNER", "CLOCK_CHANGED") }.forEach {
+                add("${it["channel"]}${it["destination"]?.toString()?.takeIf(String::isNotBlank)?.let { name -> " ($name)" }.orEmpty()}: ${if (it["status"] == "CLOCK_CHANGED") "device clock changed; progress timing needs review" else
+                    "expected work has no verified result for ${it["eligibleMinutesWithoutResult"]} eligible minutes. " +
+                    if (it["status"] == "NEEDS_OWNER") "Owner attention required; recovery has not proven a result." else "Safe recovery is being requested."}")
+            }
             if (backendStatus["state"] in setOf("DNS_FAILED", "UNAVAILABLE", "SERVER_ERROR"))
                 add(backendStatus["detail"].toString())
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) add("Amara is off by owner request; work is held until turned on")
             if (!groq.hasConfiguredKey()) add("No Groq credential is configured; model work is unavailable")
             addAll(scheduleBlockers())
+            val config = co.sanaa.agent.core.SecureConfig(context)
+            val instagram=co.sanaa.agent.core.instagram.InstagramSettings(context)
+            if(instagram.enabled && !co.sanaa.agent.core.instagram.InstagramSettings.validAccount(instagram.account)) add("Instagram: choose the exact account in Settings")
+            memory?.let { ledger ->
+                if(instagram.enabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_INSTAGRAM).isNotEmpty())
+                    add("Instagram: earlier publication is unconfirmed; inspect the configured account before retrying")
+                if (config.whatsAppStatusEnabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).isNotEmpty())
+                    add("WhatsApp Status: an earlier publication is uncertain. Inspect My Status and match the saved caption; keep its receipt held until resolved.")
+                if (config.tikTokStoriesEnabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_TIKTOK_STORY).isNotEmpty())
+                    add("TikTok Stories: an earlier Story was tapped but not confirmed. Inspect the selected account's Story or archive and match the content before another attempt.")
+                if (co.sanaa.agent.core.shorts.ShortsSettings(context).enabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_YOUTUBE_SHORT).isNotEmpty())
+                    add("YouTube: earlier uploads remain uncertain. Inspect the configured channel's content list and match each saved upload; do not reupload them.")
+            }
             (loop["blockers"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.forEach { issue ->
                 val reason = issue["reason"]?.toString().orEmpty()
                 if (reason.isNotBlank() && issue["managerReport"] != true) add("${issue["task"] ?: "Work"}: $reason")
@@ -84,8 +106,8 @@ class AgentHealthMonitor(
             if (!isInstalled("com.soko24.soko_seller_terminal")) add("Soko Seller Terminal is not installed")
             if (!network.validated) add(if (network.state == ConnectivityMonitor.ConnectivityState.OFFLINE) "No internet connection" else "Internet connection is limited")
             if (batteryPaused) add(if (batteryPercent >= 0)
-                "Battery is $batteryPercent%; screen work is paused until charge reaches 20%"
-                else "Battery reading is unavailable; the prior low-battery pause remains until a valid reading reaches 20%")
+                "Battery is $batteryPercent%; screen work is paused until charge rises above 15%"
+                else "Battery reading is unavailable; the prior low-battery pause remains until a valid reading rises above 15%")
             if (!batteryPaused && !charging && batteryPercent in 16..20) add("Battery is low; connect power before work pauses at 15%")
             storageBlocker()?.let(::add)
             if (screenLimit - screenUsed < 180) add("Daily screen budget has less than three minutes left; scheduled screen work is waiting for renewal")
@@ -107,15 +129,18 @@ class AgentHealthMonitor(
             "transport" to network.transportType, "batteryPercent" to batteryPercent, "batteryPaused" to batteryPaused,
             "charging" to charging,
             "accessibilityBound" to accessibility.isAvailable(), "serviceRunning" to isServiceRunning(),
-            "loop" to loop, "governor" to governor, "pendingWorkCount" to (runCatching { pendingWorkCount() }.getOrNull() ?: "unknown"), "updatedAt" to now,
+            "ownerAlert" to mapOf("attemptedAt" to healthPrefs.getLong("last_owner_alert_at", 0L),
+                "status" to (healthPrefs.getString("last_owner_alert_key", null)?.let { memory?.findSideEffectTransaction(it)?.state?.name }
+                    ?: healthPrefs.getString("last_owner_alert_status", "NOT_REQUESTED").orEmpty())),
+            "businessProgress" to progress, "loop" to loop, "governor" to governor, "pendingWorkCount" to (runCatching { pendingWorkCount() }.getOrNull() ?: "unknown"), "updatedAt" to now,
+            "queueSummary" to runCatching { queueSummary() }.getOrDefault(emptyMap()),
             "remoteCommandRevision" to remote.remoteCommandRevision, "remoteWorkPaused" to remote.remoteWorkPaused,
             "systemLockout" to remote.systemLockout,
         )
     }
 
     suspend fun run(): ModuleResult = sweepMutex.withLock {
-        if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return@withLock ModuleResult(NAME, true, "Amara is off; recovery and manager messages are held")
-        backendReadiness.check(co.sanaa.agent.core.SecureConfig(context).backendUrl)
+        if (!co.sanaa.agent.core.OwnerPower(context).isOn()) { businessProgress(System.currentTimeMillis()); return@withLock ModuleResult(NAME, true, "Amara is off; recovery and manager messages are held") }
         reconcile()
         val now = System.currentTimeMillis()
         val snapshot = snapshot(now)
@@ -140,9 +165,6 @@ class AgentHealthMonitor(
         val dayAgo = System.currentTimeMillis() - FAILURE_LOOKBACK_MS
         val actionFailures24h = runCatching { memory?.recentFailures(50).orEmpty().count { it.createdAt >= dayAgo } }.getOrDefault(0)
         val brainFailures24h = runCatching { memory?.recentBrainFailures(50).orEmpty().count { it.createdAt >= dayAgo } }.getOrDefault(0)
-        if (checks["Groq intelligence configured"] == false && snapshot["network"] == "ONLINE") {
-            runCatching { backend.fetchConfig() }
-        }
         if (checks["foreground service"] == false) {
             runCatching { ContextCompat.startForegroundService(context, Intent(context, AgentService::class.java)) }
             kotlinx.coroutines.delay(1_000)
@@ -151,16 +173,14 @@ class AgentHealthMonitor(
         var recoveryRequested = false
         // A stale loop can be safely nudged. Permission, battery, and network
         // blockers are only surfaced; Amara never tries to bypass them.
-        if (blockers.any { it.contains("loop", true) || it.contains("background service") } &&
+        if (blockers.any { it.contains("loop", true) || it.contains("background service") || it.contains("expected work has no verified result") } &&
             now - healthPrefs.getLong("last_recovery_at", 0L) >= 5 * 60_000L) {
             healthPrefs.edit().putLong("last_recovery_at", now).apply()
             recoveryRequested = runCatching { selfHeal() }.isSuccess
             co.sanaa.agent.core.EvaluationJournal(context).record("health_recovery_requested")
         }
         issueHistory.observe(blockers, now, recoveryRequested)
-        // Configuration is also the authenticated command channel. Refresh it on
-        // every health sweep so a queued admin pause/resume is observed promptly.
-        runCatching { backend.fetchConfig() }
+        // Cloud configuration and telemetry are requested after the local sweep.
         val after=snapshot()
         val currentBlockers=(after["blockers"] as? List<*>)?.filterIsInstance<String>().orEmpty()
         issueHistory.observe(currentBlockers, System.currentTimeMillis())
@@ -180,31 +200,19 @@ class AgentHealthMonitor(
         val operationalSummary = currentBlockers.joinToString("; ").ifBlank { "No operational blockers" }
         healthPrefs.edit().putString("last_summary", operationalSummary).putLong("last_at", System.currentTimeMillis()).apply()
         alertDelivery.reconcile(currentBlockers)
-        val newAlerts = alertDelivery.unseen(currentBlockers)
+        val newAlerts = alertDelivery.due(currentBlockers, now, ALERT_INTERVAL_MS)
         if (newAlerts.isNotEmpty() && shouldAlert(now = System.currentTimeMillis(), signature = alertSignature(newAlerts))) {
             reporter.report("Amara needs attention", operationalSummary, NotificationReporter.Priority.ACTION_NEEDED)
-            managerReport("operational:${now / ALERT_INTERVAL_MS}:${co.sanaa.agent.core.ContentHashing.hash(alertSignature(currentBlockers))}",
-                co.sanaa.agent.core.work.ManagerReportWork.blockerMessage(newAlerts, recoveryRequested))
-            alertDelivery.record(newAlerts)
+            val source = "operational:${now / ALERT_INTERVAL_MS}:${co.sanaa.agent.core.ContentHashing.hash(alertSignature(currentBlockers))}"
+            val body = co.sanaa.agent.core.work.ManagerReportWork.blockerMessage(newAlerts, recoveryRequested)
+            val key = co.sanaa.agent.core.work.ManagerReportWork.from(co.sanaa.agent.core.SecureConfig(context).managerWhatsApp, source, body)?.dedupeKey
+            val admitted = runCatching { managerReport(source, body) }.getOrDefault(false)
+            healthPrefs.edit().putLong("last_owner_alert_at", now).putString("last_owner_alert_key", key)
+                .putString("last_owner_alert_status", if (admitted) "QUEUED_NOT_VERIFIED" else if(co.sanaa.agent.core.SecureConfig(context).managerWhatsApp.isBlank()) "DISABLED_BY_OWNER" else "NOT_ADMITTED_CHECK_CONFIGURATION").commit()
+            if(admitted) alertDelivery.recordAdmitted(newAlerts)
+            alertDelivery.recordAttempt(newAlerts, now)
         }
-        runCatching { backend.log(NAME, "health_check", "device", summary, failed.isEmpty(), error = failed.takeIf { it.isNotEmpty() }?.joinToString()) }
-        // The same health sweep is already serialized by sweepMutex. Keep the
-        // sample separate from bulk telemetry and only advance after server ack.
-        val reporting = co.sanaa.agent.core.SecureConfig(context)
-        if (reporting.operationalReportingEnabled && reporting.configSyncEnabled &&
-            System.currentTimeMillis() - healthPrefs.getLong("last_heartbeat_at", 0L) >= 5 * 60_000L) {
-            val acknowledged = try { backend.heartbeat(after) }
-                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: Exception) { false }
-            if (acknowledged) {
-                healthPrefs.edit().putLong("last_heartbeat_at", System.currentTimeMillis()).apply()
-            }
-        }
-        if (reporting.telemetryOptIn && reporting.configSyncEnabled) {
-            try { backend.syncEvents() }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { /* Keep the outbox for the next health sweep. */ }
-        }
+        backgroundReport(after)
         if (currentBlockers.isEmpty()) healthPrefs.edit().remove("alert_signature").apply()
         ModuleResult(NAME, failed.isEmpty(), summary, failed.takeIf { it.isNotEmpty() }?.joinToString())
     }
@@ -215,8 +223,9 @@ class AgentHealthMonitor(
         val stats = android.os.StatFs(context.filesDir.absolutePath)
         val total = stats.totalBytes
         val free = stats.availableBytes
-        if (total > 0 && free * 100L <= total * STORAGE_FREE_PERCENT) {
-            "Device storage is ${free * 100L / total}% free; autonomous work is held at ${STORAGE_FREE_PERCENT}% or less. Free space before continuing."
+        val reserve = co.sanaa.agent.actions.AdaptiveMediaStorage.budget(total, free, 0L).reserve
+        if (total > 0 && free <= reserve) {
+            "Storage is at the device reserve; safe cleanup runs automatically. New media needs free space above ${reserve / co.sanaa.agent.actions.AdaptiveMediaStorage.MIB} MiB. Active and uncertain publication evidence is retained."
         } else null
     }.getOrNull()
 
@@ -230,8 +239,8 @@ class AgentHealthMonitor(
         val lastConditionAt = healthPrefs.getLong(conditionKey, 0L)
         val lastAnyAt = healthPrefs.getLong("alert_at", 0L)
         // Flapping connectivity must not reset another condition's cooldown.
-        if (lastConditionAt > 0 && now - lastConditionAt < ALERT_INTERVAL_MS) return false
-        if (lastAnyAt > 0 && now - lastAnyAt < 5 * 60_000L) return false
+        if (lastConditionAt > 0 && now >= lastConditionAt && now - lastConditionAt < ALERT_INTERVAL_MS) return false
+        if (lastAnyAt > 0 && now >= lastAnyAt && now - lastAnyAt < ALERT_INTERVAL_MS) return false
         healthPrefs.edit().putLong(conditionKey, now).putLong("alert_at", now).apply()
         return true
     }
@@ -244,7 +253,6 @@ class AgentHealthMonitor(
         const val NAME = "health_monitor"
         private const val FAILURE_LOOKBACK_MS = 24 * 60 * 60 * 1000L
         private const val LOOP_STALE_MS = 45 * 60 * 1000L
-        private const val ALERT_INTERVAL_MS = 6 * 60 * 60 * 1000L
-        private const val STORAGE_FREE_PERCENT = 5L
+        private const val ALERT_INTERVAL_MS = 2 * 60 * 60 * 1000L
     }
 }

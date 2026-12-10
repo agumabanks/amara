@@ -316,4 +316,81 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
+  testWidgets(
+    'stalled work and queued owner alert cannot appear delivered or healthy',
+    (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method != 'doctorStatus') return null;
+            return {
+              'health': {
+                'blockers': [
+                  'YouTube: no verified result for 180 eligible minutes',
+                ],
+                'ownerAlert': {
+                  'attemptedAt': 1791750000000,
+                  'status': 'QUEUED_NOT_VERIFIED',
+                },
+                'businessProgress': [
+                  {
+                    'channel': 'YouTube Shorts',
+                    'destination': '@shop',
+                    'status': 'NEEDS_OWNER',
+                    'eligibleMinutesWithoutResult': 180,
+                    'lastVerifiedAt': 0,
+                  },
+                ],
+              },
+              'issues': [],
+              'resolved': [],
+            };
+          });
+      await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
+      await tester.pumpAndSettle();
+      expect(find.text('No current blockers found'), findsNothing);
+      expect(
+        find.textContaining('Queued; delivery unconfirmed'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Owner attention required'), findsOneWidget);
+      expect(
+        find.textContaining('No verified result recorded'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Delivery verified'), findsNothing);
+    },
+  );
+
+  testWidgets('verified output is timestamped and does not claim income', (
+    tester,
+  ) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method != 'doctorStatus') return null;
+          return {
+            'health': {
+              'blockers': [],
+              'businessProgress': [
+                {
+                  'channel': 'TikTok posts',
+                  'status': 'WAITING_FOR_DUE_WORK',
+                  'eligibleMinutesWithoutResult': 0,
+                  'lastVerifiedAt': 1791750000000,
+                },
+              ],
+            },
+            'issues': [],
+            'resolved': [],
+          };
+        });
+    await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Waiting for scheduled work'), findsOneWidget);
+    expect(find.textContaining('Last verified:'), findsOneWidget);
+    expect(
+      find.textContaining('income requires recorded sales'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('No verified result recorded'), findsNothing);
+  });
 }

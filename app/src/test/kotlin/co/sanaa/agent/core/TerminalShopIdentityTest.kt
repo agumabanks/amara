@@ -46,4 +46,27 @@ class TerminalShopIdentityTest {
         assertEquals(1,events.count { it=="terminal_identity_refreshed" })
         assertEquals(1,events.count { it=="terminal_shop_changed" })
     }
+    @Test fun observedScopeHintRemainsLocalAndCannotValidateAnExpiredProof() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val prefs=context.getSharedPreferences("terminal_shop_identity",Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        assertNull(TerminalShopIdentity.observedScopeHint(context))
+        TerminalShopIdentity.acknowledgeScope(context,TerminalShopIdentity(22,7,"Osa Gadgets",1100,"expired"))
+        assertEquals("22:7",TerminalShopIdentity.observedScopeHint(context))
+        assertTrue(runCatching { TerminalShopIdentity.verify(proof(),pem(),1100) }.isFailure)
+        prefs.edit().putString("scope","platform-wide").commit()
+        assertNull(TerminalShopIdentity.observedScopeHint(context))
+        prefs.edit().putString("scope","0:7").commit()
+        assertNull(TerminalShopIdentity.observedScopeHint(context))
+    }
+
+    @Test fun externalComposerNeedsNewProofAfterCataloguePreparationConsumesLifetime() {
+        val proof=TerminalShopIdentity(22,7,"Osa Gadgets",1180,"signed")
+        assertTrue(TerminalShopIdentity.hasRemainingLifetime(proof,30,1102))
+        assertFalse(TerminalShopIdentity.hasRemainingLifetime(proof,150,1102))
+        assertTrue(TerminalShopIdentity.hasRemainingLifetime(proof.copy(expiresAt=1282),150,1102))
+        assertFalse(TerminalShopIdentity.hasRemainingLifetime(proof,30,1180))
+        assertTrue(runCatching { TerminalShopIdentity.hasRemainingLifetime(proof,181,1102) }.isFailure)
+    }
+
 }

@@ -54,6 +54,10 @@ class OwnerPresenceMonitor(
         )
     }
 
+    fun idleRemainingMillis():Long = maxOf(DeviceActivityMonitor.idleRemainingMillis(),
+        if(observedForeground!=null && observedForeground!=context.packageName && observedForeground!=automationForeground)
+            (30_000L-(android.os.SystemClock.elapsedRealtime()-foregroundChangedAt)).coerceAtLeast(0L) else 0L)
+
     /**
      * Get current owner presence state.
      */
@@ -117,7 +121,9 @@ class OwnerPresenceMonitor(
 class PhoneTimeBudgeter(
     private val context: Context,
     private val tikTokRemainingSeconds: () -> Int = { 0 },
-    private val config: () -> Int = { 90 }, // max screen minutes per day
+    private val screenControlAvailable: () -> Boolean = { true },
+    private val publishingRemainingSeconds: (WorkItem) -> Int = { 0 },
+    private val config: () -> Int = { 90 }, // Keep the legacy trailing-lambda configuration API.
 ) {
     private val batteryHold = BatteryWorkHold(context)
 
@@ -138,9 +144,12 @@ class PhoneTimeBudgeter(
      * Returns null if no session should be granted.
      */
     fun requestSession(snapshot: WorldSnapshot, bestItem: WorkItem): SessionGrant? {
+        val posting=co.sanaa.agent.core.CreativeQualityHold.isAd(bestItem)
+        if(posting && !snapshot.networkAvailable) return null
+        if (Capability.SCREEN in bestItem.requires && !screenControlAvailable()) return null
         if (batteryHold.observe(snapshot.batteryPercent)) return null
         val remainingSeconds = if (Capability.SCREEN !in bestItem.requires) 300 else if (bestItem.kind == WorkKind.TIKTOK_POST_PUBLISH)
-            maxOf(remainingDailySeconds(snapshot), tikTokRemainingSeconds()) else remainingDailySeconds(snapshot)
+            maxOf(remainingDailySeconds(snapshot), tikTokRemainingSeconds()) else maxOf(remainingDailySeconds(snapshot),publishingRemainingSeconds(bestItem))
         // Customer replies receive one small emergency session after the ordinary
         // daily budget is spent. SafetyGovernor accounts for this reserve durably.
         val inboundReserve = bestItem.kind == WorkKind.WA_REPLY_INBOUND && !bestItem.payload.optBoolean("manager_report") && remainingSeconds < 180
@@ -162,7 +171,7 @@ class PhoneTimeBudgeter(
         // Apply thermal cap
         val ownerAuthorizedOverride = bestItem.payload.optBoolean("owner_canary", false) ||
             bestItem.payload.optBoolean("owner_command", false)
-        val thermalMultiplier = if (ownerAuthorizedOverride) 1.0 else when (snapshot.thermalState) {
+        val thermalMultiplier = if (posting || ownerAuthorizedOverride) 1.0 else when (snapshot.thermalState) {
             ThermalState.NORMAL -> 1.0
             ThermalState.WARM -> 0.5
             ThermalState.HOT -> 0.0
@@ -170,6 +179,7 @@ class PhoneTimeBudgeter(
 
         // Apply battery cap
         val batteryMultiplier = when {
+            posting && snapshot.batteryPercent > 15 -> 1.0
             snapshot.batteryPercent > 50 -> 1.0
             snapshot.batteryPercent > 15 -> 0.5
             else -> 0.0
@@ -219,14 +229,16 @@ class PhoneTimeBudgeter(
     }
 
     fun denialReason(snapshot: WorldSnapshot, item: WorkItem): String = when {
+        Capability.SCREEN in item.requires && !screenControlAvailable() -> "Phone control is disconnected; restore Accessibility before screen work can resume"
         snapshot.ownerActive -> "Phone is in use; waiting for the owner to finish"
-        batteryHold.observe(snapshot.batteryPercent) -> "Battery work paused; charging must reach 20% before resuming"
-        snapshot.thermalState == ThermalState.HOT && !item.payload.optBoolean("owner_canary") && !item.payload.optBoolean("owner_command") -> "Phone is too hot; waiting for it to cool"
+        co.sanaa.agent.core.CreativeQualityHold.isAd(item) && !snapshot.networkAvailable -> "Internet unavailable; posting resumes when connected"
+        batteryHold.observe(snapshot.batteryPercent) -> "Battery work paused at 15% or below; posting resumes above 15%"
+        snapshot.thermalState == ThermalState.HOT && !co.sanaa.agent.core.CreativeQualityHold.isAd(item) && !item.payload.optBoolean("owner_canary") && !item.payload.optBoolean("owner_command") -> "Phone is too hot; waiting for it to cool"
         snapshot.quietHours && !item.payload.optBoolean("owner_always_on") &&
             (Capability.SCREEN in item.requires || Capability.CONSENT_TIER_2 in item.requires) -> "Quiet hours; scheduled screen work will resume afterwards"
         item.kind == WorkKind.TIKTOK_POST_PUBLISH && remainingDailySeconds(snapshot) < 180 && tikTokRemainingSeconds() < 180 ->
             "TikTok posting allowance and shared screen budget have less than three minutes remaining; waiting for daily renewal"
-        Capability.SCREEN in item.requires && remainingDailySeconds(snapshot) < 180 && item.kind != WorkKind.WA_REPLY_INBOUND ->
+        Capability.SCREEN in item.requires && remainingDailySeconds(snapshot) < 180 && publishingRemainingSeconds(item)<180 && item.kind != WorkKind.WA_REPLY_INBOUND ->
             "Daily screen budget has less than three minutes remaining; waiting for renewal"
         else -> "No safe session available; work remains queued for a later cycle"
     }

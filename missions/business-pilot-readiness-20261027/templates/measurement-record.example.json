@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "example_only": true,
+  "event_id": "example-event",
+  "pilot_id": "example-pilot",
+  "business_id": "example-business",
+  "opportunity_id": "example-opportunity",
+  "attempt_id": null,
+  "transaction_id": null,
+  "inquiry_id": null,
+  "content_lineage_id": null,
+  "occurred_at": null,
+  "device_monotonic_ms": null,
+  "device_sequence": null,
+  "ingested_at": null,
+  "event_type": "OPPORTUNITY_OBSERVED",
+  "capability": "whatsapp_inquiry",
+  "channel": "whatsapp",
+  "language": "en",
+  "eligibility": {
+    "eligible": null,
+    "rule_version": null,
+    "exclusion_reason": null,
+    "due_at": null,
+    "sla_deadline": null
+  },
+  "result": {
+    "state": "NOT_ASSESSED",
+    "reason_code": null,
+    "dispatched": null,
+    "verification": null,
+    "correctness_review": null,
+    "on_time": null
+  },
+  "approval": {
+    "mode": "APPROVAL_REQUIRED",
+    "approval_ref": null,
+    "grace_wait_ms": null,
+    "owner_wait_ms": null
+  },
+  "identity": {
+    "business_verified": false,
+    "account_ref": null,
+    "recipient_ref": null,
+    "recipient_verified": false
+  },
+  "provenance": {
+    "source_commit": null,
+    "dirty_patch_sha256": null,
+    "apk_sha256": null,
+    "build": null,
+    "device_ref": null,
+    "os_version": null,
+    "platform_app_version": null
+  },
+  "evidence_refs": [],
+  "consent_revision": null,
+  "supersedes_event_id": null,
+  "reviewer_ref": null
+}

@@ -18,6 +18,18 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ContactDirectoryTest {
 
+    @Test fun shortGroupNamesRequireAnExactUniqueGroup() {
+        store.upsert(entry("AB", isGroup = true, id = "short-group"))
+        store.upsert(entry("AB", isGroup = false, id = "short-person"))
+        val result = directory.resolve(ContactQuery(name = "AB", isGroup = true))
+        assertTrue(result is Resolution.Unique)
+        assertEquals("short-group", (result as Resolution.Unique).entry.id)
+        assertEquals(Resolution.NotFound, directory.resolve(ContactQuery(name = "A", isGroup = true)))
+        assertEquals(Resolution.NotFound, directory.resolve(ContactQuery(name = "AB")))
+        store.upsert(entry("AB", isGroup = true, id = "second-short-group"))
+        assertTrue(directory.resolve(ContactQuery(name = "AB", isGroup = true)) is Resolution.Ambiguous)
+    }
+
     private lateinit var context: Context
     private lateinit var config: SecureConfig
     private lateinit var store: ContactDirectoryStore

@@ -62,7 +62,9 @@ class AutonomousBypassStructureTest {
         val workers = File(root, "app/src/main/kotlin/co/sanaa/agent/workers").walkTopDown()
             .filter { it.isFile && it.extension == "kt" }.joinToString("\n") { it.readText() }
         assertTrue(source.contains("WorkKind.JUMIA_CAPTURE"))
-        assertTrue(source.contains("jumiaVisionAllowed()"))
+        assertTrue(source.contains("jumiaEnabled()"))
+        val scraper = File(root, "app/src/main/kotlin/co/sanaa/agent/core/market/JumiaScraper.kt").readText()
+        assertTrue(scraper.contains("visionConfigurationBlocker()"))
         assertTrue(executor.contains("WorkKind.JUMIA_CAPTURE -> executeJumiaCapture"))
         assertFalse(workers.contains("captureFeaturedOffers()"))
     }
@@ -107,7 +109,8 @@ class AutonomousBypassStructureTest {
         val ui = File(root, "flutter_ui/lib/screens/settings/settings_screen.dart").readText()
         listOf("whatsAppEnabled", "whatsAppInboundEnabled", "whatsAppFollowUpsEnabled", "whatsAppGroupsEnabled", "whatsAppAlwaysOn", "memoryBackupEnabled", "tikTokAlwaysOn")
             .forEach { assertTrue("missing $it", settings.contains("\"$it\"")) }
-        assertTrue(ui.contains("AMARA POWER"))
+        assertTrue(ui.contains("SwitchListTile("))
+        assertTrue(ui.contains("_updateSetting('amaraOn', value)"))
         assertTrue(ui.contains("'Amara is on'"))
         assertTrue(ui.contains("Contact control"))
         assertTrue(ui.contains("Back up now"))

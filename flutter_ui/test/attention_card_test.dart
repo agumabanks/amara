@@ -30,11 +30,13 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Issue 11'), findsOneWidget);
+      expect(find.text('Owner action needed'), findsOneWidget);
+      expect(find.text('Issue 11'), findsNothing);
       expect(find.text('Issue 0'), findsNothing);
-      await tester.tap(find.text('View all issues'));
+      await tester.tap(find.text('Details'));
       await tester.pumpAndSettle();
       expect(find.text('What needs attention'), findsOneWidget);
+      expect(find.text('Issue 11'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Issue 9'),
         250,

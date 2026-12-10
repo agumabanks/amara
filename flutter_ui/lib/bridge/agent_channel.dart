@@ -159,6 +159,37 @@ class AgentChannel {
         await _channel.invokeMethod<Map>('inspectTerminalShop') ?? {},
       );
 
+  static Future<List<Map<String, dynamic>>> promoteCatalog() async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteCatalog')) ?? const [])
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList(growable: false);
+  static Future<List<Map<String, dynamic>>> promoteTargets() async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteTargets')) ?? const [])
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList(growable: false);
+  static Future<List<Map<String, dynamic>>> promoteCampaigns() async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteCampaigns')) ?? const [])
+          .map((row) => Map<String, dynamic>.from(row as Map))
+          .toList(growable: false);
+  static Future<Map<String, dynamic>> createPromoteCampaign(
+    Map<String, dynamic> campaign,
+  ) async =>
+      Map<String, dynamic>.from(
+        await _channel.invokeMethod<Map>('createPromoteCampaign', campaign) ??
+            const {},
+      );
+  static Future<Map<String, dynamic>> setPromoteCampaignStatus({
+    required String id,
+    required String status,
+  }) async =>
+      Map<String, dynamic>.from(
+        await _channel.invokeMethod<Map>('setPromoteCampaignStatus', {
+              'id': id,
+              'status': status,
+            }) ??
+            const {},
+      );
+
   static Future<String> pairingDeviceId() async =>
       await _channel.invokeMethod<String>('pairingDeviceId') ?? '';
   static Future<bool> pairDevice(String code) async =>
@@ -232,11 +263,30 @@ class AgentChannel {
         'isReady': false,
       };
 
-  static Future<Map<String, dynamic>> missionControl() async =>
-      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'missionControl',
-      ))?.cast<String, dynamic>() ??
-      const {'approvals': [], 'findings': [], 'schedules': [], 'settings': {}};
+  static final _snapshots = <String, Map<String, dynamic>>{};
+  static final _snapshotReads = <String, Future<Map<String, dynamic>>>{};
+  static Map<String, dynamic> cachedSnapshot(String name) =>
+      Map<String, dynamic>.unmodifiable(_snapshots[name] ?? const {});
+
+  static Future<Map<String, dynamic>> _readSnapshot(String name) {
+    if (_snapshotReads[name] case final pending?) return pending;
+    final request = _channel
+        .invokeMethod<Map<dynamic, dynamic>>(name)
+        .timeout(const Duration(seconds: 10))
+        .then((value) {
+          final snapshot = Map<String, dynamic>.from(value ?? const {});
+          _snapshots[name] = snapshot;
+          return snapshot;
+        })
+        .whenComplete(() {
+          _snapshotReads.remove(name);
+        });
+    _snapshotReads[name] = request;
+    return request;
+  }
+
+  static Future<Map<String, dynamic>> missionControl() =>
+      _readSnapshot('missionControl');
 
   static Future<bool> setProactiveReadOnlyAudits(bool enabled) async =>
       await _channel.invokeMethod<bool>('setProactiveReadOnlyAudits', {
@@ -441,18 +491,51 @@ class AgentChannel {
 
   // ---- Amara Settings ----
 
-  static Future<Map<String, dynamic>> amaraSettings() async =>
-      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'amaraSettings',
-      ))?.cast<String, dynamic>() ??
-      const {};
+  static final Map<String, dynamic> _settingsCache = {};
+  static final Map<String, int> _settingVersions = {};
+  static int _settingsVersion = 0;
+  static Map<String, dynamic> get cachedAmaraSettings =>
+      Map<String, dynamic>.unmodifiable(_settingsCache);
 
-  static Future<bool> setAmaraSetting(String key, dynamic value) async =>
-      await _channel.invokeMethod<bool>('setAmaraSetting', {
-        'key': key,
-        'value': value,
-      }) ??
-      false;
+  static Future<Map<String, dynamic>> amaraSettings({
+    bool includeDetails = true,
+  }) async {
+    final version = _settingsVersion;
+    final values =
+        (await _channel.invokeMethod<Map<dynamic, dynamic>>('amaraSettings', {
+          'includeDetails': includeDetails,
+        }))?.cast<String, dynamic>() ??
+        const <String, dynamic>{};
+    for (final entry in values.entries) {
+      if ((_settingVersions[entry.key] ?? 0) <= version) {
+        _settingsCache[entry.key] = entry.value;
+      }
+    }
+    return cachedAmaraSettings;
+  }
+
+  static Future<Map<String, dynamic>> checkAppUpdate() async =>
+      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'checkAppUpdate',
+      ))?.cast<String, dynamic>() ??
+      const {'status': 'unavailable', 'message': 'No update result'};
+
+  static Future<bool> openAppUpdate(String url) async =>
+      await _channel.invokeMethod<bool>('openAppUpdate', {'url': url}) ?? false;
+
+  static Future<bool> setAmaraSetting(String key, dynamic value) async {
+    final saved =
+        await _channel.invokeMethod<bool>('setAmaraSetting', {
+          'key': key,
+          'value': value,
+        }) ??
+        false;
+    if (saved) {
+      _settingVersions[key] = ++_settingsVersion;
+      _settingsCache[key] = value;
+    }
+    return saved;
+  }
 
   static Future<Map<String, dynamic>> backupMemoryNow() async =>
       (await _channel.invokeMethod<Map<dynamic, dynamic>>(
@@ -485,17 +568,11 @@ class AgentChannel {
       await _channel.invokeMethod<String>('marketReport') ??
       'No market data has been collected yet.';
 
-  static Future<Map<String, dynamic>> marketDashboard() async =>
-      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'marketDashboard',
-      ))?.cast<String, dynamic>() ??
-      const {};
+  static Future<Map<String, dynamic>> marketDashboard() =>
+      _readSnapshot('marketDashboard');
 
-  static Future<Map<String, dynamic>> autonomousDashboard() async =>
-      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'autonomousDashboard',
-      ))?.cast<String, dynamic>() ??
-      const {};
+  static Future<Map<String, dynamic>> autonomousDashboard() =>
+      _readSnapshot('autonomousDashboard');
 
   static Future<bool> wakeAutonomousLoop() async =>
       await _channel.invokeMethod<bool>('wakeAutonomousLoop') ?? false;

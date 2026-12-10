@@ -1,0 +1,22 @@
+{
+  "version_code": 190,
+  "version_name": "0.10.177",
+  "variant": "debug",
+  "apk_sha256": "cc70239e6674b07c2bee9356da528911c2f9de29d17ed991776e43cccdedbd9b",
+  "abis": [
+    "arm64-v8a",
+    "armeabi-v7a",
+    "x86_64"
+  ],
+  "source_files": 764,
+  "android": {
+    "tests": 1795,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "flutter_tests": 59,
+  "release_kotlin": true,
+  "frozen_archive": "/root/amara-internal-builds/20261008-190-creative-cc70239e",
+  "signing_certificate_sha256": "83a1760330649b8de634583dde0a3ec853751fcdddea41fbf2cf026315960729"
+}

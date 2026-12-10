@@ -9,15 +9,18 @@ import 'meeting_commitments_screen.dart';
 import 'jobs_analysis_screen.dart';
 
 class WorkScreen extends StatefulWidget {
-  const WorkScreen({super.key});
+  const WorkScreen({super.key, this.active = true});
+  final bool active;
   @override
   State<WorkScreen> createState() => _WorkScreenState();
 }
 
 class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
-  Map<String, dynamic> _mission = const {};
-  Map<String, dynamic> _autonomy = const {};
-  bool _loading = true;
+  Map<String, dynamic> _mission = AgentChannel.cachedSnapshot('missionControl');
+  Map<String, dynamic> _autonomy = AgentChannel.cachedSnapshot(
+    'autonomousDashboard',
+  );
+  bool _loading = AgentChannel.cachedSnapshot('autonomousDashboard').isEmpty;
   bool _refreshing = false;
   Timer? _refreshTimer;
 
@@ -38,6 +41,17 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didUpdateWidget(covariant WorkScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) {
+      _mission = AgentChannel.cachedSnapshot('missionControl');
+      _autonomy = AgentChannel.cachedSnapshot('autonomousDashboard');
+      if (_autonomy.isNotEmpty) _loading = false;
+      _refresh();
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
@@ -45,7 +59,14 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _refresh() async {
-    if (_refreshing) return;
+    if (!widget.active ||
+        !mounted ||
+        _refreshing ||
+        (WidgetsBinding.instance.lifecycleState != null &&
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed)) {
+      return;
+    }
     _refreshing = true;
     try {
       final values = await Future.wait([
@@ -204,6 +225,9 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
         (_autonomy['queue'] as Map?)?.cast<String, dynamic>() ?? const {};
     final queueItems = _maps(queue['items']);
     final reviewItems = _maps(queue['needsReview']);
+    final admission = (queue['inboundAdmission'] as Map?) ?? const {};
+    final waitingInbound = (admission['waiting'] as num?)?.toInt() ?? 0;
+    final admissionReviews = _maps(queue['inboundAdmissionReviews']);
     final learning = (_autonomy['learning'] as Map?) ?? const {};
     final errors = _maps(learning['errors']);
     final schedules = [
@@ -250,6 +274,39 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
                 children: [
                   _loopCard(loop, queueItems.length, queue),
                   const SizedBox(height: 20),
+                  if (waitingInbound > 0)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.hourglass_top),
+                        title: Text(
+                          '$waitingInbound incoming messages waiting',
+                        ),
+                        subtitle: const Text(
+                          'Saved for when queue space opens. No reply has been sent.',
+                        ),
+                      ),
+                    ),
+                  if (admissionReviews.isNotEmpty)
+                    ExpansionTile(
+                      title: Text(
+                        'Older incoming messages (${admissionReviews.length})',
+                      ),
+                      subtitle: const Text(
+                        'Check the conversation. No automatic reply is queued.',
+                      ),
+                      children: admissionReviews
+                          .map(
+                            (item) => ListTile(
+                              title: Text(
+                                '${item['conversation'] ?? 'WhatsApp message'}',
+                              ),
+                              subtitle: Text(
+                                '${item['message'] ?? ''}\n${item['reason'] ?? ''}',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
                   if (reviewItems.isNotEmpty) ...[
                     Align(
                       alignment: Alignment.centerRight,

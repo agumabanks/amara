@@ -10,6 +10,7 @@ import org.json.JSONObject
 /** Makes research reviewable against our own catalogue. Competitor claims never become our stock. */
 class MarketGrowthReview(private val memory: AmaraMemory, private val market: MarketAnalyzer, private val store: GrowthStore) {
     fun review(offerings: List<SokoListing>): JSONObject {
+        val shopScope = catalogueScope(offerings)
         market.recordReview(offerings)
         val decisions = JSONArray()
         val comparisons = JSONArray()
@@ -38,11 +39,13 @@ class MarketGrowthReview(private val memory: AmaraMemory, private val market: Ma
             // A deterministic copy draft uses ONLY existing owner-catalogue words.
             // It can be reviewed now; the existing exact-edit workflow controls saving.
             if (clean.length in 35..1500 && clean != item.description && drafts < 5 && GrowthStore.typeOf(item) == "PRODUCT") {
-                memory.createApprovalRequest("edit_soko_listing", item.title,
+                val fields=co.sanaa.agent.modules.SokoEditProposal.prepare(item,"Product Description",clean)
+                if(fields!=null) {
+                memory.createApprovalRequest(co.sanaa.agent.core.CapabilityIds.APPLY_SOKO_EDIT, item.title,
                     "Clean existing description formatting. Verify the exact Terminal listing before saving. Market prices are research only.",
-                    JSONObject().put("description", item.description).toString(),
-                    JSONObject().put("description", clean).toString(), ActionRisk.LOW_IMPACT_CHANGE)
+                    fields.before, fields.after, ActionRisk.LOW_IMPACT_CHANGE)
                 drafts++
+                }
             }
             decisions.put(JSONObject().put("listingId", item.id).put("title", item.title).put("action", action)
                 .put("comparableOffers", position.competitorCount))
@@ -54,7 +57,7 @@ class MarketGrowthReview(private val memory: AmaraMemory, private val market: Ma
             memory.recordBusinessFinding("Market growth review", opportunity.category, "Sourcing brief", "low", opportunity.confidence,
                 JSONObject().put("observed", opportunity.description).toString(), next)
         }
-        val report = JSONObject().put("generatedAt", System.currentTimeMillis()).put("offeringsReviewed", offerings.size)
+        val report = JSONObject().put("generatedAt", System.currentTimeMillis()).put("shop_scope",shopScope).put("offeringsReviewed", offerings.size)
             .put("sourcingBriefs", briefs).put("decisions", decisions).put("comparisons", comparisons).put("exactTextDrafts", drafts)
             .put("summary", "Reviewed ${offerings.size} products and services; ${decisions.length()} listing improvement plans; $drafts exact text drafts. Verified sales and costs, not posting volume, determine business growth.")
             .put("newListingRule", "Prepare sourcing/creation briefs from market evidence; publish only after business ownership, supplier, original media, price, stock or service capacity are verified. Terminal login is required for writes.")
@@ -62,6 +65,18 @@ class MarketGrowthReview(private val memory: AmaraMemory, private val market: Ma
         return report
     }
     companion object {
+        internal fun catalogueScope(offerings: List<SokoListing>): String {
+            val scopes = offerings.map { it.raw.optString("shop_scope").trim() }.toSet()
+            require(offerings.isNotEmpty() && scopes.size == 1 && scopes.single().isNotBlank()) {
+                "Market review needs one verified shop catalogue; no report or edit draft saved"
+            }
+            return scopes.single()
+        }
+
+        internal fun reportMatchesScope(report: JSONObject, scope: String?, now: Long = System.currentTimeMillis(), maxAgeMillis: Long = 7 * 86_400_000L): Boolean =
+            !scope.isNullOrBlank() && report.optString("shop_scope") == scope &&
+                report.optLong("generatedAt",0L) > 0 && now - report.optLong("generatedAt") in 0..maxAgeMillis
+
         /** Keep the decision instructions intact within the WhatsApp report size limit. */
         fun managerMessage(report: JSONObject): String = buildString {
             append("Market review of your products and services\n")

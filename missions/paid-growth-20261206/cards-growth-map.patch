@@ -1,0 +1,360 @@
+--- a/app/Http/Controllers/AmaraControlCenterController.php
++++ b/app/Http/Controllers/AmaraControlCenterController.php
+@@ -21,12 +21,14 @@
+         return $this->response($service->device($device,$v['range']??'24h'));
+     }
+     public function children(Request $r,AgentDevice $device,AmaraControlCenter $service) {
+-        $this->admin($r);$v=$r->validate(['branch'=>['required','in:root,jobs,events,thread,attempt,controls,fleet_commands,reports,recovery,copilot,promote,campaign'],
++        $this->admin($r);$v=$r->validate(['branch'=>['required','in:root,jobs,events,thread,attempt,controls,fleet_commands,reports,recovery,copilot,promote,campaign,community,youtube,growth_records'],
+             'range'=>['sometimes','in:1h,24h,7d,30d,all'],'page'=>['sometimes','integer','min:1','max:10000'],
+             'job'=>['required_if:branch,thread,attempt','nullable','uuid'],'installation'=>['required_if:branch,thread,attempt,campaign','nullable','uuid'],
+             'campaign'=>['required_if:branch,campaign','nullable','uuid'],
++            'path'=>['required_if:branch,growth_records','nullable','in:community,youtube'],
++            'stage'=>['required_if:branch,growth_records','nullable','in:verified,uncertain,failed,outcomes,observations'],
+             'attempt'=>['nullable','uuid'],'anchor'=>['nullable','integer','min:0']]);
+-        return $this->response($service->children($device,$v['branch'],$v['range']??'24h',$v['page']??1,$v['job']??null,$v['installation']??null,$v['attempt']??null,$v['anchor']??null,$v['campaign']??null));
++        return $this->response($service->children($device,$v['branch'],$v['range']??'24h',$v['page']??1,$v['job']??null,$v['installation']??null,$v['attempt']??null,$v['anchor']??null,$v['campaign']??null,$v['path']??null,$v['stage']??null));
+     }
+     public function control(Request $r,AgentDevice $device,AmaraRemoteCommands $commands) {
+         $actor=$this->admin($r);$v=$r->validate(['command'=>['required','in:pause_work,resume_work,system_lockout,system_unlock'],
+--- a/app/Services/AmaraControlCenter.php
++++ b/app/Services/AmaraControlCenter.php
+@@ -15,6 +15,35 @@
+     private function events(int $id,string $range) {
+         return DB::table('agent_events')->where('agent_device_id',$id)->when($this->since($range),fn($q,$since)=>$q->where('occurred_at','>=',$since));
+     }
++    /** Both the map badges and the drill-down use the same device/range/anchor query. */
++    private function growthEvents($query, string $branch)
++    {
++        if ($branch === 'community') {
++            return $query->where('platform', 'tiktok')
++                ->whereIn('operation', ['tiktok_comment_reply', 'tiktok_public_comment']);
++        }
++        return $query->where('platform', 'youtube');
++    }
++
++    private const GROWTH_STAGE = "CASE
++        WHEN event_type = 'effect.verified' THEN 'verified'
++        WHEN event_type = 'effect.uncertain' THEN 'uncertain'
++        WHEN event_type = 'work.outcome' AND status = 'failed' THEN 'failed'
++        WHEN event_type = 'work.outcome' THEN 'outcomes'
++        ELSE 'observations' END";
++
++    private const GROWTH_LABELS = [
++        'verified' => 'Verified effects', 'uncertain' => 'Uncertain effects',
++        'failed' => 'Failed work outcomes', 'outcomes' => 'Other work outcomes',
++        'observations' => 'Steps and observations',
++    ];
++
++    private function growthCounts($events): array
++    {
++        return $events->selectRaw(self::GROWTH_STAGE.' AS stage, COUNT(*) AS n')
++            ->groupByRaw(self::GROWTH_STAGE)->pluck('n', 'stage')->map(fn ($n) => (int) $n)->all();
++    }
++
+     private function config(AgentDevice $device):array {return $device->configuration?->config_json??[];}
+     private function brief(AgentDevice $device):array {
+         $h=$device->latestHeartbeat;$config=$this->config($device);
+@@ -80,22 +109,27 @@
+             AmaraFleetStatus::observed($device->latestHeartbeat,'operational_alerts')??[]);
+         $data['range']=$range;$data['generated_at']=now()->toIso8601String();return $data;
+     }
+-    public function children(AgentDevice $device,string $branch,string $range,int $page,?string $job,?string $installation,?string $attempt=null,?int $anchor=null,?string $campaign=null):array {
++    public function children(AgentDevice $device,string $branch,string $range,int $page,?string $job,?string $installation,?string $attempt=null,?int $anchor=null,?string $campaign=null,?string $path=null,?string $stage=null):array {
+         $offset=($page-1)*self::PAGE_SIZE;$nodes=[];$edges=[];$parent='device:'.$device->id;
+         $anchor=$anchor??(int)DB::table('agent_events')->where('agent_device_id',$device->id)->max('id');
+         $events=fn()=>$this->events($device->id,$range)->where('id','<=',$anchor);
+         if($branch==='root') {
+-            foreach(['jobs'=>'Work threads','events'=>'All recorded events','controls'=>'Remote controls','fleet_commands'=>'Fleet commands','reports'=>'Device reports','recovery'=>'Self-healing','copilot'=>'Copilot inputs','promote'=>'Promote campaigns'] as $key=>$label) {
++            foreach(['jobs'=>'Work threads','events'=>'All recorded events','controls'=>'Remote controls','fleet_commands'=>'Fleet commands','reports'=>'Device reports','recovery'=>'Self-healing','copilot'=>'Copilot inputs','promote'=>'Promote campaigns','community'=>'TikTok comments','youtube'=>'YouTube activity'] as $key=>$label) {
+                 // Show evidence counts before expansion; a live heartbeat does not
+                 // imply there are records for every feature in the chosen range.
++                $counts = in_array($key, ['community', 'youtube'], true)
++                    ? $this->growthCounts($this->growthEvents($events(), $key)) : [];
++                $metrics = ['records' => array_sum($counts), 'verified_records' => $counts['verified'] ?? 0,
++                    'uncertain_records' => $counts['uncertain'] ?? 0, 'failed_outcomes' => $counts['failed'] ?? 0];
+                 $count=match($key) {
+                     'jobs'=>$events()->whereNotNull('job_id')->distinct()->count('job_id'),
+                     'events'=>$events()->count(),
+                     'reports'=>DB::table('agent_logs')->where('agent_device_id',$device->id)->when($this->since($range),fn($q,$since)=>$q->where('created_at','>=',$since))->count(),
+                     'promote'=>$events()->whereNotNull('facts->campaign_id')->distinct()->count('facts->campaign_id'),
++                    'community','youtube'=>$metrics['records'],
+                     default=>null,
+                 };
+-                $id='branch:'.$device->id.':'.$key;$nodes[]=['id'=>$id,'kind'=>'branch','label'=>$label,'branch'=>$key,'device_id'=>$device->id,'expandable'=>true,'record_count'=>$count];$edges[]=['from'=>$parent,'to'=>$id];
++                $id='branch:'.$device->id.':'.$key;$nodes[]=['id'=>$id,'kind'=>'branch','label'=>$label,'branch'=>$key,'device_id'=>$device->id,'expandable'=>true,'record_count'=>$count]+(in_array($key, ['community','youtube'], true) ? ['metrics'=>$metrics] : []);$edges[]=['from'=>$parent,'to'=>$id];
+             }
+             return compact('nodes','edges','parent')+['has_more'=>false,'page'=>1,'anchor'=>$anchor];
+         }
+@@ -147,8 +181,23 @@
+                     'device_id'=>$device->id,'job_id'=>$job,'installation_id'=>$installation,'attempt_id'=>$row->attempt_id,
+                     'event_count'=>$row->event_count,'expandable'=>true,'branch'=>'attempt'];$edges[]=['from'=>$parent,'to'=>$id];
+             }
+-        } elseif(in_array($branch,['events','attempt'],true)) {
++        } elseif (in_array($branch, ['community', 'youtube'], true)) {
++            $counts = $this->growthCounts($this->growthEvents($events(), $branch));
++            foreach (self::GROWTH_LABELS as $bucket => $label) {
++                if (empty($counts[$bucket])) continue;
++                $id = $parent.':'.$bucket;
++                $nodes[] = ['id' => $id, 'kind' => 'growth_stage', 'label' => $label, 'device_id' => $device->id,
++                    'branch' => 'growth_records', 'path' => $branch, 'stage' => $bucket,
++                    'record_count' => $counts[$bucket], 'expandable' => true];
++                $edges[] = ['from' => $parent, 'to' => $id];
++            }
++            $more = false;
++        } elseif(in_array($branch,['events','attempt','growth_records'],true)) {
+             $query=$events();
++            if ($branch === 'growth_records') {
++                $parent = 'branch:'.$device->id.':'.$path.':'.$stage;
++                $query = $this->growthEvents($query, $path)->whereRaw('('.self::GROWTH_STAGE.') = ?', [$stage]);
++            }
+             if($branch==='attempt') {
+                 $query->where('job_id',$job)->where('installation_id',$installation);
+                 $attempt?$query->where('attempt_id',$attempt):$query->whereNull('attempt_id');
+--- a/public/css/amara-control-center.css
++++ b/public/css/amara-control-center.css
+@@ -17,3 +17,18 @@
+ 
+ .acc-graph-tooltip{display:grid;gap:4px;max-width:260px;white-space:normal!important;color:#e3f0eb;background:#142521;padding:8px 10px;border:1px solid #46746a;border-radius:6px;font:13px/1.5 Inter,system-ui,sans-serif}.acc-graph-tooltip small{font-size:11px;color:#a6c4bb}.vis-tooltip:has(.acc-graph-tooltip){padding:0!important;background:transparent!important;border:0!important;box-shadow:0 10px 30px #0007!important;pointer-events:none}
+ @container amara (max-width:760px){.acc-graph-actions{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;gap:4px;padding-block:2px;scrollbar-width:thin}.acc-graph-actions>*{flex-shrink:0}.acc-graph-actions .acc-button{font-size:12px;padding:5px 8px}}
++
++.acc-growth { flex-shrink:0; padding:9px 14px; border-bottom:1px solid var(--acc-line); background:#101a17 }
++.acc-growth header,.acc-growth-path strong { display:flex; align-items:center; justify-content:space-between; gap:8px }
++.acc-growth header { flex-wrap:wrap; margin-bottom:6px; font-size:12px; color:var(--acc-muted) }
++.acc-growth header h2 { margin:0; font-size:13px; font-weight:650; color:#d5e6de }
++.acc-growth-paths { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
++.acc-growth-path { --path-color:#5eead4; background:#15221e; border:1px solid #31483e; border-inline-start:3px solid var(--path-color); border-radius:5px; padding:7px 9px; text-align:left; color:#e4efe9; line-height:1.35 }
++.acc-growth-path[data-growth-path=community] { --path-color:#b7a5ed }
++.acc-growth-path[data-growth-path=youtube] { --path-color:#eeae93 }
++.acc-growth-path strong { font-size:12px }
++.acc-growth-path strong span { color:var(--path-color) }
++.acc-growth-path small { display:block; font-size:11px; color:#b3c5bc; margin-top:3px }
++.acc-growth-path:is(:hover,:focus-visible):enabled,.acc-growth-path[aria-current=true] { border-color:var(--path-color) }
++.acc-growth-path:disabled { opacity:.62 }
++@container amara (max-width:760px) { .acc-growth {padding:6px 9px} .acc-growth-path {padding:5px} .acc-growth-path strong span {display:none} }
+--- a/public/js/amara-control-center.js
++++ b/public/js/amara-control-center.js
+@@ -75,7 +75,7 @@
+     }
+     function focusMap(id,options={}) {camera(()=>state.network?.focus(id,{locked:false,scale:.85,...options,animation:animation()}));}
+     function fitMap() {camera(()=>state.network?.fit({animation:animation()}));}
+-    function needsAttention(node) {return ['uncertain','escalated','failed','unknown','stale','degraded','partial','held'].includes(node.status||node.state);}
++    function needsAttention(node) {return ['failed','uncertain'].includes(node.stage) || (node.metrics?.uncertain_records>0 || node.metrics?.failed_outcomes>0) || ['uncertain','escalated','failed','unknown','stale','degraded','partial','held'].includes(node.status||node.state);}
+     function neighborhood() {
+       const ids=new Set(),selected=state.selectedNode?.id;if(!selected)return ids;
+       ids.add(selected);let cursor=selected;
+@@ -87,8 +87,10 @@
+       const warning=needsAttention(node),verified=node.event_type==='effect.verified';
+       const dim=state.attention&&!warning&&node.id!==state.selectedNode?.id;
+       const selected=node.id===state.selectedNode?.id;
+-      const color=dim?'#34443f':warning?'#fb923c':colors[node.kind]||'#98ada5';
++      const growthColor=({community:'#b7a5ed',youtube:'#eeae93',promote:'#5eead4'})[node.path||node.branch];
++      const color=dim?'#34443f':warning?'#fb923c':growthColor||colors[node.kind]||'#98ada5';
+       const subtitle=node.kind==='device'?(labels[node.state]||node.state||'Unknown')
++        :node.branch==='promote'&&node.record_count!=null?`${node.record_count} campaigns`
+         :node.kind==='value'?readable(node.value).slice(0,55):node.kind==='evidence'?`${node.evidenceFields.length} received fields`
+         :node.record_count!=null?`${node.record_count} received records`:node.event_count?`${node.event_count} recorded events`
+         :node.status?(verified?'Verified effect':labels[node.status]||node.status.replaceAll('_',' ')):node.expandable?'Select to explore':node.kind;
+@@ -106,7 +108,7 @@
+       if(to?.event_type==='effect.verified')return 'verified effect';
+       if(to?.kind==='evidence')return 'evidence fields';if(to?.kind==='value')return 'recorded value';
+       if(to?.kind==='device')return to.scope==='unverified'?'reported association':'observed worker';
+-      return ({shop:'reported shop',branch:'evidence category',campaign:'campaign receipt',job:'work thread',attempt:'execution attempt',control:'control revision',more:'earlier records'})[to?.kind]||'received record';
++      return ({shop:'reported shop',branch:'evidence category',growth_stage:'recorded result',campaign:'campaign receipt',job:'work thread',attempt:'execution attempt',control:'control revision',more:'earlier records'})[to?.kind]||'received record';
+     }
+     function reconcile(data,items,signatures) {
+       const ids=new Set(items.map(item=>item.id)),removed=data.getIds().filter(id=>!ids.has(id));if(removed.length)data.remove(removed);
+@@ -114,7 +116,27 @@
+       const changes=items.filter(item=>{const key=JSON.stringify(item);if(signatures.get(item.id)===key)return false;signatures.set(item.id,key);return true;});
+       if(changes.length)data.update(changes);
+     }
++    function renderGrowthPaths() {
++      if (!$('acc-growth-scope')) return;
++      const device = state.devices.find(d => d.id === state.selected);
++      $('acc-growth-scope').textContent = device ? device.label : 'Select a reporting device';
++      for (const card of root.querySelectorAll('[data-growth-path]')) {
++        const path = card.dataset.growthPath;
++        const node = device && state.nodes.get(`branch:${device.id}:${path}`);
++        card.disabled = !device;
++        card.setAttribute('aria-current', String(Boolean(node && node.id === state.selectedNode?.id)));
++        let summary = device ? 'Open evidence' : 'No device selected';
++        if (node?.record_count === 0) summary = 'No records in range';
++        else if (node?.record_count != null) {
++          if (path === 'promote') summary = `${node.record_count} reported campaign${node.record_count===1?'':'s'}`;
++          else summary = `${node.metrics.records} events · ${node.metrics.verified_records} verified · ${node.metrics.uncertain_records} uncertain · ${node.metrics.failed_outcomes} failed outcome${node.metrics.failed_outcomes===1?'':'s'}`;
++        }
++        card.querySelector('small').textContent = summary;
++      }
++    }
++
+     function renderGraph(fit = false) {
++      renderGrowthPaths();
+       if (!window.vis?.Network || !window.vis?.DataSet) { $('acc-graph-message').hidden = false; $('acc-graph-message').textContent = 'Map library unavailable. Fleet and inspector controls remain available.'; return; }
+       const related=neighborhood();
+       const nodes=[...state.nodes.values()].map(node=>nodeStyle(node,related));
+@@ -183,14 +205,15 @@
+       try {
+         const filters={search:$('acc-search').value,scope:$('acc-scope').value,state:$('acc-state').value,page:state.page};
+         const data=await api('/overview?'+query(filters),'GET',null,'overview');if(state.destroyed||generation!==state.generation)return;
+-        if(reset){state.nodes.clear();state.edges.clear();state.expanded.clear();state.selected=null;state.detail=null;state.records=[];state.selectedNode=null;renderInspector();}
++        if(reset){state.selectionGeneration++;state.nodes.clear();state.edges.clear();state.expanded.clear();state.selected=null;state.detail=null;state.records=[];state.selectedNode=null;renderInspector();}
+         state.devices=data.devices;state.total=data.total;state.lastPage=Math.max(1,data.last_page);state.page=data.page;
+         root.querySelectorAll('[data-stat]').forEach(e=>e.textContent=data.stats[e.dataset.stat]??'—');
+         root.querySelectorAll('[data-filter]').forEach(e=>e.classList.toggle('is-active',e.dataset.filter===filters.state));
+         state.syncAt=data.generated_at;$('acc-sync').textContent='Updated '+new Date(data.generated_at).toLocaleTimeString();
+         state.latency=Math.round(performance.now()-started);$('acc-latency').textContent=`${state.latency} ms · response received`;root.dataset.feed=state.live?'live':'paused';
+         renderDevices();topology(reset);error();
+-        if(state.selected){await refreshSelected();if(!reset&&state.view==='graph')await refreshExpanded();}
++        if(reset && state.view==='graph' && state.devices.length && !state.selected){await selectDevice(state.devices[0].id, false);}
++        else if(state.selected){await refreshSelected();if(!reset&&state.view==='graph')await refreshExpanded();}
+       } catch(e){if(!state.destroyed&&e.name!=='AbortError'){root.dataset.feed='error';$('acc-sync').textContent='Feed interrupted · last data retained';error(e.message);}} finally {if(generation===state.generation){state.loading=false;root.dataset.loading='false';$('acc-refresh').disabled=false;}}
+     }
+     async function refreshSelected() {
+@@ -198,21 +221,22 @@
+       if(!id)return;
+       try {const d=await api(`/device/${id}?`+query({range:$('acc-range').value}),'GET',null,'detail');if(state.destroyed||state.selected!==id||generation!==state.selectionGeneration)return;state.detail=d;if(state.selectedNode?.kind==='device'||!state.selectedNode)renderInspector();}catch(e){if(state.selected===id&&e.name!=='AbortError')error(e.message);}
+     }
+-    async function selectDevice(id) {
++    async function selectDevice(id, openPanel=true) {
+       $('acc-inspector-body').scrollTop=0;
+-      if(root.clientWidth<=760)setPane('map');else{state.inspectorOpen=true;applyPanels();}
++      if(openPanel){if(root.clientWidth<=760)setPane('map');else{state.inspectorOpen=true;applyPanels();}}
+       state.selectionGeneration++;state.selected=id;state.detail=null;state.selectedNode=state.nodes.get('device:'+id)||{id:'device:'+id,kind:'device',device_id:id,expandable:true,level:2};
+       renderDevices();renderInspector();$('acc-breadcrumb').textContent='Fleet / '+(state.selectedNode.label||'Device');
+       renderGraph();$('acc-announcer').textContent='Selected '+(state.selectedNode.label||'device');
+       await refreshSelected();if(state.selected!==id)return;
+-      if(state.view==='graph')await expand(state.selectedNode);else await loadRecords(true);
+-    }
+-    function edgeData(node) {return {branch:node.kind==='device'?'root':node.branch,range:$('acc-range').value,job:node.job_id,installation:node.installation_id,attempt:node.attempt_id,campaign:node.campaign_id};}
++      if(state.view==='graph'){if(state.selectedNode?.id==='device:'+id)await expand(state.nodes.get('device:'+id));}else await loadRecords(true);
++    }
++    function edgeData(node) {return {branch:node.kind==='device'?'root':node.branch,range:$('acc-range').value,job:node.job_id,installation:node.installation_id,attempt:node.attempt_id,campaign:node.campaign_id,path:node.path,stage:node.stage};}
+     async function expand(node,loadMore=false) {
+       if(!node?.expandable)return;
+       if(node.localEvidence){localEvidence(node);return;}
+       if(node.kind==='more'){const parent=state.nodes.get(node.parent_node);if(parent)await expand(parent,true);return;}
+       if(state.nodes.size>=650){error('Graph reached 650 nodes. Collapse a branch or narrow the time range to explore further.');return;}
++      const selectionAtRequest=state.selectedNode?.id;
+       const prior=state.expanded.get(node.id);
+       if(prior?.loading){await prior.pending;return;}
+       if(prior&&!loadMore){showNodeInspector(node);return;}
+@@ -226,7 +250,9 @@
+         const moreId='more:'+node.id;state.nodes.delete(moreId);state.edges.delete(node.id+'|'+moreId);
+         result.nodes.forEach(n=>state.nodes.set(n.id,{...receivedNode(n),level:(node.level||0)+1}));result.edges.forEach(e=>state.edges.set(e.from+'|'+e.to,e));
+         if(result.has_more){state.nodes.set(moreId,{id:moreId,kind:'more',label:'Load earlier records',device_id:node.device_id,level:(node.level||0)+1,parent_node:node.id,expandable:true});state.edges.set(node.id+'|'+moreId,{from:node.id,to:moreId});}
+-        state.expanded.set(node.id,{page,hasMore:result.has_more,loading:false,anchor:result.anchor});renderGraph();showNodeInspector(node);
++        state.expanded.set(node.id,{page,hasMore:result.has_more,loading:false,anchor:result.anchor});renderGraph();
++        if (state.selectedNode?.id!==selectionAtRequest && state.selectedNode?.id!==node.id) return;
++        showNodeInspector(node);
+         focusMap(node.id,{offset:{x:-$('acc-network').clientWidth*.2,y:0}});
+         if(!result.nodes.length)error('No records received for this branch and time range. Try a wider range.');else error();
+       }catch(e){state.expanded.delete(node.id);error(e.message);}finally{$('acc-graph-message').hidden=true;finishLoading();}
+@@ -270,7 +296,7 @@
+         const lock=element('div','acc-action-row');lock.append(button(d.lock_requested?'Release system lock':'Lock system access',()=>confirmControl(d.lock_requested?'system_unlock':'system_lockout')));wrap.append(lock);
+         wrap.append(element('p','acc-hint','Resume never overrides owner stop. Inputs and publications remain subject to the phone’s local permissions.'));
+         section(wrap,'Explore this phone');const branches=element('div','acc-branch-list');
+-        for(const [key,label]of [['promote','Promote campaigns'],['jobs','Work threads'],['events','All recorded events'],['controls','Remote command receipts'],['fleet_commands','Fleet command outcomes'],['reports','Device reports'],['recovery','Self-healing'],['copilot','Copilot inputs']])branches.append(button(label,async()=>{setView('graph',false);await expand(node);const branch=state.nodes.get(`branch:${d.id}:${key}`);if(branch){await expand(branch);focusMap(branch.id,{scale:.8});}},''));wrap.append(branches);
++        for(const [key,label]of [['promote','Promote campaigns'],['community','TikTok comments'],['youtube','YouTube activity'],['jobs','Work threads'],['events','All recorded events'],['controls','Remote command receipts'],['fleet_commands','Fleet command outcomes'],['reports','Device reports'],['recovery','Self-healing'],['copilot','Copilot inputs']])branches.append(button(label,async()=>{setView('graph',false);await expand(node);const branch=state.nodes.get(`branch:${d.id}:${key}`);if(branch){await expand(branch);focusMap(branch.id,{scale:.8});}},''));wrap.append(branches);
+         const links=element('div','acc-action-row');links.append(button('Health history',()=>manage(d.id,'health')),button('Advanced controls',()=>manage(d.id,'remote')));wrap.append(links);
+         wrap.append(element('p','acc-hint',`${d.counts.events} received events across ${d.counts.jobs} work threads in this range. These counts do not measure views, sales, or every physical tap.`));
+       } else {
+@@ -284,7 +310,7 @@
+           if(Number.isInteger(total)&&total>0&&Number.isInteger(verified)){const progress=element('progress','acc-campaign-progress');progress.max=total;progress.value=verified;progress.setAttribute('aria-label','Verified campaign deliveries');wrap.append(progress);}
+           wrap.append(element('p','acc-hint','Latest campaign snapshot reported by this phone. Follow each ad to its attempt, delivery receipt and final evidence. Delivery does not measure views, watch hours or sales.'));
+         }
+-        const facts=element('dl','acc-facts');for(const [key,label]of [['record_count','Received records'],['at','Occurred'],['received_at','Received'],['platform','Platform'],['operation','Operation'],['reason','Reason'],['sequence','Sequence'],['event_count','Recorded events'],['revision','Revision'],['acknowledged_at','Acknowledged']])if(node[key]!=null)fact(facts,label,key.endsWith('_at')||key==='at'?stamp(node[key]):node[key]);wrap.append(facts);
++        const facts=element('dl','acc-facts');for(const [key,label]of [['record_count',node.branch==='promote'?'Reported campaigns':'Received records'],['at','Occurred'],['received_at','Received'],['platform','Platform'],['operation','Operation'],['reason','Reason'],['sequence','Sequence'],['event_count','Recorded events'],['revision','Revision'],['acknowledged_at','Acknowledged']])if(node[key]!=null)fact(facts,label,key.endsWith('_at')||key==='at'?stamp(node[key]):node[key]);wrap.append(facts);
+         if(node.source==='admin_control')wrap.append(element('p','acc-hint','Acknowledgement means the phone fetched and applied this control revision; it does not prove a publication or delivery.'));
+         if(node.source==='legacy_report'||node.source==='fleet_target')wrap.append(element('p','acc-hint','This is a device-reported outcome. It is not a target-bound verification receipt.'));
+         if(node.kind==='copilot')wrap.append(element('p','acc-hint','Input dispatch confirms an Android input, not a call connection, message delivery or publication. Entered text and screen images are not included.'));
+@@ -324,6 +350,7 @@
+       state.view=view;
+       const location=new URL(window.location.href);location.searchParams.set('tab',view==='graph'?'graph':view);history.replaceState(history.state,'',location);
+       if(root.clientWidth<=760)setPane('map');
++      if ($('acc-growth')) $('acc-growth').hidden=view!=='graph';
+       $('acc-graph-tools').hidden=view!=='graph';
+       root.querySelectorAll('[data-view]').forEach(b=>{b.classList.toggle('is-active',b.dataset.view===view);b.setAttribute('aria-pressed',String(b.dataset.view===view));});
+       $('acc-graph-view').hidden=view!=='graph';$('acc-record-view').hidden=view==='graph';$('acc-fit').hidden=view!=='graph';$('acc-collapse').hidden=view!=='graph';
+@@ -374,6 +401,19 @@
+     $('acc-toggle-inspector').addEventListener('click',()=>{const shown=state.inspectorOpen&&!state.focus;state.focus=false;state.inspectorOpen=!shown;applyPanels();});
+     $('acc-close-inspector').addEventListener('click',()=>{state.inspectorOpen=false;if(root.clientWidth<=760)setPane('map');else applyPanels();});
+     $('acc-focus').addEventListener('click',()=>{state.focus=!state.focus;setPane('map');});
++    root.querySelectorAll('[data-growth-path]').forEach(card => card.addEventListener('click', async () => {
++      const id = state.selected, generation = state.selectionGeneration;
++      if (!id) return;
++      const path = card.dataset.growthPath;
++      if (!state.nodes.has(`branch:${id}:${path}`)) await expand(state.nodes.get('device:'+id));
++      if (state.destroyed || generation !== state.selectionGeneration || state.selected !== id) return;
++      const branch = state.nodes.get(`branch:${id}:${path}`);
++      if (branch) {
++        if (root.clientWidth<=760) setPane('map');
++        showNodeInspector(branch);
++        await expand(branch);
++      }
++    }));
+     $('acc-layout').addEventListener('change',()=>{state.layout=$('acc-layout').value;state.network?.setOptions({layout:{hierarchical:{direction:state.layout}}});renderGraph(true);});
+     $('acc-relations').addEventListener('click',()=>{state.relations=!state.relations;$('acc-relations').setAttribute('aria-pressed',String(state.relations));renderGraph();});
+     $('acc-attention').addEventListener('click',()=>{state.attention=!state.attention;$('acc-attention').setAttribute('aria-pressed',String(state.attention));renderGraph();});
+--- a/resources/views/filament/pages/amara-control-center.blade.php
++++ b/resources/views/filament/pages/amara-control-center.blade.php
+@@ -37,6 +37,17 @@
+         <button type="button" data-view="activity" aria-pressed="false">Activity</button><button type="button" data-view="commands" aria-pressed="false">Commands & receipts</button>
+       </nav>
+       <div class="acc-map-toolbar"><div id="acc-breadcrumb" class="acc-breadcrumb" aria-label="Selected evidence path">Fleet</div><select id="acc-range" aria-label="Evidence time range"><option value="1h">Last hour</option><option value="24h" selected>Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="all">All received history</option></select></div>
++      <section id="acc-growth" class="acc-growth" aria-label="Growth evidence paths">
++        <header><h2>Growth paths</h2><span id="acc-growth-scope" aria-live="polite">Loading devices…</span></header>
++        <div class="acc-growth-paths">
++          @foreach(['promote' => 'Promote campaigns', 'community' => 'TikTok comments', 'youtube' => 'YouTube activity'] as $path => $label)
++            <button type="button" class="acc-growth-path" data-growth-path="{{ $path }}" disabled>
++              <strong>{{ $label }} <span aria-hidden="true">↗</span></strong>
++              <small>Waiting for device evidence</small>
++            </button>
++          @endforeach
++        </div>
++      </section>
+       <div id="acc-graph-tools" class="acc-graph-tools"><div class="acc-node-finder"><label class="acc-node-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="acc-node-search" type="search" placeholder="Find loaded node…" aria-label="Find a loaded map node" aria-controls="acc-node-results" autocomplete="off"></label><div id="acc-node-results" class="acc-node-results" hidden></div></div><div class="acc-graph-actions"><select id="acc-layout" aria-label="Map layout"><option value="LR">Horizontal</option><option value="UD">Vertical</option></select><button type="button" id="acc-attention" class="acc-button" aria-pressed="false" title="Highlight branches with unknown, failed or uncertain outcomes">Attention</button><button type="button" id="acc-relations" class="acc-button" aria-pressed="false" title="Show recorded relationship labels">Relations</button><button type="button" id="acc-center" class="acc-button" disabled title="Center the selected node at a readable zoom">Center</button><button type="button" id="acc-fit" class="acc-button" title="Fit graph to view (F)">Fit</button><button type="button" id="acc-collapse" class="acc-button" title="Return to fleet topology">Reset</button></div></div>
+       <div id="acc-graph-view" class="acc-view">
+         <div id="acc-network" class="acc-network" tabindex="0" role="group" aria-label="Mind map. Use the node search or inspector for keyboard access to evidence."></div>
+--- a/tests/Feature/AmaraControlCenterTest.php
++++ b/tests/Feature/AmaraControlCenterTest.php
+@@ -56,9 +56,39 @@
+         $device = $this->device();
+         $response = $this->getJson('/admin/amara-control-center/device/'.$device->id.'/children?branch=root&range=24h');
+         $response->assertOk()->assertJsonPath('parent', 'device:'.$device->id)->assertJsonPath('has_more', false);
+-        $this->assertCount(8, $response->json('nodes'));
++        $this->assertCount(10, $response->json('nodes'));
+         foreach ($response->json('edges') as $edge) $this->assertSame('device:'.$device->id, $edge['from']);
+         foreach ($response->json('nodes') as $node) $this->assertSame($device->id, $node['device_id']);
++    }
++
++    public function test_growth_paths_keep_device_window_and_stage_boundaries(): void
++    {
++        $device = $this->device();
++        $other = AgentDevice::create(['device_id' => 'another-worker', 'business_name' => 'Other',
++            'agent_token_hash' => hash('sha256','another-fixture')]);
++        $insert = function ($worker, $platform, $op, $type, $status, $at) {
++            DB::table('agent_events')->insert(['agent_device_id'=>$worker->id, 'installation_id'=>(string)Str::uuid(),
++                'event_id'=>(string)Str::uuid(), 'binding_revision'=>1, 'sequence'=>1, 'seller_id'=>1, 'shop_id'=>1,
++                'event_type'=>$type, 'status'=>$status, 'platform'=>$platform, 'operation'=>$op,
++                'app_build'=>430, 'occurred_at'=>$at, 'facts'=>'{}', 'canonical_digest'=>str_repeat('a',64)]);
++        };
++        $insert($device,'tiktok','tiktok_comment_reply','work.outcome','failed',now());
++        $insert($device,'tiktok','tiktok_public_comment','effect.verified','verified',now());
++        $insert($device,'tiktok','tiktok_post_publish','work.outcome','completed',now());
++        $insert($device,'youtube','post_youtube_short','effect.uncertain','uncertain',now());
++        $insert($device,'youtube','post_youtube_short','effect.verified','verified',now()->subDays(2));
++        $insert($other,'tiktok','tiktok_comment_reply','work.outcome','failed',now());
++        $url = '/admin/amara-control-center/device/'.$device->id.'/children?range=24h&branch=';
++        $root = collect($this->getJson($url.'root')->assertOk()->json('nodes'))->keyBy('branch');
++        $this->assertSame(2,$root['community']['record_count']);
++        $this->assertSame(1,$root['community']['metrics']['verified_records']);
++        $this->assertSame(1,$root['community']['metrics']['failed_outcomes']);
++        $this->assertSame(1,$root['youtube']['metrics']['uncertain_records']);
++        $this->getJson($url.'community')->assertOk()->assertJsonCount(2,'nodes');
++        $this->getJson($url.'growth_records&path=community&stage=failed')->assertOk()
++            ->assertJsonCount(1,'nodes')->assertJsonPath('nodes.0.operation','tiktok_comment_reply');
++        $this->getJson($url.'growth_records&path=youtube&stage=verified')->assertOk()->assertJsonCount(0,'nodes');
++        $this->getJson($url.'growth_records&path=invalid&stage=verified')->assertUnprocessable();
+     }
+ 
+     public function test_commands_stay_pending_and_a_stale_revision_cannot_issue_again(): void

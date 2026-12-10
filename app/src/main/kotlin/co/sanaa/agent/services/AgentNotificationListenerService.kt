@@ -35,12 +35,14 @@ class AgentNotificationListenerService : NotificationListenerService() {
             scope.launch {
                 val runtime=AgentRuntime.get(applicationContext).awaitReady()
                 if(!runtime.config.tikTokCommentsEnabled) return@launch
+                val shopScope=runCatching { runtime.currentShopScope() }.getOrDefault("")
+                val accountHandle=runtime.dailyPosting.tikTokHandle()
                 val inbox=co.sanaa.agent.modules.TikTokCommentInbox(applicationContext)
-                val id=try { co.sanaa.agent.modules.TikTokCommentNotifications.capture(sbn,inbox) } finally { inbox.close() } ?: return@launch
+                val id=try { co.sanaa.agent.modules.TikTokCommentNotifications.capture(sbn,inbox,shopScope,accountHandle) } finally { inbox.close() } ?: return@launch
                 runtime.workQueue.offer(co.sanaa.agent.core.work.WorkItem(
                     dedupeKey="tiktok-notification:$id", domain=co.sanaa.agent.core.work.Domain.TIKTOK,
                     kind=co.sanaa.agent.core.work.WorkKind.TIKTOK_COMMENT_REPLY,
-                    payload=org.json.JSONObject().put("notification_id",id), baseValueKes=25.0,
+                    payload=org.json.JSONObject().put("notification_id",id).put("shop_scope",shopScope).put("account_handle",accountHandle), baseValueKes=25.0,
                     urgencyHalfLifeHours=1.0,estimatedScreenSeconds=60,
                     requires=setOf(co.sanaa.agent.core.work.Capability.SCREEN,co.sanaa.agent.core.work.Capability.NETWORK,
                         co.sanaa.agent.core.work.Capability.GROQ,co.sanaa.agent.core.work.Capability.CONSENT_TIER_2),

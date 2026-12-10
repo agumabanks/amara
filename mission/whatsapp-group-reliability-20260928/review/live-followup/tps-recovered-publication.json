@@ -1,0 +1,112 @@
+{
+  "buildSegment": "amara-release-observation:1790605528946",
+  "events": [
+    {
+      "atUtc": "2026-09-28T14:26:05+00:00",
+      "event": "tiktok_preparation_stage",
+      "fields": {
+        "stage": "catalogue_started",
+        "elapsed_ms": 22
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:26:44.416000+00:00",
+      "event": "tiktok_preparation_stage",
+      "fields": {
+        "stage": "catalogue_ready",
+        "elapsed_ms": 39438
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:26:52.149000+00:00",
+      "event": "tiktok_preparation_stage",
+      "fields": {
+        "stage": "offering_selected",
+        "elapsed_ms": 47171
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:26:53.021000+00:00",
+      "event": "tiktok_preparation_stage",
+      "fields": {
+        "stage": "creative_ready",
+        "elapsed_ms": 48043
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:26:53.027000+00:00",
+      "event": "tiktok_preparation_stage",
+      "fields": {
+        "stage": "payload_bound",
+        "elapsed_ms": 48049
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:26:53.030000+00:00",
+      "event": "tiktok_preparation_stage",
+      "fields": {
+        "stage": "render_started",
+        "elapsed_ms": 48052
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:27:19.120000+00:00",
+      "event": "tiktok_preparation_stage",
+      "fields": {
+        "stage": "render_ready",
+        "elapsed_ms": 74142
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:27:19.142000+00:00",
+      "event": "tiktok_preparation_stage",
+      "fields": {
+        "stage": "shop_revalidated",
+        "elapsed_ms": 74164
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:27:19.161000+00:00",
+      "event": "external_effect",
+      "fields": {
+        "status": "CLAIMED",
+        "capability": "post_tiktok"
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:27:19.201000+00:00",
+      "event": "external_effect",
+      "fields": {
+        "status": "ACTING",
+        "capability": "post_tiktok"
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:28:18.791000+00:00",
+      "event": "external_effect",
+      "fields": {
+        "status": "VERIFICATION_PENDING",
+        "capability": "post_tiktok"
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:28:46.509000+00:00",
+      "event": "external_effect",
+      "fields": {
+        "status": "VERIFIED",
+        "capability": "post_tiktok"
+      }
+    },
+    {
+      "atUtc": "2026-09-28T14:28:47.780000+00:00",
+      "event": "outcome",
+      "fields": {
+        "kind": "TIKTOK_POST_PUBLISH",
+        "status": "DONE",
+        "failure_class": "",
+        "failure_reason": "",
+        "observed_at": 0
+      }
+    }
+  ]
+}

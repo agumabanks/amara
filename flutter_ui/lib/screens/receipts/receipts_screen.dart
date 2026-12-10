@@ -1,10 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Owner-visible receipt for every post and send attempt.
-///
-/// Receipts project the canonical side-effect ledger; the outcome shown here matches
-/// stored evidence. Customer conversation content is never included.
+/// Plain-language activity results. Original ledger evidence stays in details.
 class ReceiptsScreen extends StatefulWidget {
   const ReceiptsScreen({super.key});
   @override
@@ -14,7 +12,7 @@ class ReceiptsScreen extends StatefulWidget {
 class _ReceiptsScreenState extends State<ReceiptsScreen> {
   static const channel = MethodChannel('com.sanaa.agent/core');
   static const modules = [
-    'All modules',
+    'All apps',
     'TikTok',
     'YouTube',
     'WhatsApp',
@@ -24,428 +22,470 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
     'Memory',
     'General',
   ];
-  static const outcomes = [
-    'All outcomes',
-    'verified',
-    'dispatched_unverified',
-    'uncertain',
-    'failed_before_dispatch',
-    'held',
-    'prepared',
-    'completed',
-    'cancelled',
-    'expired',
-  ];
   static const outcomeLabels = {
-    'verified': 'Verified',
-    'dispatched_unverified': 'Dispatched · unverified',
-    'uncertain': 'Uncertain',
-    'failed_before_dispatch': 'Failed before dispatch',
-    'held': 'Held',
-    'prepared': 'Prepared',
-    'completed': 'Completed (no external effect)',
+    '': 'All results',
+    'verified': 'Confirmed',
+    'dispatched_unverified': 'Waiting for confirmation',
+    'uncertain': 'Please check',
+    'failed_before_dispatch': 'Not sent',
+    'held': 'Paused',
+    'prepared': 'Ready, not sent',
+    'completed': 'Task finished',
     'cancelled': 'Cancelled',
-    'expired': 'Expired',
+    'expired': 'Time passed',
+    'BLOCKED_POLICY': 'Owner review needed',
   };
-  static const outcomeIcons = {
-    'verified': Icons.verified_outlined,
-    'dispatched_unverified': Icons.schedule_outlined,
-    'uncertain': Icons.help_outline,
-    'failed_before_dispatch': Icons.cancel_outlined,
-    'held': Icons.pause_circle_outline,
-    'prepared': Icons.fact_check_outlined,
-    'completed': Icons.check_circle_outline,
-    'cancelled': Icons.block_outlined,
-    'expired': Icons.timer_off_outlined,
-  };
-  static const outcomeColors = {
-    'verified': Color(0xFF50E3C2),
-    'dispatched_unverified': Color(0xFFF5C542),
-    'uncertain': Color(0xFFF97316),
-    'failed_before_dispatch': Color(0xFFF26D6D),
-    'held': Color(0xFF9AA5B1),
-    'prepared': Color(0xFF9AA5B1),
-    'completed': Color(0xFF50E3C2),
-    'cancelled': Color(0xFF9AA5B1),
-    'expired': Color(0xFF9AA5B1),
-  };
-
+  static final _cache = <String, List<Map<dynamic, dynamic>>>{};
+  final _history = <String, Future<List<Map<dynamic, dynamic>>>>{};
+  final _expanded = <String>{};
+  final _search = TextEditingController();
+  Timer? _debounce;
+  int _request = 0;
   List<Map<dynamic, dynamic>> receipts = [];
-  String module = 'All modules';
-  String outcome = 'All outcomes';
-  String query = '';
-  bool busy = false;
+  String module = 'All apps', outcome = '', query = '';
+  bool busy = true;
   String? error;
+  String get _filterKey => '$module|$outcome|$query';
 
   @override
   void initState() {
     super.initState();
+    receipts = _cache[_filterKey] ?? [];
     load();
   }
 
+  @override
+  void dispose() {
+    _request++;
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
   Future<void> load() async {
-    if (busy) return;
+    final request = ++_request;
+    final filter = _filterKey;
     setState(() {
       busy = true;
       error = null;
+      receipts = _cache[filter] ?? [];
     });
     try {
-      final value = await channel.invokeListMethod<dynamic>('actionReceipts', {
-        if (module != 'All modules') 'module': module,
-        if (outcome != 'All outcomes') 'outcome': outcome,
-        if (query.isNotEmpty) 'query': query,
-        'limit': 100,
-      });
-      if (mounted) {
-        setState(
-          () => receipts = (value ?? const []).whereType<Map>().toList(),
-        );
+      final value = await channel
+          .invokeListMethod<dynamic>('actionReceipts', {
+            if (module != 'All apps') 'module': module,
+            if (outcome.isNotEmpty) 'outcome': outcome,
+            if (query.isNotEmpty) 'query': query,
+            'limit': 100,
+          })
+          .timeout(const Duration(seconds: 10));
+      final rows = (value ?? const []).whereType<Map>().toList();
+      if (_cache.length >= 12 && !_cache.containsKey(filter)) {
+        _cache.remove(_cache.keys.first);
       }
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => error =
-              'Receipts could not load. ${e is PlatformException ? e.message : e}',
-        );
+      _cache[filter] = rows;
+      if (mounted && request == _request) setState(() => receipts = rows);
+    } catch (_) {
+      if (mounted && request == _request) {
+        setState(() => error = 'Activity could not refresh. Tap Try again.');
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted && request == _request) setState(() => busy = false);
     }
   }
 
   Future<List<Map<dynamic, dynamic>>> history(String key) async {
-    try {
-      final value = await channel.invokeListMethod<dynamic>('receiptHistory', {
-        'key': key,
-      });
-      return (value ?? const []).whereType<Map>().toList();
-    } catch (_) {
-      return const [];
-    }
+    final value = await channel
+        .invokeListMethod<dynamic>('receiptHistory', {'key': key})
+        .timeout(const Duration(seconds: 10));
+    return (value ?? const []).whereType<Map>().toList();
   }
 
-  String when(num? millis) {
-    if (millis == null || millis == 0) return 'not observed';
-    final at = DateTime.fromMillisecondsSinceEpoch(millis.toInt());
-    return '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')} '
-        '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+  String when(dynamic value) {
+    if (value is! num || value == 0) return 'Time not recorded';
+    final at = DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal();
+    final now = DateTime.now();
+    final day = DateTime(at.year, at.month, at.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final label = day == today
+        ? 'Today'
+        : day == today.subtract(const Duration(days: 1))
+        ? 'Yesterday'
+        : '${at.day}/${at.month}/${at.year}';
+    return '$label, ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
   }
 
-  String explain(Map<dynamic, dynamic> receipt) {
-    final outcome = receipt['outcome'] as String? ?? '';
-    final stage = receipt['stage'] as String? ?? '';
-    final certainty = receipt['dispatch_certainty'] as String? ?? '';
-    final target = receipt['target'] as String? ?? '';
-    final platform = receipt['platform'] as String? ?? '';
-    final evidence = receipt['evidence'] as String? ?? '';
-    final ref = receipt['platform_ref'] as String? ?? '';
-    final parts = <String>[];
-    switch (outcome) {
-      case 'verified':
-        parts.add('This effect was dispatched and independently verified.');
-      case 'dispatched_unverified':
-        parts.add(
-          'The trigger was sent, but verification has not confirmed the result yet.',
-        );
-      case 'uncertain':
-        parts.add(
-          'Whether this effect took effect could not be proven. It was not retried automatically; review before any replay.',
-        );
-      case 'failed_before_dispatch':
-        parts.add(
-          'This attempt failed before anything was dispatched, so no post or message was published.',
-        );
-      case 'held':
-        parts.add(
-          'This attempt is held by a policy or precondition; it was not dispatched.',
-        );
-      case 'prepared':
-        parts.add('This action was prepared but nothing was dispatched yet.');
-      case 'completed':
-        parts.add('This task completed without an external effect.');
-      case 'cancelled':
-        parts.add('This attempt was cancelled before dispatch.');
-      case 'expired':
-        parts.add('This attempt expired before dispatch.');
+  String explanation(String status) => switch (status) {
+    'verified' => 'Amara checked that this was sent or posted.',
+    'dispatched_unverified' =>
+      'Amara tried to send or post this. The result has not been confirmed yet.',
+    'uncertain' =>
+      'This may have been sent or posted. Check the app before trying again so it is not sent twice.',
+    'failed_before_dispatch' =>
+      'Nothing was sent or posted. Open More details to see what stopped it.',
+    'held' =>
+      'Nothing was sent or posted. Something needs attention before Amara can continue.',
+    'BLOCKED_POLICY' =>
+      'YouTube needs the owner to review a policy notice. Amara has stopped YouTube work.',
+    'prepared' => 'This is ready, but it has not been sent or posted.',
+    'completed' =>
+      'Amara finished this task. This result does not mean a message or post was sent.',
+    'cancelled' => 'This was cancelled before anything was sent.',
+    'expired' => 'The planned time passed before this was sent.',
+    _ => 'The result is not confirmed. Open More details to check the record.',
+  };
+
+  String actionName(Map<dynamic, dynamic> row) {
+    final capability = '${row['capability'] ?? ''}'.toLowerCase();
+    if (capability.contains('youtube') && capability.contains('post')) {
+      return 'YouTube video';
     }
-    if (platform.isNotEmpty) parts.add('Platform: $platform.');
-    if (target.isNotEmpty) parts.add('Destination: $target.');
-    if (certainty.isNotEmpty && certainty != 'verified') {
-      parts.add('Dispatch certainty: $certainty.');
+    if (capability.contains('tiktok') && capability.contains('post')) {
+      return 'TikTok post';
     }
-    if (stage.isNotEmpty) {
-      parts.add('Last stage: ${stage.replaceAll('_', ' ')}.');
+    if (capability.contains('whatsapp')) {
+      return capability.contains('status')
+          ? 'WhatsApp status'
+          : 'WhatsApp message';
     }
-    if (evidence.isNotEmpty) {
-      parts.add('Evidence: $evidence');
+    if (capability.contains('comment')) return 'Comment';
+    if (capability.contains('research') || capability.contains('market')) {
+      return 'Market check';
     }
-    if (ref.isEmpty) {
-      parts.add('Platform ID/URL: not observed.');
-    } else {
-      parts.add('Platform reference: $ref');
-    }
-    return parts.join(' ');
+    final platform = '${row['platform'] ?? row['module'] ?? ''}';
+    return platform.isEmpty ? 'Amara task' : '$platform activity';
   }
 
-  String followUp(Map<dynamic, dynamic> receipt) {
-    final outcome = receipt['outcome'] as String? ?? '';
-    switch (outcome) {
-      case 'uncertain':
-      case 'dispatched_unverified':
-        return 'Follow-up needed: confirm the result before relying on it. Do not replay this attempt automatically.';
-      case 'failed_before_dispatch':
-        return 'Follow-up needed: review the failure and the affected app before another attempt.';
-      case 'held':
-        return 'Follow-up needed: clear the stated precondition or policy hold.';
-      default:
-        return 'No follow-up needed.';
-    }
-  }
+  Color colorFor(String status) => switch (status) {
+    'verified' || 'completed' => const Color(0xFF65E6C4),
+    'failed_before_dispatch' => const Color(0xFFF58D8D),
+    'uncertain' ||
+    'dispatched_unverified' ||
+    'BLOCKED_POLICY' => const Color(0xFFFFCB75),
+    _ => const Color(0xFFB5C4BF),
+  };
+
+  IconData iconFor(String status) => switch (status) {
+    'verified' || 'completed' => Icons.check_circle_outline,
+    'failed_before_dispatch' => Icons.cancel_outlined,
+    'uncertain' || 'dispatched_unverified' => Icons.help_outline,
+    _ => Icons.pause_circle_outline,
+  };
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFF0D1111),
     appBar: AppBar(
-      backgroundColor: const Color(0xFF0D1111),
-      foregroundColor: Colors.white,
-      title: const Text('Receipts'),
+      title: const Text('Activity receipts'),
       actions: [
         IconButton(
+          tooltip: 'Refresh activity',
           onPressed: busy ? null : load,
           icon: const Icon(Icons.refresh),
         ),
       ],
     ),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: module,
-                  dropdownColor: const Color(0xFF161B1B),
-                  decoration: const InputDecoration(
-                    labelText: 'Module',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: modules
-                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                      .toList(),
-                  onChanged: (value) {
-                    if (value != null) {
-                      module = value;
-                      load();
-                    }
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: outcome,
-                  dropdownColor: const Color(0xFF161B1B),
-                  decoration: const InputDecoration(
-                    labelText: 'Outcome',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: outcomes
-                      .map(
-                        (o) => DropdownMenuItem(
-                          value: o,
-                          child: Text(outcomeLabels[o] ?? o),
+    body: RefreshIndicator(
+      onRefresh: load,
+      child: ListView.builder(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 24),
+        itemCount: receipts.isEmpty ? 2 : receipts.length + 1,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Column(
+              children: [
+                _filters(),
+                if (busy) const LinearProgressIndicator(minHeight: 2),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(error!)),
+                        TextButton(
+                          onPressed: load,
+                          child: const Text('Try again'),
                         ),
-                      )
-                      .toList(),
-                  onChanged: (value) {
-                    if (value != null) {
-                      outcome = value;
-                      load();
-                    }
-                  },
-                ),
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          }
+          if (receipts.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                children: [
+                  Icon(
+                    busy ? Icons.history : Icons.receipt_long_outlined,
+                    size: 40,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    busy
+                        ? 'Getting your activity…'
+                        : error != null
+                        ? 'Your activity is unavailable right now'
+                        : 'No activity found',
+                    style: const TextStyle(fontSize: 18),
+                  ),
+                  if (!busy && error == null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('Try another app or result filter.'),
+                    ),
+                ],
               ),
-            ],
-          ),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _receiptTile(receipts[index - 1]),
+          );
+        },
+      ),
+    ),
+  );
+
+  Widget _filters() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'See what Amara has done',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: TextField(
-            decoration: const InputDecoration(
-              hintText: 'Search capability, destination or stage',
-              border: OutlineInputBorder(),
-              prefixIcon: Icon(Icons.search),
-            ),
-            onSubmitted: (value) {
+        const SizedBox(height: 6),
+        const Text(
+          'Check what was sent, what is waiting, and what needs your help.',
+        ),
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, box) {
+            final app = _appFilter();
+            final result = _resultFilter();
+            return box.maxWidth < 420 ||
+                    MediaQuery.textScalerOf(context).scale(1) > 1.3
+                ? Column(children: [app, const SizedBox(height: 10), result])
+                : Row(
+                    children: [
+                      Expanded(child: app),
+                      const SizedBox(width: 10),
+                      Expanded(child: result),
+                    ],
+                  );
+          },
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _search,
+          decoration: const InputDecoration(
+            hintText: 'Search a name or activity',
+            prefixIcon: Icon(Icons.search),
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (value) {
+            _debounce?.cancel();
+            _debounce = Timer(const Duration(milliseconds: 300), () {
               query = value.trim();
               load();
-            },
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Every attempted effect has an outcome record, including preparation failures before dispatch. A failed attempt is never shown as a published post.',
-              style: TextStyle(fontSize: 11, color: Color(0xFF9AA5B1)),
-            ),
-          ),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: load,
-            child: receipts.isEmpty && !busy
-                ? ListView(
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(
-                          child: Text(
-                            'No receipts recorded yet for this filter.',
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                : ListView.builder(
-                    itemCount: receipts.length,
-                    itemBuilder: (context, index) =>
-                        _receiptTile(receipts[index]),
-                  ),
-          ),
+            });
+          },
+          onSubmitted: (value) {
+            _debounce?.cancel();
+            query = value.trim();
+            load();
+          },
         ),
       ],
     ),
   );
 
-  Widget _receiptTile(Map<dynamic, dynamic> receipt) {
-    final outcome = receipt['outcome'] as String? ?? '';
-    final color = outcomeColors[outcome] ?? const Color(0xFF9AA5B1);
-    final icon = outcomeIcons[outcome] ?? Icons.receipt_long;
-    final key = receipt['idempotency_key'] as String? ?? '';
+  Widget _appFilter() => DropdownButtonFormField<String>(
+    initialValue: module,
+    isExpanded: true,
+    decoration: const InputDecoration(
+      labelText: 'App',
+      border: OutlineInputBorder(),
+    ),
+    items: modules
+        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+        .toList(),
+    onChanged: (value) {
+      if (value != null) {
+        module = value;
+        load();
+      }
+    },
+  );
+
+  Widget _resultFilter() => DropdownButtonFormField<String>(
+    initialValue: outcome,
+    isExpanded: true,
+    decoration: const InputDecoration(
+      labelText: 'Result',
+      border: OutlineInputBorder(),
+    ),
+    items: outcomeLabels.entries
+        .where((entry) => entry.key != 'BLOCKED_POLICY')
+        .map(
+          (entry) => DropdownMenuItem(
+            value: entry.key,
+            child: Text(
+              entry.value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        )
+        .toList(),
+    onChanged: (value) {
+      if (value != null) {
+        outcome = value;
+        load();
+      }
+    },
+  );
+
+  Widget _receiptTile(Map<dynamic, dynamic> row) {
+    final status = '${row['outcome'] ?? ''}';
+    final key = '${row['idempotency_key'] ?? ''}';
+    final target = '${row['target'] ?? ''}';
+    final color = colorFor(status);
     return Card(
-      color: const Color(0xFF161B1B),
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: ExpansionTile(
-        iconColor: color,
-        collapsedIconColor: color,
-        leading: Icon(icon, color: color),
-        title: Text(
-          outcomeLabels[outcome] ?? outcome,
-          style: TextStyle(color: color, fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text(
-          '${receipt['capability'] ?? ''} · ${when(receipt['updated_at'] as num?)}'
-          '${receipt['attempt'] is int && (receipt['attempt'] as int) > 0 ? ' · attempt ${(receipt['attempt'] as int) + 1}' : ''}',
-          style: const TextStyle(fontSize: 11, color: Color(0xFF9AA5B1)),
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  explain(receipt),
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  followUp(receipt),
-                  style: const TextStyle(
-                    color: Color(0xFFF5C542),
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                if (receipt['shop_scope'] is String &&
-                    (receipt['shop_scope'] as String).isNotEmpty)
-                  Text(
-                    'Shop/account: ${receipt['shop_scope']}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF9AA5B1),
-                    ),
-                  ),
-                if (receipt['intended_at'] is int &&
-                    (receipt['intended_at'] as int) > 0)
-                  Text(
-                    'Intended schedule: ${when(receipt['intended_at'] as num?)}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF9AA5B1),
-                    ),
-                  ),
-                Text(
-                  'Prepared: ${when(receipt['prepared_at'] as num?)} · Dispatched: ${when(receipt['dispatched_at'] as num?)} · Settled: ${when(receipt['settled_at'] as num?)}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF9AA5B1),
-                  ),
-                ),
-                if (receipt['content_hash'] is String &&
-                    (receipt['content_hash'] as String).isNotEmpty)
-                  Text(
-                    'Content hash: ${receipt['content_hash']}',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Color(0xFF9AA5B1),
-                    ),
-                  ),
-                if (receipt['media_digest'] is String &&
-                    (receipt['media_digest'] as String).isNotEmpty)
-                  Text(
-                    'Media digest: ${receipt['media_digest']}',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Color(0xFF9AA5B1),
-                    ),
-                  ),
-                Text(
-                  'App version: ${receipt['app_version'] ?? ''}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF9AA5B1),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                FutureBuilder<List<Map<dynamic, dynamic>>>(
-                  future: history(key),
-                  builder: (_, snapshot) {
-                    final events = snapshot.data ?? const [];
-                    if (events.isEmpty) return const SizedBox.shrink();
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'History (oldest first, original evidence retained):',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF9AA5B1),
-                          ),
+                Icon(iconFor(status), color: color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        outcomeLabels[status] ?? 'Result not confirmed',
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
                         ),
-                        for (final event in events)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              '· ${when(event['at'] as num?)} — ${outcomeLabels[event['outcome']] ?? event['outcome']}'
-                              '${event['evidence'] is String && (event['evidence'] as String).isNotEmpty ? ': ${event['evidence']}' : ''}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF9AA5B1),
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        actionName(row),
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
-          ),
-        ],
+            if (target.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text('To: $target'),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                explanation(status),
+                style: const TextStyle(height: 1.4),
+              ),
+            ),
+            Text(
+              when(row['updated_at']),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('More details'),
+              onExpansionChanged: (open) {
+                setState(() {
+                  if (open) {
+                    _expanded.add(key);
+                    if (key.isNotEmpty) {
+                      _history.putIfAbsent(key, () => history(key));
+                    }
+                  } else {
+                    _expanded.remove(key);
+                  }
+                });
+              },
+              children: [
+                for (final entry in {
+                  'What happened': row['evidence'],
+                  'App': row['platform'],
+                  'Recorded action': row['capability'],
+                  'Last step': row['stage'],
+                  'Send confirmation': row['dispatch_certainty'],
+                  'Attempt': row['attempt'] is num
+                      ? (row['attempt'] as num).toInt() + 1
+                      : null,
+                  'Planned time': when(row['intended_at']),
+                  'Prepared': when(row['prepared_at']),
+                  'Sent': when(row['dispatched_at']),
+                  'Finished': when(row['settled_at']),
+                  'App reference': row['platform_ref'],
+                  'Shop/account': row['shop_scope'],
+                  'Content reference': row['content_hash'],
+                  'Media reference': row['media_digest'],
+                  'App version': row['app_version'],
+                }.entries)
+                  if (entry.value != null && '${entry.value}'.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: SelectableText(
+                          '${entry.key}: ${entry.value}',
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                      ),
+                    ),
+                if (_expanded.contains(key) && _history.containsKey(key))
+                  FutureBuilder<List<Map<dynamic, dynamic>>>(
+                    future: _history[key],
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return TextButton(
+                          onPressed: () =>
+                              setState(() => _history[key] = history(key)),
+                          child: const Text('Try loading history again'),
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('Loading earlier updates…'),
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final event in snapshot.data!)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Text(
+                                '${when(event['at'])} · ${outcomeLabels[event['outcome']] ?? 'Result not confirmed'}\n${event['evidence'] ?? ''}',
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

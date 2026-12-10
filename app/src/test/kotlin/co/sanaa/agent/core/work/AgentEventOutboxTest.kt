@@ -12,6 +12,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AgentEventOutboxTest {
+    @Test fun unboundEffectsSurviveRestartUntilTheirOriginalShopIsConfirmed() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding", 0).edit().clear().commit()
+        val shop = TerminalShopIdentity(254, 24, "A", Long.MAX_VALUE, "signed")
+        AgentEventOutbox(context) { shop }.use { store ->
+            assertTrue(store.enqueueEffect("VERIFIED", "reply_whatsapp", "private-effect"))
+            assertTrue(store.pending().isEmpty())
+        }
+        AgentEventOutbox(context) { shop }.use { store ->
+            store.bindShop("319:37", 2)
+            assertTrue(store.pending().isEmpty())
+            store.bindShop(shop.scope, 3)
+            val event = store.pending().single().second
+            assertEquals(3L, event.getLong("binding_revision"))
+            assertEquals("effect.verified", event.getString("event_type"))
+            assertFalse(event.has("local_scope"))
+            store.waitForBinding(store.pending().single().first)
+            assertTrue(store.pending().isEmpty())
+            store.bindShop("319:37", 4)
+            assertTrue(store.pending().isEmpty())
+            store.bindShop(shop.scope, 5)
+            assertEquals(5L, store.pending().single().second.getLong("binding_revision"))
+        }
+    }
+
     @Test fun skippedPartialAndEscalatedRemainDistinctWithoutPrivateReasons() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
@@ -85,9 +111,11 @@ class AgentEventOutboxTest {
         val item = WorkItem("customer:+256700000001:private-body", Domain.WHATSAPP, WorkKind.WA_REPLY_INBOUND,
             baseValueKes = 1.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 1)
         val outcome = WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("private customer message"))
-        assertFalse(outbox.enqueueOutcome(outcome))
-        outbox.bindShop("254:24", 1)
         assertTrue(outbox.enqueueOutcome(outcome))
+        assertTrue(outbox.pending().isEmpty())
+        outbox.bindShop("other:shop", 9)
+        assertTrue(outbox.pending().isEmpty())
+        outbox.bindShop("254:24", 1)
         val first = outbox.pending().single().second
         assertEquals(1, first.getLong("binding_revision"))
         assertEquals("completed", first.getString("status"))
@@ -95,9 +123,9 @@ class AgentEventOutboxTest {
         assertFalse(first.toString().contains("private customer message"))
 
         shop = TerminalShopIdentity(319, 37, "B", Long.MAX_VALUE, "signed")
-        assertFalse(outbox.enqueueOutcome(outcome))
-        outbox.bindShop("319:37", 2)
         assertTrue(outbox.enqueueOutcome(outcome.copy(item = item.copy(attempt = 1))))
+        assertEquals(1, outbox.pending().size)
+        outbox.bindShop("319:37", 2)
         val restarted = AgentEventOutbox(context) { shop }
         val pending = restarted.pending()
         assertEquals(2, pending.size)

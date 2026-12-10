@@ -89,10 +89,14 @@ data class CommercialPolicy(
 
     companion object {
         fun fromJson(raw: String): CommercialPolicy? = runCatching {
-            val json = org.json.JSONObject(raw)
+            // Legacy text redaction corrupted unquoted duration values in some
+            // backups. Recognize only the two exact default fingerprints, and
+            // only recover a policy that authorizes no outreach or spending.
+            val repaired = repairKnownLegacyDurations(raw)
+            val json = org.json.JSONObject(repaired)
             fun stringSet(key: String): Set<String> =
                 json.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }?.toSet() ?: emptySet()
-            CommercialPolicy(
+            val policy = CommercialPolicy(
                 dailyQualifiedInquiryTarget = json.getInt("dailyQualifiedInquiryTarget"),
                 weeklyVerifiedSaleTarget = json.getInt("weeklyVerifiedSaleTarget"),
                 monthlyProfitFloorUgx = json.getLong("monthlyProfitFloorUgx"),
@@ -118,7 +122,24 @@ data class CommercialPolicy(
                 stopOnRefundSpike = json.optBoolean("stopOnRefundSpike", true),
                 stopOnNegativeReplySpike = json.optBoolean("stopOnNegativeReplySpike", true),
             )
+            if (repaired != raw) require(policy.allowedProducts.isEmpty() && policy.approvedChannels.isEmpty() &&
+                policy.permittedAudience.isBlank() && policy.dailyGlobalMessageCap == 0 &&
+                policy.perCustomerDailyCap == 0 && policy.followUpLimitPerOpportunity == 0 &&
+                policy.campaignBudgetUgx == 0L && policy.discountCeilingPercent == 0 &&
+                policy.maxExperimentSpendUgx == 0L) { "Damaged outreach policy requires owner review" }
+            policy
         }.getOrNull()
+
+        private fun repairKnownLegacyDurations(raw: String): String {
+            var value = raw
+            for ((key, original) in listOf("perCustomerFrequencyWindowMs" to 172_800_000L,
+                    "attributionWindowMs" to 604_800_000L)) {
+                val marker = co.sanaa.agent.core.Redactor.mark(original.toString())
+                val pattern = Regex("(\"$key\"\\s*:\\s*)" + Regex.escape(marker) + "(?=\\s*[,}])")
+                value = pattern.replace(value) { it.groupValues[1] + original }
+            }
+            return value
+        }
 
         private val DEFAULT = CommercialPolicy()
     }

@@ -1,0 +1,5 @@
+# BP-31a — distinguish failed work results from dispatch attempts
+
+Owner: engineering; baseline canonical `2ad9986`. During the supervised OPPO run, alerts described hundreds of “unsuccessful attempts,” including work results that explicitly said no send was attempted. Change only the owner notification wording to “unsuccessful work results”; preserve the stored counter, scope, six-hour alert cadence, reasons, resolution evidence, side-effect controls and queue behavior. The count remains a sequence of failure-bearing results for a scope, not a count of people, sends or distinct transactions. No schema, permissions, UI navigation, customer data, account binding or external side effect changes.
+
+Test repeated held/no-send results to ensure the alert does not claim dispatch, the counter and reason remain visible, and verified success still resolves. Existing recovery tests remain intact. Full integration and physical validation are separate; rollback is reverting the wording change. This slice does not repair the underlying TikTok, WhatsApp or YouTube issues or establish reliability.

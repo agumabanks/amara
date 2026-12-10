@@ -71,6 +71,26 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/overlay_owner_request"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@drawable/overlay_expanded_bg"
+        android:padding="18dp"
+        android:elevation="8dp"
+        android:visibility="gone">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Amara wants to use this device" android:textColor="#FFFFFF"
+            android:textSize="19sp" android:textStyle="bold" />
+        <TextView android:id="@+id/overlay_owner_countdown" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#50E3C2" android:textSize="28sp"
+            android:textStyle="bold" android:layout_marginTop="8dp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="Work is waiting. Leave the screen untouched to let Amara resume. The countdown resets while you use the device."
+            android:textColor="#DDFFFFFF" android:textSize="14sp" android:layout_marginTop="6dp" />
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/overlay_expanded"
         android:layout_width="260dp"
         android:layout_height="wrap_content"

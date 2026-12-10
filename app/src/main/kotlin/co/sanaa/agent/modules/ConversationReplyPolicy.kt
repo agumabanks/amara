@@ -16,6 +16,14 @@ object ConversationReplyPolicy {
         return closingReply.matches(previous.text.trim())
     }
 
+    /** Short identity checks must not inherit a previous human persona from chat history. */
+    fun identityReply(incoming: String, businessName: String): String? {
+        val text = incoming.trim()
+        if (text.length > 160 || Regex("(?i)\\b(price|cost|order|buy|deliver|service|product|stamp|design|quote)\\b").containsMatchIn(text)) return null
+        val identity = Regex("(?i)\\b(?:(?:that['’]s|that is|is (?:that|this|it))\\s+you+|who (?:are you|is this)|are you (?:an? )?(?:bot|ai|human|real person|automated)|is this (?:an? )?(?:bot|ai|automated))\\b")
+        return if (identity.containsMatchIn(text)) "I’m Amara, the AI business assistant for $businessName." else null
+    }
+
     fun groundedStage(proposed: ConversationStage): ConversationStage =
         if (proposed == ConversationStage.CONFIRMED) ConversationStage.CLOSING else proposed
 

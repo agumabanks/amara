@@ -1,0 +1,10 @@
+// Test-only isolation of pre-existing, unfinished Avatar Ads sources.
+// Not a distribution or release configuration.
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.findProject(':app')
+    if (app != null) {
+        app.tasks.matching { it.name.startsWith('compile') && it.name.endsWith('Kotlin') }.configureEach {
+            exclude('**/avatarads/**', '**/KeystoreVault.kt')
+        }
+    }
+}

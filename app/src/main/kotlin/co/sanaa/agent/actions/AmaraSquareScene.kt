@@ -1,0 +1,104 @@
+package co.sanaa.agent.actions
+
+import android.graphics.*
+import co.sanaa.agent.modules.AmaraAdSpec
+import co.sanaa.agent.modules.CatalogueVisualReview
+import java.util.Locale
+import kotlin.math.min
+
+/** A square chat card: one full catalogue photograph, price, and a prominent enquiry route. */
+internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: Bitmap) {
+    private val ink=Color.rgb(12,28,31)
+    private val paper=Color.rgb(246,248,242)
+    private val green=Color.rgb(65,185,153)
+    private val theme=Math.floorMod(ad.background,3)
+    private val dark=theme==1
+    private val foreground=if(dark)paper else ink
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val left=48f
+    private val right=672f
+    private val width=624
+    private fun text(c:Canvas,value:String,x:Float,y:Float,size:Float,color:Int,bold:Boolean=false,available:Float=624f) {
+        p.color=color;p.alpha=255;p.style=Paint.Style.FILL;p.shader=null
+        p.typeface=Typeface.create("sans-serif",if(bold)Typeface.BOLD else Typeface.NORMAL)
+        p.textSize=size
+        while(p.measureText(value)>available && p.textSize>18f)p.textSize-=1f
+        require(p.measureText(value)<=available) { "Square ad detail exceeds readable width" }
+        c.drawText(value,x,y,p)
+    }
+    fun draw(c:Canvas) {
+        val design=ad.template.takeIf { it in co.sanaa.agent.modules.SquareAdRotation.DESIGNS }?.removePrefix("square-") ?: "calm"
+        val split=design=="split" || design=="editorial"
+        val centered=design=="studio"
+        c.drawColor(if(dark)ink else paper)
+        if(design=="calm") {
+            p.color=if(dark)Color.rgb(20,52,49) else Color.rgb(218,239,228)
+            c.drawCircle(715f,70f,230f,p)
+        }
+        val brand=ad.brand.uppercase(Locale.ROOT)
+        p.typeface=Typeface.create("sans-serif",Typeface.NORMAL);p.textSize=20f
+        val brandX=if(centered) (720f-p.measureText(brand))/2 else left
+        text(c,brand,brandX,49f,20f,if(dark)green else foreground)
+        if(design=="framed") {
+            p.color=green;p.strokeWidth=2f
+            c.drawLine(left,65f,right,65f,p)
+        }
+        val titleWidth=if(split) 244 else width
+        val titleX=when(design){"split"->428f;else->left}
+        val titleY=if(split)144f else 80f
+        val title=AdTextLayout.headline(ad.headline,titleWidth,if(split)260 else 142,
+            if(split)49f else 57f,if(split)24f else 32f,foreground,
+            if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL)
+        AdTextLayout.draw(c,title,titleX,titleY)
+        val box=when(design) {
+            "split"->RectF(left,115f,398f,506f)
+            "editorial"->RectF(322f,115f,right,506f)
+            "studio"->RectF(145f,80f+title.height+18f,575f,506f)
+            "framed"->RectF(72f,80f+title.height+24f,648f,490f)
+            else->RectF(left,80f+title.height+18f,right,506f)
+        }
+        if(!CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank { ad.headline },ad.gallery)) {
+            val crop=CataloguePhotoBounds.content(photo)
+            val area=RectF(box).apply { inset(16f,16f) }
+            val scale=min(area.width()/crop.width(),area.height()/crop.height())
+            val w=crop.width()*scale;val h=crop.height()*scale
+            if(design=="calm") {
+                p.color=Color.argb(if(dark)45 else 20,0,0,0)
+                c.drawRoundRect(RectF(box).apply { offset(0f,7f) },23f,23f,p)
+            }
+            p.color=Color.WHITE
+            val radius=if(design=="framed")8f else 23f
+            c.drawRoundRect(box,radius,radius,p)
+            c.drawBitmap(photo,crop,RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2),p)
+            if(design=="framed") {
+                p.style=Paint.Style.STROKE;p.strokeWidth=1f;p.color=green
+                c.drawRoundRect(box,radius,radius,p);p.style=Paint.Style.FILL
+            }
+        } else {
+            val note=AdTextLayout.headline("Ask for matching examples",box.width().toInt()-32,120,25f,20f,foreground)
+            AdTextLayout.draw(c,note,box.left+16,box.centerY()-note.height/2)
+        }
+        val priceX=if(design=="split")428f else left
+        val priceY=if(split) maxOf(440f,titleY+title.height+36f) else 551f
+        text(c,ad.price,priceX,priceY,if(split)32f else 42f,foreground,true,if(split)244f else 624f)
+        val panel=RectF(left,585f,right,681f)
+        val quiet=design=="framed" || design=="editorial"
+        if(quiet) {
+            p.color=if(dark)green else Color.rgb(26,83,70);p.style=Paint.Style.STROKE;p.strokeWidth=1.5f
+            if(design=="framed")c.drawRoundRect(panel,12f,12f,p)
+            else c.drawLine(panel.left,panel.top,panel.right,panel.top,p)
+            p.style=Paint.Style.FILL
+        } else {
+            p.color=if(ad.whatsapp!=null)green else if(dark)paper else ink
+            c.drawRoundRect(panel,22f,22f,p)
+        }
+        val panelInk=if(quiet)foreground else if(ad.whatsapp!=null || dark)ink else paper
+        text(c,if(ad.whatsapp!=null) "WhatsApp" else "Explore the details",left+22f,615f,20f,panelInk,available=580f)
+        if(ad.whatsapp!=null) {
+            p.typeface=Typeface.create("sans-serif",Typeface.NORMAL);p.textSize=18f
+            val url="soko24.co"
+            text(c,url,right-22f-p.measureText(url),615f,18f,if(quiet && dark)green else Color.rgb(26,83,70))
+        }
+        text(c,ad.whatsapp ?: "soko24.co →",left+22f,656f,35f,panelInk,true,580f)
+    }
+}

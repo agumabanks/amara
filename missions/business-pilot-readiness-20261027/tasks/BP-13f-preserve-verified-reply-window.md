@@ -1,0 +1,5 @@
+# BP-13f — preserve the verified reply window
+
+Build322 fresh inquiries passed the before-send context check, then sendMessage reopened their notification route and final preflight observed changed thread evidence. Whether that difference was customer content or layout is unproven. Avoid unnecessary route navigation only with an in-memory proof recorded after successful WhatsApp-owned route opening, bound to origin identity, exact label/message, window ID and a short monotonic expiry. Require expected full thread evidence to match a fresh read before skipping navigation. Keep SideEffectRunner's final origin, permission, owner and full context checks. Missing/expired/changed proof must take the original routing path. No proof persistence, no queued work revival or changed receipt semantics.
+
+Tests must reject different identities, messages and windows, elapsed/backward time and empty evidence. Actual OPPO delivery and missed-intake recovery remain independent gates; this change alone cannot fix notifications that never reach intake.

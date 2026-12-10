@@ -1,0 +1,23 @@
+{
+  "command": "RANDFILE=/tmp/sanaa-audit-php/openssl-random APP_BASE_PATH=/tmp/sanaa-audit-php php /var/www/cards.sanaa.ug/vendor/bin/phpunit -c /tmp/sanaa-audit-php/phpunit-audit.xml --log-junit /tmp/sanaa-audit-php/results.xml",
+  "exit": 1,
+  "tests": 23,
+  "unsuccessful": [
+    {
+      "test": "test_amara_sidebar_sections_and_fleet_log_filters",
+      "kind": "failure",
+      "type": "PHPUnit\\Framework\\ExpectationFailedException"
+    },
+    {
+      "test": "test_fleet_page_paginates_a_thousand_devices_and_links_shops_to_devices",
+      "kind": "failure",
+      "type": "PHPUnit\\Framework\\ExpectationFailedException"
+    },
+    {
+      "test": "test_device_reporting_filter_uses_latest_heartbeat_and_quick_links",
+      "kind": "failure",
+      "type": "PHPUnit\\Framework\\ExpectationFailedException"
+    }
+  ],
+  "environment": "isolated copied app; SQLite :memory:; no production env or cached config"
+}

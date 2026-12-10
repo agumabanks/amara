@@ -10,6 +10,35 @@ object PublicationSurfaces {
     const val OBSERVATION_WINDOW_MS = 12_000L
 }
 
+/** A caption in the share editor or recipient picker is not publication evidence. */
+object MediaStatusObservationRule {
+    fun evaluate(packageName: String, ownStatus: Boolean, readOnlyCaption: Boolean,
+        draftVisible: Boolean, sendVisible: Boolean, freshPublication: Boolean = false): VerificationEvidence = when {
+        packageName != PublicationSurfaces.WHATSAPP_PACKAGE -> VerificationEvidence.impossible(
+            "WhatsApp is not foreground while checking the Status", packageName)
+        !ownStatus || !readOnlyCaption || draftVisible || sendVisible || !freshPublication -> VerificationEvidence.impossible(
+            "The own published Status with its caption was not visible outside the composer; do not repost", packageName)
+        else -> VerificationEvidence(true, 0.9, packageName, "published", System.currentTimeMillis())
+    }
+}
+
+/** Only a recent, timestamped owner Status can verify the current send attempt. */
+internal object MediaStatusFreshness {
+    fun matches(labels: List<String>, attemptedAt: Long, now: Long,
+        zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Boolean {
+        if (attemptedAt <= 0 || now < attemptedAt || now - attemptedAt > 120_000L) return false
+        fun format(pattern: String, at: Long) = java.text.SimpleDateFormat(pattern, java.util.Locale.ROOT)
+            .apply { timeZone = zone }.format(java.util.Date(at))
+        val attemptMinute = format("HH:mm", attemptedAt)
+        val sameDay = format("yyyyMMdd", attemptedAt) == format("yyyyMMdd", now)
+        return labels.any { label ->
+            val clean = label.trim().lowercase(java.util.Locale.ROOT)
+            clean == "just now" || (clean == "1 minute ago" && now - attemptedAt >= 60_000L) ||
+                (sameDay && clean == "today, $attemptMinute")
+        }
+    }
+}
+
 /** Retry observation/navigation only: never replay the publish action. */
 internal suspend fun awaitTikTokPublication(
     observe: () -> VerificationEvidence,
@@ -190,48 +219,13 @@ class TargetBoundVerifiers(private val actions: AccessibilityActions) {
     }
 
     suspend fun verifyAttachment(target: String, caption: String): VerificationEvidence {
-        // Re-open the exact target chat so the observation binds to this conversation.
-        if (!actions.openWhatsAppTarget(target)) {
-            return VerificationEvidence.impossible("Could not reopen the '$target' chat to verify the attachment; the effect remains unproven.")
-        }
-        val snapshot = actions.snapshot()
-        if (snapshot.packageName != PublicationSurfaces.WHATSAPP_PACKAGE) {
-            return VerificationEvidence.impossible(
-                "Expected ${PublicationSurfaces.WHATSAPP_PACKAGE} but ${snapshot.packageName.ifBlank { "no app" }} was foreground.",
-                snapshot.packageName,
-            )
-        }
-        if (!snapshot.contains(target)) {
-            return VerificationEvidence.impossible("The exact target chat '$target' was not identified after sending.", snapshot.packageName)
-        }
-        // A captioned attachment proves itself by caption; an uncaptioned one by its
-        // preview/delivery markers. Without either, the result stays unverified.
-        val captionBound = ContentHashing.normalize(caption).isNotBlank() &&
-            SendVerificationLogic.contentMatches(snapshot.visibleText.filterNot { SendVerificationLogic.detectDraftOnly(listOf(it), caption) }, caption)
-        val deliveryMarker = actions.messageDeliveryState(if (captionBound) caption.take(40) else "")
-            ?: snapshot.visibleText.lastOrNull { it.equals("Sent", true) || it.equals("Delivered", true) || it.equals("Read", true) }
-        return when {
-            captionBound && deliveryMarker != null -> VerificationEvidence(
-                verified = true, confidence = 0.9,
-                observedPackage = snapshot.packageName, deliveryState = deliveryMarker,
-                evidenceTimestamp = System.currentTimeMillis(),
-            )
-            !captionBound && deliveryMarker != null -> VerificationEvidence(
-                verified = true, confidence = 0.7,
-                observedPackage = snapshot.packageName, deliveryState = "$deliveryMarker (media preview)",
-                evidenceTimestamp = System.currentTimeMillis(),
-            )
-            !captionBound -> VerificationEvidence.impossible(
-                "The attachment carried no caption and no delivery marker could be read, so the send cannot be proven.",
-                snapshot.packageName,
-            )
-            else -> VerificationEvidence(
-                verified = false, confidence = 0.5,
-                observedPackage = snapshot.packageName, deliveryState = null,
-                evidenceTimestamp = System.currentTimeMillis(),
-                blocker = "Caption is present in the target chat, but no delivery state could be read for the attachment.",
-            )
-        }
+        // Generic screen ticks can belong to an old or unrelated message. The
+        // photo verifier binds full caption, media and status to one outgoing row.
+        // Other/captionless attachments stay uncertain until they have an equally
+        // strong media-specific verifier; never infer delivery from another tick.
+        if (caption.isBlank()) return VerificationEvidence.impossible(
+            "An attachment without a caption cannot be bound to an outgoing row; review delivery without resending.")
+        return actions.verifyCaptionedPhoto(target, caption)
     }
 
     suspend fun verifyWhatsAppStatus(content: String): VerificationEvidence {
@@ -240,6 +234,15 @@ class TargetBoundVerifiers(private val actions: AccessibilityActions) {
         return pollPublication(
             content, "WhatsApp Status", PublicationSurfaces.WHATSAPP_PACKAGE,
         ) { evaluatePublication(actions.snapshot(), content, "WhatsApp Status", PublicationSurfaces.WHATSAPP_PACKAGE) }
+    }
+
+    suspend fun verifyWhatsAppMediaStatus(caption: String): VerificationEvidence {
+        captionlessMediaStatusEvidence(caption)?.let { return it }
+        // Sending often returns to Chats. Reopen the published owner Status for read-only proof.
+        actions.openOwnWhatsAppStatus()
+        return pollPublication(caption, "WhatsApp media Status", PublicationSurfaces.WHATSAPP_PACKAGE) {
+            actions.observeOwnMediaStatus(caption)
+        }
     }
 
     suspend fun verifyTikTokPost(caption: String): VerificationEvidence {

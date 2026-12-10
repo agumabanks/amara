@@ -18,7 +18,7 @@ import org.json.JSONObject
  * days, weeks or hundreds of messages combines recent turns, the rolling summary and
  * keyword-matched older evidence under a bounded prompt budget.
  */
-class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", null, 2) {
+class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", null, 2), java.io.Closeable {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""

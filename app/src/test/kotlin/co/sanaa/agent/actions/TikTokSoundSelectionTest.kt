@@ -281,6 +281,19 @@ class TikTokSoundSelectionTest {
         assertEquals(1, taps)
     }
 
+    @Test fun slowAttachmentAfterPickerDismissalWaitsForActualComposerEvidence() = runBlocking {
+        var clock=0L;var opened=false;var tapped=false;var dismissedAt=-1L
+        val result=TikTokSoundSelection.select(
+            observe={ when {
+                dismissedAt>=0 -> if(clock-dismissedAt<12_000) composer() else composer(track)
+                tapped -> picker(selected=true)
+                opened -> picker()
+                else -> composer()
+            } },
+            openPicker={opened=true;true},tapRow={_,_->tapped=true;true},
+            dismiss={_,_->dismissedAt=clock;true},pause={clock+=300},now={clock})
+        assertTrue(result);assertTrue(clock-dismissedAt>=12_000)
+    }
     @Test fun prolongedMissingWindowStopsWithSpecificReason() = runBlocking {
         var clock = 0L
         var opened = false

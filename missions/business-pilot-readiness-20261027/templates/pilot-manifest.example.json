@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "example_only": true,
+  "pilot_id": "example-pilot",
+  "business_id": "example-business",
+  "state": "DRAFT",
+  "start_at": null,
+  "end_at": null,
+  "baseline_window": null,
+  "business_profile_revision": 1,
+  "approved_scope": [],
+  "excluded_scope": [
+    "All uncertified capabilities"
+  ],
+  "languages": [],
+  "account_refs": [],
+  "device_refs": [],
+  "owner_ref": null,
+  "phone_custodian_ref": null,
+  "approver_refs": [],
+  "handoff_routes": [],
+  "mode": "APPROVAL_REQUIRED",
+  "operating_timezone": "Africa/Kampala",
+  "operating_hours": {},
+  "sla": {
+    "first_useful_reply_target_seconds": null,
+    "handoff_delivery_target_seconds": null,
+    "human_ack_target_seconds": null
+  },
+  "eligibility_rule_version": null,
+  "metrics_definition_version": 1,
+  "quality_rubric_version": null,
+  "privacy": {
+    "consent_reference": null,
+    "private_evidence_store": null,
+    "access_roles": [],
+    "retention_agreement": null,
+    "model_providers": [],
+    "hosting_region_verified": false
+  },
+  "release": {
+    "source_commit": null,
+    "dirty_patch_sha256": null,
+    "apk_sha256": null,
+    "signer_sha256": null,
+    "build_number": null,
+    "installed_devices": []
+  },
+  "commercial": {
+    "pilot_fee_usd": null,
+    "included_devices": null,
+    "support_contact_ref": null
+  },
+  "gates": {
+    "G0": "NOT_VERIFIED",
+    "G1": "NOT_VERIFIED",
+    "G2": "NOT_VERIFIED",
+    "G3": "NOT_VERIFIED",
+    "G4": "NOT_VERIFIED",
+    "G5": "NOT_VERIFIED"
+  },
+  "signed_by": null,
+  "signed_at": null
+}

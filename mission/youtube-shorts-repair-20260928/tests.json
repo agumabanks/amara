@@ -1,0 +1,44 @@
+[
+  {
+    "name": "co.sanaa.agent.core.shorts.ShortsMediaInspectorTest",
+    "tests": "2",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  },
+  {
+    "name": "co.sanaa.agent.core.shorts.ShortsMediaPolicyTest",
+    "tests": "4",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  },
+  {
+    "name": "co.sanaa.agent.core.shorts.ShortsQueueTest",
+    "tests": "6",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  },
+  {
+    "name": "co.sanaa.agent.actions.ShortsDispatchGuardsTest",
+    "tests": "8",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  },
+  {
+    "name": "co.sanaa.agent.core.shorts.ShortsCadenceTest",
+    "tests": "3",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  },
+  {
+    "name": "co.sanaa.agent.actions.TikTokPublicationChecksTest",
+    "tests": "2",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  }
+]

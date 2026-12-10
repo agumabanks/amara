@@ -13,27 +13,41 @@ import java.util.UUID
 /** Durable, bounded, privacy-filtered work evidence. No messages or raw prompts enter this database. */
 class AgentEventOutbox(private val context: Context,
     private val signedShop: () -> TerminalShopIdentity = { TerminalShopIdentity.readFresh(context) },
-) : SQLiteOpenHelper(context, DATABASE_NAME, null, 1) {
+) : SQLiteOpenHelper(context, DATABASE_NAME, null, 2), java.io.Closeable {
     private val binding = context.getSharedPreferences("amara_event_binding", Context.MODE_PRIVATE)
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'PENDING', rejection TEXT)")
+        db.execSQL("CREATE TABLE events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'PENDING', rejection TEXT, local_scope TEXT)")
         db.execSQL("CREATE INDEX events_pending ON events(state, sequence)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE events ADD COLUMN local_scope TEXT")
+    }
 
     @Synchronized fun bindShop(scope: String, revision: Long) {
         require(revision > 0)
         check(binding.edit().putString("scope", scope).putLong("revision", revision).commit())
-        writableDatabase.execSQL("UPDATE events SET state='PENDING' WHERE state='WAITING_BINDING'")
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val waiting = db.rawQuery("SELECT event_id,payload FROM events WHERE state IN ('WAITING_SHOP','WAITING_BINDING') AND local_scope=?", arrayOf(scope)).use { c ->
+                buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) }
+            }
+            waiting.forEach { (id, raw) ->
+                val payload = JSONObject(raw).put("binding_revision", revision)
+                db.update("events", ContentValues().apply {
+                    put("payload", payload.toString()); put("state", "PENDING")
+                }, "event_id=? AND state IN ('WAITING_SHOP','WAITING_BINDING') AND local_scope=?", arrayOf(id, scope))
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 
-    /** Only emit when the fresh signed shop matches the server-confirmed binding. */
+    /** Capture locally with the signed shop; upload waits for that same shop's server binding. */
     @Synchronized fun enqueueOutcome(result: WorkResult): Boolean {
         val shop = runCatching { signedShop() }.getOrNull() ?: return false
-        val revision = binding.getLong("revision", 0L)
-        if (revision < 1 || binding.getString("scope", null) != shop.scope) return false
+        val revision = binding.getLong("revision", 0L).takeIf { binding.getString("scope", null) == shop.scope } ?: 0L
         val db = writableDatabase
         val pending = db.rawQuery("SELECT COUNT(*) FROM events", null).use { c -> c.moveToFirst(); c.getInt(0) }
         if (pending >= MAX_PENDING) return false
@@ -71,7 +85,8 @@ class AgentEventOutbox(private val context: Context,
                 .put("app_build", BuildConfig.VERSION_CODE).put("facts", facts)
             if (reasonCode != null) event.put("reason_code", reasonCode)
             db.insertOrThrow("events", null, ContentValues().apply {
-                put("event_id", eventId); put("payload", event.toString()); put("state", "PENDING")
+                put("event_id", eventId); put("payload", event.toString())
+                put("state", if (revision > 0) "PENDING" else "WAITING_SHOP"); put("local_scope", shop.scope)
             })
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -89,8 +104,7 @@ class AgentEventOutbox(private val context: Context,
         }
         if (!capability.matches(Regex("[a-z0-9_]{1,80}")) || effectKey.isBlank() || workKey.isBlank() || attemptNumber < 0) return false
         val shop = runCatching { signedShop() }.getOrNull() ?: return false
-        val revision = binding.getLong("revision", 0L)
-        if (revision < 1 || binding.getString("scope", null) != shop.scope) return false
+        val revision = binding.getLong("revision", 0L).takeIf { binding.getString("scope", null) == shop.scope } ?: 0L
         val db = writableDatabase
         val count = db.rawQuery("SELECT COUNT(*) FROM events", null).use { c -> c.moveToFirst(); c.getInt(0) }
         if (count >= MAX_PENDING) return false
@@ -130,7 +144,52 @@ class AgentEventOutbox(private val context: Context,
                     if (state == "VERIFIED") put("verification_method", "device_verifier")
                 })
             db.insertOrThrow("events", null, ContentValues().apply {
-                put("event_id", eventId); put("payload", event.toString()); put("state", "PENDING")
+                put("event_id", eventId); put("payload", event.toString())
+                put("state", if (revision > 0) "PENDING" else "WAITING_SHOP"); put("local_scope", shop.scope)
+            })
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        return true
+    }
+
+    /**
+     * Brain trace envelope. Uses the same signed-shop binding and privacy-safe
+     * facts path as work events; job/attempt IDs are derived from the caller's
+     * trace parent so the admin brain map can nest child nodes under one work.
+     */
+    @Synchronized fun enqueueTrace(eventType: String, operation: String, platform: String, status: String, facts: JSONObject): Boolean {
+        if (eventType !in setOf("brain.trace", "brain.decision", "brain.message", "brain.learning")) return false
+        if (!operation.matches(Regex("[a-z0-9_]{1,80}")) || !platform.matches(Regex("[a-z0-9_]{1,40}"))) return false
+        if (!status.matches(Regex("[a-z0-9_]{1,40}"))) return false
+        val shop = runCatching { signedShop() }.getOrNull() ?: return false
+        val revision = binding.getLong("revision", 0L).takeIf { binding.getString("scope", null) == shop.scope } ?: 0L
+        val db = writableDatabase
+        val pending = db.rawQuery("SELECT COUNT(*) FROM events", null).use { c -> c.moveToFirst(); c.getInt(0) }
+        if (pending >= MAX_PENDING) return false
+        val installationId = binding.getString("installation_id", null) ?: UUID.randomUUID().toString().also {
+            check(binding.edit().putString("installation_id", it).commit())
+        }
+        val idSalt = binding.getString("id_salt", null) ?: UUID.randomUUID().toString().also {
+            check(binding.edit().putString("id_salt", it).commit())
+        }
+        val parent = facts.optString("trace_parent")
+        val root = parent.ifBlank { UUID.randomUUID().toString() }
+        val job = UUID.nameUUIDFromBytes("$idSalt:brain:$root".toByteArray()).toString()
+        val attempt = UUID.nameUUIDFromBytes("$idSalt:brainstep:$root:$operation".toByteArray()).toString()
+        val eventId = UUID.randomUUID().toString()
+        db.beginTransaction()
+        try {
+            val event = JSONObject()
+                .put("schema_version", 1).put("event_id", eventId).put("installation_id", installationId)
+                .put("boot_id", BOOT_ID).put("sequence", nextSequence(db))
+                .put("occurred_at", Instant.now().toString()).put("monotonic_ms", android.os.SystemClock.elapsedRealtime())
+                .put("event_type", eventType).put("binding_revision", revision)
+                .put("job_id", job).put("attempt_id", attempt)
+                .put("platform", platform).put("operation", operation).put("status", status)
+                .put("app_build", BuildConfig.VERSION_CODE).put("facts", facts)
+            db.insertOrThrow("events", null, ContentValues().apply {
+                put("event_id", eventId); put("payload", event.toString())
+                put("state", if (revision > 0) "PENDING" else "WAITING_SHOP"); put("local_scope", shop.scope)
             })
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }

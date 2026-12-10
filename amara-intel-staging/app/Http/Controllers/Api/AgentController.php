@@ -136,7 +136,7 @@ class AgentController extends Controller
             'whatsapp_groups' => [],
             'soko_data_source' => 'database_readonly',
             'fcm_token' => null,
-        ], $overrides));
+        ], $overrides, ['heartbeat_history_version' => \Illuminate\Support\Facades\Schema::hasColumn('agent_heartbeats', 'sample_id') ? 1 : 0]));
     }
 
     public function log(Request $request): JsonResponse
@@ -325,12 +325,18 @@ class AgentController extends Controller
             return response()->json(['message' => 'Memory snapshot is too large'], 413);
         }
         $device = $this->authenticate($request, $data['device_id']);
-        $snapshot = app(\App\Services\AgentMemoryArchive::class)->save($device, $data['schema_version'], $data['snapshot']);
-        $configuration = $device->configuration;
-        $remoteConfig = $configuration?->config_json ?? [];
-        $remoteConfig['memory_backup_enabled'] = true;
-        $remoteConfig['memory_auto_restore_enabled'] = true;
-        $configuration?->update(['config_json' => $remoteConfig]);
+        $snapshot = DB::transaction(function () use ($device, $data) {
+            // Share the remote-command writer's device lock and reread configuration
+            // only after acquiring it. A backup must never replace a newer hold.
+            $locked = AgentDevice::whereKey($device->id)->lockForUpdate()->firstOrFail();
+            $snapshot = app(\App\Services\AgentMemoryArchive::class)->save($locked, $data['schema_version'], $data['snapshot']);
+            $configuration = $locked->configuration()->first();
+            $remoteConfig = $configuration?->config_json ?? [];
+            $remoteConfig['memory_backup_enabled'] = true;
+            $remoteConfig['memory_auto_restore_enabled'] = true;
+            $configuration?->update(['config_json' => $remoteConfig]);
+            return $snapshot;
+        });
         return response()->json([
             'saved' => true,
             'schema_version' => $snapshot->schema_version,
@@ -357,13 +363,17 @@ class AgentController extends Controller
         $identity = app(\App\Services\VerifiedTerminalIdentity::class)->verify((string)$request->header('X-Terminal-Identity'));
         $soko = $soko->forIdentity($identity['seller_id'],$identity['shop_id']);
         $shop = $identity['shop_name'];
-        $device->forceFill(['observed_seller_id'=>$identity['seller_id'],'observed_shop_id'=>$identity['shop_id'],'observed_shop_name'=>$shop,'shop_verified_at'=>now()])->save();
+        // Reading catalogue data must not bypass observeShop's locked binding
+        // history/revision transaction. Return the signed read scope below only.
 
+        $paging = $request->validate(['after_id' => ['sometimes', 'integer', 'min:0']]);
+        $afterId = (int) ($paging['after_id'] ?? 0);
+        $catalogue = in_array($resource, ['listings', 'products', 'services'], true);
         $data = match ($resource) {
-            'listings', 'products' => $soko->activeListings($shop),
+            'listings', 'products' => $soko->activeListings($shop, 100, $afterId),
             'orders' => $soko->recentOrders($shop),
             'messages' => $soko->buyerMessages($shop),
-            'services' => $soko->publishedServices($shop),
+            'services' => $soko->publishedServices($shop, 100, $afterId),
             'commerce' => $soko->commerceProfile($shop),
             default => abort(404, 'Unknown Soko resource'),
         };
@@ -372,6 +382,7 @@ class AgentController extends Controller
             'shop_identity' => $identity,
             'data_source' => 'soko_database_readonly',
             'resource' => $resource,
+            'next_after_id' => $catalogue && $data->count() === 100 ? (int) $data->last()->id : null,
             'data' => $data->values(),
         ]);
     }
@@ -409,6 +420,8 @@ class AgentController extends Controller
         $data = $request->validate([
             'device_id' => ['required', 'string', 'max:191'],
             'agent_version' => ['nullable', 'string', 'max:40'],
+            'sample_id' => ['nullable', 'uuid', 'required_with:observed_at'],
+            'observed_at' => ['nullable', 'date', 'before_or_equal:now', 'required_with:sample_id'],
             'uptime_ms' => ['nullable', 'integer'],
             'accessibility_bound' => ['nullable', 'boolean'],
             'groq_healthy' => ['nullable', 'boolean'],
@@ -422,11 +435,19 @@ class AgentController extends Controller
             'remote_command_revision' => ['nullable', 'integer', 'min:0'],
             'remote_work_paused' => ['nullable', 'boolean'],
             'system_lockout' => ['nullable', 'boolean'],
+            'operational_alerts' => ['sometimes', 'array', 'max:12'],
+            'operational_alerts.*' => ['array:issue_id,kind,reason_code,status,count,last_seen'],
+            'operational_alerts.*.issue_id' => ['required', 'uuid'],
+            'operational_alerts.*.kind' => ['required', 'string', 'regex:/^[A-Z_]{2,80}$/'],
+            'operational_alerts.*.reason_code' => ['required', 'in:PLATFORM_RESTRICTION,UNCERTAIN_DELIVERY,TRANSIENT_NETWORK,UI_MISMATCH,APP_STATE,PRECONDITION_GONE,POLICY_BLOCKED,UNKNOWN,CONTROL_UNAVAILABLE,SERVICE_UNAVAILABLE,POSTING_PAUSED,LOOP_STALLED,DAILY_BUDGET_EXHAUSTED'],
+            'operational_alerts.*.status' => ['required', 'in:open,resolved'],
+            'operational_alerts.*.count' => ['required', 'integer', 'between:0,1000000'],
+            'operational_alerts.*.last_seen' => ['required', 'date', 'before_or_equal:now'],
         ]);
 
         $device = $this->authenticate($request, $data['device_id']);
 
-        $heartbeat = \App\Models\AgentHeartbeat::create([
+        $attributes = [
             'agent_device_id' => $device->id,
             'device_id' => $data['device_id'],
             'agent_version' => $data['agent_version'] ?? null,
@@ -443,16 +464,48 @@ class AgentController extends Controller
             'remote_command_revision' => $data['remote_command_revision'] ?? null,
             'remote_work_paused' => $data['remote_work_paused'] ?? null,
             'system_lockout' => $data['system_lockout'] ?? null,
+            'operational_alerts' => $data['operational_alerts'] ?? null,
             'observed_fields' => array_keys(array_filter($data, fn ($value, $key) =>
                 $key !== 'device_id' && $value !== null, ARRAY_FILTER_USE_BOTH)),
-            'reported_at' => now(),
-        ]);
+            'reported_at' => isset($data['observed_at']) ? \Illuminate\Support\Carbon::parse($data['observed_at']) : now(),
+        ];
+        // A device-scoped sample identity makes an acknowledgment retry idempotent.
+        $heartbeat = isset($data['sample_id'])
+            ? \App\Models\AgentHeartbeat::firstOrCreate(
+                ['agent_device_id' => $device->id, 'sample_id' => $data['sample_id']], $attributes)
+            : \App\Models\AgentHeartbeat::create($attributes);
 
         $device->touch();
 
+        // Authenticated, privacy-safe, persistent reports. Deduplicate retries and
+        // notify server operations without exporting customer conversations.
+        foreach ($heartbeat->wasRecentlyCreated ? ($data['operational_alerts'] ?? []) : [] as $alert) {
+            if ($alert['status'] === 'open' && \Illuminate\Support\Facades\Cache::add(
+                'amara-operational:'.$device->id.':'.$alert['issue_id'], true, now()->addHours(6))) {
+                \Illuminate\Support\Facades\Log::warning('Amara recurring operational blocker', [
+                    'agent_device_id' => $device->id, 'issue_id' => $alert['issue_id'],
+                    'kind' => $alert['kind'], 'reason_code' => $alert['reason_code'], 'count' => $alert['count'],
+                ]);
+                if (\Illuminate\Support\Facades\Schema::hasTable('users') && \Illuminate\Support\Facades\Schema::hasTable('notifications')) {
+                    try {
+                        // Only administrators allowed into the Amara fleet dashboard.
+                        $admins = \App\Models\User::whereIn('role', ['admin', 'super_admin'])->get();
+                        $notification = \Filament\Notifications\Notification::make()->title('Amara needs recovery')->danger()
+                            ->body('Device '.$device->id.' · '.$alert['kind'].' · '.$alert['reason_code'].' · '.$alert['count'].' consecutive failures. Review Amara Devices → Health.')
+                            ->toDatabase();
+                        foreach ($admins as $admin) $admin->notifyNow($notification);
+                    } catch (\Throwable $error) {
+                        \Illuminate\Support\Facades\Cache::forget('amara-operational:'.$device->id.':'.$alert['issue_id']);
+                        // The durable heartbeat remains available even when notification delivery fails.
+                        \Illuminate\Support\Facades\Log::error('Amara support notification deferred', ['agent_device_id' => $device->id, 'error_class' => get_class($error)]);
+                    }
+                }
+            }
+        }
+
         if (isset($data['remote_command_revision'])) {
             $expected = $device->configuration?->config_json ?? [];
-            // A revision alone proves receipt, not that either control was applied.
+            // Revision alone cannot acknowledge a pause or lockout command.
             $matches = isset($data['remote_work_paused'], $data['system_lockout'])
                 && (int) ($expected['remote_command_revision'] ?? -1) === (int) $data['remote_command_revision'];
             if ($matches && isset($data['remote_work_paused'])) $matches = $matches && (bool) ($expected['remote_work_paused'] ?? false) === (bool) $data['remote_work_paused'];
@@ -467,6 +520,7 @@ class AgentController extends Controller
         return response()->json([
             'received' => true,
             'heartbeat_id' => $heartbeat->id,
+            'sample_id' => $data['sample_id'] ?? null,
             'server_time' => now()->toIso8601String(),
         ], 201);
     }
@@ -493,6 +547,7 @@ class AgentController extends Controller
                 'pending_tasks' => $this->observedHeartbeatValue($latest, 'pending_tasks'),
                 'completed_tasks_24h' => $this->observedHeartbeatValue($latest, 'completed_tasks_24h'),
                 'failed_tasks_24h' => $this->observedHeartbeatValue($latest, 'failed_tasks_24h'),
+                'operational_alerts' => $this->observedHeartbeatValue($latest, 'operational_alerts'),
             ],
             'status' => $this->availabilityFromHeartbeat($latest)['state'],
             'availability' => $this->availabilityFromHeartbeat($latest),
@@ -506,9 +561,7 @@ class AgentController extends Controller
         }
 
         $age = max(0, now()->diffInSeconds($heartbeat->reported_at, false) * -1);
-        $state = $age > 900 ? 'stale' :
-            (! in_array('accessibility_bound', $heartbeat->observed_fields ?? [], true) ? 'online' :
-                ($heartbeat->accessibility_bound ? 'healthy' : 'degraded'));
+        $state = \App\Services\AmaraFleetStatus::state($heartbeat);
 
         return [
             'state' => $state,

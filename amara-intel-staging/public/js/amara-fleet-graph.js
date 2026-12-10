@@ -111,7 +111,7 @@
         addField(health, 'Heartbeats received, 24h', data.heartbeatSamples24h);
         addField(health, 'Pending tasks', data.pending);
         addField(health, 'Last config fetch', time(data.configFetchedAt));
-        addField(health, 'System access', data.systemLockout ? `LOCKED · ${data.systemLockoutReason || 'No reason recorded'}` : 'Enabled');
+        addField(health, 'Requested system access', data.systemLockout ? `Lock requested · ${data.systemLockoutReason || 'No reason recorded'}` : 'Enable requested');
         content.append(health);
         section(content, 'Publishing & activity');
         const activity = document.createElement('dl');
@@ -157,6 +157,26 @@
         panel.append(content);
     }
 
+    function statusBadge(state) {
+        const badge = document.createElement('span');
+        badge.className = `amara-status-badge amara-status-${state}`;
+        const labels = { online: 'Online', healthy: 'Healthy', degraded: 'Degraded', stale: 'Stale', unknown: 'Unknown' };
+        badge.textContent = labels[state] || state;
+        return badge;
+    }
+
+    function batteryMeter(level) {
+        const wrap = document.createElement('div');
+        wrap.className = 'amara-battery-meter';
+        const bar = document.createElement('div');
+        bar.className = 'amara-battery-bar';
+        const color = level == null ? '#64748b' : (level <= 20 ? '#ef4444' : (level <= 50 ? '#f59e0b' : '#22c55e'));
+        bar.style.width = `${Math.max(0, Math.min(100, level || 0))}%`;
+        bar.style.background = color;
+        wrap.append(bar);
+        return wrap;
+    }
+
     function showDetail(state, id) {
         const node = state.nodeById.get(id);
         const panel = state.root.querySelector('#amara-graph-detail');
@@ -175,9 +195,26 @@
         if (node.kind === 'device') {
             state.selectedDevice = node.deviceId;
             addField(list, 'Device ID', node.deviceKey);
-            addField(list, 'Reporting', node.state);
+            const reportingRow = document.createElement('div');
+            const reportingTerm = document.createElement('dt');
+            reportingTerm.textContent = 'Reporting';
+            const reportingDetail = document.createElement('dd');
+            reportingDetail.append(statusBadge(node.state));
+            reportingRow.append(reportingTerm, reportingDetail);
+            list.append(reportingRow);
             addField(list, 'Last heartbeat', node.lastSeen ? new Date(node.lastSeen).toLocaleString() : 'Never reported');
-            addField(list, 'Last observed battery', node.battery == null ? 'Unknown' : `${node.battery}%`);
+            const batteryRow = document.createElement('div');
+            const batteryTerm = document.createElement('dt');
+            batteryTerm.textContent = 'Battery';
+            const batteryDetail = document.createElement('dd');
+            if (node.battery != null) {
+                batteryDetail.append(`${node.battery}%`);
+                batteryDetail.append(batteryMeter(node.battery));
+            } else {
+                batteryDetail.textContent = 'Unknown';
+            }
+            batteryRow.append(batteryTerm, batteryDetail);
+            list.append(batteryRow);
             addField(list, 'Last reported queue', node.pending);
             [['Open health history', 'health'], ['Open work evidence', 'events'], ['Open activity logs', 'activity']]
                 .forEach(([label, tab]) => addButton(panel, label, () => {
@@ -262,6 +299,32 @@
         });
     }
 
+    function bindKeyboardShortcuts(root) {
+        document.addEventListener('keydown', event => {
+            if (current?.root !== root) return;
+            if (event.target.matches('input, textarea, select')) return;
+            const graphRoot = root.closest('[x-data]');
+            if (!graphRoot) return;
+            const mode = graphRoot.__x?.$data?.mode;
+            if (event.key === 'g' || event.key === 'G') {
+                if (mode !== undefined) { graphRoot.__x.$data.mode = 'graph'; }
+            } else if (event.key === 'l' || event.key === 'L') {
+                if (mode !== undefined) { graphRoot.__x.$data.mode = 'list'; }
+            } else if (event.key === '/') {
+                event.preventDefault();
+                root.querySelector('#amara-graph-search')?.focus();
+            } else if (event.key === 'Escape') {
+                const detail = root.querySelector('#amara-graph-detail');
+                if (detail && !detail.hidden) {
+                    detail.hidden = true;
+                    if (current) current.selectedDevice = null;
+                }
+            } else if (event.key === 'f' || event.key === 'F') {
+                current?.network?.fit({ animation: { duration: 250 } });
+            }
+        });
+    }
+
     function sync() {
         const root = document.getElementById('amara-brain-graph');
         if (!root) {
@@ -270,7 +333,7 @@
             current = null;
             return;
         }
-        if (!root.dataset.graphBound) { bindControls(root); root.dataset.graphBound = '1'; }
+        if (!root.dataset.graphBound) { bindControls(root); bindKeyboardShortcuts(root); root.dataset.graphBound = '1'; }
         const raw = root.querySelector('#amara-brain-graph-data')?.textContent || '';
         if (current?.root === root && current.raw === raw) return;
         current?.resizeObserver?.disconnect();

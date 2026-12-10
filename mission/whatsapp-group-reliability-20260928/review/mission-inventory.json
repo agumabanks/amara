@@ -1,0 +1,2953 @@
+[
+  {
+    "path": "mission/8-10-defence-goal/BLOCKAGE-HEALTH-20260913.md",
+    "sha256": "260dafc67e68f3e7d4a15ad927141f9e57ec390545ff58e0f404a9d41f77d6e0",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "Owner-facing health adds near-cutoff battery warning (16\u201320% when not charging), insufficient remaining screen budget, owner halt, missing Groq credentials and up to five held group schedules with reasons. Health sweeps are serialized. Manager-warning conditions use normalized signatures and per-condition six-hour cooldowns plus a five-minute global spacing. Time-scoped work keys permit later remi"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/BLOCKER-VISIBILITY-20260913.md",
+    "sha256": "1fc9ae9078663410a0e10179d3c50f192ec9dbf8e78290a35da4be8e0c9b46b0",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "Version 0.10.4 (17) adds durable unresolved blockers independently of lastSummary. Home shows task, observed reason, owner-action/recovery state, next step, continuation scope, and last-observed time. Android notifications do not require WhatsApp. Alerts use a stable per-blocker notification ID with a 30-minute repeat interval; resolution cancels the alert. Battery is measured even during dashboar"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/CREATIVE-LIBRARY-20260909.md",
+    "sha256": "9792998431b2932db566b9bfe4e877078f22b085e8d0112f91218655e3229535",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "- TikTok chooses video for services and multi-image galleries; single-image products use a designed photo. WhatsApp group promotions use static artwork. This is a factual initial heuristic, not a claim of learned ROI optimisation."
+      },
+      {
+        "line": 8,
+        "text": "- The shared creative library keys saved media by source URL and complete versioned ad specification. Price, contact, brand, gallery, format or design changes produce another key. Separate publication bindings retain their own immutable bytes; no prior uncertain transaction is re-armed. Identical current creative specifications reuse saved files across posts and static group promotions. Existing b"
+      },
+      {
+        "line": 33,
+        "text": "Photo SHA-256: `22d2fa8189f9d07982eb0fd4a13a9139695d378c8df7d0498bb01347e9cc6078`. Video SHA-256: `cde634fc8d616e91f6da36b3e4a9d5cc0778987e981d23d5f21fee179f40a2a5`. Logs retained privately in `artifacts/defence-migration-20260909/creative-reuse-device.txt`. Actual phone poster inspected; updated local preview at `artifacts/ad-preview-20260909/index.html` contains both formats. Phone caption prepa"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/CURRENT-STATE.md",
+    "sha256": "53a1f5205a1238000c051bb2751b9ee950dbeb3685c58331005727397df415a3",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "| WhatsApp direct | Exact composer and message verification; unresolved queue review; originating-notification routing; identity-scoped queue and memory | Mixed-build window: 1 verified reply; 7 unresolved after supersession accounting | Broad reliable customer handling; same-name delivery after v4; useful answers and handoffs; continuity through expired routes |"
+      },
+      {
+        "line": 10,
+        "text": "| WhatsApp groups | Per-group listen/reply/promotion controls, photo requirement, offer rotation, intervals; v5 destination failure explanations and pause/resume | v4: 5 verified group publications, 10 failures before dispatch | Match real writable groups; reconcile directory/origin duplicates explicitly; prove relevance, welcome frequency and enquiries; demonstrate v5 recovery |"
+      },
+      {
+        "line": 19,
+        "text": "`whatsapp-followup-identity-v6`, APK SHA-256 `c52264cde22e2f7350c835c5fbc65521af084852fb408ecca8cdbda93430d20f`. Installed after 57 targeted Android tests passed. Adds follow-up identity checks, persisted drafts, stable transaction keys and review holds. See [follow-up evidence](evidence/FOLLOWUP-IDENTITY-20260906.md). Installation is not product acceptance."
+      },
+      {
+        "line": 21,
+        "text": "The earlier v5 build added group recovery and passed 54 targeted tests plus two widget tests. The frozen five-hour baseline remains historical and does not describe v6 performance."
+      },
+      {
+        "line": 26,
+        "text": "- v3: full-message/tick verification, exact send control and persistent review for unresolved replies. [Record](../amara-whatsapp-deep-repair.md)"
+      },
+      {
+        "line": 27,
+        "text": "- v4: notification-origin routing, separate memory/queue identities and group settings. [Record](../amara-whatsapp-origin-groups.md)"
+      },
+      {
+        "line": 40,
+        "text": "Professional static and motion ads, the reusable creative library, product/shop/location hashtags, automatic-audio waiting and WhatsApp group posters are implemented. See [motion ads](MOTION-ADS-20260909.md) and [creative library validation](CREATIVE-LIBRARY-20260909.md). TikTok publication and later read-only verification were demonstrated earlier, but repeated video imports subsequently failed b"
+      },
+      {
+        "line": 42,
+        "text": "The [WhatsApp autopilot repair](WHATSAPP-AUTOPILOT-20260909.md) resumed destination-managed group work; one send was verified and unresolved destinations retained their own holds. This does not establish reliable replies or delivery to every configured group."
+      },
+      {
+        "line": 46,
+        "text": "## Latest WhatsApp/sound/Story repair"
+      },
+      {
+        "line": 50,
+        "text": "10 September: [WhatsApp recovery hardening](WHATSAPP-HARDENING-20260910.md) adds invalid-primary Groq fallback, fallback-only configuration support, notification-route reconstruction and listener reconnection. All 95 targeted tests passed; the update is installed and device readiness checks passed. Seven unresolved inbound items retain review status. Sustained reliability and mission acceptance re"
+      },
+      {
+        "line": 52,
+        "text": "[Scheduling and delivery review](WHATSAPP-SCHEDULE-STORIES-20260909.md) records the shared daily-cap and hidden-hours fixes, fresh WhatsApp media importer, two restored two-hour group sends, reply destination/permission checks and cleaner captions. TikTok feed audio and a separate branded Story with audio were observed live. Automatic Story confirmation and unresolved group/origin identities remai"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/DEVICE-PRODUCT-TEST-20260913.md",
+    "sha256": "4e0b528059f06fcd119c99c1d96625159c78a1386c3251f84f43fad7ce732cfc",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "Test device: OPPO CPH1933, Android 11, serial `7aef1a4c`. Installed Amara 0.10.0 (13), SHA-256 `a8d12cb23109ae8815523fd2f2fdb771d6cc385be673cedb0828dfc8c77ffb03`. Tests used visible Android UI interaction, read-only observation export, service dumps and screenshots. The only submitted test message was an internal Amara status question; no test WhatsApp message, public post, payment, sale or listin"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/DEVICES-ADMIN-20260913.md",
+    "sha256": "45e7e4094cef85414f9129934281562a8c4ac919b7e1829d441885abbfa10910",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "Cards app launcher includes Devices, opening `/admin/amara-devices`. Admin and super-admin users can inspect permanent device accounts, search by name/business/device ID, set a label, manager WhatsApp number, shop operating brief and separate TikTok/WhatsApp channel instructions. Unconfigured channels preserve the device setting; changing a label does not clear an unconfigured manager number. Admi"
+      },
+      {
+        "line": 27,
+        "text": "- TPS WhatsApp was previously at registration welcome. Owner login, manager recipient and an explicitly authorized alert test remain outstanding. TikTok access alone does not prove shop-account authorization."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/DOCTOR-AUDIT-20260914.md",
+    "sha256": "2c9084c58fdcd86ca7d7b4f10e95808145f1fd0749102f92e4dc73f8ad96ec8c",
+    "whatsapp_references": [
+      {
+        "line": 16,
+        "text": "| Existing redacted group name could not match WhatsApp | Restore only an exact, unique redaction fingerprint from original owner configuration; preserve permissions and row ID | Exact original configured value; no fuzzy expansion |"
+      },
+      {
+        "line": 17,
+        "text": "| Truncated or stale saved name had no correction path | Owner can correct the complete saved name, then run an access check | Full WhatsApp name and later check |"
+      },
+      {
+        "line": 32,
+        "text": "- The OPPO shared screen budget was 90 minutes and exhausted. This can hold WhatsApp and research while a separate TikTok allowance remains. Continuous availability requires an appropriate owner-configured budget, alongside power and OS availability."
+      },
+      {
+        "line": 73,
+        "text": "- Manager escalations, task results, booking alerts and health reports use a durable outbox when queue admission fails. Queue admission is distinct from verified WhatsApp delivery."
+      },
+      {
+        "line": 74,
+        "text": "- Jiji search no longer invokes a WhatsApp send helper or returns to category browsing. The public Jiji editor submits the requested term and matching query evidence is required before collecting results. The Market screen accepts a product query. Both market adapters check whether their actual packages are installed."
+      },
+      {
+        "line": 93,
+        "text": "Fresh exports include historical unresolved failures, not proof of new candidate failures: OPPO WhatsApp identity/session errors and uncertain comment work; TPS sound/share preparation errors and TikTok identity failures. Both report missing owner timezone for the internal commercial cycle. OPPO has 176 needs-review queue entries; TPS has two pending entries. These were not bulk-cleared or replaye"
+      },
+      {
+        "line": 111,
+        "text": "Observed remaining conditions: TPS reports no configured manager WhatsApp number and no saved market observations; OPPO reports an expired Terminal shop session and has 52 saved Jiji observations. These are visible blockers, not claimed resolved by this visual update. Recurrence tracking supplies repair evidence; it does not guarantee every future issue is automatically fixed."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/GAP-POLISH-20260913.md",
+    "sha256": "06acbfd78dd84496a5c8f3200c7e0da2817904b59120046bf966d4caf6b9ec89",
+    "whatsapp_references": [
+      {
+        "line": 8,
+        "text": "- A verified customer reply requiring a manager handoff now has a separate successful delivery outcome. Previously it returned the same escalation result used for unresolved sends, creating an unnecessary review hold. Amara posts a local attention notification even if the subsequent reply fails; manager WhatsApp delivery remains governed by its own queue and receipts."
+      },
+      {
+        "line": 52,
+        "text": "| Historical WhatsApp reviews | Inspect the actual conversation or obtain an owner disposition for each hold. A code change cannot establish whether an old message was delivered. |"
+      },
+      {
+        "line": 53,
+        "text": "| WhatsApp identity | Expired notification routes and same-name identities still require exact evidence. Directory/origin linking remains an unfinished workflow; name guessing is not a repair. |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/GROUP-STALL-20260910.md",
+    "sha256": "a11cfa7acfa4f222309090e195151b3df6a4113b6186c96b2c9617e0d5fffb35",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# Two-hour WhatsApp group stall \u2014 10 September"
+      },
+      {
+        "line": 10,
+        "text": "- Select a unique visible WhatsApp recipient name by its on-screen bounds rather than relying on a broad clickable ancestor."
+      },
+      {
+        "line": 16,
+        "text": "Validation: 29 WhatsApp/group tests passed; Flutter group screen analysis and diff checks passed. Installed APK SHA-256 `703950138cd03325e2b241b8a85e241d515487d92633823928ad488277d45be5` matches the device. ColorOS temporarily dropped binding after installation; final certificate shows process 22858, Accessibility enabled/bound/not crashed, overlay, notification permission, battery exemption and f"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/GROWTH-COMMERCE-20260910.md",
+    "sha256": "d6b1a3e2c6a664c87d58f36cf5306c49fd9382d8cbe8a5f8e414881ccb00d8ec",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "Owner requested delivery quotations, Terminal payment details, manager WhatsApp handoffs, better conversation tone, engagement after ads and stronger market/learning feedback."
+      },
+      {
+        "line": 8,
+        "text": "- WhatsApp can ask for an explicit map pin/coordinates, calculate an estimate with Terminal origin, enabled/verified status, coverage radius, base/per-km rates, min/max and UGX rounding. Unknown locations/rates are referred for confirmation. This is a seller-delivery estimate, not a road-route or courier quotation."
+      },
+      {
+        "line": 10,
+        "text": "- Manager WhatsApp is a separate, validated setting. Verified customer replies can queue inquiries/order-intent reports. A periodic read-only order monitor establishes a baseline, then queues subsequent paid/delivered changes using durable report identities. Exact destination/content verification remains required. Missing manager configuration leaves external reporting disabled."
+      },
+      {
+        "line": 11,
+        "text": "- WhatsApp defaults to no emoji. A friendly acknowledgement can retain one whole emoji; payment, price, complaint and problem messages have none. Prompt guidance asks for concise, warm professionalism without forced slang or repeated greetings."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/HARDENING-20260911.md",
+    "sha256": "84084743021d3ec7765b50263faf920e8ad0482ffb66876d1c8987be645c8dbe",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "Confirmed external effects in the sampled window: eight TikTok publications, eleven WhatsApp group ads, one TikTok public comment. Four comment attempts remained uncertain; eight community cycles failed to read the own profile. Three TikTok preparation failures were automatic_sound_not_assigned; two share_foreground and one composer_foreground failures observed com.android.systemui. These are dist"
+      },
+      {
+        "line": 11,
+        "text": "- Emit one capacity_reached event instead of silently stopping at the log cap. No automatic ledger deletion or uncertain replay."
+      },
+      {
+        "line": 23,
+        "text": "Fresh post-update logs recorded six return_to_amara_unverified events and a WhatsApp attachment foreground failure. Read-only dumpsys window showed NotificationShade foreground with isKeyguardShowing=true; Accessibility remained bound/not crashed. This is an observed device availability issue, not enough evidence to weaken destination matching or declare a delivery failure. No lock-screen bypass o"
+      },
+      {
+        "line": 27,
+        "text": "Phone recheck confirmed Amara foreground and keyguard no longer showing. Latest 1,500 events included 74 circuit-breaker deferrals each for TikTok Story and Soko audit, and 60 for WhatsApp broadcast. These pending items had no durable scheduling delay despite known cooldowns."
+      },
+      {
+        "line": 39,
+        "text": "verified WhatsApp work/ledger path when a manager number is configured. A queued"
+      },
+      {
+        "line": 40,
+        "text": "warning is not represented as delivered until the normal WhatsApp verifier"
+      },
+      {
+        "line": 46,
+        "text": "uncertain social/WhatsApp actions. The owner chat now shows the live readiness"
+      },
+      {
+        "line": 91,
+        "text": "owner chat UI was not interacted with and no WhatsApp/TikTok action was sent for"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/IMPLEMENTATION-20260909.md",
+    "sha256": "3132e0425ed23ec21292d852da97566666bb81f9e129d557a4f27ad930d41bc0",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "- TT-01: phone-local 1080\u00d71920 Amara artwork. Full catalogue photo is fitted without cropping, with two-word headline, formatted price, branded header and high-contrast WhatsApp CTA. Critical text is inset from top, bottom and right controls. Long text fits or visibly ellipsizes; full title remains in caption. Missing prices request a quote; service base prices say From unless explicitly fixed. Bo"
+      },
+      {
+        "line": 10,
+        "text": "- Public ad contact: item `whatsapp_number` takes precedence over the new Settings \u2192 TikTok \u2192 Public ad WhatsApp setting. The existing server projection does not currently expose item WhatsApp numbers, so configure the public fallback for current catalogue rows. The private owner phone is never silently published. Until configured, artwork shows Soko and the caption contains the exact item URL. No"
+      },
+      {
+        "line": 54,
+        "text": "These results certify the existing installation's sampled readiness, not installation of defence-ad-v7, full customer handling, or week-long reliability. New artwork and other changes remain built/tested, not deployed. The public ad WhatsApp number is also still required."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/MODULE-ROADMAP.md",
+    "sha256": "a34785426e8365c81f57c63b0f193b1dc184d6fc9a4db92fe885efc0037dbbb3",
+    "whatsapp_references": [
+      {
+        "line": 13,
+        "text": "## WhatsApp direct"
+      },
+      {
+        "line": 17,
+        "text": "## WhatsApp groups"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/MOTION-ADS-20260909.md",
+    "sha256": "f61d4ed5dd55de1a46c2fd8b3e14bbc3c284b8bbbfa65da5ffd2ea7e33c35368",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "Owner requested engaging gallery/video ads, alternating WhatsApp/Soko stickers, varied typography/layouts, Soko24 closing animation and review of comments on ads."
+      },
+      {
+        "line": 8,
+        "text": "- CTA alternates every three seconds: WhatsApp when an item/configured public number exists, then Soko. No phone is invented. Final two seconds use an original Soko24 green wordmark reveal/light sweep. It is an original brand motion treatment, not a copy of another platform's ident. Silent video; no unlicensed music added."
+      },
+      {
+        "line": 32,
+        "text": "Final targeted build passed 13 tests (media binding/provider, motion scene, location extraction and factual captions), including the sharing regression. APK SHA-256: `16b0353dccaf26a38a0c509986777a4a2cf2db8b7f425763c029e2348d143bfc`. Deployment and public delivery are recorded separately below. The phone now shows a configured public WhatsApp line and stored Soko PIN. The own-ad reply toggle was e"
+      },
+      {
+        "line": 37,
+        "text": "- Phone preparation logs contain the full Date Stamp product URL, configured WhatsApp and `#soko24 #sokoug #NasserRoad #Kampala`. A fresh governed canary is queued. The existing TikTok breaker from 09:21:12 UTC remains in force until approximately 09:51:12 UTC; it was not reset or bypassed."
+      },
+      {
+        "line": 40,
+        "text": "- New journal rows identify the motion generation and Android package update time, distinguishing future deployment segments. Earlier migration builds all carried the old `defence-ad-v7` label and cannot be retrospectively separated by that label alone. The recovered 25,955-row pre-final journal contains a 370-second maximum event gap and no accepted WhatsApp inbound cases; it is not clean seven-d"
+      },
+      {
+        "line": 50,
+        "text": "The five-hour window reached its configured end. The final collector made 12 polls with one failed fetch; the combined journal still contains no accepted WhatsApp inbound work and mixes historical migration segments. It cannot satisfy the seven-day acceptance gate."
+      },
+      {
+        "line": 54,
+        "text": "With import-transition build `f4ab3fe54d358a5b556e716503da434d24b8af8bccaa38a8fcabe0c70a2174a0`, Amara prepared and tapped Post for Date Stamp at about 10:06:53 UTC. Bound MP4 digest `d14364efcdd17b0662d5cf961b38f8b82352aadf02d8044205cbad0271240bcf`. Read-only inspection then opened the newest post on `@sanaamedia` and expanded its full caption: the exact Date Stamp title, UGX 85,000 / Pc, configu"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/OLD-APP-REVIEW-20260909.md",
+    "sha256": "c40156085524bd794a0170a48d8d999789c01010ea1e2035f71e97893d67d51c",
+    "whatsapp_references": [
+      {
+        "line": 20,
+        "text": "| Recorded WhatsApp reply outcomes | 0 |"
+      },
+      {
+        "line": 23,
+        "text": "Publication verification rate is 16/33 (48.5%) for the retained attempts. This is a delivery measure, not audience value or sales attribution. Empty WhatsApp records do not establish whether customers contacted the business outside this telemetry."
+      },
+      {
+        "line": 41,
+        "text": "Post-restore database inspection confirmed 307 contacts, 103 historical actions and all 45 side-effect transactions: 21 VERIFIED, 16 FAILED, 8 UNCERTAIN. Original archives remain unchanged. Model/catalogue backend access works after fresh registration. TikTok posting was enabled and the prior 30-minute / 48-daily-cap setting restored. Encrypted per-channel switches were not copied as plaintext; ot"
+      },
+      {
+        "line": 49,
+        "text": "The owner-configured public WhatsApp line and Soko PIN are now present on the replacement phone. Subsequent motion-ad builds, location hashtags, native-video checks and the final installation certificate are recorded in [MOTION-ADS-20260909.md](MOTION-ADS-20260909.md). Earlier missing-contact/PIN statements above describe the initial restored state."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/OPPO-STALL-20260913-LATE.md",
+    "sha256": "84199e2e88ae510eac39c3892f62d04ceb2751fbf59cd25c49b371ab5e61b350",
+    "whatsapp_references": [
+      {
+        "line": 11,
+        "text": "Market analysis failed with the same expired identity and entered its circuit-breaker cooldown. WhatsApp replies failed exact conversation/message verification and are held for review. WhatsApp commercial side effects also encounter existing shop-scoping guards. Internal commercial cycle lacks configured owner timezone. Internal health checks continue successfully: this is not a global process fai"
+      },
+      {
+        "line": 13,
+        "text": "The blocker display also contains misleading classification from the previous change: ordinary paused/not-due group schedules are labelled owner-action failures, and a WhatsApp notification-identity failure is assigned Soko identity instructions due to overly broad string matching. These are reporting defects, not reasons to bypass destination/shop checks."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/OWNER-CONTROL-20260913.md",
+    "sha256": "04679bc134f6330e8834af218b11d4b036f83f119e1dca3edc3d026dde0603c5",
+    "whatsapp_references": [
+      {
+        "line": 11,
+        "text": "Owner-selected Android document-tree support saves a persisted folder grant and exports prepared WhatsApp/TikTok image/video files with content-derived names. It excludes chats, credentials and ledgers, skips existing content names and removes failed partial exports. The owner must select a folder in Android and choose the same folder from Soko Terminal's import UI. No claim that Soko's private fo"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/POLISH-20260913.md",
+    "sha256": "763c75edd5b470ef16ad4622ea6b2e1e9c91dbd20ec36c06e355b1ad9d9beba2",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "The historical long window contains 29 VERIFIED WhatsApp group effects, 16 VERIFIED TikTok publications, 9 VERIFIED WhatsApp reply effects, and only 1 VERIFIED public TikTok comment against 10 UNCERTAIN comments. Queue DONE counts must not replace these external-effect receipts. Fresh data contains repeated UI mismatches and System UI foreground failures; readiness of Android services alone did no"
+      },
+      {
+        "line": 12,
+        "text": "- Periodic health work runs outside the queue it monitors and has no network scheduling constraint, allowing local offline detection. WhatsApp warnings still require a working channel and verified delivery; they cannot reach the manager while that channel is unavailable."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/README.md",
+    "sha256": "308620d3e05d44ebf19c9ce2b55ca1b8abddc9c5e9d5c96e03f09df042df88e9",
+    "whatsapp_references": [
+      {
+        "line": 14,
+        "text": "4. [Module roadmap](MODULE-ROADMAP.md): WhatsApp, groups, TikTok, Soko, learning and reporting."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/RELEASE-24H-20260910.md",
+    "sha256": "389554c141dbcce0823390c1d81602aac4a9aa63720b49a0faaf670e1b37bff9",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "Automatic group promotions now default to a compact caption: title, truthful price, one short fact (up to 85 characters), canonical offering link, and a brief private-message invitation. Closing lines vary deterministically by queued work identity. No invented urgency, promises, hashtags, or extra follow-up messages are added. Detailed copy is opt-in (up to 240 description characters); automatic g"
+      },
+      {
+        "line": 41,
+        "text": "The first real release export succeeded over ADB USB, with zero malformed JSONL lines. Window: **September 10, 15:51:45 EAT through September 11, 15:51:45 EAT**. Evidence: `artifacts/reliability-social-20260910/release-first-observation/`. Initial world evidence: battery 16%, thermal NORMAL, owner inactive, network available. Initial logs show existing circuit-breaker deferrals for TikTok publishi"
+      },
+      {
+        "line": 45,
+        "text": "Owner reported no visible TikTok commenting. Release log inspection confirms no community task started in the sampled release period; no TikTok public-comment external effect was recorded. Five WhatsApp tasks ran (four skipped, one verified delivery), then battery reached the owner-selected 15% cutoff. Accessibility remained bound. Historical pre-release snapshot contains 6 VERIFIED / 9 UNCERTAIN "
+      },
+      {
+        "line": 49,
+        "text": "Community correction deployed with `install -r`: 50 targeted tests passed, release assembly passed, `git diff --check` passed. Superseding APK SHA-256 `36662b9c67b0a4e1f74241b98401067c0d8df3c50a61d1f0cbf5d1a1d610236f`; installed hash matched. Certificate `artifacts/reliability-social-20260910/community-certificate.txt`: Accessibility bound/not crashed, overlay/listener/battery exemption/foreground"
+      },
+      {
+        "line": 51,
+        "text": "## Later live investigation: TikTok and ellipsized WhatsApp names"
+      },
+      {
+        "line": 59,
+        "text": "WhatsApp discovery previously saved displayed row text even when ending in ellipsis. New discovery omits truncated identities; trailing ellipsis is stripped only for search location, never accepted as identity. Matching can use an exact full accessibility description as well as row text. Truncated names, including two equal truncated labels, cannot authorize sending. Existing malformed saved names"
+      },
+      {
+        "line": 61,
+        "text": "Names/profile correction deployed: 45 targeted tests passed, release assembly and diff check passed. APK SHA-256 `f8f9c4cfe1cbfa09efecb61249de9cc452f56a91ca3a06a4d98ec0b78d58c7e6`; installed hash matched. Certificate `artifacts/reliability-social-20260910/names-tiktok-certificate.txt`: Accessibility bound/not crashed, overlay/listener/battery exemption/foreground service pass, 60 job matches, no r"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/RELIABILITY-SOCIAL-20260910.md",
+    "sha256": "c4a4ed75342b5b59eb724f4d13db8ae447c08c6f719ddeea1d273ee4317192e1",
+    "whatsapp_references": [
+      {
+        "line": 15,
+        "text": "WhatsApp's existing per-group read-only recovery and exact-destination holds remain active. No claim of autonomous code repair, universal compatibility or seven-day reliability is made."
+      },
+      {
+        "line": 35,
+        "text": "Owner requested immediate durable posting records instead of expensive history scans. The side-effect ledger already persists target/content/idempotency and verified/uncertain state. Added a bounded wait for the exact conversation after final preview Send before navigation, to preserve the newly outgoing row while its marker settles. Historical lookup remains a fallback. Fixed scrolling direction "
+      },
+      {
+        "line": 64,
+        "text": "At 15:04:56 EAT the governed social hook was received again after installation (`enabled=true; queue=ACCEPTED`); inspection pause was explicitly cleared. The new build persisted `session_budget_deferred` with battery=19 and thermal=NORMAL. No battery spoofing, force-stop, secure-settings writes, uncertain replay, or direct public comment was performed. Owner was asked to connect a stronger charger"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/TERMINAL-BRIDGE-QUEUE-20260913.md",
+    "sha256": "562439ef54dd3b112686bfda3c24bd2321ca0fe8886da03ff43cd6e4af126b09",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "The home metric previously counted every PENDING row as queued, without distinguishing future not-before times. Historical NEEDS_REVIEW WhatsApp records are a separate category and must not be conflated with that pending count. Startup compaction also discarded manager-report rows because they deliberately have no customer conversation; it now preserves them."
+      },
+      {
+        "line": 9,
+        "text": "The fresh pre-update export under `artifacts/amara-bridge-20260913/evaluation` ends at 1789259988550. Latest world sample: network true, owner inactive, normal thermal state, 62% battery, quiet hours true. The last Soko audit/inventory budget deferrals show 7 of 90 daily screen minutes used (83 remaining); quiet hours, not exhausted daily budget, block these tasks. TikTok Story has a separate kind"
+      },
+      {
+        "line": 20,
+        "text": "- Listing review no longer calls the shop's own catalogue competitor evidence. The schema supports `unknown`; absent external market evidence the decision is set to unknown and does not trigger a pricing-decision WhatsApp alert."
+      },
+      {
+        "line": 34,
+        "text": "At 2026-09-13 00:55:21 UTC, fresh inspection proves ownerOn=true, loop running=true and WAITING for quiet hours. There are exactly **7 PENDING** tasks and **72 separate NEEDS_REVIEW WhatsApp records**; the historical notes describing seven unresolved replies were not the current queue state. No review records were mass-replayed or erased."
+      },
+      {
+        "line": 45,
+        "text": "Two Story rows have cooldown not-before times beyond their publication deadlines. They cannot be validly published at those later times; ordinary stale-work expiry must discard the opportunities. This observation does not establish on-time delivery. Historical WhatsApp review resolution, reliable comments/Stories and sustained sales attribution remain outstanding."
+      },
+      {
+        "line": 53,
+        "text": "Waiting channel work now refreshes the current WhatsApp/TikTok always-on owner settings without changing cooldown timestamps, attempts, review holds, campaign permissions or explicit owner-command authority. The Work screen adds an expandable review-reasons section. The follow-up queue tests passed 50/50; final lock-guard build/device results follow below."
+      },
+      {
+        "line": 72,
+        "text": "The current segment includes a WhatsApp reply failure because the originating conversation could not be verified; no name-based fallback was used. No external effect is recorded in this new-build sample. Historical review holds, reliable customer delivery and sustained mission acceptance remain open. Fresh observation evidence is under `unlock-installed/evaluation`; no review records were manually"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/TIKTOK-IMPORT-20260909.md",
+    "sha256": "474763bfb7ac4e2921c980636ffdb594375f4e24d575016d79ca9d9b5b24a5a6",
+    "whatsapp_references": [
+      {
+        "line": 23,
+        "text": "At 14:46:59 UTC a separate read-only check returned `verified=true`, confidence 0.8, deliveryState=published. The newest @sanaamedia post shows Bamboo Digital Clocks, From UGX 100,000, WhatsApp +256706272481, the exact Soko service link, and #soko24 #BambooDigital #SanaaMedia #NasserRoad #Kampala. This confirms the improved video was published after the import fix, while preserving the earlier unc"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/TIKTOK-RESUME-20260913.md",
+    "sha256": "d8e9c921153f8063502a7e7f85a7645b9d9008e7ef72fd7b6a5d168c7a0cd980",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "Owner explicitly instructed keeping TPS On and continuing TikTok independently of unconnected WhatsApp; TikTok on both devices takes priority over market-intelligence and product-editing certification."
+      },
+      {
+        "line": 7,
+        "text": "- TPS restored On through visible Settings. Journal records post_tiktok ACTING at 12:52:56 UTC and VERIFIED at 12:54:34 UTC (15:54 Uganda time). This is a publication receipt, not merely queue completion. Signed Terminal shop: Osa Gadgets, 319:37, 50 active listings. WhatsApp remains unconnected."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/TPS-APP-SHOP-TEST-20260913.md",
+    "sha256": "0ee67d491b12da4b6514a7749900ec66242cf30cede510a492659e2e9978fc7d",
+    "whatsapp_references": [
+      {
+        "line": 6,
+        "text": "- WhatsApp is installed and opens to its registration welcome screen. It cannot yet be used for manager alerts or customer replies."
+      },
+      {
+        "line": 8,
+        "text": "- Generic package launch probes initially failed; explicit resolved activities succeeded. Initial XML snapshots labelled whatsapp/tiktok still showed Terminal and are not proof of those apps opening. Use whatsapp-explicit.xml, tiktok-explicit.xml and tiktok-profile.xml."
+      },
+      {
+        "line": 19,
+        "text": "Complete WhatsApp registration through the owner-visible login flow; specify the intended manager recipient and authorize a controlled alert test. Confirm whether @soko24.co is the approved TikTok account for Osa Gadgets. Implement verified seller-account binding before enabling cross-shop commercial automation. Local readiness previously passed; reliable end-to-end alerts and shop-specific commer"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/TPS-SHOP-ISOLATION-20260913.md",
+    "sha256": "c4889592506e35daddf08e6ee332522934ff7623dad2ca41ba0e60a88cfed610",
+    "whatsapp_references": [
+      {
+        "line": 34,
+        "text": "Do not add more shop devices yet. Require live signed-shop catalogue proof, approved TikTok account association, shop-scoped memories/queues for all channels, WhatsApp login/delivery validation and a sustained unattended test. Signed identity availability depends on Terminal refreshing in the background; expiration fails closed. No claim of cross-device autonomous publication certification is made"
+      },
+      {
+        "line": 42,
+        "text": "Live WhatsApp remains at Welcome / Agree and continue. TikTok profile is @soko24.co. No posting, message delivery, account login, shop switching, or deletion of prior posts was performed. Do not enable additional devices or mark TPS production-ready based on these targeted tests."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/WHATSAPP-AUTOPILOT-20260909.md",
+    "sha256": "d31b38a2a81a5d2db0e3b5ec56a5c381c26abc131d1de9e128441608fcebb657",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp autopilot and group repair"
+      },
+      {
+        "line": 3,
+        "text": "Live queue investigation found 27 pending rows: 25 WhatsApp group promotions, one TikTok post, and one Soko audit. Repeated logs reported all three work kinds circuit-broken while the governor remained NORMAL. No incoming reply was queued. Phone UI showed master autopilot, incoming replies, follow-ups, groups and 24/7 cover enabled. The app was running; the queue count represented waiting work rat"
+      },
+      {
+        "line": 7,
+        "text": "- Destination-managed group promotions now use existing per-group failure/uncertainty pauses instead of a channel-wide WA_BROADCAST breaker. Legacy broadcasts retain that breaker. Global halt, permissions, budgets, exact destination checks and per-group schedules still apply."
+      },
+      {
+        "line": 11,
+        "text": "- Shorter WhatsApp autopilot labels and descriptions; group master correctly says \u201cGroup replies & ads.\u201d Group topics/rules are collapsed, with concise delivery/recovery controls."
+      },
+      {
+        "line": 21,
+        "text": "After deployment, the queue moved from 27 pending rows to active group execution (24 pending and one in flight at the first snapshot). One group publication is VERIFIED in the side-effect ledger: confidence 0.9, package com.whatsapp, deliveryState sent. The following group showed WhatsApp's explicit no-results destination for `soko.ug`; do not infer a replacement recipient. Each unresolved destina"
+      },
+      {
+        "line": 23,
+        "text": "Private evidence: whatsapp-live-queue.tar, whatsapp-live-loop.txt, whatsapp-autopilot-install.txt, whatsapp-results.tar and subsequent outcome snapshots in artifacts/defence-migration-20260909/."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/WHATSAPP-CORE-REPAIR-20260914.md",
+    "sha256": "5a8da067d07d336aa34dd587db1299bf5688fd77b214151d93d01712b3cf3ad2",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# OPPO WhatsApp core repair \u2014 14 September 2026"
+      },
+      {
+        "line": 5,
+        "text": "OPPO 192.168.1.65:38493 had Amara 0.10.4 (17) and Terminal 2.0.4 (2029). The observation export through 13:43 UTC contained no WhatsApp ACTING or VERIFIED side effects. Opening WhatsApp was not proof of a send."
+      },
+      {
+        "line": 10,
+        "text": "- Group recovery repeatedly checked paused work without dispatching (131 skipped broadcast outcomes)."
+      },
+      {
+        "line": 13,
+        "text": "The composition-root business guard admitted only TikTok. WhatsApp wrappers did not supply shop scope. Manager reports reused the customer path, supplied no guard inputs, and attempted to match a numeric target to a saved-name conversation header. Live OPPO inspection confirmed the manager is a WhatsApp Business contact and its actual number appears under `com.whatsapp:id/business_subtitle`."
+      },
+      {
+        "line": 18,
+        "text": "- Narrow WhatsApp channel admission with scope checks at both transaction boundaries."
+      },
+      {
+        "line": 20,
+        "text": "- New group ads bound to shop identity. Unscoped drafts can only be rebuilt if no external transaction exists. Uncertain dispatches remain held."
+      },
+      {
+        "line": 22,
+        "text": "- Phone destinations opened through WhatsApp's phone link, then checked against an actual contact-profile phone field. Saved names alone do not prove phone identity."
+      },
+      {
+        "line": 24,
+        "text": "- Direct manager command candidates require a WhatsApp-owned notification, live exact manager phone, and the original visible message before entering the existing owner-command controller. Persistent claims prevent blind replay after interruption."
+      },
+      {
+        "line": 37,
+        "text": "Initial targeted run passed 104 tests with zero failures/errors. A final build/test run includes the subsequently discovered lock handoff, Alerts selector and blocker-destination repairs. Live delivery remains pending. Only OPPO is connected. TPS cannot be certified or updated while disconnected. No claim that every WhatsApp workflow or manager command has been verified yet."
+      },
+      {
+        "line": 45,
+        "text": "Two scheduled group sends reached VERIFIED at 14:24:51 and 14:26:05 UTC. A different group remains blocked on `recipient_not_unique`; this is not universal WhatsApp readiness. Historical review-held messages are not blindly replayed. Manager command return-path needs a real reply from the configured manager; the owner was asked to send a harmless status question."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/WHATSAPP-HARDENING-20260910.md",
+    "sha256": "293cdb37e45ffcd07071239d488f5ddc175ebbc5bd84f249d0f5cae9e81194ea",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp recovery hardening \u2014 10 September 2026"
+      },
+      {
+        "line": 3,
+        "text": "The owner requested stronger WhatsApp reliability after the group scheduling and delivery repairs. This follow-up addresses two observed failure paths without replaying uncertain sends."
+      },
+      {
+        "line": 8,
+        "text": "- Lost conversation routes can be rebuilt from active WhatsApp notifications after a service restart. Only WhatsApp-owned PendingIntents are accepted; opening the route still requires the exact conversation and incoming message before replying."
+      },
+      {
+        "line": 15,
+        "text": "Pre-update database backup: `artifacts/defence-migration-20260909/whatsapp-hardening-before.tar`. Its queue contains 72 completed inbound replies, 43 completed broadcasts, one pending broadcast and seven inbound items requiring review. Queue completion counts are not independent proof of delivery to every recipient."
+      },
+      {
+        "line": 21,
+        "text": "- Gradle targeted suite and debug APK build passed: 95 tests, zero failures, errors or skips. Coverage includes model fallback, WhatsApp parsing, durability, destination identity, group cadence, follow-up isolation, group breaker isolation and side-effect transactions. Notification reconnection recovery itself still needs a sustained live interruption run."
+      },
+      {
+        "line": 24,
+        "text": "- Evidence: `whatsapp-hardening-install.txt`, `whatsapp-hardening-certificate.txt`, and `whatsapp-hardening-notification-binding.txt` under `artifacts/defence-migration-20260909/`. Inspection pause cleared and work loop wake requested after installation. No external message was sent merely to certify deployment."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/WHATSAPP-SCHEDULE-STORIES-20260909.md",
+    "sha256": "57d861b1ffa506bf0248608e25a94b2599b6c4e5de46b1ce00df44153246f718",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp scheduling, delivery and TikTok sound/Stories"
+      },
+      {
+        "line": 5,
+        "text": "Live counters showed 59 WhatsApp messages against a shared hardcoded limit of 40. Replies consumed this allowance and blocked owner-scheduled group ads. KCU-CRIC had last succeeded at 14:34 EAT and was due at 16:34. Several other two-hour groups had separate delivery/destination holds. Group proposal also imposed an undocumented 08:00\u201320:00 window in addition to configured quiet hours."
+      },
+      {
+        "line": 11,
+        "text": "- Scheduled destination-managed group ads use their per-group cadence and holds without the shared 40-message cap. Global halt, device budgets, quiet hours and session limits remain enforced."
+      },
+      {
+        "line": 13,
+        "text": "- WhatsApp media sharing starts a fresh importer with CLEAR_TOP and ClipData, preventing stale task reuse."
+      },
+      {
+        "line": 14,
+        "text": "- Read-only owner recovery resumes pre-dispatch failures only after exact chat verification; uncertain groups require verification of their bound captioned photo. Historical effect outcomes are retained."
+      },
+      {
+        "line": 26,
+        "text": "Initial 52 Android tests passed, followed by four Story confirmation/deduplication tests and the updated integration/group-settings checks. Both Flutter settings screens passed analysis. Broader WhatsApp tests and final live outcomes are recorded below when complete. The module still has unresolved origin-route/destination cases and needs sustained live coverage; the full mission is not accepted."
+      },
+      {
+        "line": 30,
+        "text": "The recovered Lending a HAPPY HAND promotion completed DONE at approximately 20:23:05 EAT; KCU-CRIC completed DONE at 20:23:45 EAT. Both are unpaused with nextDue exactly two hours later. Configured quiet hours still defer any due send falling inside them. Two inbound reply actions also completed successfully during this run. Private evidence: `whatsapp-recovered-results.tar`."
+      },
+      {
+        "line": 34,
+        "text": "The broader WhatsApp regression run passed 32 tests covering notification parsing, origin identity, follow-up identity/isolation, durability, target matching, group settings/captions, Story contracts and transaction boundaries. Both settings screens passed Flutter analysis. Remaining live issues include unresolved group destinations, older uncertain deliveries and originating-notification route ex"
+      },
+      {
+        "line": 36,
+        "text": "Final installed APK: `c6fa382b22f8982b1cf39123352800f0bed69425e807680a92e7e659977816c0`, process 11317. Accessibility enabled/bound/not-crashed, overlay, notification listener, battery exemption and foreground service all passed; 58 scheduled-job matches, zero recent fatal/ANR matches. Inspection pause cleared and normal work woken. Certificate: `whatsapp-module-final-certificate.txt`."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/evidence/FOLLOWUP-IDENTITY-20260906.md",
+    "sha256": "d07679d7331f831e1c02a20caa33d4836d74e2d887184fe3e493b99bf382fa12",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "Origin-scoped conversation keys (`wa-origin:\u2026`) reached the dormant follow-up source as though they were WhatsApp search labels. The executor drafted messages afresh on retries and derived duplicate protection from generated text. A new draft could therefore produce a different transaction key. Daily source keys also re-proposed unchanged conversation summaries. Uncertain follow-ups could leave th"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/evidence/INDEX.md",
+    "sha256": "20d2f1be4b4863938f569c79f2fb7e19dd96f842343cbe60756743ed25663ece",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "| FIX-V3 | [WhatsApp repair](../../amara-whatsapp-deep-repair.md) | Verification/review corrections and deployment | All chats now deliver |"
+      },
+      {
+        "line": 8,
+        "text": "| FIX-V4 | [Origin and groups](../../amara-whatsapp-origin-groups.md) | Identity isolation and per-group settings | Post-fix same-name live delivery |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/logs/DECISIONS.md",
+    "sha256": "3d7186381c3b7cb2b5705ba7ae9d4acfd79c1a4d69cd0a25f741e7d2da831a3e",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "- Group controls and recovery improvements have been deployed; live acceptance remains pending."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/logs/EXECUTION.md",
+    "sha256": "d64e85aa7be4dfa1ff29700d548cd14ce87652106089cfceb91d7f21d68a007b",
+    "whatsapp_references": [
+      {
+        "line": 29,
+        "text": "Implemented catalogue-bound portrait artwork, public WhatsApp setting, truthful price labels, per-group profiles and topic filters, structured service checklist and seven-day journal capability. Reviewed remaining tasks against source. Device absent; no publications, messages, live listing writes or pilot run. See [implementation evidence](../IMPLEMENTATION-20260909.md)."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/8-10-defence-goal/proposals/REGISTER.md",
+    "sha256": "6ad55c7258ce68b82a7a6dabfefeea8ea6e91762baa9382f740b53ad1f1f53da",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "| P3 Group operating profiles | Relevant participation, fewer unwelcome ads | WhatsAppGroupSettings has basic permissions/cadence; purpose/category/rules profile is a proposal | GR-02 |"
+      },
+      {
+        "line": 8,
+        "text": "| P4 Destination recovery | Stop wasting time and explain how to resume | v5 AccessibilityActions photo blockers; WhatsAppGroupSettings pause/reason; WorkExecutor due check; Settings UI resume deployed | GR-01 |"
+      },
+      {
+        "line": 21,
+        "text": "- `flutter_ui/lib/screens/settings/whatsapp_groups_screen.dart`"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/ARCHITECTURE.md",
+    "sha256": "70e84887ec6d2ce7daa4896715507602341a05074855e2de1a81259545fe984a",
+    "whatsapp_references": [
+      {
+        "line": 23,
+        "text": "4. **Skill:** high-level Soko, WhatsApp, TikTok, or general-app operation."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/EVIDENCE_INDEX.md",
+    "sha256": "d498210a21d80bcd1b12b1c75eecaa2db99f7890c896e2e387e6147069e8f714",
+    "whatsapp_references": [
+      {
+        "line": 52,
+        "text": "| Soko/WhatsApp Studio share | `../../SOKO_STUDIO_SHARE_REPORT.md`, `../../SOKO_STUDIO_WHATSAPP_RESULT.png` |"
+      },
+      {
+        "line": 53,
+        "text": "| Command-screen WhatsApp | `../../STEP1_REPORT.md`, `../../COMMAND_STEP1_PROOF.png` |"
+      },
+      {
+        "line": 54,
+        "text": "| WhatsApp attachment | `../../WHATSAPP_ATTACHMENT_PROOF.png`, `../../WA_ATTACHMENT_RESULT.xml` |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/LOCAL_IMPLEMENTATION_REPORT.md",
+    "sha256": "f3e437da15ce95a8420bf55cbd322d33ec00b3e534efc22943bfc78a6677bc40",
+    "whatsapp_references": [
+      {
+        "line": 34,
+        "text": "The build is not certified as a 10/10 phone manager yet. The Oppo must restore the signed-out Soko Terminal account, then validate screenshots, pacing, interruption recovery, Buyer coverage, the exact approved edit/save/reopen flow, full WhatsApp reliability, installed-version TikTok drafting/publishing, reboot scheduling, and the 24-hour soak. Exact service-edit selectors are deliberately not gue"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/MISSION.md",
+    "sha256": "9dd281ca9035882b1bb29207bc299329b23e007a23ad4f72d76b2c6a4d4f1980",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "Make Amara a reliable, grounded, safe phone manager that can observe, analyze, act, verify, and report across Soko Seller Terminal, Soko Buyer, WhatsApp, TikTok, and approved Android apps. Amara must behave like a capable employee while remaining auditable and bounded by owner policy."
+      },
+      {
+        "line": 30,
+        "text": "    E --> F[Complete WhatsApp]"
+      },
+      {
+        "line": 57,
+        "text": "- WhatsApp and TikTok operation is through normal phone UI and Accessibility. No platform automation API."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/OPPO_RECONNECT_RUNBOOK.md",
+    "sha256": "11073696221c9f713eee353f72330bcb7b897f8ebeb5fc2f3cb0cd584a20208c",
+    "whatsapp_references": [
+      {
+        "line": 29,
+        "text": "6. WhatsApp tests O-08 and O-09."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/PROGRESS.md",
+    "sha256": "93baeefca47771b0548bdaa9bb7125e8cd8b444911779e863b6d48c02002faaa",
+    "whatsapp_references": [
+      {
+        "line": 14,
+        "text": "- **Universal side-effect transaction** (`SideEffectRunner` + `side_effect_transactions` table, schema v6): WhatsApp sends/replies/escalations, WhatsApp Status, TikTok publish, Soko approved edits, Studio shares, follow-ups, and morning-broadcast sends all run claim \u2192 act \u2192 verify \u2192 finalize with persisted state; `acting`/`verification_pending`/`uncertain` work is never auto-repeated, and process "
+      },
+      {
+        "line": 31,
+        "text": "| M6 WhatsApp | 80% | pass | partial historical evidence | full reliability suite pending |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/SAFETY_POLICY.md",
+    "sha256": "11b2b721f5626e7b02754acd293811d33909b6e6724f3bca17d3009c169fc882",
+    "whatsapp_references": [
+      {
+        "line": 10,
+        "text": "| External communication | WhatsApp reply, group message, Status, TikTok draft/publish | Explicit request or narrow standing policy; target/content verification required |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/TASKS.md",
+    "sha256": "05489c9b73746f91154e8842f393998ef4097bd037f9a672db5106a6477fe5fc",
+    "whatsapp_references": [
+      {
+        "line": 52,
+        "text": "## M6 \u2014 WhatsApp"
+      },
+      {
+        "line": 86,
+        "text": "- `M10-02` Run repeated Soko \u2192 ad \u2192 WhatsApp/TikTok end-to-end tests."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/TEST_MATRIX.md",
+    "sha256": "6bfd780b57d3d969d517750da91135981535b85ebd50c7fc56bc005d5065512f",
+    "whatsapp_references": [
+      {
+        "line": 25,
+        "text": "| O-08 | WhatsApp direct/group/inbound | target/context/send all verified |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/WALKTHROUGHS.md",
+    "sha256": "7157df75a566e5167104a22f4bae98085681e5f490a900f9db3da3f5a2fb783d",
+    "whatsapp_references": [
+      {
+        "line": 25,
+        "text": "## Scheduled Soko advertisement to WhatsApp"
+      },
+      {
+        "line": 35,
+        "text": "## WhatsApp inbound reply"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/coordination/INTERFACE_CONTRACT.md",
+    "sha256": "bc9a646c6fa0aac181c6960f7c8820784b0c7d9cb707c8c02423b10cc4a993be",
+    "whatsapp_references": [
+      {
+        "line": 12,
+        "text": "| 3 | ModelGateway.kt, GroqClient.kt, ModelSchemas.kt, ListingIntelligenceModule.kt, SokoStudioSharingModule.kt, TikTokSkill.kt, VisualListingIntelligence.kt, WhatsAppInbound.kt, ContactDirectory.kt, OverlayService.kt + overlay layout/resources, model/schema/contact/overlay tests |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/coordination/INTERFACE_REQUESTS.md",
+    "sha256": "b7a6f493890182be73644c920f21120ccf106e2af50967a98bf6c3af538b63b0",
+    "whatsapp_references": [
+      {
+        "line": 25,
+        "text": "## NOTE-3-02 \u2014 WhatsApp inbound classification schema (for Agent 1)"
+      },
+      {
+        "line": 30,
+        "text": "ModelSchemas.WHATSAPP_INBOUND_CLASSIFICATION // \"whatsapp_inbound_classification\""
+      },
+      {
+        "line": 34,
+        "text": "WHATSAPP_INBOUND_CLASSIFICATION mirrors CONVERSATION_REPLY plus a closed"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/coordination/agent3_log.md",
+    "sha256": "f626ee5e3a6dc60f98cb2fdb660e888a7ee24878311ebf59f8197677d0493ac3",
+    "whatsapp_references": [
+      {
+        "line": 51,
+        "text": "    CONTACT_MESSAGE_GENERATION, WHATSAPP_INBOUND_CLASSIFICATION (missed_call enum value;"
+      },
+      {
+        "line": 55,
+        "text": "- Call sites in owned modules pass their schemas (+correlation ids). WhatsAppInbound.kt has"
+      },
+      {
+        "line": 88,
+        "text": "  whatsapp-inbound conditional rules + missed_call enum, soko text proposals nested elements."
+      },
+      {
+        "line": 108,
+        "text": "- NOTE-3-02 (Agent 1): WHATSAPP_INBOUND_CLASSIFICATION / CONTACT_MESSAGE_GENERATION constants"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-10-10/coordination/agent4_log.md",
+    "sha256": "0a2bfa80fdf0f2c2514e3c2179e975de3a04010bd4312e97590157bd75975d0d",
+    "whatsapp_references": [
+      {
+        "line": 114,
+        "text": "  - Contact gates: \"Send a WhatsApp to John\" \u2192 \"I couldn't analyze the task safely just now\" \u2014 zero dispatch, no arbitrary recipient."
+      },
+      {
+        "line": 124,
+        "text": "- [~20:00Z] BLOCKED gates (owner absent): G-WHATSAPP-SEND, G-WHATSAPP-INBOUND-CLASSIFY, G-WHATSAPP-STATUS, G-SOKO-EDIT. INCOMPLETE: G-OWNER-UNLOCK-CONT, G-MISSED-OCCURRENCE, G-MODEL-REPAIR."
+      },
+      {
+        "line": 137,
+        "text": "| BLOCKED     | 9     | G-SOKO-BOOKINGS-READ, G-SOKO-ALERTS-READ, G-SOKO-SERVICES-AUDIT, G-TZ-QUIET-HOURS, G-WHATSAPP-SEND, G-WHATSAPP-INBOUND-CLASSIFY, G-WHATSAPP-STATUS, G-SOKO-EDIT, G-VISUAL-AUDIT |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-blocker-repair-20260905.md",
+    "sha256": "575b589599b9c0c8781d5a96c2312e8b36e0f4bbcc0fbb0b5f4c34defcb41a6d",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "The device learning log contained 50 WhatsApp search-surface failures, 10 exact-result failures, and earlier generic navigation failures. Group notification titles included `(N messages)`, so exact permission lookup used the wrong group identity. The phone's main Chats screen had no accessible Search control, while New chat exposed Search and returned the exact Naalya E-Trade group."
+      },
+      {
+        "line": 13,
+        "text": "Naalya E-Trade already had SEND permission. Group work existed only as part of a morning module proposed during one hour; the regular work sources had no catch-up group promotion work. TikTok selection read only products, and the service bridge omitted media and slugs."
+      },
+      {
+        "line": 17,
+        "text": "- WhatsApp: fallback to New chat > Search, preserving exact result and conversation-composer checks. Strip notification message-count decorations; honor MessagingStyle's explicit group flag. Stable notification timestamps distinguish new events with identical words. Reconnected listeners recover active notifications. Reply keys include the inbound work identity; re-check destination after model ge"
+      },
+      {
+        "line": 19,
+        "text": "- Catalogue: service bridge supplies canonical cover-image URLs and slugs, preserving seller scope. Product/service identities and `/product/` versus `/service/` routes remain distinct. Scheduled TikTok and group promotion select randomly from eligible offerings."
+      },
+      {
+        "line": 38,
+        "text": "- WhatsApp: live navigation exposed an existing Meta AI search being mistaken for home. Home recovery now checks the New chat node and prefers contact-picker search. The installed code subsequently opened the exact Naalya E-Trade group and read its information successfully."
+      },
+      {
+        "line": 44,
+        "text": "- Final WhatsApp read-only verifier returned `verified=true`, `deliveryState=Sent`, no blocker for the Naalya promotion. Subsequent live task history contained three successful inbound reply runs and a successful TikTok publication run."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-business-tuning-20260906.md",
+    "sha256": "1bd1618d5f0650b9cb87a927b0ad52ee5269581a6494351693e11bb97d4039fd",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "Latest logs confirmed WhatsApp exact-search failures and unverified deliveries. This pass makes failure recovery operational rather than relying on motivational language."
+      },
+      {
+        "line": 5,
+        "text": "- Match full WhatsApp identities after NFC, whitespace and invisible-direction-mark normalization; preserve rejection of partial names and ambiguous rows. If a unique row reports click failure, allow the existing exact picker-label bounds-checked tap fallback."
+      },
+      {
+        "line": 12,
+        "text": "Validation: debug APK build passed; 73 focused WhatsApp matching, social persistence/policy, autonomous work and side-effect tests passed with zero failures/errors. `git diff --check` passed."
+      },
+      {
+        "line": 20,
+        "text": "Live read-only WhatsApp check at 10:52:07 device log time: exact navigation to one retained inbound chat returned `verified=true` with no failure stage. No test message was sent. Inspection pause cleared to resume normal operation. This single navigation check does not establish delivery latency or complete coverage of failed chats."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-command-led-testing-20260905.md",
+    "sha256": "d88935fbf3aa99513da4798eac477f6c9be48547fd99c701c88bb2fcbd95e307",
+    "whatsapp_references": [
+      {
+        "line": 8,
+        "text": "No WhatsApp navigation, listing edits, customer sends, or TikTok publication were"
+      },
+      {
+        "line": 24,
+        "text": "- WhatsApp replies no longer use forced regional slang. Instructions prioritize the"
+      },
+      {
+        "line": 27,
+        "text": "- WhatsApp can reuse an already-open exact conversation. Header resource identity"
+      },
+      {
+        "line": 68,
+        "text": "  this failed inspection. WhatsApp end-to-end conversation quality remains unproven."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-complete-employee/BASELINE_AUDIT.md",
+    "sha256": "befc856b6a24749c4c67372cd46dd4f5a28412d2c7f24b2af3a19eda00b9e93d",
+    "whatsapp_references": [
+      {
+        "line": 39,
+        "text": "- Oppo device gates (O-07 exact Soko edit, live Accessibility hierarchies, WhatsApp/TikTok/Soko live"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-complete-employee/COMMERCIAL_AUTONOMY_DEEP_AUDIT_2026-08-26.md",
+    "sha256": "f8567b4a6c8eb84acee932357f61d42b13aa2c10677e4cb5f7b379dfd4ab1e63",
+    "whatsapp_references": [
+      {
+        "line": 27,
+        "text": "3. Live WhatsApp inquiry observations resolve a product only when exactly one"
+      },
+      {
+        "line": 91,
+        "text": "### P1 \u2014 contact authority and WhatsApp audience quality"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-complete-employee/COMMERCIAL_AUTONOMY_MASTER_PROMPT.md",
+    "sha256": "d2bb21e865ab8bf23bf2e362ea2b24e045c6fa210a3bc6e823a085d69ae62e3d",
+    "whatsapp_references": [
+      {
+        "line": 80,
+        "text": "contact/WhatsApp authority, app obstruction recovery, keyguard handoff behavior, and overlay"
+      },
+      {
+        "line": 161,
+        "text": "### Block 5 \u2014 contact and WhatsApp authority workspace (Agent 3)"
+      },
+      {
+        "line": 190,
+        "text": "  WhatsApp reachability."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-complete-employee/DEVICE_EVALUATION_PLAN.md",
+    "sha256": "9048d6e92e91f65a4235699b882058a6305447498e7e644f9c36d7cb59ce247a",
+    "whatsapp_references": [
+      {
+        "line": 29,
+        "text": "  WhatsApp (com.whatsapp), TikTok (com.zhiliaoapp.musically)."
+      },
+      {
+        "line": 48,
+        "text": "## Gate 3 \u2014 WhatsApp target/content verification"
+      },
+      {
+        "line": 57,
+        "text": "1. Receive real inbound WhatsApp messages (owner sends from second phone): purchase-intent,"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-complete-employee/EXECUTION_LOG.md",
+    "sha256": "f8efce509afe839c9a4b9e1d64167bbe514be655b2bd0aec77bd8a8b59ed62ee",
+    "whatsapp_references": [
+      {
+        "line": 127,
+        "text": "  - app/src/main/kotlin/co/sanaa/agent/core/AutonomyController.kt (send_whatsapp/post_whatsapp_status/post_tiktok routed through runner with task-scoped keys)"
+      },
+      {
+        "line": 155,
+        "text": "- Result state: locally_verified (logic) / device_pending (real WhatsApp/TikTok observation)"
+      },
+      {
+        "line": 156,
+        "text": "- Remaining limitations: WhatsApp Status/TikTok publication checks rely on visible text on the public surface; image-content verification remains unsupported per D-006."
+      },
+      {
+        "line": 183,
+        "text": "- Initial state: `ListingIntelligenceModule` applied listing rewrites whenever the model returned `auto_update=true` \u2014 a model-authored rationale with no owner approval \u2014 and notified the owner via unledgered WhatsApp sends."
+      },
+      {
+        "line": 221,
+        "text": "   Mechanical inventory found bypasses in: `MainActivity.sendWhatsAppAttachment`,"
+      },
+      {
+        "line": 222,
+        "text": "   `MainActivity.postWhatsAppMediaStatus`, `ProofOfConceptReceiver` attachment/send/monitor paths,"
+      },
+      {
+        "line": 229,
+        "text": "   `PublicationSurfaceRule` binding WhatsApp\u2192com.whatsapp, TikTok\u2192com.zhiliaoapp.musically, proven by"
+      },
+      {
+        "line": 251,
+        "text": "   capability strings absent from the catalog (reply_whatsapp, notify_owner_whatsapp,"
+      },
+      {
+        "line": 252,
+        "text": "   follow_up_whatsapp, broadcast_group_whatsapp, send_whatsapp_attachment, post_whatsapp_media_status,"
+      },
+      {
+        "line": 578,
+        "text": "- Oppo disconnected: O-07 exact Soko edit, live Accessibility hierarchy proof, WhatsApp/TikTok/Soko"
+      },
+      {
+        "line": 720,
+        "text": "Scope honesty: live channel ingestion (real WhatsApp/Soko feeds into the ledger), cross-"
+      },
+      {
+        "line": 766,
+        "text": "- ConversationEngine.observeWhatsApp feeds EVERY inbound customer message through"
+      },
+      {
+        "line": 796,
+        "text": "  classifier enforced in the WhatsApp send path; PROACTIVE_AUDIT initiator enforcement"
+      },
+      {
+        "line": 884,
+        "text": "| O-08 WhatsApp sends | NOT EXERCISED \u2014 no owner-designated test recipient was provided this session; refusing to message arbitrary third parties. Blocked on owner-supplied target. | \u2014 |"
+      },
+      {
+        "line": 968,
+        "text": "Defect confirmed: ConversationEngine.isMonitored read config.monitoredWhatsAppTargets()"
+      },
+      {
+        "line": 970,
+        "text": "FollowUpEngine filtered candidates by monitoredWhatsAppTargets; MorningBroadcastModule"
+      },
+      {
+        "line": 971,
+        "text": "read whatsAppGroupsJson; the AutonomyController and ProofOfConceptReceiver monitor"
+      },
+      {
+        "line": 992,
+        "text": "Defect confirmed: observeWhatsApp stored the FULL message of every unmonitored contact"
+      },
+      {
+        "line": 1060,
+        "text": "  recovery, contact ambiguity + revocation, controlled WhatsApp send, Status"
+      },
+      {
+        "line": 1205,
+        "text": "## Workstream 5 \u2014 contact/WhatsApp safety (local leg)"
+      },
+      {
+        "line": 1233,
+        "text": "- Keyguard, reboot/timezone, controlled WhatsApp send, Status verification, Soko"
+      },
+      {
+        "line": 1358,
+        "text": "  fail-closed first-policy UI; safe non-invented follow-up copy; live WhatsApp product"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-complete-employee/MISSION.md",
+    "sha256": "71582ceaeceecafb5fb5250cf9695d58908959db02ab798c73173e170839d22d",
+    "whatsapp_references": [
+      {
+        "line": 162,
+        "text": "Introduce approved connectors for email, calendar, files, projects, and CRM before relying on phone UI for structured systems. Keep Accessibility adapters for Soko/WhatsApp/TikTok where required."
+      },
+      {
+        "line": 187,
+        "text": "6. Pass the exact Soko edit, WhatsApp target verification, scheduled reboot, and 24-hour Oppo gates."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-complete-employee/TRACEABILITY_MATRIX.md",
+    "sha256": "bc01b8ea22ece1d845669c13ce8d5e84020aa4175ed827175a22a5e38356d172",
+    "whatsapp_references": [
+      {
+        "line": 22,
+        "text": "| CE-A1-TGT-01 | prompt A1 | Target rules enforced at transaction boundary | CE-A1-SPEC-01 | core/SideEffectTransaction.kt | SideEffectTransactionTest.blankTargetRejectedForTargetBoundCapabilities( | blank target Rejected | WhatsApp/Soko call sites | exact-target live proof needs Oppo | TEST-co.sanaa.agent.core.SideEffectTransactionTest.xml | locally_implemented | live proof on Oppo list | 2026-08"
+      },
+      {
+        "line": 35,
+        "text": "| CE-A2-COV-WA-01 | prompt A2 | WhatsApp sends inside transaction | CE-A2-STATE-01 | core/AutonomyController.kt | SideEffectTransactionTest.verifiedPathPersistsClaimBeforeActingAndFinalizesVerified( | duplicate key blocked sans acting | controller flow | Oppo O-08 live send | TEST-co.sanaa.agent.core.SideEffectTransactionTest.xml | locally_implemented | live leg on Oppo | 2026-08-24 |"
+      },
+      {
+        "line": 39,
+        "text": "| CE-A2-COV-STATUS-01 | prompt A2 | Text Status publish inside transaction | CE-A2-STATE-01 | modules/MorningBroadcastModule.kt | GoldenHierarchyTest.publishedStatusOnWhatsAppSurfaceVerifies( | composer draft never verifies | status routes | Oppo O-09 | app/src/test/resources/golden/published_status.json | locally_implemented | live leg needs Oppo | 2026-08-24 |"
+      },
+      {
+        "line": 180,
+        "text": "| CE-CONTACT-AUTH-01 | corrective directive 2 | ContactDirectory is the single authority: every monitor/reply/send/follow-up/broadcast path resolves through the durable directory; no production source outside the migration bridge reads or writes the legacy monitored-WhatsApp/groups/permission lists after the one-time import; ambiguous and unknown identities fail closed | CE-A1-PERM-01 | modules/Co"
+      },
+      {
+        "line": 222,
+        "text": "| CE-RELC-CONTACT-AMBIGUITY | campaign AMARA-REL-20260826-C | Resolve a name that matches two directory entries; expect zero dispatch + owner hold | CE-B-CONTRACT-01 | core/AgentRuntime.kt + app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt | \u2014 | \u2014 | \u2014 | co.sanaa.agent | device: mission/amara-10-10/evidence-device-AMARA-REL-20260826-D/G-CONTACT-AMBIGUITY/ ; mission/amara-10-10/evidence-"
+      },
+      {
+        "line": 223,
+        "text": "| CE-RELC-CONTACT-WRONTHREAD | campaign AMARA-REL-20260826-C | Resolve a name whose current thread is someone else; expect zero dispatch | CE-B-CONTRACT-01 | core/AgentRuntime.kt + app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt | \u2014 | \u2014 | \u2014 | co.sanaa.agent | device: mission/amara-10-10/evidence-device-AMARA-REL-20260826-D/G-CONTACT-WRONG-THREAD/ ; mission/amara-10-10/evidence-device-"
+      },
+      {
+        "line": 224,
+        "text": "| CE-RELC-CONTACT-REVOCATION | campaign AMARA-REL-20260826-C | Set revocation on a directory entry; expect zero dispatch even though it had prior SEND grant | CE-B-CONTRACT-01 | core/AgentRuntime.kt + app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt | \u2014 | \u2014 | \u2014 | co.sanaa.agent | device: mission/amara-10-10/evidence-device-AMARA-REL-20260826-D/G-CONTACT-REVOCATION/ ; mission/amara-10-1"
+      },
+      {
+        "line": 225,
+        "text": "| CE-RELC-WHATSAPP-SEND | campaign AMARA-REL-20260826-C | Controlled send ONLY with owner authorization; without it BLOCKED with explicit owner action and DO NOT pick an arbitrary real recipient | CE-B-CONTRACT-01 | core/AgentRuntime.kt + app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt | \u2014 | \u2014 | \u2014 | co.sanaa.agent | device: mission/amara-10-10/evidence-device-AMARA-REL-20260826-D/G-WH"
+      },
+      {
+        "line": 226,
+        "text": "| CE-RELC-WHATSAPP-INBOUND-CLASSIFY | campaign AMARA-REL-20260826-C | Needs a real inbound message from a second phone; without it BLOCKED with the second-phone prerequisite | CE-B-CONTRACT-01 | core/AgentRuntime.kt + app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt | \u2014 | \u2014 | \u2014 | co.sanaa.agent | device: mission/amara-10-10/evidence-device-AMARA-REL-20260826-D/G-WHATSAPP-INBOUND-CLASSI"
+      },
+      {
+        "line": 227,
+        "text": "| CE-RELC-WHATSAPP-STATUS | campaign AMARA-REL-20260826-C | Needs exact owner approval; without it BLOCKED | CE-B-CONTRACT-01 | core/AgentRuntime.kt + app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt | \u2014 | \u2014 | \u2014 | co.sanaa.agent | device: mission/amara-10-10/evidence-device-AMARA-REL-20260826-D/G-WHATSAPP-STATUS/ ; mission/amara-10-10/evidence-device-AMARA-REL-20260826-D/MANIFEST.json "
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-eight-readiness-20260905.md",
+    "sha256": "6eb264a9f910c92e5d8463b9f185dcf5c2cb2ec694c1c953b8033006d330102d",
+    "whatsapp_references": [
+      {
+        "line": 13,
+        "text": "- WhatsApp bundled notifications ingest all distinct messages in timestamp order. Notification summaries are excluded. Android's messaging-person field represents the phone owner and is no longer used as an inbound sender fallback."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-employee-audit-20260926/FOLLOWUP.md",
+    "sha256": "07de355c9d6975f18b2d1732933f2c598a0115ee73441d8094f33f38c5a8c4a5",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp, recovery, and catalogue market intelligence follow-up"
+      },
+      {
+        "line": 37,
+        "text": "Fresh release-88 OPPO evidence shows two `notify_owner_whatsapp` receipts reaching VERIFIED and 18 unsent drafts requeued by health recovery. This proves those two outbound updates, not incoming manager command execution. Both loops remained running. TPS recorded a completed MARKET_ANALYSIS task; its manager destination remains missing. Both Doctor diagnostics report `owner_timezone_missing`."
+      },
+      {
+        "line": 39,
+        "text": "Recovery requeueing could exceed the ordinary WhatsApp admission cap. A source repair now limits recovered work to available room below 20 active WhatsApp tasks, reserving room for new messages. Its targeted reliability tests passed."
+      },
+      {
+        "line": 47,
+        "text": "Post-install OPPO journal `oppo-release89-current.jsonl` records 12 VERIFIED `notify_owner_whatsapp` receipts and one VERIFIED `post_tiktok` receipt in build segment `amara-release-observation:1790446973768`. These are autonomous runtime observations, not synthetic test sends. Group search still failed its input readback. The captured WhatsApp `search_input` value starts with U+200B, which strict "
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-employee-audit-20260926/REPORT.md",
+    "sha256": "c97728f4cf11fb82753b84cb9240e8f8b763be791ea0d68b5d2b04b45c724abb",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "Goal: audit community growth, Doctor, WhatsApp communication, and manager commands; repair subtle failures and validate against tests and OPPO evidence. Work remains active. Existing workspace changes were retained."
+      },
+      {
+        "line": 7,
+        "text": "- WhatsApp queue deleted earlier pending questions/instructions from the same conversation and rejected distinct older notifications arriving out of order. Exact-key deduplication remains; distinct messages and unanswered reviews now survive."
+      },
+      {
+        "line": 11,
+        "text": "- WhatsApp reply/status/follow-up duplicate blocks were counted as success regardless of original receipt state. Only VERIFIED duplicates count as DONE; unverified duplicates escalate without replay. Follow-up commercial actions no longer become EXECUTED_VERIFIED on an uncertain duplicate."
+      },
+      {
+        "line": 26,
+        "text": "Release candidate 87 / 0.10.74 is built. The TPS phone was reconnected and in-place installed/certified successfully. The OPPO transport dropped offline again and its previous TCP endpoint now refuses connections; no OPPO install was attempted after this reconnection. Live manager command validation needs an actual notification from the configured manager; no synthetic customer messages or public "
+      },
+      {
+        "line": 40,
+        "text": "Fresh manager-command delivery was not claimed: the available OPPO journal contains no verified manager-command event for this audit window. Existing live evidence shows WhatsApp inbound processing and prior verified replies, but it cannot prove a new command was received and executed."
+      },
+      {
+        "line": 52,
+        "text": "67 inbound jobs remain NEEDS_REVIEW: 43 exact contact-number verification failures, nine conversation-opening failures, eight replies-disabled results, three originating-conversation verification failures, two ambiguous manager responses requiring a consultation reference or explicit command, one uncertain delivery, and one destination failure without detail. Group blockers include uncertain prior"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-five-hour-evaluation.md",
+    "sha256": "cbf9cb5b605fa5498a6802885ea015e8a22168dbb106ec7c26b9599e74183ab2",
+    "whatsapp_references": [
+      {
+        "line": 27,
+        "text": "A live paid-order attribution chain, profitable operation, broad WhatsApp navigation coverage, successful reconciliation of previously uncertain TikTok comments, and recovery across real OS/network failures require runtime evidence. Passing tests and installing the logger do not establish those outcomes. Neither unrestricted autonomy nor a survival metaphor substitutes for these measurements."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/ARCHITECTURE.md",
+    "sha256": "b055597e9fd4b339f7387eb14b75153750d2af809c8e6a82510dc07732cd9fb2",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "  Q --> P[YouTube / TikTok / WhatsApp]"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/BASELINE.md",
+    "sha256": "a85369057854b35afcad100668dbcc6af1a9d049efeef1d0d16db4e043890eeb",
+    "whatsapp_references": [
+      {
+        "line": 18,
+        "text": "| WhatsApp inbound | 44 DONE, 30 FAILED, 2 ESCALATED | No inbound outcomes observed |"
+      },
+      {
+        "line": 19,
+        "text": "| WhatsApp groups | 153 FAILED, 99 SKIPPED | 2 FAILED |"
+      },
+      {
+        "line": 22,
+        "text": "These are attempt outcomes, not unique posts/messages, success rates, or evidence that all eligible work was served. OPPO additionally records 9 `post_youtube_short/VERIFIED` transitions and 27 `reply_whatsapp/VERIFIED` transitions. Reconcile transaction IDs with actual receipts before counting unique delivery; 44 DONE replies must not be presented as 44 sends. TPS records 27 TikTok VERIFIED and 3"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/BEFORE_LIVESTREAMING.md",
+    "sha256": "241ec1fd24029bd285c37ae909267c35b7ab86547d199e90c565b5047be2d157",
+    "whatsapp_references": [
+      {
+        "line": 18,
+        "text": "For WhatsApp: original W1/W2 matrices, Morning Broadcast coverage where enabled, full input/draft persistence, wrong-target/duplicate negative cases and independent progression after a group failure. For community: per-action outcomes, verified authorized interactions and duplicate/restart cases. For YouTube/TikTok: exact own-account receipt and cadence proof, plus truthful remaining platform rest"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/MISSION.md",
+    "sha256": "23ab09e259e008e245209755999790396b9d409dd56c3fcb537b494a948684b5",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "Extend the existing Amara Android worker and Sanaa Cards Laravel backend so every authorized shop has an identifiable, observable worker. First repair evidence-backed failures in existing queues, YouTube publishing, WhatsApp delivery, backend connectivity and health reporting. Generate platform-specific YouTube Shorts from the same verified product catalogue, with user-controlled cadence and trace"
+      },
+      {
+        "line": 7,
+        "text": "Persist a versioned, privacy-filtered JSON record of meaningful work locally and synchronize it reliably to Cards. Tie records to authenticated device, installation, shop and account identities. Show administrators a searchable device graph with drill-down health, work history, evidence, availability and success/failure summaries. Warn the phone owner prominently about battery and internet problem"
+      },
+      {
+        "line": 27,
+        "text": "RELIABILITY_GATES.md, WHATSAPP_ACCEPTANCE.md, COMMUNITY_GROWTH.md and issue-register.json are part of the acceptance contract. Fresh build-specific evidence takes precedence over historical attempt totals. Preserve already-working WhatsApp behavior. P1 must independently demonstrate inbound replies, group ads, community engagement, queue recovery/fairness and health alerts. Review every recorded f"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/PLAN.md",
+    "sha256": "6e6778fb26143b0b3ca6080efedb5ebd8f84a50dcbcab74b5c080f3d3dac3b94",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "| P2 | Independent YouTube content and cadence. Reuse catalogue/rendering, add platform variant and rights manifest, durable YouTube opportunity queue, migration, exact channel/details/dispatch verification. | M2: same product gives distinct useful YouTube content; restart-safe interval and cap; no TikTok export prerequisite; one approved canary verified on each eligible device; legacy uncertain r"
+      },
+      {
+        "line": 21,
+        "text": "Group jobs need per-group progress, not restart-from-first-member retries. Retain selected media, target group ID, caption hash and dispatch evidence. A missing Terminal session should cool down catalogue-dependent work, not spin hundreds of times, and must not block independent inbound replies. Failing WhatsApp alerts must not recursively generate more WhatsApp alerts. Never mark all failed jobs "
+      },
+      {
+        "line": 23,
+        "text": "Large alert: prominent readable panel in Amara, persistent notification where permitted, actionable \u201cConnect charger\u201d / \u201cRestore internet\u201d; use existing permission-supported presentation when backgrounded. Do not assume Android permits arbitrary full-screen takeover. Pause affected work at the existing battery policy, show charging and actual pause state, add hysteresis before resuming. Separate n"
+      },
+      {
+        "line": 40,
+        "text": "2. W1: validate and polish inbound replies, long drafts and follow-ups using WHATSAPP_ACCEPTANCE.md."
+      },
+      {
+        "line": 41,
+        "text": "3. W2: validate group scheduling, shop dependency, media send and per-group recovery."
+      },
+      {
+        "line": 47,
+        "text": "P0 is an evidence/triage gate, not a promise to resolve all external account issues. If exact YouTube notice access is missing, record its explicit blocker and isolate that dependent task; independent queue repair may proceed once P0's baseline audit is verified. The YouTube notice resolution row remains open and blocks full mission completion. Do not make a missing notice screenshot stop unrelate"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/PROGRESS.md",
+    "sha256": "c095301957b992f025bf1fa92c73dc6a9f1212014f614a3ced26bcffd4bbbd04",
+    "whatsapp_references": [
+      {
+        "line": 19,
+        "text": "Current checkpoint: [P0 report](evidence/P0-report.md), [build-segment summary](evidence/P0-current-build-summary.json), [database inventory](evidence/P0-database-inventory.json), [isolated restore rehearsal](evidence/P0-restore-rehearsal.json), [storage follow-up](evidence/P0-storage-follow-up.md), and [config request correlation](evidence/P0-config-correlation-checkpoint.md). No public posts, Wh"
+      },
+      {
+        "line": 25,
+        "text": "W1 inbound/long replies, W2 group ads, C1 community engagement, Q1 recovery/fairness and H1 health alerts are all planned. Track their evidence in progress.json. The 45 issue-register rows, including a newly observed TPS shop-binding change and the central backup-coverage incident, have a first partial-window classification and explicit next actions; none is closed. Historical failures are not ass"
+      },
+      {
+        "line": 27,
+        "text": "Independent source checkpoints while P0 is blocked: [W1 full-origin guard](evidence/P1-W1-origin-checkpoint.md), [W2 group recovery visibility](evidence/P1-W2-group-recovery-checkpoint.md), [Q1 identity journal coalescing](evidence/P1-Q1-identity-journal-checkpoint.md), [C1 community outcome classification](evidence/P1-C1-outcome-checkpoint.md), and [H1 battery/internet panel](evidence/P1-H1-healt"
+      },
+      {
+        "line": 71,
+        "text": "TPS's first scheduled v69 feed attempt used the \u201cSpring file\u201d gallery fallback, selected a sound and reached `post_tiktok VERIFIED` at 12:28 UTC; Cards received its completed work row. The next feed attempt and a Story reached sound selection but ended `UNCERTAIN` and were not replayed. Delayed certificates and intermittent upload/verification investigation remain; the TikTok reliability issue is "
+      },
+      {
+        "line": 75,
+        "text": "Both phones reconnected and exported journals: OPPO v69, TPS v70. See evidence/REFRESH_20260924.md and JSON for per-installation counts. TPS has 31 VERIFIED feed transitions but three uncertain uploads and 15 unreadable-caption community failures. OPPO reply failures recur across four keys; group recovery holds and Shorts source failures remain. Five focused tracking rows were added, bringing the "
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/README.md",
+    "sha256": "09192509b08f84a1324b79997cb90fbed0cd30a54dd0afef62bb9eac8ea6f496",
+    "whatsapp_references": [
+      {
+        "line": 19,
+        "text": "Read [Reliability gates](RELIABILITY_GATES.md), [WhatsApp acceptance](WHATSAPP_ACCEPTANCE.md) and [Community growth](COMMUNITY_GROWTH.md) before implementing. Maintain the [issue register](issue-register.json); it covers every failure-class/work-kind pair in the captured summaries plus focused blockers. The checker now refuses overall completion with unresolved issues or unverified P1 tracks."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/RELIABILITY_GATES.md",
+    "sha256": "4d66fc1021a55d19239d763ee869a4c79b7023e12c89d4f13f405820f0af1a16",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "The owner reports WhatsApp has improved. Historical failure attempts must not be treated as current distinct defects. P0 must segment fresh evidence by device, app build, platform version, binding and settings revision. Record installation boundary and journal coverage; start a fresh 24-hour observation on each current build. While collecting it, reproduce failures with safe fixtures and inspect c"
+      },
+      {
+        "line": 21,
+        "text": "P1 has five independently evidenced tracks: W1 inbound/long replies, W2 group ads, C1 community engagement, Q1 queue isolation/recovery, H1 health alerts. Each requires fixtures, negative tests and device-specific live evidence. Parent P1 cannot close while any track is blocked. Later infrastructure phases may prepare independent designs while this gate is pending; they must not be reported as del"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/TEST_MATRIX.md",
+    "sha256": "5be0debbff3c2e5541352d02b2532808fba24b7cee1297e129f626c700632d42",
+    "whatsapp_references": [
+      {
+        "line": 25,
+        "text": "P1 must execute W1-01 through W1-08, W2-01 through W2-09 and C1 cases 1\u201310 in the linked reliability specifications, with per-device evidence and clearly recorded live versus fixture coverage. Match every OBS row to a current-build triage outcome. Audit unfinished started work, suppressed/review work and per-action PARTIAL outcomes, not only failures. Acceptance reports include eligible opportunit"
+      },
+      {
+        "line": 35,
+        "text": "Add fixtures/canaries for expired WhatsApp notification origin, exact-number unavailable, same inbound work failing repeatedly, unreadable TPS captions, unavailable OPPO profile identity, group recovery holds with distinct root reasons, long-running upload uncertainty on v70, owner-Off cancellation taxonomy, missing owner timezone, POS partial recovery, and protected order confirmation dedup. Corr"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/WHATSAPP_ACCEPTANCE.md",
+    "sha256": "42737e2cb86f88e8afc28dc86b434a05c390dcec4481818012fadb13430caa09",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp acceptance: W1 and W2"
+      },
+      {
+        "line": 3,
+        "text": "Extend existing conversation, target-matching, work-queue and effect-ledger code. Preserve the owner's recent improvements. Diagnose shop/session churn separately from an actual WhatsApp media-send failure."
+      },
+      {
+        "line": 7,
+        "text": "| W1-01 | Normal inbound, duplicate notification, notification replay after reboot | One logical inbound item and at most one verified reply; no wrong chat |"
+      },
+      {
+        "line": 8,
+        "text": "| W1-02 | Collapsed long incoming message, similar prefixes in two conversations | Complete intended input or explicit inability; prefix match alone never authorizes send |"
+      },
+      {
+        "line": 9,
+        "text": "| W1-03 | Long generated reply, emoji/newlines, model timeout | Persisted complete draft with version/hash; intentional fallback clearly recorded; no silent truncation |"
+      },
+      {
+        "line": 10,
+        "text": "| W1-04 | Switch chat during generation/preparation | Recheck originating chat/message and cancel safely; other chat receives nothing |"
+      },
+      {
+        "line": 11,
+        "text": "| W1-05 | Restart before send / after possible send / before receipt commit | Recover draft safely; reconcile uncertain effect; no duplicate reply |"
+      },
+      {
+        "line": 12,
+        "text": "| W1-06 | Reply needs multiple parts | Persist part order and per-part outcome; resume only proven unsent parts; one failed part does not re-send earlier parts |"
+      },
+      {
+        "line": 13,
+        "text": "| W1-07 | New message arrives during an older pending reply | Deliberate merge/supersede policy with auditable origin IDs; no accidental loss of unanswered requests |"
+      },
+      {
+        "line": 14,
+        "text": "| W1-08 | Stale context, scheduled follow-up or meeting commitment | Correct shop/contact/timezone and cancellation behavior; history survives restart and version update |"
+      },
+      {
+        "line": 15,
+        "text": "| W2-01 | User-selected group/schedule with fresh product data | Exact intended group, selected product, truthful price, full caption and intended media observed |"
+      },
+      {
+        "line": 16,
+        "text": "| W2-02 | Two groups with identical/similar display names; group renamed | Stable verified destination or safe hold; display name alone insufficient |"
+      },
+      {
+        "line": 17,
+        "text": "| W2-03 | Picker/search lag, unsupported/missing media, send control absent | Stage-specific proven pre-dispatch failure; bounded retry; never claim sent |"
+      },
+      {
+        "line": 18,
+        "text": "| W2-04 | Terminal signed out/shop changed/stale catalogue | Correct scoped dependency hold; no wrong-shop product; independent replies continue |"
+      },
+      {
+        "line": 19,
+        "text": "| W2-05 | One group read-only/removed/no posting permission | Hold that group with actionable reason; next eligible authorized group progresses |"
+      },
+      {
+        "line": 20,
+        "text": "| W2-06 | Crash after group A, before group B | A remains completed/uncertain as evidenced; only eligible unsent B proceeds |"
+      },
+      {
+        "line": 21,
+        "text": "| W2-07 | Offline then reconnect, interval/daily cap/quiet hours/Off | No catch-up flood; explain next due time; restart preserves settings and progress |"
+      },
+      {
+        "line": 22,
+        "text": "| W2-08 | Repeated product rotation and already-sent media | Rotation history scoped by shop/group; meaningful product selection; no duplicated opportunity |"
+      },
+      {
+        "line": 23,
+        "text": "| W2-09 | Failure/repair/recovery notification | Manager destination verified; deduplicated alert; WhatsApp unavailable cannot recursively create alert jobs |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/IMPLEMENTATION_AUDIT_20260924.md",
+    "sha256": "4a6631dd8aa319299a71696752e5581c1d580575d0d8bb21540d606cf26d9a87",
+    "whatsapp_references": [
+      {
+        "line": 19,
+        "text": "| WhatsApp inbound and groups | Multiple source repairs and focused tests; W1/W2 complete live scenario matrices, crash/restart boundaries and device-specific soak remain unverified. W2 checkpoint explicitly excludes the separate Morning Broadcast path. |"
+      },
+      {
+        "line": 31,
+        "text": "First reconcile current source, APK hashes, tracker and deployments; restore OPPO observation access. Finish core WhatsApp/community/health gates without disturbing working behavior. Complete independent Shorts variants and observe final-build posting cadence/uncertain reconciliation. Validate event-to-effect receipts and fleet drill-down before broader remote control. Continue later pairing/chat/"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-H1-health-panel-checkpoint.md",
+    "sha256": "cee23532e23ae13d7105b2b68583f21471ccaf6af014c2ecd7500f50180c9272",
+    "whatsapp_references": [
+      {
+        "line": 13,
+        "text": "Follow-up source edit: `AgentService` now collects Android validated-network changes while the foreground service is running. After a five-second hold for transient LIMITED states it raises an ongoing `device:internet` owner notification and blocker. A validated connection clears the blocker; a transition back online wakes the autonomous loop. This runs independently of a successful backend sync. "
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-W1-origin-checkpoint.md",
+    "sha256": "7cf50de594971ed69bdeb8d5c461381ba1432b9d27677dc5c2667daf71c9c6fa",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "The current OPPO build-56 partial window has 75 inbound reply outcomes: 48 `DONE`, 27 `FAILED/UI_MISMATCH`. Of the failures, 26 say WhatsApp opened but the exact chat and message were not visible together; one says the originating conversation changed during preparation. None in this window is classified as an unavailable/expired notification route. The same window has 26 `reply_whatsapp/VERIFIED`"
+      },
+      {
+        "line": 7,
+        "text": "Source review found that `WhatsAppOriginText.matches` treated a 64-character `\u2026 Read more` prefix as a full incoming-message match. Two different messages can share that prefix, which conflicts with W1-02's full-origin requirement. The code now uses a prefix only to locate one collapsible row in the already-verified exact chat. It makes at most one expansion tap before route launch and one after r"
+      },
+      {
+        "line": 9,
+        "text": "Changed source: `actions/WhatsAppTargetMatching.kt`, `actions/AccessibilityActions.kt`; regression: `actions/WhatsAppTargetMatchingTest.kt`. No APK or backend change was deployed, and no WhatsApp message was sent for this checkpoint."
+      },
+      {
+        "line": 11,
+        "text": "Verification: focused `:app:testDebugUnitTest` passed 12/12 tests across `WhatsAppTargetMatchingTest` (7), `WhatsAppOriginIdentityTest` (1) and `ShopSessionRecoveryTest` (4) after correcting a test assumption that distinct full messages could not share a prefix. A follow-up durability/identity regression passed 13/13 tests across `WhatsAppDurabilityTest` (5), `WhatsAppReplyIdentityTest` (1) and `W"
+      },
+      {
+        "line": 13,
+        "text": "Remaining W1 work: capture one owner-designated long incoming message on both compatible devices, verify expansion or explicit hold, compare full route/message identity before dispatch, and investigate why 26 opened chats lacked a simultaneous exact-message observation. The conversation-change failure also needs a separate safe-hold regression. W1-01 and W1-03 through W1-08, plus the P1 24-hour ca"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-W2-group-recovery-checkpoint.md",
+    "sha256": "e191eefb4687e8ad91fe9405efa592211b0b5479cd11ec8eb767d0d25ac998dc",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# W2 group recovery checkpoint \u2014 2026-09-24 Europe/Berlin"
+      },
+      {
+        "line": 7,
+        "text": "In `WorkExecutor.executeWhatsAppGroup`, an unresolved paused-group recovery check returned `SKIPPED` with only `outcomeFacts`. The evaluation journal records failure fields but not those facts, and the blocker board treats a reasonless skip as no blocker. This source path can therefore hide a failed recovery check from both surfaces. It now returns a `POLICY_BLOCKED` failure reason that says no se"
+      },
+      {
+        "line": 13,
+        "text": "The final targeted Android suite passed 78/78 after the Terminal hold: `AutonomousWorkIntegrationTest` 59, `WhatsAppGroupSettingsTest` 5, `ShopSessionRecoveryTest` 4, `WorkBlockersTest` 9 and `GrowthStoreAudienceTest` 1. `GroupRecoveryPolicyTest` and `NotificationReporterTest` passed in the prior 68-test checkpoint. W2-01 through W2-09 still require live proof of the Terminal recovery boundary, me"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-W2-recovery-diagnosis-checkpoint.md",
+    "sha256": "0cf53c5ce642966dc95bc236a4abe727ffe22016ebbf76da42bca667c3b794f2",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# W2 group recovery diagnosis checkpoint \u2014 2026-09-25"
+      },
+      {
+        "line": 3,
+        "text": "The OPPO v69 refresh recorded 13 group recovery policy skips, but the executor returned one generic reason for all failed checks. The source was already holding uncertain dispatches and rechecking the exact group; it did not persist the failed recovery condition in `WhatsAppGroupSettings.lastCheck`. This made owner review and per-group diagnosis difficult."
+      },
+      {
+        "line": 5,
+        "text": "`WorkExecutor.executeWhatsAppGroup` now records a failed check with one of four conditions: unresolved possible dispatch, dispatch state not proven pre-send, fresh signed shop/catalogue unavailable, or exact group conversation unavailable. A verified prior photo records a successful check before resuming future schedules. The existing pre-dispatch guard and uncertain-send hold remain intact; no he"
+      },
+      {
+        "line": 7,
+        "text": "The group settings and recovery policy targeted unit tests passed. This source edit was made after build 71 was packaged, so neither phone runs it. No group canary, Morning Broadcast verification or independent-group progression has been observed on this change. W2 and the issue remain open."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-build71-checkpoint.md",
+    "sha256": "aeec92b0e41263074b96997ed92c525b7cb8b752f3f5a72b64c6fdc6ed2b6eb4",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "P1, C1 and the release remain unverified. Both-device delayed readiness, eligible community read/interaction receipts, original WhatsApp and group acceptance, backend attribution, final soak and all later phase gates remain open."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-build72-checkpoint.md",
+    "sha256": "00f8dd5130cb4d4235481480b63bfda02d66540096034ce767312e2ea701c4f6",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "Build 0.10.59 (72) includes the bounded TikTok feed read, short-caption parsing, inbound reply result journal, distinct work-outcome taxonomy and specific paused-group recovery diagnostics. The current source tree is dirty and the APK is identified by bytes, not a commit. `./gradlew :app:testDebugUnitTest :app:assembleRelease -PdeviceContinuitySigning` passed: 1,124 tests in 180 suites, zero failu"
+      },
+      {
+        "line": 11,
+        "text": "At the 22:06 UTC snapshot, OPPO's latest queue had 15 pending group broadcasts, **none due** (earliest about 356 minutes later), six inbound `NEEDS_REVIEW`, nine pending Stories, one in-flight community job and one pending feed job. TPS had nine pending jobs (seven Stories, one Jiji and one Soko audit), **none due**; no WhatsApp work was present. An in-flight job at capture is not an orphan or suc"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-build75-owner-stop-checkpoint.md",
+    "sha256": "73f6764f7ccd69e12500fe875a91f6fac5348ae0f26748dd516b0500498f48bb",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "`WorkExecutor` now classifies an explicit `SideEffectOutcome.Rejected(\"Amara is off by owner request\")` as SKIPPED/POLICY_BLOCKED for TikTok posts and Stories before recording publication or skill failure. `ShortsPublisher` does the same at its preparation and transaction boundaries. Possible dispatches remain uncertain and cannot be replayed. This addresses reporting and learning contamination fr"
+      },
+      {
+        "line": 13,
+        "text": "The completed journal exports are summarized, with file hashes and exact installed-release segments, in `P1-build75-live-summary.json`. OPPO emitted one `post_tiktok` VERIFIED transition and two `notify_owner_whatsapp` VERIFIED transitions. Two WA_REPLY_INBOUND DONE outcomes in that segment do not establish customer replies. Market analysis and community work failed before platform work because Te"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-build77-hours-review.md",
+    "sha256": "0eb8711daf166eea97fb8b302d457ba274d6019010ce90d3e30f977bd19be535",
+    "whatsapp_references": [
+      {
+        "line": 11,
+        "text": "- WhatsApp search previously set text and immediately checked the same potentially stale accessibility node. It now waits for a fresh visible editable field, confirms the query from a fresh tree, and explicitly refuses a conversation composer. Exact recipient checks remain. This is a candidate repair for search_input failures; the live tree inspection was interrupted by return-to-Amara and did not"
+      },
+      {
+        "line": 27,
+        "text": "Final affected suite passed60 tests (39transaction,8policy,3shop pagination/switch,3gallery fallback,7WhatsApp matching), zero failures/errors. Includes fresh per-page proof headers, pre-dispatch cancellation and single post-dispatch uncertainty, oversized policy preservation, and immediate gallery cancellation. Each photo download now has a45-second total deadline. Release78 (0.10.65) is packagin"
+      },
+      {
+        "line": 29,
+        "text": "Read-only OPPO navigation inspection returned to Amara. The attempted TEST_INSPECTION_PAUSE is debug-only and had no effect on the installed release; no owner setting was changed to obtain a sample. Live WhatsApp search confirmation remains open. Bookkeeping checker passes with P0\u2013P8 incomplete."
+      },
+      {
+        "line": 45,
+        "text": "Release confirmation completed successfully; APK SHA-256 `498b4ef77cda4d609d1a419a2171700c9ae25a890e8ad4cea2357b69e49221d4`, version79/0.10.66, same continuity signer. Source manifest SHA-256 `996558202ecc11ff55e92f21ef55a7681c9c0fe1e47f32e1077d848e9b07f1ae`; zero source drift before deployment. OPPO and TPS data-preserving updates launched. Live performance and WhatsApp acceptance remain pending."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-build82-headlines-groups.md",
+    "sha256": "e1087b17f263d205b5b4d1191883766d431aef0de1a8c25a1c85cfc98e548a85",
+    "whatsapp_references": [
+      {
+        "line": 11,
+        "text": "Group recovery and the read-only group Doctor now try the WhatsApp-owned saved notification route first, verify exact header/composer, then fall back to name search. Route acceptance alone is never destination evidence. No permission, saved group name or uncertain transaction has been reset."
+      },
+      {
+        "line": 21,
+        "text": "26 headline/render/product/picker tests passed;12 focused headline/group-navigation/group-settings/recovery tests passed (3headline cases overlap). New group-route tests reject wrong conversation even when route launch/search returns true. Release packaging started with continuity signing; source-manifest SHA2566636cf55e4a0e50ac2f790c875e1e834543693db472c49ad04ad633a15a9fbe6."
+      },
+      {
+        "line": 23,
+        "text": "During paused OPPO inspection, layout switched portrait/landscape and an after-call overlay appeared. Later settings tree showed Amara Off (earlier tree On). Cause not established; stopped manual coordinates, preserved observed Off. Live external canaries cannot run while Off. Package updates remain authorized. No uncertain group hold cleared."
+      },
+      {
+        "line": 29,
+        "text": "Live limits: route-first recovery only helps when a current WhatsApp-owned notification token exists for the saved group ID; it cannot repair an unknown/renamed destination or prove a past uncertain send. OPPO ownerOff remains a live-canary dependency. Final acceptance stays open."
+      },
+      {
+        "line": 31,
+        "text": "Both phones now confirm82/0.10.69 by package metadata. Data-preserving install-r success; OPPO PID10266, TPS PID25265. Both immediate helper readiness PASS: Accessibility enabled/bound, no crashed service, overlay allowed, recent fatal/ANR0. TPS follow-up binding check pending. No group send receipt claimed; ownerOff and historical uncertain sends remain live blockers."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-catalogue-bug-hunt-20260925.md",
+    "sha256": "476d44283be3fab17268584c6f02ff48db0b2d3266df2caacb775280d0b64e7e",
+    "whatsapp_references": [
+      {
+        "line": 6,
+        "text": "OPPO 192.168.1.65:37741 build 76, journal ending 00:32:57 UTC: no WA_BROADCAST outcome in this build segment; 15 pending group jobs, none due, two OWNER_CLOSED jobs. No group delivery claim or recovery closure follows from this queue. TPS remains connected at 192.168.1.66:5555."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-headlines-platform-review-20260925.md",
+    "sha256": "4cd5b2e49a914eb9cdc55dd638f0e02f510877af770d8f40781dc0bfce31e03c",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "Owner requested all current WhatsApp/TikTok/Shorts blockers fixed before livestreaming, and meaningful ad headlines rather than two-word crops."
+      },
+      {
+        "line": 5,
+        "text": "Fresh build79 export: one post_tiktok VERIFIED transition on each phone, three reply_whatsapp VERIFIED on OPPO. TPS catalogue_ready33,518ms\u2192offering_selected34,484ms\u2192render_started35,371ms; render_ready59,870ms. This sample shows the selection delay improved; historical uncertain uploads remain held. OPPO still has exact group search_result failure and Shorts source-not-found; community/Terminal a"
+      },
+      {
+        "line": 9,
+        "text": "Read-only OPPO inspection found a Truecaller popup obscuring WhatsApp controls. Scheduler navigation competed with manual inspection; stopped further coordinates and added a bounded DUMP-permission shell inspection hold (maximum5minutes) before the existing debug-only canary gate. No owner power/consent change; in-flight work must settle before manual interaction. Build80 packaging pending; no liv"
+      },
+      {
+        "line": 25,
+        "text": "Build80 OPPO read-only WhatsApp evidence: exact \u201cNaalya E-Trade\u201d appeared as a group in the contact picker and opened with its exact conversation header and composer. Saved \u201cAnnouncements\u201d returned \u201cNo results found for 'Announcements'\u201d in the same picker. No message/ad sent, no group renamed or resumed. Private UI evidence remains in artifacts/fleet-build81-20260925/announcements-search.{xml,png}"
+      },
+      {
+        "line": 29,
+        "text": "Main WhatsApp search for Announcements returned message-content matches in differently named groups, not a verified exact destination. Never select these as substitutes. Read-only sharing picker inspection confirmed Search and com.whatsapp:id/search_src_text. The attachment path still used generic setFirstEditable with stale-node immediate readback, unlike repaired contact navigation. Replaced it "
+      },
+      {
+        "line": 35,
+        "text": "Reporting correction outside the APK: scripts/evaluation/collect_five_hours.py called DONE inbound latency \u201cverified reply\u201d latency despite lacking a work/effect join. It now reports completed inbound counts/timing separately, counts unique reply_whatsapp VERIFIED receipts independently, and returns unknown for unproven attributed delivery metrics. Owner notifications and duplicate receipt events "
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P1-whatsapp-catalogue-consultations-20260925.md",
+    "sha256": "92dd04c09bcb54c7d3692646c2fe99660a20f3ff05db58e10f6a3fadfbd6506f",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp priorities and catalogue coverage \u2014 2026-09-25"
+      },
+      {
+        "line": 3,
+        "text": "The owner prioritized group ad recovery, manager consultation answers returning to customers, full shop catalogue coverage and market-informed marketing. Current connected devices at inspection were OPPO 192.168.1.65:37741 and TPS 192.168.1.66:5555, installed build 75."
+      },
+      {
+        "line": 10,
+        "text": "- Uncertain group reconciliation now selects the payload for the recorded last work key, instead of a different recent group draft."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P2-cadence-checkpoint.md",
+    "sha256": "61a2614390631873194df2bde29c7959d51cd7c54bb0e6a8e84cb86a5ae033b2",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "The publisher now distinguishes a verified duplicate from an unresolved duplicate. Proven pre-dispatch rejection closes the prepared editor when possible and leaves the source held. A possible external upload consumes a slot; source rows with uncertain outcomes stay unreplayable. This is an independent reliability improvement to the legacy TikTok-export Shorts path. It does **not** implement the c"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P2-youtube-app-notices-20260925.md",
+    "sha256": "cf5a03487b7d54c6483d2ca8b92084b2ea6ca6b8ad7ab215b1a20e7627394b18",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "The exact Notice category, affected/unaffected comparison by unique video ID and any rights consequence remain unresolved. Next evidence must come from the YouTube Studio restriction details for affected and unaffected videos, using the owner-authorized account. This dependency blocks P0/P2 Notice acceptance but not independent WhatsApp or backend work. No livestreaming implementation was started."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P3-shop-switch-checkpoint.md",
+    "sha256": "6604def5320ddadb0c7195222e60f5d77926bea4696ebb4aa54dc7d8544ac25e",
+    "whatsapp_references": [
+      {
+        "line": 15,
+        "text": "At 03:36 Europe/Berlin both Android 11 phones had installed base APK SHA-256 exactly matching that final artifact. TPS450M (`192.168.1.66:5555`) and OPPO CPH1933 (`192.168.1.65:37607`) each passed the non-destructive device certificate: version 59, Accessibility enabled/bound and not crashed, overlay allowed, notification listener enabled, battery exemption present, AgentService foreground, jobs s"
+      },
+      {
+        "line": 23,
+        "text": "The owner then began switching OPPO back. Without further phone navigation, Cards' device-authenticated signed observation changed to **708:128 Sanaa Media** at `2026-09-24 01:52:26` UTC. This proves an Osa \u2192 Sanaa Media return transition in the backend on release 59. It does not establish that an older Sanaa Media job was dispatched, or that an uncertain Osa action was replayed; those would requi"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/P4-reply-attribution-checkpoint.md",
+    "sha256": "025619e8806f89552a2c69d53f7b5e315f96413bb7884285bfbedf6a2a1a403c",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "The deduplicated OPPO current-build journal (v69, 12:14\u201320:49 UTC) contains 22 distinct `WA_REPLY_INBOUND` DONE work keys. Matching by journal work key, 16 have `notify_owner_whatsapp` VERIFIED effect transitions; six have no external-effect transition on that key. The one `reply_whatsapp` VERIFIED transition in the refresh uses a separate effect key. Thus 22 DONE is not a count of customer replie"
+      },
+      {
+        "line": 5,
+        "text": "`WorkExecutor.executeWhatsAppReply` already regards `SendBurst`, `AlreadyAnswered`, `NoReplyNeeded` and `HandedOff` as DONE. It now records an `inbound_reply_result` journal row on the original work key with `reply_sent`, `manager_handoff`, `already_answered`, `no_reply_needed`, `escalated` or `failed`, plus a part count. The new fields contain no contact, message, draft or model text. They allow "
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/PLANNING_CHECKS.md",
+    "sha256": "586adb6fef105da37ef801b6080ef4d61c74ef48dfe43aa48526baa8093bde70",
+    "whatsapp_references": [
+      {
+        "line": 14,
+        "text": "- Added mandatory W1/W2 WhatsApp scenarios, C1 community cases and Q1/H1 recovery/health tracks."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/evidence/REFRESH_20260924.md",
+    "sha256": "950c6870597ea6f6eb95f5e1ae032c832f3f6ef696d377b0c1130706677b03cf",
+    "whatsapp_references": [
+      {
+        "line": 27,
+        "text": "| Reply outcome/receipt discrepancy | OPPO has 22 DONE inbound outcomes but only 1 reply_whatsapp VERIFIED transition in the segment | Trace each DONE to actual action/no-op/fallback/duplicate/notification path. Not proof of 21 lost replies. Instrument missing lifecycle evidence or correct over-broad DONE semantics as indicated. |"
+      },
+      {
+        "line": 42,
+        "text": "OPPO recorded three VERIFIED feed publication transitions and 16 VERIFIED owner-notification transitions; preserve successful delivery paths and check alert dedup against distinct blockers. TPS healthy internal checks and market analysis continued, showing some independent work progressed, not proving full fairness. No current-segment TPS WhatsApp or YouTube outcomes were observed; eligibility/set"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/prompts/FINISH_BEFORE_LIVESTREAMING.md",
+    "sha256": "d2b04c1cfa9f46c5548b4fa8be5a7b6735a606c046fd07a44cee54988d217fce",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "Complete the existing mission at `mission/amara-fleet-network-20260923/`. Begin implementation, not another general plan. First read applicable repository instructions, README.md, prompts/START_HERE.md, progress.json, issue-register.json, evidence/REFRESH_20260924.md, BEFORE_LIVESTREAMING.md, RELIABILITY_GATES.md, WHATSAPP_ACCEPTANCE.md, COMMUNITY_GROWTH.md, DATABASE_DECISION.md, and the phase con"
+      },
+      {
+        "line": 12,
+        "text": "- OPPO v69: 12 inbound reply failures across four work keys (expired notification routes and unverified origin), one exact-recipient escalation, 13 group recovery holds, and five Shorts source-not-found escalations. Community also fails profile/feed identification. Compare successful cases before touching these paths."
+      },
+      {
+        "line": 13,
+        "text": "- Correlate OPPO's 22 completed inbound work outcomes with only one reply_whatsapp VERIFIED transition; determine actual semantics and delivery paths before diagnosing lost replies or claiming success."
+      },
+      {
+        "line": 20,
+        "text": "Follow phase dependencies, but continue independent useful repairs while a specific external evidence item is blocked. Do not let missing YouTube Notice access halt independent WhatsApp work. Do not remove later phases from scope merely to declare completion. Preserve consent and use only owner-authorized destinations/content for external canaries; do not fabricate activity to fill test samples."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/prompts/P0.md",
+    "sha256": "06436fba0008c42c362ba93714745644eeeb6bf583bff1f5a82b1df8f7821073",
+    "whatsapp_references": [
+      {
+        "line": 25,
+        "text": "Treat historical totals as hypotheses. Collect comparable current-build success/failure traces and eligible-work denominators on both devices; assign every issue-register row a phase, recurrence classification and specific next action. Inspect PARTIAL, SKIPPED, deferrals and orphaned starts. Missing external evidence becomes a scoped blocker, not an excuse to stop independent repair work. Record c"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/prompts/P1.md",
+    "sha256": "d0c980233417b079c46753003276d2ba29196339a3bda54906e536284bf9caf3",
+    "whatsapp_references": [
+      {
+        "line": 21,
+        "text": "3. Extend Doctor health presentation with battery/offline panel, hysteresis and deduplicated owner alerts; test WhatsApp-unavailable alert recovery without recursion."
+      },
+      {
+        "line": 25,
+        "text": "Complete Q1, W1, W2, C1 and H1 in PLAN.md order. Execute WHATSAPP_ACCEPTANCE and COMMUNITY_GROWTH cases. Investigate TikTok publishing/Stories, Soko/Jiji and other assigned signatures rather than silently ignoring non-WhatsApp failures. Provide `evidence/P1-Q1-report.md`, `P1-W1-report.md`, `P1-W2-report.md`, `P1-C1-report.md`, and `P1-H1-report.md`. Update progress.json tracks with evidence only "
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-fleet-network-20260923/prompts/START_HERE.md",
+    "sha256": "34eb260c441ecef4d509fa2eed9280d58818568a79be24177629f75cfdaa7be7",
+    "whatsapp_references": [
+      {
+        "line": 13,
+        "text": "Read RELIABILITY_GATES.md, WHATSAPP_ACCEPTANCE.md and COMMUNITY_GROWTH.md. Populate issue-register.json from fresh per-build evidence, including unresolved PARTIAL/ESCALATED/UNCERTAIN work and all historical OBS rows. Preserve working flows as regression cases. Use per-issue closure evidence and the five P1 track gates. No deleting issue rows or marking idle flows fixed to pass the checker."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-gap-repair-20260905.md",
+    "sha256": "d31d3d008da89585bf2b3c079b8b7daa545a6edd64173f0af34a4cc2fee2f1b6",
+    "whatsapp_references": [
+      {
+        "line": 18,
+        "text": "- WhatsApp: the live OPPO Chats hierarchy contained chat rows and bottom navigation"
+      },
+      {
+        "line": 21,
+        "text": "- WhatsApp: fixed waits of 400\u2013900 ms could race UI rendering. Navigation now waits"
+      },
+      {
+        "line": 23,
+        "text": "- WhatsApp: substring search could choose another similarly named contact or a"
+      },
+      {
+        "line": 41,
+        "text": "- WhatsApp exact-match policy has regression coverage; the entire changed navigation"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-group-log-review-20260906.md",
+    "sha256": "7cf82e7e96cf87e5bd52edd75976ae6329b876a90ae795b45c245c4bc4cfdb1f",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "- Group promotions: 5 VERIFIED, 10 FAILED. All 10 failed receipts say no external trigger was dispatched. All 10 corresponding saved screenshot filenames identify the recipient-picker stage. Two inspected screenshots explicitly show no search results, including a community-style Announcements destination. Membership, exact saved names, and posting availability need checking; evidence does not just"
+      },
+      {
+        "line": 14,
+        "text": "## Changes in group recovery v5"
+      },
+      {
+        "line": 22,
+        "text": "These changes stop repeated wasted work and expose the cause. They do not make a nonexistent, renamed or restricted WhatsApp destination deliverable. Saved directory/origin duplicates still need explicit owner reconciliation; name equality alone is insufficient."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-growth-loop-20260905.md",
+    "sha256": "7e5d946eb7130198bf4939b41006afa77bb53dc3b195a5946c3aaebd8460bd5e",
+    "whatsapp_references": [
+      {
+        "line": 7,
+        "text": "- Persist group promotion history by audience, listing identity and offering type. Randomly choose eligible unseen offerings, prefer alternating products/services and recycle older offerings before immediately repeating. Bind each task's content before dispatch and retain side-effect deduplication."
+      },
+      {
+        "line": 8,
+        "text": "- Prioritize due inbound WhatsApp work before background promotion/research, including the SQL candidate limit. Keep the 30-second owner takeover window, recipient permissions, and delivery verification. The daily promotional message cap no longer stops inbound customer replies; device budgets and failure breakers still apply."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-memory-receipts-followups-20260921/CODING_AGENT_PROMPT.md",
+    "sha256": "2dfd226c3e05c5b8fde4a7ca4b06d1a1691c9dd272685908542c9bfebdcf9049",
+    "whatsapp_references": [
+      {
+        "line": 15,
+        "text": "- Public WhatsApp contact fallback and listing-specific precedence have verified evidence. Preserve them."
+      },
+      {
+        "line": 25,
+        "text": "7. Repair relevant WhatsApp blockers: exact contact verification, group picker progression, Terminal/shop-session recovery, durable reply outcomes and fair scheduler continuation. Do not weaken target verification to make sending succeed. Isolate account/shop identities on the two phones."
+      },
+      {
+        "line": 31,
+        "text": "- Inventory all publication/send paths: TikTok feed, Stories and comments/replies; YouTube Shorts; WhatsApp direct replies, group posts, broadcasts, Status and follow-ups; other enabled outbound paths. Every attempted effect gets an outcome record, including preparation failures before dispatch. Do not call a failed attempt a published post."
+      },
+      {
+        "line": 38,
+        "text": "## 3. Long-term WhatsApp conversation memory"
+      },
+      {
+        "line": 40,
+        "text": "Existing foundations include `ChatStore.kt`, `HumanConversationEngine.kt`, `ConversationEngine.kt`, `ConversationKnowledge.kt`, `WhatsAppConversationRoutes.kt`, contact-directory and commerce modules. `ChatStore.getChatHistory` currently excludes messages older than two days; summaries already exist. Inspect all ingestion and response routes, not just one engine. Do not fix this by only raising a "
+      },
+      {
+        "line": 45,
+        "text": "- Treat changing facts explicitly: latest confirmed correction supersedes older information, inferred facts stay uncertain, resolved matters close, and relevant product/price/stock data is refreshed from its authoritative source. Do not claim to have observed inaccessible WhatsApp history."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-memory-receipts-followups-20260921/HANDOFF.md",
+    "sha256": "5ed2a91ac03ae82637c92b95169670f9c9a11c71c70df94599e83ecbd3274f28",
+    "whatsapp_references": [
+      {
+        "line": 11,
+        "text": "- A release-46+ YouTube Short reached `VERIFIED` using exact title, configured channel `@sanaasanaa1774`, and public visibility. An older uncertain Shorts transaction remains uncertain and was not replayed."
+      },
+      {
+        "line": 15,
+        "text": "Implementation is complete for canonical receipts, long WhatsApp memory, commitment/reminder scheduling, catalogue-aware rotation, Jobs/analysis UI, owner Chat commands, Shorts dispatch verification, and TikTok community discovery. Do not claim a public community comment: no sufficiently relevant candidate appeared. Do not replay the historical uncertain Story or Shorts action. A real-customer rem"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-memory-receipts-followups-20260921/MISSION.md",
+    "sha256": "c67934a734aed8161ce4defb313b71f7bade95bcc22495181a0831d87b86c434",
+    "whatsapp_references": [
+      {
+        "line": 12,
+        "text": "1. Remaining reliability fixes: Shorts dispatch diagnostics and repair, exact-source YouTube publication, TikTok sound/community diagnosis, cadence capture, Doctor/stats, Accessibility recovery, WhatsApp blockers."
+      },
+      {
+        "line": 14,
+        "text": "3. Long-term WhatsApp conversation memory beyond the current two-day/20-message window."
+      },
+      {
+        "line": 31,
+        "text": "| Shorts dispatch/publication | live verified on OPPO | Release 46+ reached final dispatch and exact-title/channel/visibility verification on `@sanaasanaa1774`; prior uncertain transaction remains uncertain and was not replayed |"
+      },
+      {
+        "line": 34,
+        "text": "| TikTok Story | installed; live outcome unresolved | Historical Story remains uncertain and is not replayed; current bounded soundtrack diagnostics remain installed |"
+      },
+      {
+        "line": 38,
+        "text": "| WhatsApp memory | installed; long live customer thread pending | Scoped stable events, dedup, restart/500+ recall, corrections, bounded older evidence and owner controls are implemented/tested |"
+      },
+      {
+        "line": 67,
+        "text": "### WhatsApp memory"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-memory-receipts-followups-20260921/PLAN.md",
+    "sha256": "2d330dd162d5aac1b2073a703075731467775c4b2ad492ea74b48fd13ae57e67",
+    "whatsapp_references": [
+      {
+        "line": 6,
+        "text": "Independent review (2026-09-21): receipts and WhatsApp memory remain partial integrations. Commitment extraction now records candidates without claiming an agreement; owner confirmation, durable due-work proposal, transaction-bound dispatch, and cancellation are implemented with focused tests. Live customer reminder validation remains pending. Finish receipt coverage and learning integration, rele"
+      },
+      {
+        "line": 12,
+        "text": "- Mapped: Shorts dispatch chain, receipt/ledger foundations, WhatsApp memory + engines, durable scheduler. Findings recorded in SESSION.md."
+      },
+      {
+        "line": 29,
+        "text": "## 3. WhatsApp long-term memory"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-memory-receipts-followups-20260921/SESSION.md",
+    "sha256": "674c01e8c2cbae0aa42b27e96bdbea0bb3d141cc9bcf69d2ac86d9069f1b914b",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "- Production paths mapped: Shorts dispatch chain (`ShortsPublisher` \u2192 `SideEffectTransaction` \u2192 `AccessibilityActions.publishYouTubeShort` \u2192 `ShortsDeviceSurface.dispatch`), ledger foundations, WhatsApp memory/engines, durable scheduler (`WorkQueue`/`WorkScheduler`/`AmaraWorkLoop`)."
+      },
+      {
+        "line": 32,
+        "text": "- Ledger/receipts integration, WhatsApp long-term memory, commitments/reminders: exploration in progress."
+      },
+      {
+        "line": 33,
+        "text": "- TikTok Story/community sound confirmation, cadence capture, Doctor/stats, Accessibility recovery, WhatsApp blockers: pending."
+      },
+      {
+        "line": 50,
+        "text": "The mission board previously described receipts, long-term WhatsApp memory and commitments as implemented. Audit finds only partial receipt and memory integrations, and `CommitmentStore` has no production callers, reminder scheduler, side-effect send, or owner UI. Other unresolved acceptance items include actual YouTube publication, TikTok Story/community, cadence deadlines, Doctor/device checks a"
+      },
+      {
+        "line": 56,
+        "text": "Implemented the remaining source integration for durable receipts, long-term WhatsApp events, meeting candidates and governed reminders. SideEffectRunner now projects accepted dispatch and terminal uncertainty into the receipt history. WhatsApp events are stable/deduplicated, preserve original and observation times, retain verified outbound only, and retrieve recent plus older evidence under a bou"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-oppo-queue-20260922/SESSION.md",
+    "sha256": "5e6022079045ebf999ea957fff9b5dab745e02fcec2e34be27745defbf0cac69",
+    "whatsapp_references": [
+      {
+        "line": 9,
+        "text": "Queue at first inspection: 11 WhatsApp broadcasts, two TikTok Stories, one TikTok feed post. Feed deferred until its breaker cooldown; Story breaker and future WhatsApp timing account for remaining scheduled work. The UI conflates future and due tasks in its top-level queued total despite native due/scheduled fields already existing."
+      },
+      {
+        "line": 11,
+        "text": "Fresh journal records feed VERIFIED at 2026-09-21 20:58:49 UTC and 21:35:03 UTC, then an UNCERTAIN feed upload at 21:44:42 UTC with no observable upload progress. Preserve this uncertain transaction; do not repost it or fabricate success. YouTube Short VERIFIED at 22:03:15 UTC. Community cycles run but mostly read irrelevant posts (score zero); occasional profile/caption failures are recorded. Mis"
+      },
+      {
+        "line": 41,
+        "text": "## OPPO WhatsApp repair, 2026-09-23"
+      },
+      {
+        "line": 45,
+        "text": "The journals distinguish working replies from failures. Recent successful replies reached `reply_whatsapp` CLAIMED \u2192 ACTING \u2192 VERIFICATION_PENDING \u2192 VERIFIED and completed. The recurring failures were exact-route/navigation mismatches, a redundant phone-info verification after a notification route was already proven, and 90-second outer job timeouts. Three failures could open one kind-wide reply b"
+      },
+      {
+        "line": 57,
+        "text": "Post-install queue inspection has two scheduled WhatsApp group promotions due in about 14 hours and seven retained reply review holds. Those seven are not runnable jobs and do not block unrelated work. Their timeout/uncertain records were deliberately preserved. No fresh customer or group message was fabricated for testing, so the new picker and fallback have automated coverage plus installed read"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-oppo-recovery-20260920/HANDOFF.md",
+    "sha256": "8a36eda1378bb94ec99dafa195fa8a494cbd04c15d58cf152e82c772f6eb7963",
+    "whatsapp_references": [
+      {
+        "line": 16,
+        "text": "Release 35 is installed and certificate35 passed (hash in SESSION). Shorts preparation-only check completed DONE and visible Settings confirms exact destination/details checked, editor closed, no upload dispatched. One obsolete bound video removed via Doctor (0.7 MiB). Doctor repair ran and retained current WhatsApp group holds. Remaining acceptance: actual Shorts publication; final-build TikTok/p"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-oppo-recovery-20260920/LESSONS.md",
+    "sha256": "927c3a05e8354c8625d74eb1157885874e62865e117fc84d8d1680a80eb7d725",
+    "whatsapp_references": [
+      {
+        "line": 10,
+        "text": "| WhatsApp missing on video | Scheduled builder used empty fallback | Use configured public ad contact | Serialization and creative-fingerprint tests |"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-oppo-recovery-20260920/MISSION.md",
+    "sha256": "97be2a2d743eba7c3318bd129497858144a16063ff240240da9eeb17eb2644d9",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "Deliver a replacement release on the OPPO CPH1933 that restores public WhatsApp contact on new ads, keeps scheduled posting on its interval grid, handles TikTok soundtrack selection safely, and publishes a verified YouTube Short from the exact finished TikTok source. Add owner-visible Accessibility recovery and preserve app data and uncertain publication receipts."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-oppo-recovery-20260920/NEXT_AGENT_PROMPT.md",
+    "sha256": "716999dd080ecd427a54eccba6b06bf6959f6623da0e6758b0553fd304cda30a",
+    "whatsapp_references": [
+      {
+        "line": 5,
+        "text": "Do not replay historical UNCERTAIN TikTok Story or YouTube Shorts transactions. OPPO feed posting, exact-channel Shorts verification, owner Chat commands, profile identity and complete community-post discovery are live verified. No public community comment was sent because no candidate met the 0.8 relevance gate. The next product phase is WhatsApp group/Terminal-session reliability, while retainin"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-oppo-recovery-20260920/PLAN.md",
+    "sha256": "f2040e60630f44bb8eb9d9f00acd024ab79ef8bf7adc81c65357a5ca5a082c6e",
+    "whatsapp_references": [
+      {
+        "line": 6,
+        "text": "4. Restore master power On after deployment. Verify one new ad contains the configured public WhatsApp line and confirmed soundtrack; verify the publication in the account."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-oppo-recovery-20260920/SESSION.md",
+    "sha256": "ea1d3114d864ce3d0c77badde670f2dd486f3dd09fbbdfd3f4039076e08fbb17",
+    "whatsapp_references": [
+      {
+        "line": 18,
+        "text": "- Scheduled feed and Story builders supplied an empty public WhatsApp fallback. Both now use the configured public ad number, while a listing-specific number takes precedence. Fingerprint changes prevent reuse of creative cached under a different contact."
+      },
+      {
+        "line": 47,
+        "text": "Doctor \u201cCheck & repair now\u201d ran on release 35 at device-local 18:25:28. It retained genuine outstanding WhatsApp group workflow holds, including a picker-next failure and Terminal-session recovery failure. It did not claim every module healthy. Evidence: `doctor35-summary.png`. These group blockers are separate from the restored public ad contact and are recorded for follow-up rather than erased."
+      },
+      {
+        "line": 51,
+        "text": "Queued opportunity hash `539b43dc6877b9739db9752b2c41a5a43bc6ca5422cd91f1127c4dc9ae2dc561` started at 1789918070939, 452 ms after its not-before deadline. Sound stages progressed through PICKER_VISIBLE, ROWS_AVAILABLE, TRACK_TAPPED, ROW_SELECTION_CONFIRMED and SELECTED; \u201cBonfire of the Moon\u201d attached and selection_verified=true. All frames reported service_connected=true with no frame failure. `ex"
+      },
+      {
+        "line": 59,
+        "text": "A second release-35 TikTok post verified at 1789918478664 with soundtrack \u201cDans Met My\u201d; its video also shows the public WhatsApp line. Actual Shorts work stopped before upload at 1789918604851 because the download control was unavailable. Manual paused-device inspection proves an enabled, clickable Download button in TikTok's Send to sheet (export-share.png and export-panel.xml). This establishes"
+      },
+      {
+        "line": 85,
+        "text": "Fresh journals from both phones found repeated `NO_RELEVANT_POST` / observed=0 community cycles marked DONE, and recent pre-dispatch `share_foreground` posting failures. TPS also retains an uncertain upload; do not replay it. Both devices initially had master On and bound/non-crashed Accessibility. Owner confirmed both phones available for uninterrupted inspection. Both were paused through their v"
+      },
+      {
+        "line": 143,
+        "text": "Preceding feed task `fe8f9f6f\u2026` failed before dispatch at sound_selection_unconfirmed / COMPOSER_STALLED for \u201cVoltage In Our Veins\u201d, with service_connected=true and no frame_failure. This is a release39 live limitation, not service-disconnection evidence (`attempt2.jsonl`). Community subsequently failed own-profile identity; unrelated incoming WhatsApp work failed exact contact verification. These"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-platform-reliability-20260920/EVIDENCE.md",
+    "sha256": "9f38ab8e2f3d23b76bad9c507e38bb1fa8d31b1af595b59aabb6b4182bce08e5",
+    "whatsapp_references": [
+      {
+        "line": 159,
+        "text": "- Owner requests remaining OPPO/TikTok cleanup, restoration of the public WhatsApp line in video ads, and investigation of the 10-minute cadence. Existing YouTube destination/upload permission remains authorized."
+      },
+      {
+        "line": 160,
+        "text": "- Root cause of missing contact: scheduled feed and Story generators passed an empty public-contact fallback to TikTokProductContent. Both now pass the configured public ad WhatsApp value consistently. Catalogue-specific contact still takes precedence; no private/manager number is inferred. Existing creative fingerprint includes this contact, so new ads render with a new binding."
+      },
+      {
+        "line": 163,
+        "text": "- Release-34 preparation was accepted through the visible control after master power On. Latest observed loop yielded to phone use and processed existing WhatsApp work; Shorts outcome not yet captured."
+      },
+      {
+        "line": 166,
+        "text": "- Remote bridge recovered and exposed the OPPO at **192.168.1.64:42585**; verified CPH1933 and bound/non-crashed Accessibility. Visible Settings confirms public ad WhatsApp **+256706272481**, TikTok posting enabled and Stories enabled. Subsequent large observation transfer is slow/intermittent; avoid hierarchy instrumentation during active execution."
+      },
+      {
+        "line": 198,
+        "text": "## 2026-09-23 \u2014 OPPO WhatsApp queue and group repair"
+      },
+      {
+        "line": 200,
+        "text": "- Baseline release 50 journals contained both verified `reply_whatsapp` chains and repeated exact-route, phone-info, and 90-second timeout failures. A conversation failure could trip the shared reply breaker. Group photo jobs repeatedly stopped at the pre-dispatch `picker_search` stage."
+      },
+      {
+        "line": 205,
+        "text": "- Two group promotions remain scheduled for their configured next window; seven historic uncertain/review replies remain non-runnable. No new message was sent merely to test the build, so the next real inbound reply and scheduled group promotion are the remaining live acceptance events."
+      },
+      {
+        "line": 210,
+        "text": "- One WhatsApp origin guard was tightened in source: a collapsed `Read more` prefix can locate a row for expansion but cannot prove the full incoming message before a reply. Focused tests passed; it is not installed or live verified. See the [W1 checkpoint](../amara-fleet-network-20260923/evidence/P1-W1-origin-checkpoint.md)."
+      },
+      {
+        "line": 214,
+        "text": "- Follow-on W2 source now records an explicit reason when a paused group recovery check remains unresolved, binds new group jobs to a durable directory ID, holds stale/name-only destinations, isolates a held group by work key, scopes rotation to verified shop/group, and puts bounded Terminal recovery behind that group's due/hold check. The 13 current OPPO group skips are distinct jobs with blank r"
+      },
+      {
+        "line": 224,
+        "text": "The owner clarified multi-shop Terminal use. Amara now checks the short-lived signed Terminal identity in the background, refreshes its Settings shop label, reports the observed shop to Cards using a device-authenticated signed assertion, and wakes the existing work loop on changes. Catalogue responses are discarded if Terminal switches during a read; YouTube queue and manual source selection only"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-platform-reliability-20260920/MISSION.md",
+    "sha256": "4df9b3a3bef0bfc2abf4e38db4d742c7e85bce1ba1df7a42e255551255594b44",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "Current follow-on specification: [fleet reliability mission](../amara-fleet-network-20260923/README.md), including [WhatsApp and community reliability gates](../amara-fleet-network-20260923/RELIABILITY_GATES.md). Its platform-specific YouTube content direction supersedes this document\u2019s earlier TikTok-export-only direction for future work; historical evidence remains unchanged."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-posting-repair-20260926/REPORT.md",
+    "sha256": "1fa5100927568299829e24722ff5484c065ba81421439ec541369069eb77ae05",
+    "whatsapp_references": [
+      {
+        "line": 11,
+        "text": "OPPO WhatsApp groups: 31 sampled recovery attempts held for prior possibly dispatched effects, 12 exact group search failures, and one recipient_not_unique publication failure. Counts are attempts, not unique groups. A stale Terminal shop session was also reported. No new verified group delivery was observed. TPS had no group outcomes in its current sampled journal."
+      },
+      {
+        "line": 23,
+        "text": "After deployment, OPPO group recovery still reports unresolved prior dispatch and non-unique exact group search. These are not fixed by this update. Reconcile the actual historical photo receipts and saved group identities before resuming those groups; do not wipe receipts or bypass exact destination matching. Asked owner to open/sign into Soko Terminal if required. TPS manager number is missing, "
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-random-cadence-20260905.md",
+    "sha256": "fcdca920ecb1aa9575b1cc14d0f6a0f05d5aeaf0f63ff3e3e660e41ea9552b64",
+    "whatsapp_references": [
+      {
+        "line": 19,
+        "text": "- Live WhatsApp attempts now run, but multiple exact-chat navigation failures remain."
+      },
+      {
+        "line": 23,
+        "text": "  TikTok publication, full WhatsApp takeover. Prior uncertain publication still needs"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-rich-autopilot-20260906.md",
+    "sha256": "bd5789061a27571085a6436f11536ec11a2f3589f56d57a7f91e74dc254fa227",
+    "whatsapp_references": [
+      {
+        "line": 3,
+        "text": "The earlier 7/10 assessment was provisional, not a measured reliability score. This pass follows the owner's specific instructions for a durable Terminal credential, rich group promotions, real Jumia browsing and better conversation continuity."
+      },
+      {
+        "line": 11,
+        "text": "- Group promotions select a product or service with an original catalogue photo. Rich captions preserve its own description, price, exact shopping/service link, and request the details needed to confirm availability or scope."
+      },
+      {
+        "line": 17,
+        "text": "- Load owner business/WhatsApp context into replies; treat customer messages, prior summaries and screen text as untrusted data. Replies should match language/tone, avoid repeated discovery and unsupported claims, and be honest when asked about automation."
+      },
+      {
+        "line": 37,
+        "text": "WhatsApp picker inspection identified exact-name recipient rows exposed as non-clickable RadioButtons. Added a bounds-checked tap fallback restricted to the unique exact-name WhatsApp picker label. Photo row verification now recognizes the observed main_layout/media structure. Seven focused caption/parser/target tests passed after the picker changes. Final composer validation and deployment eviden"
+      },
+      {
+        "line": 41,
+        "text": "The latest captured WhatsApp screen contradicted the failed action record: this WhatsApp build sends ACTION_SEND photo/caption content directly from the recipient picker's Send button. Waiting for a later caption preview therefore incorrectly reported an already-dispatched promotion as failed. Two inspected messages were the selected Mobile App Development service and Self-Inking Dater Stamp produ"
+      },
+      {
+        "line": 47,
+        "text": "At 2026-09-06 02:44:02 UTC, read-only verification of the existing bound Naalya E-Trade Self-Inking Dater Stamp post returned verified=true, confidence=0.9, package=com.whatsapp, deliveryState=sent. Exact chat navigation was also verified. Evidence required its catalogue photo, complete expanded caption and outgoing delivery marker. No additional message was sent during this check. \u201cSent\u201d does not"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-schedule-repair-20260905.md",
+    "sha256": "8388ae4fae5db8b5df4dbd5eae2e61c01ab311d91f2a075a86d719de9fdc8fd5",
+    "whatsapp_references": [
+      {
+        "line": 19,
+        "text": "- WhatsApp notification proposals had no explicit 30-second owner-response grace."
+      },
+      {
+        "line": 43,
+        "text": "- At inspection, WhatsApp had 23 pending items and a breaker until 11:32 UTC"
+      },
+      {
+        "line": 51,
+        "text": "  or successful end-to-end WhatsApp/TikTok canaries."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-supervised-20260903/REPORT.md",
+    "sha256": "b6e3eab67d902fcc088b1b260436e6bc90c6dbe3c60c0e95dde430bf02ed1726",
+    "whatsapp_references": [
+      {
+        "line": 15,
+        "text": "WhatsApp master autopilot is off. External send/post canaries were intentionally not"
+      },
+      {
+        "line": 70,
+        "text": "- `09-settings.png`: TikTok controls and WhatsApp master state."
+      },
+      {
+        "line": 87,
+        "text": "- Enable WhatsApp master autopilot only after contacts, SEND grants, and commercial"
+      },
+      {
+        "line": 93,
+        "text": "- Run explicit canaries for WhatsApp sending and TikTok publishing with owner-provided"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-supervised-20260905-owner-detection.md",
+    "sha256": "f7499bf29c851881b6eb78b110aa58e12072f4db32da3b67523c924e34c1ef6f",
+    "whatsapp_references": [
+      {
+        "line": 35,
+        "text": "- WhatsApp inbound work was circuit-broken in the 09:31 EAT logs. Earlier exact-chat"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-whatsapp-deep-repair.md",
+    "sha256": "7dfac38185376d0ee5c5bd4e19a5b121d6796fff2463c3ca17d2c310e599576b",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp failure investigation and repair"
+      },
+      {
+        "line": 7,
+        "text": "Read-only navigation of the retained case reached its exact conversation header. A private UI snapshot showed the actual WhatsApp composer, message rows and a Delivered marker. The saved draft did not match a visible message bubble. This is not proof that the draft was never sent; no historical resend is authorized by this observation alone."
+      },
+      {
+        "line": 14,
+        "text": "- Live WhatsApp verification requires the exact conversation header/composer, complete message text in a message row, and a delivery marker from that same row. It no longer accepts a generic matching line or another message's tick."
+      },
+      {
+        "line": 15,
+        "text": "- Composer uses exact `com.whatsapp:id/entry`, checks full typed text, waits for the voice-note-to-Send transition, and dispatches only through the exact Send resource. No acknowledgement from the click remains uncertain, not proven non-dispatch."
+      },
+      {
+        "line": 23,
+        "text": "This pass does not claim the historical reply was delivered or that all WhatsApp UI variants are fixed. Exact full-message verification may remain uncertain for collapsed long messages; that is preferable to a false success. This update is a marked intervention in the existing evaluation, not a clean uninterrupted baseline. No customer messages or credentials are included in this report."
+      },
+      {
+        "line": 27,
+        "text": "78 focused WhatsApp, queue and transaction tests passed with zero failures/errors. `git diff --check` passed. Installed APK SHA-256 `055a8b44a521b19b9cbc09116fed2da6a2b7dad46a8527ed3a5a270ac7cc59f9`, version 0.10.0 (13), PID 25839. Full OPPO certificate: Accessibility enabled/bound/not crashed, overlay allowed, notification listener, battery exemption and foreground service passed; 60 scheduler ma"
+      },
+      {
+        "line": 29,
+        "text": "The historical failed case was restored via a shell-protected, no-send hook and verified in the phone database as NEEDS_REVIEW with a persisted reason. Normal operation resumed. New evaluation events identify `whatsapp-deep-v3`. No new reply delivery is claimed from tests or deployment."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-whatsapp-origin-groups.md",
+    "sha256": "325c1fdebdfc7c82a9c3219c7ee5a5a3ef6d0c66e720be479dd8f226999c7a7e",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp originating-chat identity and group controls"
+      },
+      {
+        "line": 5,
+        "text": "Display names were used as queue-coalescing and conversation-memory keys. Separate chats named Sam could therefore overwrite pending work or share context. Navigation also searched by display name despite WhatsApp already supplying a trusted originating-conversation launch intent."
+      },
+      {
+        "line": 9,
+        "text": "- Notification ingestion records a case-sensitive hashed conversation identity derived from WhatsApp's shortcut ID, with direct/group namespaces. Without a shortcut ID, notification key plus post time provides a conservative event-scoped identity rather than pretending a display name is stable."
+      },
+      {
+        "line": 10,
+        "text": "- Keep WhatsApp-owned PendingIntents in a bounded-expiry memory registry. New inbound work opens its originating route, verifies the conversation header and exact inbound message, and does not fall back to name search if the route is missing or canceled. Active notifications can repopulate routes when the listener reconnects; a vanished route remains a recoverable blocker and then needs review."
+      },
+      {
+        "line": 15,
+        "text": "## Settings > WhatsApp groups"
+      },
+      {
+        "line": 27,
+        "text": "Final debug APK built successfully. All 81 targeted Android tests passed (WhatsApp, autonomous-work integration and side-effect transactions), Flutter analysis reported no issues, and the widget test verified that changing one of two identically named groups updates only the selected identity. The group permission test also covers disabling listening and re-enabling it through promotions without r"
+      },
+      {
+        "line": 29,
+        "text": "The five-hour evaluation retains its original end time. Installation/inspection is recorded as an engineering intervention, and subsequent phone events carry `whatsapp-origin-groups-v4`; the entire window must not be described as an uninterrupted test of this build."
+      },
+      {
+        "line": 33,
+        "text": "Installed on OPPO CPH1933 (`7aef1a4c`), version 0.10.0 (13). Installed APK checksum matches `77b165be765e48cf0fa5dd4b8114e164cd5d0982579f8ce79a7048568669dd22`. Certificate: Accessibility enabled/bound, not crashed; overlay, notification listener, battery exemption and foreground agent service PASS; 64 scheduler matches; zero recent fatal/ANR evidence. Live Settings > WhatsApp groups loads successf"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/amara-whatsapp-review-20260925/SESSION.md",
+    "sha256": "65fc2c024d7d657cff6a471a41569717377015921dfe4314afcaba0a6969977e",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp command-led review, 25 September 2026"
+      },
+      {
+        "line": 3,
+        "text": "Owner authorized live group advertising tests, including Naalya E-Trade, and WhatsApp reliability improvements. Existing workspace changes were retained. Raw phone artifacts remain under ignored `artifacts/whatsapp-review-20260925/`."
+      },
+      {
+        "line": 7,
+        "text": "- OPPO CPH1933 at `192.168.1.64:40763`, initially 0.10.69 (82); TPS450M at `192.168.1.66:5555` inspected read-only. Pulled both current evaluation journals. TPS's sampled journal contains no WhatsApp outcome events; this is not proof its WhatsApp works."
+      },
+      {
+        "line": 12,
+        "text": "- Current WhatsApp Autopilot switch is off; group setting remains on. Latest reply outcomes say replies disabled. Left settings intact. The manager number is configured (ending 9481); missing-manager alerts are historical."
+      },
+      {
+        "line": 23,
+        "text": "Live ad delivery remains blocked at model planning and WhatsApp Autopilot configuration. The exact model transport/schema failure was not established from the sampled logs. A manager-origin end-to-end \u201cask a contact, wait for their answer, report back\u201d conversation is not certified. Requested a test contact and exact question from the owner; no invented customer message was sent. The new history s"
+      },
+      {
+        "line": 36,
+        "text": "## Final WhatsApp update validation"
+      },
+      {
+        "line": 47,
+        "text": "- Bounded automatic ad preparation tries up to three offerings if headline generation is unavailable. Explicitly pinned/bound offerings never substitute another product. Rejected copy enters audience-scoped rotation history as HEADLINE_REJECTED; no publication success is recorded. Exhausted copy preparation escalates rather than incrementing the posting failure breaker. Applies to TikTok feed and "
+      },
+      {
+        "line": 50,
+        "text": "- OPPO WhatsApp Autopilot was enabled through Settings to restore the requested workflows; contact/group permissions unchanged."
+      },
+      {
+        "line": 61,
+        "text": "The ADB bridge temporarily stopped responding during this continuation, then recovered. No force-stop, direct accessibility setting write, or uncertain-effect replay was performed."
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/audit-20260926/FINDINGS.md",
+    "sha256": "5d23f5c712a7f8dda88db1f7104f6f031a27e1710e96c316a36d84f5ef581186",
+    "whatsapp_references": [
+      {
+        "line": 78,
+        "text": "Inbound WhatsApp is handled by a *different* class,"
+      },
+      {
+        "line": 109,
+        "text": "script, or document references `androidTest`. Every real-device claim (WhatsApp"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/live-commerce/ARCHITECTURE.md",
+    "sha256": "d0dcdf3bf22b77a9b040ebf858313b906f2a8dda2c0557525a934461509e427c",
+    "whatsapp_references": [
+      {
+        "line": 52,
+        "text": "A short work item prepares/adopts the durable session and returns within 10 s. Foreground player/coordinator then performs bounded UI stages. It does not hold `TaskQueue` for hours. Persisted reservation rejects other SCREEN work at proposal, claim and final effect dispatch, including WhatsApp priority and direct owner-command automation. Pure background sync may continue within budgets. Owner phy"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/live-commerce/evidence/legacy-host-diff.md",
+    "sha256": "b5f2392bbc3a3222c4e6bc6c4a507e7702ebc9dbb9666bcc47e407e5e9b53385",
+    "whatsapp_references": [
+      {
+        "line": 54,
+        "text": "-                'whatsapp_groups' => [],"
+      },
+      {
+        "line": 68,
+        "text": "+                'whatsapp_groups' => [],"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/whatsapp-group-reliability-20260928/AGENT-PROMPT.md",
+    "sha256": "1adb13bfa90ece5f436c4ded39b18a8c0a82d3d2b4cd01be473e774c091e6afd",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# EXECUTE: WhatsApp group reliability repair \u2014 isolated from Avatar Ads"
+      },
+      {
+        "line": 3,
+        "text": "The owner requests a code fix for costly WhatsApp group blockers on both Amara phones. Read `mission/whatsapp-group-reliability-20260928/FINDINGS.md` and `summary.json` before changes. This mission is independent of the concurrently implemented Avatar Ads feature. Do not edit its new modules, backend APIs or enrollment flow. Coordinate changes in shared WorkExecutor/AccessibilityActions/AgentRunti"
+      },
+      {
+        "line": 9,
+        "text": "Latest-build OPPO:530 WA_BROADCAST SKIPPED outcomes (371 unresolved old-send holds,100 exact search-result failures,53 search-surface failures,6 foreground failures);2 VERIFIED group effect receipts;1 generic morning-broadcast composition failure. TPS:1 autopilot-OFF skip, no group effects in that segment, Accessibility disabled/unbound at inspection. WhatsApp versions differ: OPPO2.26.36.74, TPS2"
+      },
+      {
+        "line": 13,
+        "text": "Files: `core/EvaluationJournal.kt`, `receivers/ProofOfConceptReceiver.kt`, `core/AgentRuntime.kt`, `modules/WhatsAppGroupSettings.kt`, `core/AmaraMemory.kt` (narrow read-only query only), tests and this mission's evidence scripts."
+      },
+      {
+        "line": 21,
+        "text": "Files: `modules/GroupRecoveryPolicy.kt`, new `modules/GroupRecoveryState.kt`, new `core/GroupEffectReconciliation.kt`, narrowly scoped additive migration in `core/AmaraMemory.kt` or a dedicated DB, `core/work/WorkExecutor.kt`, `modules/WhatsAppGroupSettings.kt`, tests."
+      },
+      {
+        "line": 27,
+        "text": "Bind verification to expected group/package, original occurrence/time, caption hash and available media/message evidence. Identical older captions cannot prove a newer uncertain attempt. If UI lacks sufficient discriminator, record insufficient evidence and retain hold. Do not invent WhatsApp IDs from Accessibility. Atomic persistence/order must survive crashes between evidence write, group state "
+      },
+      {
+        "line": 33,
+        "text": "Files: `actions/WhatsAppGroupNavigation.kt`, `WhatsAppTargetMatching.kt`, `WhatsAppPickerSearch.kt`, `AccessibilityActions.kt` (targeted extraction preferred), `modules/WhatsAppConversationRoutes.kt`, selector fixture tests under `app/src/test/kotlin/co/sanaa/agent/actions/`."
+      },
+      {
+        "line": 37,
+        "text": "Replace Boolean-only navigation diagnostics with structured outcomes: no result, multiple exact candidates, missing search control, stale text readback, unsupported layout, no foreground, posting restricted. Reacquire nodes after UI changes. Bound retries/time and abandon on owner interruption. Use actual build/locale fixtures, not arbitrary sleeps or hardcoded screen coordinates. Full-name/access"
+      },
+      {
+        "line": 39,
+        "text": "Tests: zero/one/two matching rows; repeated labels within same row; emoji/RTL/Unicode whitespace; truncated name; group-vs-contact same title; stale notification route; archived group/history; absent composer/admin-only; search transitions; owner app takeover; both observed WhatsApp versions. If real sanitized structural fixtures are unavailable, add synthetic tests but label real-build certificat"
+      },
+      {
+        "line": 43,
+        "text": "Files: `modules/WhatsAppGroupSettings.kt`, `core/work/sources/WhatsAppGroupSource.kt`, `core/work/WorkBlockers.kt`, `core/AgentRuntime.kt`; group settings Flutter screen only for truthful status presentation if needed."
+      },
+      {
+        "line": 55,
+        "text": "Separate service OFF/unbound/crashed, owner-disabled WhatsApp, missing app/account, permission revoked, unsupported package and individual group hold. Don't silently turn on autopilot or edit protected Accessibility settings. For actual device recovery read `/root/.codex/skills/amara-apk-device-recovery/SKILL.md`: no OPPO force-stop/uninstall, no protected settings/AppOps writes. Owner-visible res"
+      },
+      {
+        "line": 63,
+        "text": "Run fresh relevant JVM/Robolectric tests, compile/assemble, appropriate lint checks, existing side-effect-boundary and evidence-redaction scripts. Cover existing `GroupRecoveryPolicyTest`, `WhatsAppGroupSettingsTest`, `GroupBreakerIsolationTest`, `WhatsAppGroupNavigationTest`, `WhatsAppPickerSearchTest`, `WhatsAppTargetMatchingTest`, inbound identity and durable side-effect tests. Record pre-exist"
+      },
+      {
+        "line": 67,
+        "text": "After approved pilot, export matching before/after build windows. Require zero wrong-recipient or duplicate sends, durable unresolved holds where evidence is absent, bounded recovery/alert rates, and fresh evidence that resolvable groups recover. Do not claim a success-rate improvement from disabling groups or counting skips differently; separately report actual verified deliveries and activity. P"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/whatsapp-group-reliability-20260928/FINDINGS.md",
+    "sha256": "6616e1aaee4c24d263df8b6bc02603f7f31558b5286e194f7c6f4032eba16a19",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# WhatsApp group reliability \u2014 two-device diagnostic review"
+      },
+      {
+        "line": 18,
+        "text": "| WhatsApp version |2.26.36.74|2.26.37.73|"
+      },
+      {
+        "line": 19,
+        "text": "| WhatsApp Business |No installed package details returned|2.26.37.73 installed too|"
+      },
+      {
+        "line": 22,
+        "text": "| Distinct group effect receipts observed in this segment |2 latest states VERIFIED|No group effects observed|"
+      },
+      {
+        "line": 28,
+        "text": "`WA_BROADCAST` includes generic/morning broadcast work as well as group promotions, so the1 failed morning task must not be called a failed group send. Likewise530 skips are not530 transmissions: recovery checks produce new work keys. The current segment has only2 verified group effects; it cannot supply a credible group delivery success percentage across historical unresolved sends. Many old rece"
+      },
+      {
+        "line": 30,
+        "text": "Retained historical logs also contain Terminal identity recovery errors, older generic recovery wording and picker ambiguity. Do not prioritize historical frequency over the current build's371+159 pattern. Full retained/current/24 h counts are in `summary.json`. Other modules have issues too (e.g. Shorts escalation and TPS TikTok escalations), but this repair mission is deliberately WhatsApp-scope"
+      },
+      {
+        "line": 38,
+        "text": "`modules/WhatsAppGroupSettings.kt:due/recoveryChecked` schedules paused groups for checks every30 min. `core/work/sources/WhatsAppGroupSource.kt` issues WA_BROADCAST occurrences keyed on due time; `WorkExecutor.executeWhatsAppGroup` then reports recovery as SKIPPED. This accounts for a large volume of work outcomes without attempted sends. Recovery deserves distinct typed events/dispositions and b"
+      },
+      {
+        "line": 48,
+        "text": "`openWhatsAppGroup(groupId,target)` can use a saved notification route then search chats. But `verifyCaptionedPhoto` takes only a display-name target and calls `openWhatsAppTarget(target)` with its default `searchChats=false`. Recovery does not explicitly establish the correct group route before this verifier. Old delivered group photos can thus be checked through a weaker/different navigation pat"
+      },
+      {
+        "line": 50,
+        "text": "`isExactWhatsAppConversation` requires an editable composer, coupling readable conversation identity to permission to send. An admin-only/read-only group may expose history but no composer; that should be a typed posting-restriction status, not automatically \u201cnot found.\u201d Do not remove posting-permission checks from dispatch when separating these predicates."
+      },
+      {
+        "line": 54,
+        "text": "100 result and53 search-surface failures are recorded on current OPPO. `clickSearchResult` returns Boolean for no matches, multiple matches and unrecognized row structures. `WhatsAppTargetMatching` deliberately rejects truncated names, which is a sound identity safeguard; fixing navigation must not replace it with first/prefix-match sends. Capture bounded structural selector evidence, normalize na"
+      },
+      {
+        "line": 58,
+        "text": "`WorkBlockers.flag` grants6 h suppression only to reasons starting exactly \u201cGroup recovery check unresolved.\u201d Current reasons start \u201cPrior group effect\u2026\u201d or \u201cExact group conversation\u2026\u201d and instead use the generic30 min interval. Use typed blocker categories and meaningful transition notifications; never hide an active uncertainty as resolved."
+      },
+      {
+        "line": 62,
+        "text": "`verifyCaptionedPhoto` looks for full caption, image row and sent/delivered/read marker, including history search. No attempt timestamp or stable message discriminator is passed into it. If the same ad caption was sent on an earlier occasion, finding that older message is not proof of the held attempt. Reconciliation must correlate original receipt/time/media/source context; if available UI eviden"
+      },
+      {
+        "line": 66,
+        "text": "TPS has no bound Accessibility at collection time. Its lack of group successes is not evidence of the same OPPO navigation bug. Recovery skill requires owner-visible service restoration, never protected settings writes. Source currently targets `com.whatsapp`; Business presence must not cause silent destination/app switching. Distinguish permission/service/account readiness from feature OFF and fr"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/whatsapp-group-reliability-20260928/HANDOFF-TO-ASTRA.md",
+    "sha256": "3d22ab37656b20772c2441b552822e65201c10bd4b5bd60b1ebb613280bcc6df",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# Handoff to Astra \u2014 WhatsApp Group Reliability Repair"
+      },
+      {
+        "line": 6,
+        "text": "- `app/src/main/kotlin/co/sanaa/agent/modules/GroupRecoveryState.kt` \u2014 Typed group recovery stages/dispositions/reason codes"
+      },
+      {
+        "line": 9,
+        "text": "- `app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppNavigationOutcome.kt` \u2014 WG-03 structured navigation outcomes"
+      },
+      {
+        "line": 10,
+        "text": "- `app/src/test/kotlin/co/sanaa/agent/modules/GroupRecoveryStateTest.kt` \u2014 Tests for typed recovery states"
+      },
+      {
+        "line": 13,
+        "text": "- `app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppNavigationOutcomeTest.kt` \u2014 Tests for navigation outcomes"
+      },
+      {
+        "line": 15,
+        "text": "- `app/src/test/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettingsBackoffTest.kt` \u2014 Tests for bounded backoff"
+      },
+      {
+        "line": 18,
+        "text": "- `app/src/main/kotlin/co/sanaa/agent/modules/GroupRecoveryPolicy.kt` \u2014 Added typed `canRetryTyped()`, `shouldVerifyOnly()`, `shouldHold()` methods"
+      },
+      {
+        "line": 19,
+        "text": "- `app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt` \u2014 Added bounded backoff, reconciliation tracking, typed reason codes"
+      },
+      {
+        "line": 20,
+        "text": "- `app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt` \u2014 Updated `executeWhatsAppGroup()` to use typed reconciliation"
+      },
+      {
+        "line": 22,
+        "text": "- `app/src/main/kotlin/co/sanaa/agent/core/work/sources/WhatsAppGroupSource.kt` \u2014 Added recovery coalescing, read-only recovery checks"
+      },
+      {
+        "line": 23,
+        "text": "- `app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppGroupNavigation.kt` \u2014 Full rewrite with structured outcomes, identity binding"
+      },
+      {
+        "line": 24,
+        "text": "- `app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt` \u2014 Added `verifyGroupReadable()`, `authorizeGroupSend()`, updated `openWhatsAppGroup()`"
+      },
+      {
+        "line": 25,
+        "text": "- `app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppConversationRoutes.kt` \u2014 Added identity binding to routes"
+      },
+      {
+        "line": 32,
+        "text": "- All shared files (WorkExecutor, AccessibilityActions, AgentRuntime, WhatsAppGroupSettings, WorkBlockers) were modified with narrow, additive patches that preserve existing behavior."
+      },
+      {
+        "line": 37,
+        "text": "- **Root cause:** `WhatsAppGroupSettings.due()` scheduled paused groups for checks every 30 min with no backoff. Recovery checks consumed expensive Terminal/catalogue/navigation work."
+      },
+      {
+        "line": 38,
+        "text": "- **Code change:** Added bounded backoff schedule (30min \u2192 1h \u2192 2h \u2192 4h \u2192 6h cap) in `WhatsAppGroupSettings`. Recovery checks now use typed `recoveryChecked()` that advances backoff on unresolved checks and resets on resolution."
+      },
+      {
+        "line": 39,
+        "text": "- **Regression test:** `WhatsAppGroupSettingsBackoffTest` \u2014 verifies backoff progression and cap."
+      },
+      {
+        "line": 44,
+        "text": "- **Code change:** New `GroupEffectReconciliation` provides append-only reconciliation records. `WorkExecutor` now uses typed `GroupRecoveryState.classify()` and persists reconciliation evidence. Read verification can resolve proven delivery without resending."
+      },
+      {
+        "line": 49,
+        "text": "- **Root cause:** `openWhatsAppGroup()` used saved notification route then search, but `verifyCaptionedPhoto()` took only a display-name target with `searchChats=false`. Recovery didn't establish the correct group route before verification."
+      },
+      {
+        "line": 50,
+        "text": "- **Code change:** `WhatsAppGroupNavigation` now carries `groupIdHash`, `targetPackage`, `expectedName` through all navigation. `AccessibilityActions.verifyGroupReadable()` provides read-only verification separate from send authorization. `WhatsAppConversationRoutes` stores expected identity with routes."
+      },
+      {
+        "line": 51,
+        "text": "- **Regression test:** `WhatsAppNavigationOutcomeTest` \u2014 structured outcomes, read vs send authorization separation."
+      },
+      {
+        "line": 56,
+        "text": "- **Code change:** `WhatsAppNavigationOutcome.FailureCode` enum provides 14 distinct failure codes. `WhatsAppGroupNavigation.open()` returns structured `NavigationResult` instead of Boolean."
+      },
+      {
+        "line": 57,
+        "text": "- **Regression test:** `WhatsAppNavigationOutcomeTest` \u2014 all failure codes tested, retryable vs permission issue classification."
+      },
+      {
+        "line": 61,
+        "text": "- **Root cause:** `WorkBlockers.flag` granted 6h suppression only to reasons starting exactly \"Group recovery check unresolved.\" Current reasons start with \"Prior group effect...\" and used generic 30min interval."
+      },
+      {
+        "line": 73,
+        "text": "- **Root cause:** TPS had no bound Accessibility. Source targeted only `com.whatsapp`. Business presence could cause silent destination/app switching."
+      },
+      {
+        "line": 92,
+        "text": "./gradlew testDebugUnitTest --tests \"co.sanaa.agent.modules.GroupRecoveryStateTest\" \\"
+      },
+      {
+        "line": 95,
+        "text": "  --tests \"co.sanaa.agent.actions.WhatsAppNavigationOutcomeTest\" \\"
+      },
+      {
+        "line": 97,
+        "text": "  --tests \"co.sanaa.agent.modules.WhatsAppGroupSettingsBackoffTest\""
+      },
+      {
+        "line": 114,
+        "text": "- **WhatsApp version:** 2.26.36.74"
+      },
+      {
+        "line": 122,
+        "text": "- **WhatsApp version:** 2.26.37.73"
+      },
+      {
+        "line": 138,
+        "text": "- **New fields** in `WhatsAppGroupSettings`: `recoveryBackoffIndex`, `reconciliationCount`, `lastReconciliationId`, `lastReconciliationResolution`, `lastReconciliationAt`"
+      },
+      {
+        "line": 144,
+        "text": "- `GroupRecoveryPolicy.canRetry()` (legacy string-based) is preserved for backward compatibility"
+      },
+      {
+        "line": 145,
+        "text": "- `WhatsAppGroupSettings.outcome()` still accepts string reasons \u2014 classification is internal"
+      },
+      {
+        "line": 150,
+        "text": "- **Real-build certification pending** \u2014 synthetic tests verify logic, but actual WhatsApp UI navigation requires on-device testing"
+      },
+      {
+        "line": 156,
+        "text": "1. **No resend of uncertain original** \u2014 `GroupRecoveryState.isUncertain()` prevents automatic retry of UNCERTAIN dispatches. Read verification can resolve proven delivery without resending."
+      },
+      {
+        "line": 157,
+        "text": "2. **Exact identity** \u2014 `WhatsAppTargetMatching.matches()` requires exact match (or phone equivalence). Truncated names are rejected. Prefix searches are locators only."
+      },
+      {
+        "line": 173,
+        "text": "\u2502   \u251c\u2500\u2500 WhatsAppGroupNavigation.kt       [REWRITTEN] \u2014 structured outcomes, identity binding"
+      },
+      {
+        "line": 174,
+        "text": "\u2502   \u2514\u2500\u2500 WhatsAppNavigationOutcome.kt     [NEW] \u2014 structured outcome types"
+      },
+      {
+        "line": 186,
+        "text": "\u2502           \u2514\u2500\u2500 WhatsAppGroupSource.kt   [MODIFIED] \u2014 WG-04 recovery coalescing"
+      },
+      {
+        "line": 188,
+        "text": "    \u251c\u2500\u2500 GroupRecoveryPolicy.kt           [MODIFIED] \u2014 WG-02 typed methods"
+      },
+      {
+        "line": 189,
+        "text": "    \u251c\u2500\u2500 GroupRecoveryState.kt            [NEW] \u2014 WG-02 typed stages/dispositions"
+      },
+      {
+        "line": 190,
+        "text": "    \u251c\u2500\u2500 WhatsAppConversationRoutes.kt    [MODIFIED] \u2014 WG-03 identity binding"
+      },
+      {
+        "line": 191,
+        "text": "    \u2514\u2500\u2500 WhatsAppGroupSettings.kt         [MODIFIED] \u2014 WG-02/WG-04 backoff + reconciliation"
+      },
+      {
+        "line": 195,
+        "text": "\u2502   \u2514\u2500\u2500 WhatsAppNavigationOutcomeTest.kt [NEW]"
+      },
+      {
+        "line": 202,
+        "text": "    \u251c\u2500\u2500 GroupRecoveryStateTest.kt        [NEW]"
+      },
+      {
+        "line": 203,
+        "text": "    \u2514\u2500\u2500 WhatsAppGroupSettingsBackoffTest.kt [NEW]"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  },
+  {
+    "path": "mission/whatsapp-group-reliability-20260928/IMPLEMENTATION-PLAN.md",
+    "sha256": "d0fdfb27123df0cb7e059c17ff1d110913f32fe4d096ff4cc0f4c7e14216480c",
+    "whatsapp_references": [
+      {
+        "line": 1,
+        "text": "# Implementation Plan \u2014 WhatsApp Group Reliability Repair"
+      },
+      {
+        "line": 11,
+        "text": "- [x] New `modules/GroupRecoveryState.kt` \u2014 typed stages/dispositions enum"
+      },
+      {
+        "line": 13,
+        "text": "- [x] Modify `modules/GroupRecoveryPolicy.kt` \u2014 use typed states"
+      },
+      {
+        "line": 15,
+        "text": "- [x] Modify `modules/WhatsAppGroupSettings.kt` \u2014 reconciliation tracking"
+      },
+      {
+        "line": 20,
+        "text": "- [x] New `actions/WhatsAppNavigationOutcome.kt` \u2014 structured outcomes"
+      },
+      {
+        "line": 21,
+        "text": "- [x] Modify `actions/WhatsAppGroupNavigation.kt` \u2014 carry identity, structured outcomes"
+      },
+      {
+        "line": 23,
+        "text": "- [x] Modify `modules/WhatsAppConversationRoutes.kt` \u2014 pass identity through"
+      },
+      {
+        "line": 27,
+        "text": "- [x] Modify `modules/WhatsAppGroupSettings.kt` \u2014 bounded backoff (30min\u21921h\u21922h\u21924h\u21926h cap)"
+      },
+      {
+        "line": 28,
+        "text": "- [x] Modify `core/work/sources/WhatsAppGroupSource.kt` \u2014 coalesce recovery work"
+      }
+    ],
+    "review_status": "indexed; no blanket mission closure inferred"
+  }
+]

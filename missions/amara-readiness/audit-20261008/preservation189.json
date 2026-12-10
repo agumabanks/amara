@@ -1,0 +1,30 @@
+{
+  "amara_work_queue.db_integrity": "ok",
+  "amara_memory.db_integrity": "ok",
+  "contact_directory.db_integrity": "ok",
+  "original_uncertain_rows": 342,
+  "original_uncertain_rows_unchanged": 342,
+  "original_uncertain_rows_missing": 0,
+  "original_contact_permission_records": 427,
+  "original_contact_permission_records_unchanged": 427,
+  "group_permission_records": 47,
+  "group_permission_records_unchanged": 47,
+  "owner_power_unchanged": true,
+  "creative_quality_hold_unchanged": true,
+  "posting_schedule_unchanged": true,
+  "owner_group_configurations": 38,
+  "owner_group_configurations_unchanged": 38,
+  "original_posting_configs": 2,
+  "original_posting_configs_unchanged": 2,
+  "original_slot_times": 275,
+  "original_slot_times_preserved": 275,
+  "evaluation": {
+    "rolling_release": "true",
+    "file": "evaluation-1791412312349.jsonl",
+    "capacity_reached": "false",
+    "continuous_observation": "true",
+    "release_install": "1791413888600",
+    "start": "1791412312349",
+    "end": "1792017112349"
+  }
+}

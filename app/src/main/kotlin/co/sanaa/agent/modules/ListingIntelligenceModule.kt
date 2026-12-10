@@ -99,22 +99,23 @@ class ListingIntelligenceModule(
         val improvedTitle = decision.optString("improved_title").take(60)
         val improvedDescription = decision.optString("improved_description").take(200)
         var proposed = false
-        if (decision.optInt("improvement_score") > 40 && improvedTitle.isNotBlank() && improvedDescription.isNotBlank()) {
+        val fields=SokoEditProposal.prepare(listing,"Product Description",improvedDescription)
+        if (decision.optInt("improvement_score") > 40 && fields!=null) {
             // Propose only: the owner must approve this exact before/after pair.
             memory.createApprovalRequest(
-                capability = "edit_soko_listing",
+                capability = CapabilityIds.APPLY_SOKO_EDIT,
                 target = listing.title,
-                description = "Nightly review proposes retitling '${listing.title}'.",
-                beforeJson = org.json.JSONObject()
-                    .put("Product Name", listing.title)
-                    .put("Product Description", listing.description).toString(),
-                afterJson = org.json.JSONObject()
-                    .put("Product Name", improvedTitle)
-                    .put("Product Description", improvedDescription).toString(),
+                description = "Review the exact description improvement for '${listing.title}'. Prices, stock and title stay unchanged.",
+                beforeJson = fields.before,
+                afterJson = fields.after,
                 risk = co.sanaa.agent.core.ActionRisk.LOW_IMPACT_CHANGE,
             )
             proposed = true
         }
+        if(improvedTitle.isNotBlank() && improvedTitle!=listing.title) memory.recordBusinessFinding(
+            "Listing review",listing.title,"Title improvement draft","low",0.6,
+            "Original: ${listing.title}; proposed: $improvedTitle",
+            "Review the proposed title, then request a fresh exact Product Name edit. A description approval does not approve a rename.")
         notifyOwnerIfNeeded(decision.optString("price_position"), listing.title)
         return proposed to note
     }

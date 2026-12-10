@@ -109,4 +109,31 @@ class WhatsAppGroupSettingsTest {
         assertTrue(settings.allows(directory.byId(a.id)!!,"listen"))
         assertFalse(settings.allows(directory.byId(a.id)!!,"reply"))
     }
+    @Test fun verifiedRecoveryPreservesReceiptAndTwoHourSpacingWithoutCatchupBurst() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val directory = ContactDirectory(ContactDirectoryStore(context))
+        val entry = directory.upsert(DirectoryEntry("verified-future", "Future group", null, emptySet(), true,
+            EntrySource.WHATSAPP, 1L, Ambiguity.UNIQUE, Classification.UNKNOWN, CommercialConsent.UNKNOWN,
+            mapOf(Operation.MONITOR to Permission.ALLOW, Operation.SEND to Permission.ALLOW), null, null))
+        var clock = 100_000L
+        val settings = WhatsAppGroupSettings(context) { clock }
+        settings.update(directory, entry.id, "intervalMinutes", 120)
+        settings.outcome(entry, "DONE", "", "delivered-occurrence", "VERIFIED")
+        settings.retainUnresolvedHold(entry)
+        clock += 60 * 60_000L
+        assertFalse(settings.resumeVerifiedSchedule(entry, "different-occurrence"))
+        assertEquals(true, settings.row(entry)["paused"])
+        assertTrue(settings.resumeVerifiedSchedule(entry, "delivered-occurrence"))
+        assertEquals(100_000L + 120 * 60_000L, settings.due(entry))
+        assertEquals("delivered-occurrence", settings.row(entry)["lastWorkKey"])
+        assertEquals("VERIFIED", settings.row(entry)["lastDispatchState"])
+        settings.retainUnresolvedHold(entry)
+        clock += 12 * 60 * 60_000L
+        assertTrue(settings.resumeVerifiedSchedule(entry, "delivered-occurrence"))
+        assertEquals(clock, settings.due(entry))
+        assertEquals(120, settings.interval(entry))
+        settings.outcome(entry, "FAILED", "Uncertain delivery", "unknown-occurrence", "UNCERTAIN")
+        assertFalse(settings.resumeVerifiedSchedule(entry, "unknown-occurrence"))
+        assertEquals(true, settings.row(entry)["paused"])
+    }
 }

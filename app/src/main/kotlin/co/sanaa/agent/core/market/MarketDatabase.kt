@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * Jiji Market Intelligence Database.
  * Stores scraped listings, price history, competitor analysis.
  */
-class MarketDatabase(context: Context) : SQLiteOpenHelper(context, "amara_market.db", null, 2) {
+class MarketDatabase(context: Context) : SQLiteOpenHelper(context, "amara_market.db", null, 2), java.io.Closeable {
 
     override fun onCreate(db: SQLiteDatabase) {
         // Jiji listings scraped from the app

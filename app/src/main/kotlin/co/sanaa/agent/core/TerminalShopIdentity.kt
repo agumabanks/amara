@@ -11,10 +11,20 @@ import java.security.spec.X509EncodedKeySpec
 data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: String, val expiresAt: Long, val assertion: String) {
     val scope: String get() = "$sellerId:$shopId"
     companion object {
+        /** Last signed scope acknowledged on this device, for local queue filtering
+         * only. This hint is never a Terminal identity or dispatch authorization. */
+        fun observedScopeHint(context: Context): String? = context
+            .getSharedPreferences("terminal_shop_identity",Context.MODE_PRIVATE)
+            .getString("scope",null)?.takeIf { it.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")) }
         /** Bounded, authenticated demand refresh; never reuse an expired proof. */
-        @Synchronized fun readFresh(context: Context): TerminalShopIdentity {
+        internal fun hasRemainingLifetime(identity:TerminalShopIdentity,minimumSeconds:Long,now:Long=System.currentTimeMillis()/1000):Boolean {
+            require(minimumSeconds in 30L..150L) { "Invalid shop proof preparation window" }
+            return identity.expiresAt-now>minimumSeconds
+        }
+        @Synchronized fun readFresh(context: Context,minimumRemainingSeconds:Long=30L): TerminalShopIdentity {
+            require(minimumRemainingSeconds in 30L..150L) { "Invalid shop proof preparation window" }
             val current = runCatching { read(context) }.getOrNull()
-            if (current != null && current.expiresAt - System.currentTimeMillis()/1000 > 30) {
+            if (current != null && hasRemainingLifetime(current,minimumRemainingSeconds)) {
                 acknowledgeScope(context, current)
                 return current
             }
@@ -25,7 +35,7 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
                 "refresh_identity", null, null)
             check(response?.getBoolean("refreshed") == true) { "Terminal shop verification could not refresh; open Terminal to restore its session." }
             val refreshed = read(context)
-            check(refreshed.expiresAt - System.currentTimeMillis()/1000 > 30) { "Terminal shop identity refresh did not provide a fresh proof." }
+            check(hasRemainingLifetime(refreshed,minimumRemainingSeconds)) { "Terminal shop identity refresh did not provide a fresh proof." }
             acknowledgeScope(context, refreshed, event = "terminal_identity_refreshed")
             return refreshed
         }

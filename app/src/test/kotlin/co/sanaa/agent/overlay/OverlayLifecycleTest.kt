@@ -52,6 +52,35 @@ class OverlayLifecycleTest {
         RuntimeStatusBus.endActing()
     }
 
+    @Test fun ownerHandoverIsLargeNonInterceptingAndHiddenDuringActingOrLock() {
+        co.sanaa.agent.core.OwnerPower(context).setOn(true)
+        co.sanaa.agent.core.OwnerDeviceRequest.waiting(System.currentTimeMillis()+30_000)
+        val service=startedService()
+        try {
+            val idle=OverlayChipState(RuntimePhase.IDLE,false,false,false,false,null)
+            service.render(idle,false)
+            val view=service.currentOverlayViewForTest()!!
+            val banner=view.findViewById<View>(R.id.overlay_owner_request)
+            assertEquals(View.VISIBLE,banner.visibility)
+            assertEquals(View.GONE,view.findViewById<View>(R.id.overlay_card).visibility)
+            assertTrue(view.findViewById<TextView>(R.id.overlay_owner_countdown).text.contains("idle time"))
+            assertTrue(banner.layoutParams.width <= (service.screenWidth*0.85f).toInt())
+            assertTrue(service.currentLayoutParams()!!.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+            service.render(idle.copy(acting=true),false)
+            assertEquals(View.GONE,banner.visibility)
+            assertEquals(View.VISIBLE,view.findViewById<View>(R.id.overlay_card).visibility)
+            service.render(idle,true)
+            assertEquals(View.GONE,banner.visibility)
+            co.sanaa.agent.core.OwnerPower(context).setOn(false)
+            service.render(idle,false)
+            assertEquals(View.GONE,banner.visibility)
+        } finally {
+            co.sanaa.agent.core.OwnerDeviceRequest.clear()
+            co.sanaa.agent.core.OwnerPower(context).setOn(true)
+            service.onDestroy()
+        }
+    }
+
     private fun status(
         phase: RuntimePhase = RuntimePhase.ACT,
         targetApp: String? = "com.whatsapp",

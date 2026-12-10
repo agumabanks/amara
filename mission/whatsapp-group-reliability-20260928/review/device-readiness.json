@@ -1,0 +1,108 @@
+{
+  "observedAt": "2026-09-28T01:11:25.122162+00:00",
+  "devices": {
+    "oppo": {
+      "serial": "192.168.1.65:41443",
+      "collection": {
+        "accessibility": {
+          "error": "timeout"
+        },
+        "app": {
+          "error": "timeout"
+        },
+        "whatsapp": {
+          "error": "timeout"
+        },
+        "overlay": {
+          "error": "timeout"
+        },
+        "notifications": {
+          "error": "timeout"
+        },
+        "idle": {
+          "error": "timeout"
+        },
+        "services": {
+          "error": "timeout"
+        },
+        "logcat": {
+          "error": "timeout"
+        }
+      },
+      "accessibilityLines": [],
+      "appVersion": [],
+      "whatsappVersion": [],
+      "overlay": "UNKNOWN",
+      "batteryExemptionObserved": null,
+      "notificationListenerReferenceObserved": null,
+      "foregroundServiceObserved": null,
+      "recentLogFatalOrAnrPatternCount": null
+    },
+    "tps": {
+      "serial": "192.168.1.66:5555",
+      "collection": {
+        "accessibility": {
+          "exit": 0,
+          "sha256": "9b5f74bea0bf02c3ad65263c24fc933f177c18de9c320f629cbbeae23b0d13e7"
+        },
+        "app": {
+          "exit": 0,
+          "sha256": "3ea40e035a1471761c39aad4ca58c72fb8be3a124da5a2bbd89a34545804dee9"
+        },
+        "whatsapp": {
+          "exit": 0,
+          "sha256": "e6bcffcc4b5af671065dfedf10ebea7a400c3ec3e76aa38b105fac12280ae988"
+        },
+        "overlay": {
+          "exit": 0,
+          "sha256": "3720c64820615c9ed75c381d0b208022d88bb43bcb486694b764e19c4ae448c1"
+        },
+        "notifications": {
+          "exit": 0,
+          "sha256": "608ee064a9d9b75260d7b9a5c3f5e12793819fb643c327407a55ba01c445faa1"
+        },
+        "idle": {
+          "exit": 0,
+          "sha256": "93a4f4988b760c37f2fa98c9b42969dd95cbebcea1a85c202a92f3e2cf1df9ba"
+        },
+        "services": {
+          "exit": 0,
+          "sha256": "641adc65f28a902e0bf4eda8a6ccc0fae582842a2358e5108d443f4c2eefb4df"
+        },
+        "logcat": {
+          "exit": 0,
+          "sha256": "ca3012b58c1d70788bed3670386151d4d0f28b445140eafb62ba376c2d2461d9"
+        }
+      },
+      "accessibilityLines": [
+        "Bound services:{}",
+        "Enabled services:{}",
+        "Crashed services:{}]"
+      ],
+      "appVersion": [
+        "versionCode=90 minSdk=24 targetSdk=36",
+        "versionName=0.10.77",
+        "lastUpdateTime=2026-09-26 22:42:07"
+      ],
+      "whatsappVersion": [
+        "versionCode=263707322 minSdk=23 targetSdk=36",
+        "versionName=2.26.37.73",
+        "lastUpdateTime=2026-09-27 21:03:34"
+      ],
+      "overlay": "SYSTEM_ALERT_WINDOW: allow; time=+3h27m51s526ms ago (running)",
+      "batteryExemptionObserved": true,
+      "notificationListenerReferenceObserved": true,
+      "foregroundServiceObserved": true,
+      "recentLogFatalOrAnrPatternCount": 0
+    }
+  },
+  "earlierDirectObservations": {
+    "oppo": {
+      "accessibility": "Bound Sanaa Agent; Enabled co.sanaa.agent AccessibilityAgentService; Crashed services empty",
+      "amaraVersion": "0.10.77 (90)",
+      "whatsappVersion": "2.26.36.74",
+      "overlay": "allow",
+      "note": "Direct tool outputs before the later batch timeout; no timestamped raw artifact retained for these calls. Later timeout means latest state is unknown."
+    }
+  }
+}

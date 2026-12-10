@@ -14,4 +14,13 @@ class TikTokProfileIdentityTest {
         assertNull(TikTokProfileIdentity.handle(listOf("Edit", "Followers", "@owner", "@captionMention")))
         assertEquals("@owner", TikTokProfileIdentity.handle(listOf("Edit", "Followers", "@owner")))
     }
+
+    @org.junit.Test fun observedOwnerHeaderIsNotConfusedWithHandlesInOwnPostTiles() {
+        assertEquals("@owner", TikTokProfileIdentity.handle(
+            listOf("Business Suite", "Followers", "@owner", "@captionMention"), listOf("@owner", "@owner")))
+    }
+    @org.junit.Test fun conflictingHeaderHandlesAndMissingOwnerControlsStayBlocked() {
+        assertNull(TikTokProfileIdentity.handle(listOf("Business Suite", "Followers", "@owner"), listOf("@owner", "@other")))
+        assertNull(TikTokProfileIdentity.handle(listOf("Followers", "@owner"), listOf("@owner")))
+    }
 }

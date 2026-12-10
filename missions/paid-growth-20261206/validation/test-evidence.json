@@ -1,0 +1,128 @@
+{
+  "candidate": {
+    "Debug": {
+      "errors": 0,
+      "failing_cases": [],
+      "failures": 0,
+      "selected_named_scopes": {
+        "Employee and sales workflows": 164,
+        "Instagram": 53,
+        "Jiji and Jumia": 2,
+        "Learning and memory": 95,
+        "Promote": 9,
+        "Soko and Terminal": 80,
+        "TikTok": 413,
+        "WhatsApp": 414,
+        "YouTube and Shorts": 168
+      },
+      "skipped": 0,
+      "status": "PASSED",
+      "suites": 528,
+      "tests": 3088
+    },
+    "Release": {
+      "errors": 0,
+      "failing_cases": [],
+      "failures": 0,
+      "selected_named_scopes": {
+        "Employee and sales workflows": 0,
+        "Instagram": 0,
+        "Jiji and Jumia": 0,
+        "Learning and memory": 0,
+        "Promote": 0,
+        "Soko and Terminal": 0,
+        "TikTok": 0,
+        "WhatsApp": 0,
+        "YouTube and Shorts": 0
+      },
+      "skipped": 0,
+      "status": "NOT_RUN",
+      "suites": 0,
+      "tests": 0
+    }
+  },
+  "candidate_boundary": {
+    "kotlin_files": 515,
+    "result": "PASSED"
+  },
+  "candidate_repository_evidence_scan": {
+    "clean_fixture_accepted": true,
+    "planted_leaks_rejected": 3,
+    "result": "PASSED",
+    "text_files": 1
+  },
+  "candidate_source_commit": "012fff9825c2439fa2649c6ad7e6af276977894c",
+  "case_identity_check": {
+    "candidate_cases_added_since_initial_full_run": 1,
+    "candidate_cases_removed_since_initial_full_run": 0,
+    "installed_debug_release_identical": true
+  },
+  "installed430": {
+    "Debug": {
+      "errors": 0,
+      "failing_cases": [],
+      "failures": 0,
+      "selected_named_scopes": {
+        "Employee and sales workflows": 164,
+        "Instagram": 53,
+        "Jiji and Jumia": 2,
+        "Learning and memory": 95,
+        "Promote": 4,
+        "Soko and Terminal": 80,
+        "TikTok": 402,
+        "WhatsApp": 412,
+        "YouTube and Shorts": 168
+      },
+      "skipped": 0,
+      "status": "PASSED",
+      "suites": 525,
+      "tests": 3070
+    },
+    "Release": {
+      "errors": 0,
+      "failing_cases": [],
+      "failures": 0,
+      "selected_named_scopes": {
+        "Employee and sales workflows": 164,
+        "Instagram": 53,
+        "Jiji and Jumia": 2,
+        "Learning and memory": 95,
+        "Promote": 4,
+        "Soko and Terminal": 80,
+        "TikTok": 402,
+        "WhatsApp": 412,
+        "YouTube and Shorts": 168
+      },
+      "skipped": 0,
+      "status": "PASSED",
+      "suites": 525,
+      "tests": 3070
+    }
+  },
+  "installed_apk_sha256": "362c61fd80d54370ae243e7c2133626db97959dfb49a707f142ecbe4778a2c4d",
+  "installed_source_commit": "385db343f2003eb15783efe289d7f33ea8585588",
+  "other_fresh_checks": {
+    "cards_feature_tests": {
+      "assertions": 432,
+      "tests": 68
+    },
+    "cohort_scorer_regressions": 1,
+    "flutter_analysis": "no issues",
+    "flutter_tests": 179,
+    "learning_backend": {
+      "assertions": 24,
+      "tests": 4
+    },
+    "learning_offline_tests": 26,
+    "native_regression_groups": 5,
+    "native_sanitizers": [
+      "address",
+      "undefined"
+    ],
+    "publication_backend": {
+      "assertions": 293,
+      "tests": 23
+    }
+  },
+  "recorded_at_utc": "2026-12-06T18:00:38.497447+00:00"
+}

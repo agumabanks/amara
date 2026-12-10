@@ -22,6 +22,11 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Memory & Recovery'), 250);
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Memory & Recovery')),
+      alignment: 0.25,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Memory & Recovery'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Share work evidence with Cards'));
@@ -75,7 +80,7 @@ void main() {
         });
     await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('YouTube Shorts'));
+    await tester.scrollUntilVisible(find.text('YouTube Shorts'), 250);
     await tester.tap(find.text('YouTube Shorts'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Enable YouTube Shorts'));

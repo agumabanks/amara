@@ -54,4 +54,12 @@ class AmaraAdSpecTest {
         assertEquals("Ask for a quote", AmaraAdSpec.price(listing.copy(priceUgx = 0)))
         assertFalse(GroupPromotionContent.from(listing.copy(priceUgx = 0))!!.caption.contains("UGX 0"))
     }
+    @Test fun serviceClassificationSurvivesSerializationAndChangesCreativeIdentity() {
+        val service=AmaraAdSpec.from(item().copy(title="Annual Report Design",
+            raw=JSONObject().put("offering_type","SERVICE")))
+        assertEquals("SERVICE",service.offeringType)
+        assertEquals(service,AmaraAdSpec.fromJson(service.toJson()))
+        assertNotEquals(service.toJson().toString(),service.copy(offeringType="PRODUCT").toJson().toString())
+        assertThrows(IllegalArgumentException::class.java) { AmaraAdSpec.fromJson(service.toJson().put("offering_type","unknown")) }
+    }
 }

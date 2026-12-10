@@ -1,0 +1,2817 @@
+openapi: 3.1.0
+info:
+  title: Sanaa Live Commerce API — Accessibility-only platform integration
+  version: 0.1.0
+  description: Proposed Sanaa contract, not deployed. No TikTok/YouTube API, ingest
+    or broadcaster endpoints. All resource access tenant scoped. See API-NOTES.md.
+servers:
+- url: https://live.sanaa.example/v1
+  description: Placeholder deployment origin; replace through validated configuration.
+paths:
+  /auth/bootstrap:
+    post:
+      operationId: bootstrapLiveGrant
+      summary: bootstrapLiveGrant
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - legacyAgentBearer: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/TerminalIdentity'
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: &id001
+                type: string
+                format: uuid
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Grant'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Bootstrap'
+  /controls:
+    get:
+      operationId: getCurrentControls
+      summary: getCurrentControls
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters: []
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Control'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /settings:
+    get:
+      operationId: getLiveSettings
+      summary: getLiveSettings
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters: []
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: updateLiveSettings
+      summary: updateLiveSettings
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsInput'
+  /catalogue:
+    get:
+      operationId: getCataloguePage
+      summary: getCataloguePage
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 512
+          minLength: 1
+      - name: revision
+        in: query
+        schema:
+          type: string
+          maxLength: 128
+          minLength: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CataloguePage'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /enrollments:
+    post:
+      operationId: createEnrollment
+      summary: createEnrollment
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enrollment'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentInput'
+  /enrollments/{enrollmentId}:
+    get:
+      operationId: getEnrollment
+      summary: getEnrollment
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: enrollmentId
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enrollment'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /enrollments/{enrollmentId}/upload-grants:
+    post:
+      operationId: renewUploadGrants
+      summary: renewUploadGrants
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: enrollmentId
+        in: path
+        required: true
+        schema: *id001
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enrollment'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /enrollments/{enrollmentId}/complete:
+    post:
+      operationId: completeEnrollment
+      summary: completeEnrollment
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: enrollmentId
+        in: path
+        required: true
+        schema: *id001
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteEnrollment'
+  /jobs/{jobId}:
+    get:
+      operationId: getJob
+      summary: getJob
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: cancelJob
+      summary: cancelJob
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: *id001
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /assets/{assetId}:
+    get:
+      operationId: getAssetGrant
+      summary: getAssetGrant
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /avatar-packs/{packId}:
+    get:
+      operationId: getAvatarPack
+      summary: getAvatarPack
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: packId
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pack'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /sessions:
+    post:
+      operationId: registerObservedSession
+      summary: registerObservedSession
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionInput'
+  /sessions/{sessionId}:
+    get:
+      operationId: getObservedSession
+      summary: getObservedSession
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    patch:
+      operationId: reportObservedTransition
+      summary: reportObservedTransition
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: *id001
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Transition'
+  /sessions/{sessionId}/scripts:
+    post:
+      operationId: generateValidatedScript
+      summary: generateValidatedScript
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: *id001
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Script'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScriptInput'
+  /sessions/{sessionId}/chunks:
+    post:
+      operationId: requestMediaChunk
+      summary: requestMediaChunk
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: *id001
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChunkInput'
+  /media-manifests/{manifestId}:
+    get:
+      operationId: getMediaManifest
+      summary: getMediaManifest
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: manifestId
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaManifest'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /sessions/{sessionId}/comments:
+    post:
+      operationId: classifyObservedComments
+      summary: classifyObservedComments
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: *id001
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decisions'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentBatch'
+  /sessions/{sessionId}/events:
+    post:
+      operationId: ingestSessionEvents
+      summary: ingestSessionEvents
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: *id001
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventBatch'
+  /sessions/{sessionId}/summary:
+    put:
+      operationId: upsertSessionSummary
+      summary: upsertSessionSummary
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - deviceBearer: []
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: *id001
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Summary'
+  /analytics:
+    get:
+      operationId: getSellerLiveAnalytics
+      summary: getSellerLiveAnalytics
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - ownerBearer: []
+      parameters:
+      - name: from
+        in: query
+        required: true
+        schema: &id002
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        required: true
+        schema: *id002
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 512
+          minLength: 1
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Analytics'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /privacy/deletions:
+    post:
+      operationId: requestSellerDeletion
+      summary: requestSellerDeletion
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - ownerBearer: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Deletion'
+  /privacy/deletions/{requestId}:
+    get:
+      operationId: getDeletionReceipt
+      summary: getDeletionReceipt
+      description: See API-NOTES.md for tenant scope, limits, retries and retention.
+      security:
+      - ownerBearer: []
+      parameters:
+      - name: requestId
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Successful Sanaa operation; platform UI state is observational
+            only.
+          headers:
+            X-Request-ID:
+              schema: *id001
+            ETag:
+              schema:
+                type: string
+                maxLength: 64
+                minLength: 1
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+components:
+  securitySchemes:
+    legacyAgentBearer:
+      type: http
+      scheme: bearer
+      description: Existing Sanaa agent token; bootstrap only plus signed Terminal
+        identity.
+    deviceBearer:
+      type: http
+      scheme: bearer
+      description: Short-lived seller/shop/device-bound Live token.
+    ownerBearer:
+      type: http
+      scheme: bearer
+      description: Seller-authorized dashboard/privacy audience; device token rejected.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 128
+        minLength: 1
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 64
+        minLength: 1
+    TerminalIdentity:
+      name: X-Terminal-Identity
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 8192
+        minLength: 1
+  responses:
+    Problem:
+      description: Structured failure; request correlation only, no secret/raw content.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          maxLength: 256
+          minLength: 1
+        title:
+          type: string
+          maxLength: 256
+          minLength: 1
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        code:
+          type: string
+          maxLength: 80
+          minLength: 1
+        requestId: *id001
+        retryable: &id003
+          type: boolean
+      required:
+      - type
+      - title
+      - status
+      - code
+      - requestId
+      - retryable
+    Bootstrap:
+      type: object
+      additionalProperties: false
+      properties:
+        installationId: *id001
+        appVersion:
+          type: string
+          maxLength: 32
+          minLength: 1
+        bindingRevision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+      required:
+      - installationId
+      - appVersion
+      - bindingRevision
+    Grant:
+      type: object
+      additionalProperties: false
+      properties:
+        accessToken:
+          type: string
+          maxLength: 4096
+          minLength: 1
+        expiresAt: *id002
+        shopId:
+          type: string
+          maxLength: 128
+          minLength: 1
+        deviceId:
+          type: string
+          maxLength: 128
+          minLength: 1
+        bindingRevision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        controlRevision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        locked: *id003
+      required:
+      - accessToken
+      - expiresAt
+      - shopId
+      - deviceId
+      - bindingRevision
+      - controlRevision
+      - locked
+    Slot:
+      type: object
+      additionalProperties: false
+      properties:
+        days:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+          maxItems: 7
+        localStart:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        durationMinutes:
+          type: integer
+          minimum: 180
+          maximum: 360
+      required:
+      - days
+      - localStart
+      - durationMinutes
+    SettingsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: *id003
+        timezone: &id004
+          type: string
+          maxLength: 64
+          minLength: 1
+        slots: &id005
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+          maxItems: 7
+        language: &id006
+          type: string
+          enum:
+          - lg
+          - sw
+          - en
+          - fr
+        personaName: &id007
+          type: string
+          maxLength: 100
+          minLength: 1
+        tone: &id008
+          type: string
+          maxLength: 200
+          minLength: 1
+        liveQuietHoursException: *id003
+        liveBudgetMinutes: &id009
+          type: integer
+          minimum: 0
+          maximum: 360
+        consentVersion: &id010
+          type: string
+          maxLength: 64
+          minLength: 1
+      required:
+      - enabled
+      - timezone
+      - slots
+      - language
+      - personaName
+      - tone
+      - liveQuietHoursException
+      - liveBudgetMinutes
+      - consentVersion
+    Settings:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: *id003
+        timezone: *id004
+        slots: *id005
+        language: *id006
+        personaName: *id007
+        tone: *id008
+        liveQuietHoursException: *id003
+        liveBudgetMinutes: *id009
+        consentVersion: *id010
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        updatedAt: *id002
+      required:
+      - enabled
+      - timezone
+      - slots
+      - language
+      - personaName
+      - tone
+      - liveQuietHoursException
+      - liveBudgetMinutes
+      - consentVersion
+      - revision
+      - updatedAt
+    Control:
+      type: object
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        locked: *id003
+        stopRequested: *id003
+        bindingRevision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        observedAt: *id002
+      required:
+      - revision
+      - locked
+      - stopRequested
+      - bindingRevision
+      - observedAt
+    Money:
+      type: object
+      additionalProperties: false
+      properties:
+        minorUnits:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+      required:
+      - minorUnits
+      - currency
+    Deal:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          maxLength: 128
+          minLength: 1
+        price:
+          $ref: '#/components/schemas/Money'
+        startsAt: *id002
+        endsAt: *id002
+        authorizationRevision:
+          type: string
+          maxLength: 128
+          minLength: 1
+      required:
+      - id
+      - price
+      - startsAt
+      - endsAt
+      - authorizationRevision
+    Product:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          maxLength: 128
+          minLength: 1
+        kind:
+          type: string
+          enum:
+          - product
+          - service
+        name:
+          type: string
+          maxLength: 300
+          minLength: 1
+        description:
+          type: string
+          maxLength: 4000
+          minLength: 1
+        price:
+          $ref: '#/components/schemas/Money'
+        stock:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 2147483647
+          - type: 'null'
+        category:
+          type: string
+          maxLength: 128
+          minLength: 1
+        thumbnailAssetIds:
+          type: array
+          items: *id001
+          maxItems: 8
+        activeDeals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Deal'
+          maxItems: 8
+        purchaseUrl:
+          anyOf:
+          - &id012
+            type: string
+            format: uri
+            pattern: ^https://
+            maxLength: 2048
+          - type: 'null'
+      required:
+      - id
+      - kind
+      - name
+      - description
+      - price
+      - stock
+      - category
+      - thumbnailAssetIds
+      - activeDeals
+      - purchaseUrl
+    CataloguePage:
+      type: object
+      additionalProperties: false
+      properties:
+        shopId:
+          type: string
+          maxLength: 128
+          minLength: 1
+        revision:
+          type: string
+          maxLength: 128
+          minLength: 1
+        generatedAt: *id002
+        claimsValidUntil: *id002
+        cacheValidUntil: *id002
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+          maxItems: 200
+        deletedIds:
+          type: array
+          items:
+            type: string
+            maxLength: 128
+            minLength: 1
+          maxItems: 200
+        nextCursor:
+          anyOf:
+          - type: string
+            maxLength: 512
+            minLength: 1
+          - type: 'null'
+      required:
+      - shopId
+      - revision
+      - generatedAt
+      - claimsValidUntil
+      - cacheValidUntil
+      - products
+      - deletedIds
+      - nextCursor
+    Consent:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+          maxLength: 64
+          minLength: 1
+        acceptedAt: *id002
+        purposes:
+          type: array
+          items:
+            type: string
+            enum:
+            - seller_avatar
+            - seller_voice
+            - live_commerce
+          maxItems: 3
+        retentionVersion:
+          type: string
+          maxLength: 64
+          minLength: 1
+      required:
+      - version
+      - acceptedAt
+      - purposes
+      - retentionVersion
+    EnrollmentInput:
+      type: object
+      additionalProperties: false
+      properties:
+        consent:
+          $ref: '#/components/schemas/Consent'
+        language:
+          type: string
+          enum:
+          - lg
+          - sw
+          - en
+          - fr
+        faceBytes:
+          type: integer
+          minimum: 1
+          maximum: 67108864
+        voiceBytes:
+          type: integer
+          minimum: 1
+          maximum: 16777216
+        faceSha256: &id011
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        voiceSha256: *id011
+      required:
+      - consent
+      - language
+      - faceBytes
+      - voiceBytes
+      - faceSha256
+      - voiceSha256
+    UploadGrant:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+          - face
+          - voice
+        assetId: *id001
+        putUrl: *id012
+        expiresAt: *id002
+        maxBytes:
+          type: integer
+          minimum: 1
+          maximum: 67108864
+        contentType:
+          type: string
+          enum:
+          - video/mp4
+          - audio/mp4
+          - audio/wav
+        requiredSha256: *id011
+      required:
+      - kind
+      - assetId
+      - putUrl
+      - expiresAt
+      - maxBytes
+      - contentType
+      - requiredSha256
+    Enrollment:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        status:
+          type: string
+          enum:
+          - UPLOADING
+          - VALIDATING
+          - PROCESSING
+          - READY
+          - FAILED
+          - REVOKED
+        uploadGrants:
+          type: array
+          items:
+            $ref: '#/components/schemas/UploadGrant'
+          maxItems: 2
+        jobId:
+          anyOf:
+          - *id001
+          - type: 'null'
+        packId:
+          anyOf:
+          - *id001
+          - type: 'null'
+      required:
+      - id
+      - status
+      - uploadGrants
+      - jobId
+      - packId
+    CompleteEnrollment:
+      type: object
+      additionalProperties: false
+      properties:
+        faceAssetId: *id001
+        voiceAssetId: *id001
+      required:
+      - faceAssetId
+      - voiceAssetId
+    Job:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        status:
+          type: string
+          enum:
+          - QUEUED
+          - RUNNING
+          - READY
+          - FAILED
+          - CANCELLED
+        resultAssetId:
+          anyOf:
+          - *id001
+          - type: 'null'
+        packId:
+          anyOf:
+          - *id001
+          - type: 'null'
+        manifestId:
+          anyOf:
+          - *id001
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            maxLength: 80
+            minLength: 1
+          - type: 'null'
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          maximum: 300
+      required:
+      - id
+      - status
+      - resultAssetId
+      - packId
+      - manifestId
+      - errorCode
+      - retryAfterSeconds
+    Asset:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        downloadUrl: *id012
+        expiresAt: *id002
+        sha256: *id011
+        bytes:
+          type: integer
+          minimum: 1
+          maximum: 201326592
+        contentType:
+          type: string
+          enum:
+          - video/mp4
+          - audio/mp4
+          - audio/wav
+          - image/webp
+          - application/json
+      required:
+      - id
+      - downloadUrl
+      - expiresAt
+      - sha256
+      - bytes
+      - contentType
+    Loop:
+      type: object
+      additionalProperties: false
+      properties:
+        assetId: *id001
+        gesture: &id019
+          type: string
+          enum:
+          - talk
+          - nod
+          - gesture
+          - hold_product
+          - laugh
+          - think
+          - point
+          - deal_reveal
+        durationMs:
+          type: integer
+          minimum: 3000
+          maximum: 5000
+        authenticProductId:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+      required:
+      - assetId
+      - gesture
+      - durationMs
+      - authenticProductId
+    Pack:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        status:
+          type: string
+          enum:
+          - READY
+          - REVOKED
+        version:
+          type: string
+          maxLength: 64
+          minLength: 1
+        language:
+          type: string
+          enum:
+          - lg
+          - sw
+          - en
+          - fr
+        modelManifestHash: *id011
+        consentVersion:
+          type: string
+          maxLength: 64
+          minLength: 1
+        loops:
+          type: array
+          items:
+            $ref: '#/components/schemas/Loop'
+          maxItems: 30
+          minItems: 30
+        totalBytes:
+          type: integer
+          minimum: 1
+          maximum: 134217728
+      required:
+      - id
+      - status
+      - version
+      - language
+      - modelManifestHash
+      - consentVersion
+      - loops
+      - totalBytes
+    SessionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        occurrenceKey: &id013
+          type: string
+          maxLength: 300
+          minLength: 1
+        platform: &id014
+          type: string
+          enum:
+          - tiktok
+          - youtube
+        scheduleRevision: &id015
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        capabilityCertificateId: *id001
+        catalogueRevision: &id016
+          type: string
+          maxLength: 128
+          minLength: 1
+        packId: *id001
+        epoch: &id017
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        scheduledStart: *id002
+        scheduledEnd: *id002
+      required:
+      - id
+      - occurrenceKey
+      - platform
+      - scheduleRevision
+      - capabilityCertificateId
+      - catalogueRevision
+      - packId
+      - epoch
+      - scheduledStart
+      - scheduledEnd
+    Transition:
+      type: object
+      additionalProperties: false
+      properties:
+        state: &id018
+          type: string
+          enum:
+          - SCHEDULED
+          - PREPARING
+          - LIVE
+          - WINDING_DOWN
+          - ENDED
+          - LOGGING
+          - COMPLETE
+          - RESCHEDULED
+          - CANCELLED
+          - FAILED
+          - RECOVERING
+          - NEEDS_OWNER
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        deviceSequence:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        observedAt: *id002
+        reasonCode:
+          type: string
+          maxLength: 80
+          minLength: 1
+        evidenceHash:
+          anyOf:
+          - *id011
+          - type: 'null'
+      required:
+      - state
+      - epoch
+      - deviceSequence
+      - observedAt
+      - reasonCode
+      - evidenceHash
+    Session:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        occurrenceKey: *id013
+        platform: *id014
+        scheduleRevision: *id015
+        capabilityCertificateId: *id001
+        catalogueRevision: *id016
+        packId: *id001
+        epoch: *id017
+        scheduledStart: *id002
+        scheduledEnd: *id002
+        state: *id018
+        revision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        lastObservedAt: *id002
+      required:
+      - id
+      - occurrenceKey
+      - platform
+      - scheduleRevision
+      - capabilityCertificateId
+      - catalogueRevision
+      - packId
+      - epoch
+      - scheduledStart
+      - scheduledEnd
+      - state
+      - revision
+      - lastObservedAt
+    ScriptInput:
+      type: object
+      additionalProperties: false
+      properties:
+        catalogueRevision:
+          type: string
+          maxLength: 128
+          minLength: 1
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        intent:
+          type: string
+          enum:
+          - programme
+          - comment_response
+          - wind_down
+        productId:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+        commentId:
+          anyOf:
+          - *id001
+          - type: 'null'
+        desiredDurationSeconds:
+          type: integer
+          minimum: 2
+          maximum: 45
+      required:
+      - catalogueRevision
+      - epoch
+      - intent
+      - productId
+      - commentId
+      - desiredDurationSeconds
+    Script:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        catalogueRevision:
+          type: string
+          maxLength: 128
+          minLength: 1
+        text:
+          type: string
+          maxLength: 8000
+          minLength: 1
+        productId:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+        dealId:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+        gesture: *id019
+        cta:
+          type: string
+          maxLength: 500
+          minLength: 1
+        durationSeconds:
+          type: integer
+          minimum: 2
+          maximum: 45
+        validUntil: *id002
+      required:
+      - id
+      - epoch
+      - catalogueRevision
+      - text
+      - productId
+      - dealId
+      - gesture
+      - cta
+      - durationSeconds
+      - validUntil
+    ChunkInput:
+      type: object
+      additionalProperties: false
+      properties:
+        scriptId: *id001
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        priority:
+          type: string
+          enum:
+          - programme
+          - response
+        packId: *id001
+      required:
+      - scriptId
+      - epoch
+      - priority
+      - packId
+    Fragment:
+      type: object
+      additionalProperties: false
+      properties:
+        assetId: *id001
+        sequence:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        ptsStartUs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        durationUs:
+          type: integer
+          minimum: 1
+          maximum: 3000000
+        keyframeStart: *id003
+        switchSafe: *id003
+      required:
+      - assetId
+      - sequence
+      - ptsStartUs
+      - durationUs
+      - keyframeStart
+      - switchSafe
+    MediaManifest:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        scriptId: *id001
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        videoCodec:
+          type: string
+          enum:
+          - avc1
+        audioCodec:
+          type: string
+          enum:
+          - aac
+        width:
+          type: integer
+          minimum: 1
+          maximum: 1280
+        height:
+          type: integer
+          minimum: 1
+          maximum: 1920
+        fps:
+          type: integer
+          enum:
+          - 30
+        sampleRateHz:
+          type: integer
+          enum:
+          - 48000
+        durationMs:
+          type: integer
+          minimum: 1
+          maximum: 45000
+        codecConfigHash: *id011
+        fragments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fragment'
+          maxItems: 24
+      required:
+      - id
+      - scriptId
+      - epoch
+      - videoCodec
+      - audioCodec
+      - width
+      - height
+      - fps
+      - sampleRateHz
+      - durationMs
+      - codecConfigHash
+      - fragments
+    Comment:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        observedAt: *id002
+        commenterHash: *id011
+        text:
+          type: string
+          maxLength: 500
+          minLength: 1
+        productContextId:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+      required:
+      - id
+      - observedAt
+      - commenterHash
+      - text
+      - productContextId
+    CommentBatch:
+      type: object
+      additionalProperties: false
+      properties:
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        comments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+          maxItems: 32
+        omittedCount:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        coverage:
+          type: string
+          enum:
+          - visible_sample
+          - unknown
+      required:
+      - epoch
+      - comments
+      - omittedCount
+      - coverage
+    CommentDecision:
+      type: object
+      additionalProperties: false
+      properties:
+        commentId: *id001
+        classification:
+          type: string
+          enum:
+          - price_query
+          - product_query
+          - purchase_intent
+          - general
+          - spam
+          - hostile
+        responseScriptId:
+          anyOf:
+          - *id001
+          - type: 'null'
+        suggestedProductId:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+        authorizedDealId:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+        suggestedUiAction:
+          type: string
+          enum:
+          - none
+          - reply
+          - product_link
+      required:
+      - commentId
+      - classification
+      - responseScriptId
+      - suggestedProductId
+      - authorizedDealId
+      - suggestedUiAction
+    Decisions:
+      type: object
+      additionalProperties: false
+      properties:
+        decisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommentDecision'
+          maxItems: 32
+      required:
+      - decisions
+    Metric:
+      type: object
+      additionalProperties: false
+      properties:
+        value:
+          anyOf:
+          - type: number
+            minimum: 0
+          - type: 'null'
+        source:
+          type: string
+          enum:
+          - accessibility
+          - device
+          - soko_order
+          - estimate
+          - unavailable
+        coverage:
+          type: string
+          enum:
+          - complete
+          - visible_sample
+          - lower_bound
+          - unknown
+        observedAt: *id002
+      required:
+      - value
+      - source
+      - coverage
+      - observedAt
+    Event:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        deviceSequence:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        observedAt: *id002
+        monotonicMs:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        bootId: *id001
+        type:
+          type: string
+          enum:
+          - state
+          - api
+          - error
+          - metric
+          - product_featured
+          - comment_count
+          - recovery
+        code:
+          type: string
+          maxLength: 80
+          minLength: 1
+        state:
+          anyOf:
+          - *id018
+          - type: 'null'
+        productId:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+        count:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 2147483647
+          - type: 'null'
+        latencyMs:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 2147483647
+          - type: 'null'
+        httpStatus:
+          anyOf:
+          - type: integer
+            minimum: 100
+            maximum: 599
+          - type: 'null'
+        metricName:
+          anyOf:
+          - type: string
+            enum:
+            - viewers
+            - peak_concurrent
+            - comment_volume
+          - type: 'null'
+        metric:
+          anyOf:
+          - $ref: '#/components/schemas/Metric'
+          - type: 'null'
+      required:
+      - id
+      - deviceSequence
+      - epoch
+      - observedAt
+      - monotonicMs
+      - bootId
+      - type
+      - code
+      - state
+      - productId
+      - count
+      - latencyMs
+      - httpStatus
+      - metricName
+      - metric
+    EventBatch:
+      type: object
+      additionalProperties: false
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+          maxItems: 50
+      required:
+      - events
+    Ack:
+      type: object
+      additionalProperties: false
+      properties:
+        acceptedIds:
+          type: array
+          items: *id001
+          maxItems: 50
+        duplicateIds:
+          type: array
+          items: *id001
+          maxItems: 50
+        rejected:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              id: *id001
+              code:
+                type: string
+                maxLength: 80
+                minLength: 1
+            required:
+            - id
+            - code
+          maxItems: 50
+      required:
+      - acceptedIds
+      - duplicateIds
+      - rejected
+    ProductEngagement:
+      type: object
+      additionalProperties: false
+      properties:
+        productId:
+          type: string
+          maxLength: 128
+          minLength: 1
+        featuredSeconds:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        observedComments:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        purchaseIntents:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+      required:
+      - productId
+      - featuredSeconds
+      - observedComments
+      - purchaseIntents
+    Summary:
+      type: object
+      additionalProperties: false
+      properties:
+        durationSeconds:
+          type: integer
+          minimum: 0
+          maximum: 21600
+        viewers:
+          $ref: '#/components/schemas/Metric'
+        peakConcurrent:
+          $ref: '#/components/schemas/Metric'
+        commentVolume:
+          $ref: '#/components/schemas/Metric'
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductEngagement'
+          maxItems: 200
+        estimatedGmv:
+          anyOf:
+          - $ref: '#/components/schemas/Money'
+          - type: 'null'
+        estimateMethod:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+          - type: 'null'
+        estimateConfidence:
+          anyOf:
+          - type: number
+            minimum: 0
+            maximum: 1
+          - type: 'null'
+        endVerified: *id003
+      required:
+      - durationSeconds
+      - viewers
+      - peakConcurrent
+      - commentVolume
+      - products
+      - estimatedGmv
+      - estimateMethod
+      - estimateConfidence
+      - endVerified
+    Receipt:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id001
+        status:
+          type: string
+          enum:
+          - ACCEPTED
+          - COMPLETE
+        createdAt: *id002
+      required:
+      - id
+      - status
+      - createdAt
+    Analytics:
+      type: object
+      additionalProperties: false
+      properties:
+        shopId:
+          type: string
+          maxLength: 128
+          minLength: 1
+        from: *id002
+        to: *id002
+        sessions:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        liveSeconds:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        observedComments:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductEngagement'
+          maxItems: 200
+        estimatedGmvByCurrency:
+          type: array
+          items:
+            $ref: '#/components/schemas/Money'
+          maxItems: 16
+        verifiedGmvByCurrency:
+          type: array
+          items:
+            $ref: '#/components/schemas/Money'
+          maxItems: 16
+        nextCursor:
+          anyOf:
+          - type: string
+            maxLength: 512
+            minLength: 1
+          - type: 'null'
+      required:
+      - shopId
+      - from
+      - to
+      - sessions
+      - liveSeconds
+      - observedComments
+      - products
+      - estimatedGmvByCurrency
+      - verifiedGmvByCurrency
+      - nextCursor
+    Deletion:
+      type: object
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          enum:
+          - avatar_and_voice
+          - all_live_data
+        consentRevokedAt: *id002
+      required:
+      - scope
+      - consentRevokedAt

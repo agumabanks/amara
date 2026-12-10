@@ -1,0 +1,60 @@
+{
+  "captured_at_utc": "2026-09-27T21:34:18.038088+00:00",
+  "method": "Read-only ADB. No app launch, install, settings changes, posting, or fault injection. Device address omitted. UID 10170 confirmed from package metadata.",
+  "samples": {
+    "profile": {
+      "command": "getprop ro.product.model; getprop ro.build.version.release; getprop ro.board.platform; getprop ro.product.cpu.abilist; cat /proc/meminfo | head -5",
+      "exit_code": 0,
+      "output": "TPS450M\n11\nbengal\narm64-v8a,armeabi-v7a,armeabi\nMemTotal:        3822380 kB\nMemFree:           53560 kB\nMemAvailable:    1975332 kB\nBuffers:            2156 kB\nCached:          1945688 kB",
+      "stderr": ""
+    },
+    "installed_build": {
+      "command": "dumpsys package co.sanaa.agent | grep -E \"versionName|versionCode|userId=\"",
+      "exit_code": 0,
+      "output": "userId=10170\n    versionCode=90 minSdk=24 targetSdk=36\n    versionName=0.10.77",
+      "stderr": ""
+    },
+    "memory": {
+      "command": "dumpsys meminfo co.sanaa.agent",
+      "exit_code": 0,
+      "output": "Applications Memory Usage (in Kilobytes):\nUptime: 789644 Realtime: 789644\n\n** MEMINFO in pid 3000 [co.sanaa.agent] **\n                   Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap\n                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free\n                ------   ------   ------   ------   ------   ------   ------   ------\n  Native Heap    37441    37228      136       75    38200   149064    20474   123936\n  Dalvik Heap     6123     5332       92       29     8012     8074     4037     4037\n Dalvik Other     2327     1480       60       22     3472                           \n        Stack      744      724       20       56      748                           \n       Ashmem        2        0        0        0       16                           \n    Other dev       38        0       36        0      212                           \n     .so mmap     2195      164       64       24    33008                           \n    .jar mmap     1116        0       60        0    22992                           \n    .apk mmap    15002      364    13968        0    38976                           \n    .ttf mmap     4219        0      388        0     8540                           \n    .dex mmap     5080        0     5080        4     5092                           \n    .oat mmap      717        0       56        0    14364                           \n    .art mmap     2800     1324      136      285    13372                           \n   Other mmap     6032     2996       76        0    10180                           \n   EGL mtrack       96       96        0        0       96                           \n    GL mtrack      384      384        0        0      384                           \n      Unknown    13886    13784       68       20    14212                           \n        TOTAL    98717    63876    20240      515    98717   157138    24511   127973\n \n App Summary\n                       Pss(KB)                        Rss(KB)\n                        ------                         ------\n           Java Heap:     6792                          21384\n         Native Heap:    37228                          38200\n                Code:    20152                         124628\n               Stack:      724                            748\n            Graphics:      480                            480\n       Private Other:    18740\n              System:    14601\n             Unknown:                                   26436\n \n           TOTAL PSS:    98717            TOTAL RSS:   211876       TOTAL SWAP PSS:      515\n \n Objects\n               Views:       26         ViewRootImpl:        1\n         AppContexts:        8           Activities:        1\n              Assets:        8        AssetManagers:        0\n       Local Binders:       22        Proxy Binders:       46\n       Parcel memory:       12         Parcel count:       47\n    Death Recipients:        1      OpenSSL Sockets:        0\n            WebViews:        0\n \n SQL\n         MEMORY_USED:     4783\n  PAGECACHE_OVERFLOW:     4220          MALLOC_SIZE:      117\n \n DATABASES\n      pgsz     dbsz   Lookaside(b)          cache  Dbname\n         4       36                      49/39/18  /data/user/0/co.sanaa.agent/databases/contact_directory.db\n         4     2852                        1/19/2  /data/user/0/co.sanaa.agent/databases/amara_chats.db\n         4       32                     1781/21/4  /data/user/0/co.sanaa.agent/databases/amara_safety.db\n         4      276                     247/27/10  /data/user/0/co.sanaa.agent/databases/amara_work_queue.db\n         4      592                       66/22/5  /data/user/0/co.sanaa.agent/databases/amara_market.db\n         4    20660                   1124/515/25  /data/user/0/co.sanaa.agent/databases/amara_memory.db\n         4     1792                      115/25/8  /data/user/0/co.sanaa.agent/databases/amara_learning.db\n         4      104                    709/376/25  /data/user/0/co.sanaa.agent/no_backup/androidx.work.workdb\n         4        8                         0/0/0    (attached) temp",
+      "stderr": ""
+    },
+    "services": {
+      "command": "dumpsys activity services co.sanaa.agent | grep -E \"ServiceRecord|isForeground|startRequested|restart|ProcessRecord\"",
+      "exit_code": 0,
+      "output": "* ServiceRecord{a36d60a u0 co.sanaa.agent/.overlay.OverlayService}\n    app=ProcessRecord{fa57d99 3000:co.sanaa.agent/u0a170}\n    lastActivity=-11m50s257ms restartTime=-11m50s257ms createdFromFg=true\n    startRequested=true delayedStop=false stopIfKilled=false callStart=true lastStartId=1\n  * ServiceRecord{e1d8981 u0 co.sanaa.agent/.services.AgentService}\n    app=ProcessRecord{fa57d99 3000:co.sanaa.agent/u0a170}\n    isForeground=true foregroundId=1001 foregroundNoti=Notification(channel=agent_status shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x62 color=0x00000000 category=service vis=PRIVATE)\n    lastActivity=-11m50s545ms restartTime=-11m50s545ms createdFromFg=true\n    startRequested=true delayedStop=false stopIfKilled=false callStart=true lastStartId=1\n  * ServiceRecord{d2466bc u0 co.sanaa.agent/.services.AgentNotificationListenerService}\n    app=ProcessRecord{fa57d99 3000:co.sanaa.agent/u0a170}\n    lastActivity=-12m39s463ms restartTime=-12m39s463ms createdFromFg=true\n      * Client AppBindRecord{e2be92 ProcessRecord{f0b79ab 1264:system/1000}}",
+      "stderr": ""
+    },
+    "battery": {
+      "command": "dumpsys battery | grep -E \"level:|temperature:|powered:\"",
+      "exit_code": 0,
+      "output": "AC powered: true\n  USB powered: false\n  Wireless powered: false\n  level: 54\n  temperature: 288",
+      "stderr": ""
+    },
+    "exemption": {
+      "command": "dumpsys deviceidle whitelist | grep co.sanaa.agent",
+      "exit_code": 0,
+      "output": "user,co.sanaa.agent,10170",
+      "stderr": ""
+    },
+    "accessibility": {
+      "command": "dumpsys accessibility | grep -E \"co.sanaa.agent|Bound services|Enabled services|Crashed services\"",
+      "exit_code": 0,
+      "output": "button:{co.sanaa.agent/co.sanaa.agent.services.AccessibilityAgentService}\n     Bound services:{}\n     Enabled services:{}\n     Crashed services:{}]",
+      "stderr": ""
+    },
+    "foreground": {
+      "command": "dumpsys activity activities | grep mResumedActivity",
+      "exit_code": 0,
+      "output": "mResumedActivity: ActivityRecord{127fc78 u0 com.soko24.soko_seller_terminal/.MainActivity t424}",
+      "stderr": ""
+    },
+    "uid_network": {
+      "command": "cat /proc/net/xt_qtaguid/stats 2>/dev/null | awk 'NR==1 || $4==10170'",
+      "exit_code": 0,
+      "output": "",
+      "stderr": ""
+    }
+  }
+}

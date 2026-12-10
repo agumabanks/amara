@@ -53,6 +53,7 @@ class DataEgressPayloadTest {
         context = ApplicationProvider.getApplicationContext()
         context.deleteDatabase(AmaraMemory.DATABASE_NAME)
         context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.deleteDatabase("amara_health_outbox.db")
         context.getSharedPreferences("amara_event_binding", 0).edit().clear().commit()
         memory = AmaraMemory(context)
         config = SecureConfig(context, useEncryptedPrefs = false)
@@ -73,6 +74,7 @@ class DataEgressPayloadTest {
     @After
     fun tearDown() {
         backend.eventOutbox.close()
+        backend.healthOutbox.close()
         server.shutdown()
     }
 
@@ -218,6 +220,32 @@ class DataEgressPayloadTest {
         assertEquals(64, body.getInt("battery_level"))
         assertFalse(body.toString().contains("Private customer conversation"))
         assertFalse(body.has("blockers"))
+    }
+
+    @Test fun healthHistoryWaitsForServerCapabilityAndRetriesTheSameSampleAfterFailure() = runBlocking {
+        config.operationalReportingEnabled = true
+        assertTrue(backend.queueHeartbeat(mapOf("batteryPercent" to 44, "private_message" to "secret")))
+        val id = backend.healthOutbox.pending().single().first
+        assertEquals(0, backend.syncHeartbeats())
+        assertEquals(0, server.requestCount)
+        server.enqueue(MockResponse().setBody("{\"heartbeat_history_version\":1}"))
+        backend.fetchConfig()
+        server.takeRequest()
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertTrue(runCatching { backend.syncHeartbeats() }.isFailure)
+        val failed = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals(id, failed.getString("sample_id"))
+        assertFalse(failed.toString().contains("secret"))
+        assertEquals(1, backend.healthOutbox.count())
+        server.enqueue(MockResponse().setBody("{\"received\":true,\"sample_id\":\"$id\"}"))
+        assertEquals(1, backend.syncHeartbeats())
+        val retried = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals(failed.getString("observed_at"), retried.getString("observed_at"))
+        assertEquals(0, backend.healthOutbox.count())
+        backend.queueHeartbeat(mapOf("batteryPercent" to 45))
+        config.operationalReportingEnabled = false
+        assertEquals(0, backend.syncHeartbeats())
+        assertEquals(0, backend.healthOutbox.count())
     }
 
     @Test fun shopObservationUsesOnlySignedIdentityAndMatchingDeviceCredential() = runBlocking {

@@ -1,0 +1,9 @@
+# BP-21i — conservative local knowledge-time view
+
+Provide an explicit optional knowledge cutoff for measurement reports without changing existing call defaults. Retain event-time bounds and additionally include only opportunities, events, corrections and reviews with local ingested_at <= knowledge cutoff. A missing ingestion time for a potentially relevant legacy opportunity or its events/corrections/reviews through the event cutoff must make the requested view unavailable with a named exception, never silently shrink the denominator or infer timing. Scope and cohort filters must apply before inspecting records, and synthetic inclusion must remain explicit. All report reads must share the measurement lock with writes so a local report cannot mix concurrent in-process writes. Report metadata must distinguish this experimental local-clock view from a verified historical report: device clock skew/rollback, old issued snapshots and clock trust remain unresolved. Existing reports retain their warning. No changes to SideEffectRunner, grace or publishing.
+
+Test late/backdated opportunities and all child record types, inclusive boundaries, unknown legacy rows, excluded other tenant/cohort/synthetic, original correction dependencies, and local report consistency. Full immutable issued report/restatement and secure time, device/restore and consent remain separately outstanding.
+
+During review, restatement counts were found to include corrections that cannot be applied because their original event is invisible or temporally invalid. Count only corrections whose original is visible and timestamp order valid, while retaining all stored correction rows; add an adversarial fixture.
+
+A knowledge cutoff later than the device clock at request time must be rejected: future knowledge is not available, even in an experimental local-clock view. Test this boundary without asserting that the device clock itself is trustworthy.

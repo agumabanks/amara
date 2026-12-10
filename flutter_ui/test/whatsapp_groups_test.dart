@@ -6,6 +6,55 @@ import 'package:sanaa_agent_ui/screens/settings/whatsapp_groups_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.sanaa.agent/core');
+  testWidgets(
+    'fresh campaign requires acknowledgment and binds the selected group',
+    (tester) async {
+      final restarts = <Map<dynamic, dynamic>>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'whatsappGroupSettings') {
+              return [
+                {
+                  'id': 'naalya',
+                  'name': 'Naalya E-Trade',
+                  'listen': true,
+                  'reply': true,
+                  'promote': true,
+                  'paused': true,
+                  'intervalMinutes': 120,
+                },
+              ];
+            }
+            if (call.method == 'startFreshWhatsAppGroupCampaign') {
+              restarts.add(call.arguments as Map);
+            }
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+      await tester.pumpAndSettle();
+      final fresh = find.text('Start fresh ads');
+      await tester.ensureVisible(fresh);
+      await tester.tap(fresh);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('keeping old receipts unknown'),
+        findsOneWidget,
+      );
+      expect(restarts, isEmpty);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(restarts, isEmpty);
+      await tester.tap(fresh);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start fresh'));
+      await tester.pumpAndSettle();
+      expect(restarts.single, {'id': 'naalya', 'acknowledgeUnknown': true});
+    },
+  );
   testWidgets('same-name group switches save the selected identity', (
     tester,
   ) async {

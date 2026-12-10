@@ -1,0 +1,67 @@
+package co.sanaa.agent.actions
+
+/** Semantic recovery is limited to public navigation. Every use rebuilds the proof;
+ * a learned ID is never sufficient authority to click or publish. */
+internal object TikTokAdaptiveNavigation {
+    private const val PKG = TikTokSoundSelection.PACKAGE
+    enum class Role { HOME, PROFILE, SEARCH }
+    private fun label(n: TikTokSoundSelection.Node) = n.text.ifBlank { n.description }.trim()
+    private fun safe(frame: TikTokSoundSelection.Frame): Boolean = frame.packageName == PKG && frame.windowId >= 0 &&
+        frame.bounds.valid && frame.nodes.none { n -> n.visible && (n.editable ||
+            label(n).lowercase() in setOf("post", "next", "send", "save draft", "discard", "your story", "log in", "sign in") ||
+            PostingAccountWarning.reason(listOf(label(n))) != null ||
+            co.sanaa.agent.core.ProtectedScreenClassifier.classify(listOf(label(n))) != null) }
+
+    private fun tabs(frame: TikTokSoundSelection.Frame): Map<String,TikTokSoundSelection.Node>? {
+        if (!safe(frame)) return null
+        val labels = listOf("Home", "Friends", "Create", "Inbox", "Profile")
+        val nodes = frame.nodes.filter(frame::usable)
+        val height = frame.bounds.bottom-frame.bounds.top
+        val tabs = labels.map { wanted -> nodes.singleOrNull { n -> label(n) == wanted && n.clickable &&
+            n.bounds.top >= frame.bounds.top+height*3/4 &&
+            n.id.startsWith("$PKG:id/") && n.parent != null &&
+            n.className in setOf("android.widget.FrameLayout", "android.widget.Button") } ?: return null }
+        val parent = tabs.map { it.parent }.distinct().singleOrNull() ?: return null
+        val container = nodes.singleOrNull { it.path == parent } ?: return null
+        if (tabs.any { !container.bounds.contains(it.bounds) || it.bounds.top < frame.bounds.top+height*3/4 } ||
+            tabs.map { it.bounds.top }.distinct().size != 1 || tabs.map { it.bounds.bottom }.distinct().size != 1 ||
+            tabs.zipWithNext().any { (a,b) -> a.bounds.right != b.bounds.left } ||
+            tabs.first().bounds.left != container.bounds.left || tabs.last().bounds.right != container.bounds.right ||
+            container.bounds.bottom != tabs.first().bounds.bottom || container.bounds.top != tabs.first().bounds.top ||
+            container.bounds.right-container.bounds.left < (frame.bounds.right-frame.bounds.left)*2/3 ||
+            kotlin.math.abs((container.bounds.left-frame.bounds.left)-(frame.bounds.right-container.bounds.right)) > 2 ||
+            tabs.filter { it.selected }.size != 1 || tabs[2].selected) return null
+        return labels.zip(tabs).toMap()
+    }
+
+    fun target(frame: TikTokSoundSelection.Frame?, role: Role): TikTokSoundSelection.Node? {
+        if (frame == null) return null
+        val tabs = tabs(frame) ?: return null
+        return when (role) {
+            Role.HOME -> tabs["Home"]
+            Role.PROFILE -> tabs["Profile"]
+            Role.SEARCH -> {
+                if (tabs["Home"]?.selected != true) return null
+                val height = frame.bounds.bottom-frame.bounds.top
+                frame.nodes.filter(frame::usable).singleOrNull { n -> label(n) == "Search" && n.clickable &&
+                    n.id.startsWith("$PKG:id/") && n.className in setOf("android.widget.ImageView", "android.widget.FrameLayout", "android.widget.Button") &&
+                    n.bounds.left >= frame.bounds.left+(frame.bounds.right-frame.bounds.left)/2 &&
+                    n.bounds.bottom <= frame.bounds.top+height/6 }
+            }
+        }
+    }
+
+    /** Read identity only from the selected own Profile header, above its statistics. */
+    fun ownerHandle(frame: TikTokSoundSelection.Frame?): TikTokSoundSelection.Node? {
+        if (frame == null || target(frame,Role.PROFILE)?.selected != true) return null
+        val nodes = frame.nodes.filter(frame::usable)
+        if (!co.sanaa.agent.core.social.TikTokProfileIdentity.hasOwnerControls(nodes.map(::label))) return null
+        val stats = listOf("Following", "Followers", "Likes").map { wanted ->
+            nodes.singleOrNull { label(it) == wanted && !it.clickable } ?: return null }
+        val limit = stats.minOf { it.bounds.top }
+        return nodes.singleOrNull { n -> label(n).matches(Regex("@[A-Za-z0-9._]{2,40}")) &&
+            n.id.startsWith("$PKG:id/") && !n.editable && n.bounds.bottom <= limit &&
+            n.bounds.bottom <= frame.bounds.top+(frame.bounds.bottom-frame.bounds.top)/3 &&
+            n.className in setOf("android.widget.Button", "android.widget.TextView") }
+    }
+}

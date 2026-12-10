@@ -1,0 +1,59 @@
+package co.sanaa.agent.core.work
+
+import android.content.Context
+import co.sanaa.agent.core.*
+import org.json.JSONObject
+
+/** Local owner-authorized housekeeping: no UI interaction, external sends or fabricated receipts. */
+class OwnerBacklogCleanup(private val context: Context) {
+    suspend fun run(runtime: AgentRuntime, cutoff: Long, now: Long, promotionalOnly:Boolean=false): JSONObject = runtime.queue.withExclusiveDeviceAction {
+        val running = runtime.workQueue.activeClaimCount(now)
+        val effects = runtime.memory.allSideEffectTransactions()
+        MaintenanceReadiness.blocker(OwnerPower(context).isOn(),running,effects)?.let { throw MaintenanceDeferred(it) }
+        val archive = OwnerBacklogArchive(context)
+        val retirementEffects=if(promotionalOnly) effects.filter { it.capability in setOf(CapabilityIds.POST_TIKTOK,CapabilityIds.POST_TIKTOK_STORY,CapabilityIds.POST_YOUTUBE_SHORT,CapabilityIds.BROADCAST_GROUP_WHATSAPP,CapabilityIds.POST_WHATSAPP_STATUS,CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,CapabilityIds.TIKTOK_PUBLIC_COMMENT) } else effects
+        val retired = archive.retire(retirementEffects, cutoff, now)
+        val counts = runtime.workQueue.retireOwnerBacklog(cutoff, now,promotionalOnly) { key ->
+            runtime.memory.findSideEffectTransaction(key)?.state in setOf(
+                SideEffectState.CLAIMED, SideEffectState.ACTING, SideEffectState.VERIFICATION_PENDING)
+        }
+        // Resume only an uncertainty hold belonging to an already permitted, exact group.
+        // Destination verification and signed shop checks remain mandatory at dispatch.
+        val scope = runCatching { TerminalShopIdentity.readFresh(context).scope }.getOrNull()
+        var groups = 0
+        if (scope != null) for (entry in runtime.contacts.listAll().filter {
+            it.isGroup && it.canSend && it.ambiguity == Ambiguity.UNIQUE && runtime.groupSettings.allows(it, "promote") &&
+                !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(it.displayName)
+        }) {
+            val row = runtime.groupSettings.row(entry)
+            val relevant = effects.filter { it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP &&
+                it.target in entry.aliases + entry.displayName }
+            val old = relevant.filter { archive.contains(it) }
+            if (old.isEmpty() || row["lastDispatchState"] != "UNCERTAIN" || row["paused"] != true) continue
+            if (!OwnerGroupCampaignRestart.canResumeArchivedHold(
+                    row["lastWorkKey"] as? String ?: "", relevant, archive::contains)) continue
+            val listings = mutableSetOf<String>(); val captions = mutableSetOf<String>()
+            for (effect in old) runtime.workQueue.boundPayload(effect.idempotencyKey)?.let { payload ->
+                payload.optString("listing_id").takeIf(String::isNotBlank)?.let(listings::add)
+                payload.optString("message").takeIf(String::isNotBlank)?.let { captions.add(ContentHashing.hash(it)) }
+            }
+            val previous = OwnerGroupCampaignRestart(context).latest(entry.id)
+            if (previous?.scope == scope) { listings.addAll(previous.excludedListings); captions.addAll(previous.excludedCaptions) }
+            OwnerGroupCampaignRestart(context).authorize(entry.id, scope, old, listings, captions, now)
+            runtime.groupSettings.update(runtime.contacts, entry.id, "resume", true)
+            runtime.groupSettings.recordCheck(entry, false, "Owner retired old uncertain work; future ads require fresh destination verification")
+            groups++
+        }
+        val activeScopes = runtime.workQueue.activeScopes()
+        val notices = runtime.workBlockers.retireOwnerBacklog(cutoff, activeScopes)
+        val waits = runtime.workBlockers.clearStaleWaits(activeScopes)
+        val result = JSONObject().put("cutoff", cutoff).put("at", now).put("retired_uncertain", retired)
+            .put("closed_reviews", counts.reviews).put("archived_pending", counts.pending)
+            .put("archived_inbound", counts.inbound).put("resumed_uncertainty_groups", groups)
+            .put("cleared_stale_waits", waits).put("archived_task_notices", notices).put("delivery_verified", false)
+        check(context.getSharedPreferences("owner_backlog_archive", Context.MODE_PRIVATE).edit()
+            .putString("last_cleanup", result.toString()).commit())
+        runtime.evaluation.record("owner_backlog_cleanup", fields = result)
+        result
+    }
+}

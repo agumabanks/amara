@@ -1,0 +1,106 @@
+{
+  "all_work_by_latest_outcome": {
+    "INTERNAL_BRIEFING_PREP": {
+      "DONE": 1
+    },
+    "INTERNAL_COMMERCIAL_CYCLE": {
+      "DONE": 5
+    },
+    "INTERNAL_CONFIG_SYNC": {
+      "DONE": 3
+    },
+    "INTERNAL_HEALTH_CHECK": {
+      "DONE": 168,
+      "ESCALATED": 5,
+      "FAILED": 19
+    },
+    "INTERNAL_RECONCILIATION": {
+      "DONE": 3
+    },
+    "MARKET_ANALYSIS": {
+      "DONE": 41,
+      "FAILED": 19
+    },
+    "SOKO_AUDIT": {
+      "DONE": 3,
+      "FAILED": 2
+    },
+    "SOKO_INVENTORY_CHECK": {
+      "DONE": 2,
+      "FAILED": 1
+    },
+    "SOKO_ORDER_CONFIRM": {
+      "ESCALATED": 5
+    },
+    "SOKO_RESTOCK_DRAFT": {
+      "DONE": 4
+    },
+    "TIKTOK_COMMENT_REPLY": {
+      "FAILED": 18,
+      "SKIPPED": 18
+    },
+    "TIKTOK_POST_PUBLISH": {
+      "DONE": 4,
+      "ESCALATED": 7,
+      "FAILED": 16
+    },
+    "TIKTOK_STORY_PUBLISH": {
+      "ESCALATED": 1,
+      "FAILED": 2
+    },
+    "WA_BROADCAST": {
+      "DONE": 7,
+      "FAILED": 2,
+      "SKIPPED": 7
+    },
+    "WA_REPLY_INBOUND": {
+      "DONE": 6,
+      "ESCALATED": 1,
+      "FAILED": 47
+    }
+  },
+  "anr_device_time": "2026-12-06T03:18:15.212+03:00",
+  "apk_sha256": "362c61fd80d54370ae243e7c2133626db97959dfb49a707f142ecbe4778a2c4d",
+  "device": "CPH1933",
+  "external_effects_by_latest_state": {
+    "broadcast_group_whatsapp": {
+      "FAILED": 1,
+      "VERIFIED": 7
+    },
+    "post_tiktok": {
+      "FAILED": 1,
+      "VERIFIED": 4
+    },
+    "post_tiktok_story": {
+      "UNCERTAIN": 2
+    },
+    "reply_whatsapp": {
+      "VERIFIED": 2
+    }
+  },
+  "files": [
+    {
+      "bytes": 13976911,
+      "file": "evaluation-1796407478778.jsonl",
+      "sha256": "a0b73e20d8b5d54d3105ac1640012a980688b31ec632ba59db709d7348ec31dc"
+    },
+    {
+      "bytes": 4359318,
+      "file": "evaluation-1796493963573.jsonl",
+      "sha256": "bbce9926612a3296fa593a45f6a717d3d27590b81d3a8f4deb1cd6bd387bd4ba"
+    }
+  ],
+  "first_event_utc": "2026-12-04T23:06:09.388000+00:00",
+  "installed_build": 430,
+  "installed_commit": "385db343f2003eb15783efe289d7f33ea8585588",
+  "journal_events": 10636,
+  "last_event_utc": "2026-12-06T16:23:39.674000+00:00",
+  "max_inter_event_gap_seconds": 3525.225,
+  "outcome_events": 515,
+  "release_segment": "amara-release-observation:1796425556676",
+  "session_budget_deferrals": {
+    "Battery work paused at 15% or below; posting resumes above 15%": 524,
+    "Quiet hours; scheduled screen work will resume afterwards": 76
+  },
+  "window_start_utc": "2026-12-04T23:05:56+00:00"
+}

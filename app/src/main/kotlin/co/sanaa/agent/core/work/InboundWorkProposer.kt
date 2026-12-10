@@ -63,6 +63,10 @@ object InboundWorkProposer {
                 }
             }
         }
+        val managerCommand = !inbound.isGroup && !inbound.isMissedCall &&
+            runtime.actions.isManagerCandidate(runtime.config.managerWhatsApp,inbound.sender,inbound.senderPhone)
+        val ownerTakeoverAt = WhatsAppReplyTiming.eligibleAt(observedAt,
+            runtime.config.whatsAppReplyDelaySeconds, managerCommand || inbound.isMissedCall)
         val offered=runtime.workQueue.offer(
             WorkItem(
                 dedupeKey = "wa-inbound:${ContentHashing.hash(inbound.signature)}",
@@ -72,7 +76,7 @@ object InboundWorkProposer {
                     .put("inbound", true)
                     .put("sender", inbound.sender)
                     .put("sender_phone", inbound.senderPhone)
-                    .put("manager_command_candidate", !inbound.isGroup && !inbound.isMissedCall && runtime.actions.isManagerCandidate(runtime.config.managerWhatsApp,inbound.sender,inbound.senderPhone))
+                    .put("manager_command_candidate", managerCommand)
                     .put("message", inbound.message)
                     .put("conversation", inbound.conversation)
                     .put("conversation_identity", inbound.conversationIdentity)
@@ -81,7 +85,8 @@ object InboundWorkProposer {
                     .put("trusted_whatsapp_notification", true)
                     .put("inbound_observed_at", observedAt)
                     .put("inbound_message_at", inbound.messageTimestamp)
-                    .put("owner_takeover_at", observedAt + 5_000L)
+                    .put("owner_takeover_at", ownerTakeoverAt)
+                    .put("reply_delay_seconds", if (managerCommand || inbound.isMissedCall) 0 else runtime.config.whatsAppReplyDelaySeconds)
                     .put("owner_always_on", runtime.config.whatsAppAlwaysOn),
                 baseValueKes = WorkScorer.defaultBaseValue(WorkKind.WA_REPLY_INBOUND),
                 urgencyHalfLifeHours = WorkScorer.defaultHalfLife(WorkKind.WA_REPLY_INBOUND),
@@ -90,6 +95,13 @@ object InboundWorkProposer {
                 riskTier = WorkScorer.defaultRiskTier(WorkKind.WA_REPLY_INBOUND),
             ),
         )
+        if(offered==WorkQueue.OfferResult.DEFERRED_CAP) {
+            runtime.evaluation.record("inbound_queue_deferred", "wa-inbound:${ContentHashing.hash(inbound.signature)}",
+                JSONObject().put("reason", "queue_capacity_durably_retained").put("observed_at", observedAt))
+            runtime.workBlockers.flag("inbound:admission_waiting", "WhatsApp auto-reply",
+                "A received message is durably waiting for queue space; no reply has been sent.",
+                action="Amara admits waiting messages when space opens. Exact chat and incoming-message checks still apply.")
+        }
         if(offered==WorkQueue.OfferResult.REJECTED_CAP) {
             runtime.evaluation.record("inbound_queue_rejected", "wa-inbound:${ContentHashing.hash(inbound.signature)}",
                 JSONObject().put("reason", "queue_capacity").put("observed_at", observedAt))

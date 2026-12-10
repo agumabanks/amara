@@ -7,7 +7,8 @@ import '../../main.dart';
 import '../../bridge/agent_channel.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.active = true});
+  final bool active;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -32,7 +33,8 @@ class _HomeScreenState extends State<HomeScreen>
     _pulse = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2600),
-    )..repeat(reverse: true);
+    );
+    if (widget.active) _pulse.repeat(reverse: true);
     _refresh();
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 5),
@@ -43,7 +45,11 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (!widget.active ||
+        (WidgetsBinding.instance.lifecycleState != null &&
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed) ||
+        MediaQuery.disableAnimationsOf(context)) {
       _pulse.stop();
       _pulse.value = .5;
     } else if (!_pulse.isAnimating) {
@@ -53,7 +59,29 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) {
+      if (widget.active && !MediaQuery.disableAnimationsOf(context)) {
+        _pulse.repeat(reverse: true);
+      }
+      _refresh();
+    } else {
+      _pulse.stop();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.active) _pulse.stop();
+    if (widget.active && !oldWidget.active) {
+      if (!MediaQuery.disableAnimationsOf(context) &&
+          (WidgetsBinding.instance.lifecycleState == null ||
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed)) {
+        _pulse.repeat(reverse: true);
+      }
+      _refresh();
+    }
   }
 
   @override
@@ -69,38 +97,65 @@ class _HomeScreenState extends State<HomeScreen>
       .map((e) => e.cast<String, dynamic>())
       .toList();
   Future<void> _refresh() async {
-    if (_refreshing) return;
+    if (!widget.active ||
+        !mounted ||
+        _refreshing ||
+        (WidgetsBinding.instance.lifecycleState != null &&
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed)) {
+      return;
+    }
     _refreshing = true;
     try {
       var unavailable = false;
-      final v = await Future.wait<Object>([
+      final extras = [
+        AgentChannel.missionControl()
+            .then((value) {
+              if (mounted) setState(() => _mission = value);
+            })
+            .catchError((_) {}),
+        AgentChannel.marketDashboard()
+            .then((value) {
+              if (mounted) setState(() => _market = value);
+            })
+            .catchError((_) {}),
+        AgentChannel.revenueDashboard()
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (mounted) {
+                setState(() => _revenue = value ?? <String, dynamic>{});
+              }
+            })
+            .catchError((_) {}),
+      ];
+      final core = await Future.wait<Object>([
         AgentChannel.autonomousDashboard().catchError((_) {
           unavailable = true;
           return _autonomy;
         }),
-        AgentChannel.missionControl().catchError((_) => <String, dynamic>{}),
-        AgentChannel.marketDashboard().catchError((_) => <String, dynamic>{}),
-        AgentChannel.capabilityHealth().catchError((_) => <String, bool>{}),
-        AgentChannel.revenueDashboard()
-            .then((e) => e ?? <String, dynamic>{})
-            .catchError((_) => <String, dynamic>{}),
-        AgentChannel.operationalHealth().catchError((_) {
-          unavailable = true;
-          return _operational;
-        }),
+        AgentChannel.capabilityHealth()
+            .timeout(const Duration(seconds: 10))
+            .catchError((_) {
+              unavailable = true;
+              return _health;
+            }),
+        AgentChannel.operationalHealth()
+            .timeout(const Duration(seconds: 10))
+            .catchError((_) {
+              unavailable = true;
+              return _operational;
+            }),
       ]);
       if (mounted) {
         setState(() {
           _dataUnavailable = unavailable;
-          _autonomy = Map<String, dynamic>.from(v[0] as Map);
-          _mission = Map<String, dynamic>.from(v[1] as Map);
-          _market = Map<String, dynamic>.from(v[2] as Map);
-          _health = Map<String, bool>.from(v[3] as Map);
-          _revenue = Map<String, dynamic>.from(v[4] as Map);
-          _operational = Map<String, dynamic>.from(v[5] as Map);
+          _autonomy = Map<String, dynamic>.from(core[0] as Map);
+          _health = Map<String, bool>.from(core[1] as Map);
+          _operational = Map<String, dynamic>.from(core[2] as Map);
           _loading = false;
         });
       }
+      await Future.wait(extras);
     } finally {
       _refreshing = false;
     }
@@ -117,6 +172,8 @@ class _HomeScreenState extends State<HomeScreen>
     final queue =
         (_autonomy['queue'] as Map?)?.cast<String, dynamic>() ?? const {};
     final running = loop['running'] == true;
+    final phoneReady = _health['accessibilityBound'] == true;
+    final statusUnknown = _loading || _dataUnavailable;
     final blockers = _maps(loop['blockers']);
     if (_dataUnavailable) {
       blockers.insert(0, {
@@ -160,17 +217,27 @@ class _HomeScreenState extends State<HomeScreen>
               Row(
                 children: [
                   Container(
-                    width: 46,
-                    height: 46,
+                    width: 48,
+                    height: 48,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF50E3C2), Color(0xFF29A58D)],
+                      shape: BoxShape.circle,
+                      gradient: const RadialGradient(
+                        center: Alignment(-.35, -.4),
+                        radius: 1.1,
+                        colors: [
+                          Color(0xFFF1FFFB),
+                          Color(0xFF65E6C4),
+                          Color(0xFF5876E8),
+                          Color(0xFF151B29),
+                        ],
                       ),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(
-                      Icons.auto_awesome,
-                      color: Color(0xFF080A0A),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF65E6C4).withValues(alpha: .2),
+                          blurRadius: 24,
+                          spreadRadius: 2,
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -187,7 +254,7 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                         Text(
-                          'Your business, in motion',
+                          'Private business intelligence',
                           style: TextStyle(color: Colors.white54, fontSize: 12),
                         ),
                       ],
@@ -209,9 +276,11 @@ class _HomeScreenState extends State<HomeScreen>
                     Row(
                       children: [
                         _AmaraPresence(
-                          running: running && loop['ownerOn'] != false,
+                          running:
+                              running && phoneReady && loop['ownerOn'] != false,
                           needsHelp:
                               blockers.isNotEmpty ||
+                              !phoneReady ||
                               _health.values.any((ready) => !ready) ||
                               governor['state'] == 'HALTED' ||
                               governor['state'] == 'DEGRADED',
@@ -221,8 +290,12 @@ class _HomeScreenState extends State<HomeScreen>
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            loop['ownerOn'] == false
+                            statusUnknown
+                                ? 'Checking Amara'
+                                : loop['ownerOn'] == false
                                 ? 'Amara is off'
+                                : !phoneReady
+                                ? 'Needs phone access'
                                 : running
                                 ? 'Amara is on'
                                 : 'Waiting to reconnect',
@@ -235,6 +308,10 @@ class _HomeScreenState extends State<HomeScreen>
                         _tag(
                           blockers.isNotEmpty
                               ? 'Review'
+                              : statusUnknown
+                              ? 'Checking'
+                              : !phoneReady
+                              ? 'Action needed'
                               : loop['state'] == 'EXECUTING'
                               ? 'Working'
                               : running
@@ -246,9 +323,35 @@ class _HomeScreenState extends State<HomeScreen>
                     const SizedBox(height: 8),
                     Text(
                       loop['lastSummary']?.toString() ??
-                          'Preparing autonomous backend…',
-                      style: const TextStyle(color: Colors.white60),
+                          'Preparing a clear view of your business.',
+                      style: const TextStyle(
+                        color: Color(0xFFADB7B5),
+                        fontSize: 14,
+                        height: 1.35,
+                      ),
                     ),
+                    if (!statusUnknown && !phoneReady) ...[
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Phone control is disconnected. Publishing will wait until access is restored.',
+                        style: TextStyle(
+                          color: Color(0xFFFFC68A),
+                          fontSize: 13,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const DoctorScreen(),
+                          ),
+                        ),
+                        icon: const Icon(Icons.phonelink_setup_outlined),
+                        label: const Text('Restore phone access'),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     if ((loop['tikTokPostingLimitMinutes'] as num? ?? 0) >
                         0) ...[
@@ -371,7 +474,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _healthCard() {
     final checks = {
-      'Accessibility': _health['accessibility'] == true,
+      'Phone control': _health['accessibilityBound'] == true,
       'Groq AI': _health['groqConfigured'] == true,
       'Soko': _health['sokoTerminalInstalled'] == true,
       'Soko PIN': _health['sokoPinStored'] == true,
@@ -566,11 +669,24 @@ class _HomeScreenState extends State<HomeScreen>
     ),
   );
   BoxDecoration _box({bool accent = false}) => BoxDecoration(
-    color: const Color(0xFF121616),
-    borderRadius: BorderRadius.circular(17),
-    border: accent
-        ? Border.all(color: const Color(0xFF50E3C2).withValues(alpha: .28))
-        : null,
+    gradient: const LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [Color(0xFF151818), Color(0xFF0E1111)],
+    ),
+    borderRadius: BorderRadius.circular(22),
+    border: Border.all(
+      color: accent
+          ? const Color(0xFF65E6C4).withValues(alpha: .3)
+          : Colors.white.withValues(alpha: .07),
+    ),
+    boxShadow: [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: .18),
+        blurRadius: 24,
+        offset: const Offset(0, 10),
+      ),
+    ],
   );
   String _pretty(dynamic value) => (value?.toString() ?? '')
       .replaceAll('_', ' ')

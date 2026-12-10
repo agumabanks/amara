@@ -6,6 +6,9 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import android.os.Looper
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -28,6 +31,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AgentServiceForegroundTest {
+    @Test fun persistentAssistantUsesSpecialUseOnModernAndroidAndNoTypeOnLegacy() {
+        assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            AgentService.foregroundType(35))
+        assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            AgentService.foregroundType(34))
+        assertEquals(0, AgentService.foregroundType(33))
+        assertEquals(0, AgentService.foregroundType(29))
+    }
 
     private lateinit var context: Context
 
@@ -49,6 +60,7 @@ class AgentServiceForegroundTest {
         try {
             val posted: Notification? = service.lastForegroundNotificationForTest()
             assertNotNull("startForeground must be called from onCreate", posted)
+            assertEquals("Amara is starting", posted!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
             assertTrue(
                 "the foreground notification must be ongoing so the user cannot dismiss it",
                 posted!!.flags and Notification.FLAG_ONGOING_EVENT != 0,
@@ -72,6 +84,57 @@ class AgentServiceForegroundTest {
             }
         } finally {
             controller.destroy()
+        }
+    }
+
+    @Test
+    fun blockedStartupReadCannotDelayForegroundRegistrationOrTheMainThread() {
+        val controller = Robolectric.buildService(AgentService::class.java)
+        val service = controller.get()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var foregroundBeforeRead = false
+        var mainThreadRead = true
+        try {
+            service.startForegroundAndInitialize {
+                foregroundBeforeRead = service.lastForegroundNotificationForTest() != null
+                mainThreadRead = Looper.myLooper() == Looper.getMainLooper()
+                entered.countDown()
+                // Models an unresponsive Settings/provider or durable startup read.
+                release.await(10, TimeUnit.SECONDS)
+            }
+            assertTrue("initialization must be dispatched even while its first read blocks",
+                entered.await(5, TimeUnit.SECONDS))
+            assertTrue("foreground must be registered before any initialization read", foregroundBeforeRead)
+            assertTrue("startup reads must run off the main thread", !mainThreadRead)
+            assertEquals("Amara is starting", service.lastForegroundNotificationForTest()!!
+                .extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        } finally {
+            release.countDown()
+            controller.destroy()
+        }
+    }
+
+    @Test fun failedInitializationReplacesStartingWithAnActionableStoppedNotice() {
+        val controller=Robolectric.buildService(AgentService::class.java)
+        val service=controller.get()
+        val nm=context.getSystemService(NotificationManager::class.java)
+        try {
+            service.startForegroundAndInitialize { throw java.io.IOException("test startup failure") }
+            val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5)
+            var notification: Notification?=null
+            while(System.nanoTime()<deadline) {
+                notification=org.robolectric.Shadows.shadowOf(nm).getNotification(AgentService.NOTIFICATION_ID)
+                if(notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()=="Amara could not start work") break
+                Thread.sleep(5)
+            }
+            assertNotNull(notification)
+            assertEquals("Amara could not start work", notification!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+            assertTrue(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
+            assertNotNull(notification.contentIntent)
+        } finally {
+            controller.destroy()
+            co.sanaa.agent.core.RuntimeStatusBus.clear(AgentService.STARTUP_WORKER_ID)
         }
     }
 

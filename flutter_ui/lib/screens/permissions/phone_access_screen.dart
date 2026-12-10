@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../bridge/agent_channel.dart';
 import '../contacts/contact_permissions_screen.dart';
@@ -13,16 +14,21 @@ class _PhoneAccessScreenState extends State<PhoneAccessScreen>
     with WidgetsBindingObserver {
   Map<String, bool> _health = const {};
   bool _loading = true;
+  bool _checking = false;
+  String? _error;
+  Timer? _poll;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _refresh();
+    _startPolling();
   }
 
   @override
   void dispose() {
+    _poll?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -31,16 +37,112 @@ class _PhoneAccessScreenState extends State<PhoneAccessScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _refresh();
+      _startPolling();
+    } else {
+      _poll?.cancel();
     }
   }
 
+  void _startPolling() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+  }
+
   Future<void> _refresh() async {
-    final health = await AgentChannel.capabilityHealth();
-    if (mounted) {
-      setState(() {
-        _health = health;
-        _loading = false;
-      });
+    if (_checking) return;
+    _checking = true;
+    try {
+      final health = await AgentChannel.capabilityHealth().timeout(
+        const Duration(seconds: 10),
+      );
+      if (!health.containsKey('accessibility') ||
+          !health.containsKey('accessibilityBound')) {
+        throw StateError('Phone access status unavailable');
+      }
+      if (mounted) {
+        setState(() {
+          _health = health;
+          _error = null;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _health = const {};
+          _error = 'Could not check phone access. Tap Check again to retry.';
+          _loading = false;
+        });
+      }
+    } finally {
+      _checking = false;
+    }
+  }
+
+  Widget _recoveryCard() {
+    final enabled = _health['accessibility'] == true;
+    final connected = enabled && _health['accessibilityBound'] == true;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _error != null
+                  ? 'Phone access check unavailable'
+                  : connected
+                  ? 'Phone control connected'
+                  : enabled
+                  ? 'Phone control disconnected'
+                  : 'Set up phone control',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _error ??
+                  (connected
+                      ? 'Amara can operate phone screens. Scheduled work can continue when the phone is idle and other task requirements are met.'
+                      : enabled
+                      ? 'Android still shows permission enabled, but Amara is not connected. Screen tasks cannot run until the connection is restored.'
+                      : 'Amara needs Accessibility access to operate phone screens. Android requires you to enable it in Settings.'),
+            ),
+            if (!connected && _error == null) ...[
+              const SizedBox(height: 12),
+              Text(
+                enabled
+                    ? '1. Open Accessibility settings.\n2. Select Sanaa Agent (it may be under Downloaded apps or Installed services).\n3. Turn its service off, then on, and confirm Android’s prompt.\n4. Return here. Amara checks the live connection automatically.'
+                    : '1. Open Accessibility settings.\n2. Select Sanaa Agent (it may be under Downloaded apps or Installed services).\n3. Turn its service on and confirm Android’s prompt.\n4. Return here to verify the connection.',
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Still disconnected? Restart the phone and repeat these steps. If this keeps happening, allow background activity for Amara in your phone’s battery settings.',
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _openRecovery,
+                child: const Text('Open Accessibility settings'),
+              ),
+            ],
+            TextButton(onPressed: _refresh, child: const Text('Check again')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openRecovery() async {
+    try {
+      await AgentChannel.openAccessibility();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Open your phone Settings, then Accessibility, then Sanaa Agent.',
+          ),
+        ),
+      );
     }
   }
 
@@ -62,17 +164,19 @@ class _PhoneAccessScreenState extends State<PhoneAccessScreen>
                 style: TextStyle(color: Colors.white60, height: 1.5),
               ),
               const SizedBox(height: 18),
+              _recoveryCard(),
+              const SizedBox(height: 12),
               _item(
                 'Accessibility permission',
                 'accessibility',
                 'Allows Amara to read and operate phone screens.',
-                AgentChannel.openAccessibility,
+                _openRecovery,
               ),
               _item(
-                'Accessibility service bound',
+                'Phone control connection',
                 'accessibilityBound',
                 'Android has connected Amara’s live phone-control service.',
-                AgentChannel.openAccessibility,
+                _openRecovery,
               ),
               _item(
                 'Unrestricted battery use',

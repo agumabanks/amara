@@ -1,0 +1,24 @@
+{
+  "errors": 0,
+  "failing_cases": [
+    {
+      "class": "co.sanaa.agent.actions.TikTokComment4804Test",
+      "name": "currentCommentPanelClosesOnlyWithEmptyEditorAndBoundHeader"
+    }
+  ],
+  "failures": 1,
+  "selected_named_scopes": {
+    "Employee and sales workflows": 164,
+    "Instagram": 53,
+    "Jiji and Jumia": 2,
+    "Learning and memory": 95,
+    "Promote": 9,
+    "Soko and Terminal": 80,
+    "TikTok": 412,
+    "WhatsApp": 414,
+    "YouTube and Shorts": 168
+  },
+  "skipped": 0,
+  "suites": 528,
+  "tests": 3087
+}

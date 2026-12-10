@@ -1,0 +1,23 @@
+{
+  "source": "existing device export; no fresh export triggered",
+  "commands": [
+    {
+      "file": "observation-status.json",
+      "exit": 0,
+      "bytes": 264,
+      "sha256": "b9fffb7950ad7483c020390761151a97113ffee98efafc1dd1b27823ce6b4e6e",
+      "status": {
+        "version": "0.10.282",
+        "exported_at": 1792629715507,
+        "last_recorded_at": 1792629715000,
+        "window_start": 1792595338664,
+        "window_end": 1792681738664,
+        "capacity_reached": false
+      }
+    },
+    {
+      "file": "evaluation-1792595338664.jsonl",
+      "timeout_seconds": 40
+    }
+  ]
+}

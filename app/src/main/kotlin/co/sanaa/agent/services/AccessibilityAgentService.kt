@@ -21,10 +21,7 @@ open class AccessibilityAgentService : AccessibilityService() {
         interrupted = false
         instance = this
         runCatching {
-            serviceInfo = serviceInfo?.apply {
-                flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-                eventTypes = AccessibilityEvent.TYPES_ALL_MASK
-            }
+            serviceInfo = serviceInfo?.also(::configurePhoneControlInfo)
         }.onFailure {
             // On some OEM builds and on Robolectric the AccessibilityServiceInfo
             // may be null at bind time; the default service-info from the
@@ -36,15 +33,31 @@ open class AccessibilityAgentService : AccessibilityService() {
         android.util.Log.i("SanaaA11y", "Accessibility service connected and configured")
     }
 
+    internal fun configurePhoneControlInfo(info: AccessibilityServiceInfo) {
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+            AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK
+    }
+
     @androidx.annotation.VisibleForTesting
     internal fun invokeOnServiceConnectedForTest() {
         onServiceConnected()
     }
 
+    /** Reapply unchanged service information to invalidate Android's node cache.
+     * Public SDK path on Android 11; retains flags and all owner permissions. */
+    fun refreshScreenObservation(): Boolean {
+        val info = serviceInfo ?: return false
+        return runCatching { serviceInfo = info; true }.getOrDefault(false)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
+        interrupted = false
         try {
-            DeviceActivityMonitor.observe(event.eventType, eventUptimeMillis = event.eventTime)
+            DeviceActivityMonitor.observe(event.eventType, eventUptimeMillis = event.eventTime,
+                editableTextChange = event.source?.let { it.isEditable && it.isFocused } == true)
             if (event.packageName?.toString() == "com.zhiliaoapp.musically" &&
                 event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
                 val text = event.text.joinToString("\n")
@@ -76,7 +89,7 @@ open class AccessibilityAgentService : AccessibilityService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         super.onDestroy()
-        android.util.Log.w("SanaaA11y", "Accessibility service destroyed - attempting rebind")
+        android.util.Log.w("SanaaA11y", "Accessibility service destroyed; waiting for Android to reconnect")
     }
 
     companion object {
@@ -92,6 +105,7 @@ open class AccessibilityAgentService : AccessibilityService() {
         @androidx.annotation.VisibleForTesting
         internal fun setInstanceForTest(value: AccessibilityAgentService?) {
             instance = value
+            interrupted = false
         }
     }
 }

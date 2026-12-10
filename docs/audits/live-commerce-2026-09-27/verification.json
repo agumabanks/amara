@@ -1,0 +1,29 @@
+{
+  "android_revision": "60636b4b1a9399db008316277cc5da2993dd7e00",
+  "fresh_checks": {
+    "side_effect_boundary": "PASS: 15 primitives, 236 Kotlin files",
+    "evidence_redaction": "PASS",
+    "document_local_links": "PASS",
+    "inventory_completeness": "236/236 production Kotlin files"
+  },
+  "existing_artifacts_not_rerun": {
+    "jvm_suites": 197,
+    "jvm_tests": 1193,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "lint_errors": 286,
+    "lint_warnings": 196
+  },
+  "evidence_sha256": {
+    "/var/www/cards.sanaa.ug/Sanaa-Agent/app/src/main/AndroidManifest.xml": "f64ee89ccc8cf4402756e3f2632cee04de7516dbfa7c7ee5629e938af656b730",
+    "/var/www/cards.sanaa.ug/Sanaa-Agent/app/build.gradle": "8a81571def1b1af9db555f322ada77962e055c02cb84ce534f3fb704150c3fe3",
+    "/var/www/cards.sanaa.ug/Sanaa-Agent/app/build/reports/lint-results-debug.xml": "2bcb2755aab1bb1854bc35572f35abbbfb12fc22c34bda07fa4b340f6f475408",
+    "/var/www/cards.sanaa.ug/routes/api.php": "312ea85268dc8ae27a68e0411875240cd6a7bff8b529c6fbcc295d6b5b085f50",
+    "/var/www/cards.sanaa.ug/app/Http/Controllers/Api/AgentController.php": "4babc8933d113a2c07de672ccea77aa51444c8f8173f96adf00cd0c460cd7cda",
+    "/var/www/cards.sanaa.ug/app/Http/Controllers/Api/AgentEventController.php": "d984d46c6a5a19c802d9d9d519091e678f93d00b59a531a54defb244ee83b942",
+    "/var/www/cards.sanaa.ug/app/Services/SokoReadRepository.php": "a92c022921a4e9a6542f2815b089c59153ef5dc4613b756bef2fc6f22edeebf1",
+    "/var/www/cards.sanaa.ug/Sanaa-Agent/amara-intel-staging/app/Http/Controllers/Api/AgentController.php": "6b58bb23ebd4479a3019add0e73ade00f020ec4ef7ea2ff583b4b3ec78a33bd4",
+    "/var/www/soko/apps/backend-laravel/app/Http/Controllers/Api/V2/Seller/AmaraIdentityController.php": "0131e2ddf15d0b16b26bbb1b6f902eeca77bbf79a60be3091d91e5e686b1724c"
+  }
+}

@@ -1,0 +1,57 @@
+package co.sanaa.agent.actions
+
+/** The recipient picker's Send can open a preview. Only the bound preview's
+ * final Send is a proven publication trigger; an unresolved picker transition
+ * stays potentially dispatched so the transaction cannot automatically replay it. */
+internal object WhatsAppMediaStatusFlow {
+    enum class Preview { WAITING, READY, BLOCKED }
+
+    suspend fun publish(
+        preview: () -> Preview,
+        advance: () -> Boolean,
+        sendFinal: suspend () -> Boolean,
+        settle: suspend () -> Unit,
+    ): Boolean {
+        var advanced = false
+        repeat(40) {
+            when (preview()) {
+                Preview.READY -> return sendFinal()
+                Preview.BLOCKED -> return advanced
+                Preview.WAITING -> if (!advanced) advanced = advance()
+            }
+            settle()
+        }
+        return advanced
+    }
+
+    data class Composer(val field: TikTokSoundSelection.Node, val send: TikTokSoundSelection.Node)
+
+    data class ConversationInput(val text: String, val showingHint: Boolean)
+
+    fun draftOrDiscardVisible(frame: TikTokSoundSelection.Frame,
+        conversationInputs: List<ConversationInput> = emptyList()): Boolean = frame.nodes.any {
+        it.visible && (it.id == "com.whatsapp:id/media_composer_layout" ||
+            it.id == "com.whatsapp:id/caption" && it.editable || it.text in setOf("Discard photo?", "Discard video?"))
+    } || conversationInputs.any { it.text.isNotBlank() && !it.showingHint }
+
+    fun composer(frame: TikTokSoundSelection.Frame): Composer? {
+        if (frame.packageName != "com.whatsapp" || frame.windowId < 0) return null
+        val visible = frame.nodes.filter { it.visible }
+        val field = visible.filter { it.editable }.singleOrNull() ?: return null
+        if (!frame.usable(field) || field.id != "com.whatsapp:id/caption" ||
+            !field.className.endsWith("EditText")) return null
+        val layout = visible.singleOrNull { it.id == "com.whatsapp:id/media_composer_layout" && frame.usable(it) }
+            ?: return null
+        val chips = visible.singleOrNull { it.id == "com.whatsapp:id/recipient_chips" && frame.usable(it) }
+            ?: return null
+        val recipients = visible.filter { it.parent == chips.path }
+        val status = recipients.singleOrNull() ?: return null
+        if (!frame.usable(status) || !Regex("Status(?: \\(\\d+ excluded\\))?").matches(status.text.trim())) return null
+        val send = visible.singleOrNull { it.id == "com.whatsapp:id/send" && it.description == "Send" }
+            ?: return null
+        if (!frame.usable(send) || !send.clickable || !frame.inside(field, layout) ||
+            !frame.inside(chips, layout) || !frame.inside(send, layout) ||
+            send.bounds.top < field.bounds.bottom || send.bounds.left < frame.bounds.right / 2) return null
+        return Composer(field, send)
+    }
+}

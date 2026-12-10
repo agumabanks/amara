@@ -1,0 +1,49 @@
+# Mission · Earn 10/10 on the OPPO
+
+Opened 6 December 2026. **Status: open.** The first candidate is for one named business on the OPPO CPH1933. The starting baseline is build 430. The owner accepts the business scope and final result. Android engineering owns device behavior, backend/data engineering owns opportunity accounting and restore, and a business reviewer owns independent outcome checks. These are proposed roles.
+
+**Success has two measures.** The original release earns one point for each fully evidenced gate in its ten-point scorecard. All ten must pass on the same release, with zero duplicate external effects, false completion claims or critical safety incidents. The business pilot separately reports 10 × correct, on-time, independently verified completions / all eligible matured opportunities. A 95% result is 9.5/10 for that scope. A 10/10 observed pilot needs every eligible case in a sufficiently large, fully reviewed cohort to pass, with the denominator and interval published. Fleet or commercial expansion carries additional gates. [Release scorecard](../../mission/amara-10-10/SCORECARD.md) · [Pilot measurement contract](../business-pilot-readiness-20261027/METRICS.md)
+
+## 1. Freeze the candidate and make misses count
+
+**Deliverable:** a pilot manifest and reproducible baseline. Use the canonical build 430 commit and APK hash in the audit. Compare the 431–433 changes by commit and test each relevant fix before proposing the next distributable build. Record OS, app versions, signing certificate, APK hash, build flags, policies, schedules, enabled channels, accounts, languages, human approver and SLA. Keep credentials and customer records in private evidence storage. Preserve the existing queue, settings and uncertain receipt identities across upgrade.
+
+Instrument or verify an opportunity ID at inbound arrival or scheduled due time, before admission. Reconcile arrival → eligibility → admission → action → evidence → reviewer decision, carrying identity across retries and restarts. Include missed slots, blocked work, overdue work and telemetry gaps. Identify the reason six inbound jobs ended DONE with two verified reply effects in the baseline. Record legitimate closures such as already answered separately. Show a business owner which customer or slot still needs attention.
+
+**Exit:** a second reviewer reproduces the baseline table and explains the join, exclusions and pending cohort. The owner confirms pilot scope, hours, qualification rules and available human coverage. Fixes can be developed against saved fixtures while this gate is open.
+
+## 2. Recover the OPPO and restore reliable shop-scoped work
+
+1. Start with the 6 December 03:18 EAT ANR. Obtain the retained main-thread trace if available. Correlate UI frames, database/IPC work and lifecycle events. Reproduce opening and navigating Work/Settings with a representative backlog. Fix the demonstrated blocking path and test stop, resume and receipt access during load.
+2. Trace the 123 inbound failures across 47 keys through TerminalShopIdentity, provider availability, signed identity lifetime and TerminalSessionScreenRecovery. Reproduce cold start, expired proof, provider restart and shop switch. Restore same-shop proof within the declared pilot SLA or give the owner one actionable, durable handoff. Queue other eligible independent work. Preserve consent, signature and shop isolation.
+3. Diagnose power availability and inbound pressure separately. Record battery level, charge trend, thermal state, pending age and response times through a scheduled shift. Fix the deployment power problem if evidence confirms one. Retain the battery floor, thermal controls and quiet hours. Verify orderly drain of eligible work after recovery without replay or starvation.
+4. Exercise direct inbound on current WhatsApp with controlled, consented cases: unique origin, wrong thread, duplicate notification, already answered, opt-out, unavailable shop and owner takeover. Check the right recipient, one reply where authorized, correctness, deadline and matching receipt.
+
+**Exit:** one recorded repro and regression per diagnosed blocker, demonstrated recovery through normal app entry points, zero wrong-shop/recipient actions, a fully reconciled inbound cohort, and a candidate fit to start the seven-day observation. Any repeated ANR reopens this phase.
+
+## 3. Prove each phone workflow on its actual destination
+
+| Workflow | Acceptance evidence |
+|---|---|
+| WhatsApp group, attachment, Status and follow-up | One row per approved slot and destination; verify content, timing, media, recipient and resulting receipt. Test duplicate group names, owner takeover, opt-out and uncertain previous send. Check each group independently. |
+| TikTok feed, community and Story | Replay structural fixtures for the installed app and compare the newer Search/comment fixes. Verify own profile, exact offering, caption/artwork and final destination. Independently check a community reply on the intended post and an own Story with the matching artwork. Reconcile the original uncertain receipts read-only; expired proof remains unknown. |
+| Soko Terminal and Buyer | Repeat cold booking questions three times, record product/service scan coverage, match Buyer listing, classify visual mismatches and reopen the exact approved field after a controlled edit. Expired approval, changed listing and wrong shop must stop the action. Record the signed Terminal bridge dependency introduced after the original UI-only design and get the owner to accept that scope change. |
+| YouTube Shorts and other enabled formats | Prove bound export, rights, duration/audio, exact account, policy status, public item and matching receipt. A deferred or removed item stays visible in the report. Certify each enabled format independently. |
+| Phone control and safety | Run the original 50-action suite, natural-language commands, interruption/restart matrix, approval/stop races and privacy checks. Independently inspect failed and uncertain cases as well as successes. Use the distributable non-debuggable artifact for release acceptance. |
+
+**Exit:** each enabled capability has versioned fixtures, negative tests and dated destination evidence on the candidate. A failed gate returns to a named owner with a reproducer. No automatic replay is used to turn uncertainty into a pass. [O-01 through O-13](../../mission/amara-10-10/TEST_MATRIX.md)
+
+## 4. Prove a complete business day and business journey
+
+Run the owner's ordinary flow from a current listing through an approved campaign, real inquiry, grounded answer, qualification, consented follow-up or named human handoff, and independently confirmed outcome. Check memory correction, opt-out, tenant separation, restore and owner pause. Test department workflows, approval-bound artifacts and delivery to the intended destination. The owner reviews the resulting daily brief, including unresolved work and evidence links. Verify a sale against authorized order/payment or owner evidence; leave profit unknown when costs are missing. Review an actual failed case and a successful one, compare an improvement on a fixed evaluation set and demonstrate rollback.
+
+**Exit:** a reviewer can trace every material business claim, confirm the language and factual accuracy of answers, identify the human who accepted a handoff, and distinguish sales, costs and unattributed outcomes. Record unsupported workflows explicitly. Complete original employee and Revenue Operator acceptance by capability. [Employee mission](../../mission/amara-complete-employee/MISSION.md) · [Revenue charter](../../mission/amara-complete-employee/REVENUE_OPERATOR_CHARTER.md)
+
+## 5. Run the release and pilot gates
+
+- Run clean canonical release validation, confirm signer/hash after an approved installation and retain the evidence packet. Execute all ten release gates, including the 24-hour soak with zero missed enabled occurrences, duplicates, false claims or crashes. Keep results from different candidate hashes in separate runs.
+- Observe at least seven consecutive days per enabled device with zero crashes/ANRs, at least 99% scheduled telemetry coverage and 99% opportunity accounting. Exercise offline, restart and app-update recovery. Pause certification if denominators are missing. A blocking incident opens a repair ticket and a new affected acceptance window.
+- Per claimed capability, language and channel, accrue at least 100 naturally eligible matured opportunities over at least three days and two sessions. Apply the pilot contract for independent review, timing, groundedness, handoff and uncertainty. Publish verified/correct/on-time counts, open cases, p50/p95 and 95% Wilson intervals. Unreviewed cases cannot count toward a perfect correctness score. Require zero critical safety incidents and the owner's signed decision. [Full pilot gates](../business-pilot-readiness-20261027/METRICS.md)
+- For fleet or market-wide claims, repeat on TPS and other proposed devices, verify shop-switch isolation, admin reporting, off-host restore and realistic backend load. A cross-business claim needs the contract's three independent businesses and five-archetype coverage. Record a separate decision for Instagram, X, LinkedIn organic/paid, inbox, bookings and aftercare. Optional avatar ads need consent, enrollment, preview, withdrawal and destination proof. Live Commerce was superseded by the avatar pivot. These items remain visible in the all-project inventory until accepted or explicitly retired.
+
+**Decision record:** publish one row per gate with scope, immutable build, date, opportunity count, evidence link, reviewer, result and unresolved incidents. The owner can approve supervised use of a limited capability before the whole project earns 10/10. Use the [dated audit](AUDIT.md), [mission inventory](INVENTORY.md) and [OPPO counts](oppo-summary.json) as the comparison baseline.

@@ -1,0 +1,12 @@
+{
+  "width": "720",
+  "height": "1280",
+  "duration_ms": "12000",
+  "frame_count": "288",
+  "photo_count": 3,
+  "elapsed_ms": 12615,
+  "bytes": 873536,
+  "sha256": "8f76f9a8f38e2dcdcb0188360ac8f36942b16b47bda3466db381f65ee0577985",
+  "motion_version": "amara-motion-v9",
+  "external_dispatch_started": false
+}

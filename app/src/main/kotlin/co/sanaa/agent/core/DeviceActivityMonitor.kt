@@ -24,9 +24,11 @@ object DeviceActivityMonitor {
         eventType: Int,
         atMillis: Long = System.currentTimeMillis(),
         eventUptimeMillis: Long = SystemClock.uptimeMillis(),
+        editableTextChange: Boolean = true,
     ) {
         if (automationDepth.get() > 0) return
         if (eventUptimeMillis <= automationEndedAtUptime) return
+        if(eventType==AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && !editableTextChange)return
         if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
             eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
             eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
@@ -36,6 +38,10 @@ object DeviceActivityMonitor {
 
     fun isUserLikelyActive(nowMillis: Long = System.currentTimeMillis(), quietWindowMillis: Long = 30_000): Boolean =
         lastExternalInteractionAt >= 0 && nowMillis - lastExternalInteractionAt in 0 until quietWindowMillis
+
+    fun idleRemainingMillis(nowMillis: Long = System.currentTimeMillis(), quietWindowMillis: Long = 30_000): Long =
+        if (lastExternalInteractionAt >= 0 && nowMillis >= lastExternalInteractionAt)
+            (quietWindowMillis - (nowMillis-lastExternalInteractionAt)).coerceAtLeast(0L) else 0L
 
     fun resetForTest() {
         lastExternalInteractionAt = -1

@@ -19,7 +19,110 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         fun json() = JSONObject().put("creator",creator).put("caption",Redactor.redactForExport(caption))
             .put("comments",org.json.JSONArray(comments.map(Redactor::redactForExport)))
     }
-    private fun root() = AccessibilityAgentService.instance?.rootInActiveWindow?.takeIf { it.packageName?.toString()==PACKAGE }
+    private fun root() = actions.foregroundRoot()?.takeIf { it.packageName?.toString()==PACKAGE }
+    private fun refreshProfileTree(): Boolean {
+        val service = AccessibilityAgentService.instance ?: return false
+        if (!service.refreshScreenObservation()) return false
+        val r = root() ?: return false
+        return r.refresh()
+    }
+    private suspend fun revealOwnProfileHeader(): Boolean {
+        val r = root() ?: return false
+        val direct = freshOwnerHeader()
+        val values = visible()
+        if (profileNavigationHeld(values)) return false
+        val window = Rect().also(r::getBoundsInScreen)
+        val headers = ownerHandleIds.flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
+            .filter { it.refresh() && it.windowId == r.windowId && label(it).matches(Regex("@[A-Za-z0-9._]{2,40}")) }
+            .distinct()
+        val header = headers.singleOrNull() ?: return revealRecycledProfileHeader()
+        val bounds = Rect().also(header::getBoundsInScreen)
+        val ownerSeen = direct.second.any { label(it).equals("Business Suite", true) || label(it).equals("Edit profile", true) }
+        if (!TikTokProfileHeaderScroll.permitted(direct.first, headers.size == 1, header.isVisibleToUser,
+                bounds.width() > 0 && bounds.bottom <= maxOf(window.top, bounds.top), ownerSeen, false)) return false
+        var ancestor = header.parent
+        repeat(12) {
+            val node = ancestor ?: return@repeat
+            val viewport = Rect().also(node::getBoundsInScreen)
+            if (node.refresh() && node.isScrollable && node.isVisibleToUser && node.isEnabled &&
+                node.windowId == r.windowId && !viewport.isEmpty && window.contains(viewport)) {
+                // Revalidate the selected tab and active owner immediately before
+                // scrolling this exact ancestor of the off-screen account header.
+                if (!freshOwnerHeader().first || !co.sanaa.agent.core.OwnerPower(
+                        AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
+                val scrolled = node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                recordProfileTransition("profile_header_scroll", scrolled)
+                if (scrolled) return true
+            }
+            ancestor = node.parent
+        }
+        // This observed TikTok build scrolls its custom profile panel without
+        // exposing ACTION_SCROLL. Bind the gesture to that exact header ancestor.
+        val panel = r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/v9o").singleOrNull() ?: return false
+        if (!panel.refresh() || !panel.isVisibleToUser || !panel.isEnabled || panel.windowId != r.windowId) return false
+        var parent = header.parent
+        var belongs = false
+        repeat(12) { val current = parent; if (current != null) { if (current == panel) belongs = true; parent = current.parent } }
+        if (!belongs) return false
+        val tab = profileTab(visible()) ?: return false
+        if (!tab.refresh() || !tab.isSelected) return false
+        val panelBounds = Rect().also(panel::getBoundsInScreen)
+        val tabBounds = Rect().also(tab::getBoundsInScreen)
+        val geometry = TikTokProfileHeaderScroll.gesture(
+            TikTokProfileHeaderScroll.Bounds(panelBounds.left,panelBounds.top,panelBounds.right,panelBounds.bottom),
+            TikTokProfileHeaderScroll.Bounds(window.left,window.top,window.right,window.bottom),tabBounds.top) ?: return false
+        val path = Path().apply { moveTo(geometry.x,geometry.startY); lineTo(geometry.x,geometry.endY) }
+        val service = AccessibilityAgentService.instance ?: return false
+        val completed = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                val live = root() ?: return@withContext false
+                val livePanel = live.findAccessibilityNodeInfosByViewId("$PACKAGE:id/v9o").singleOrNull() ?: return@withContext false
+                if (!co.sanaa.agent.core.OwnerPower(service.applicationContext).isOn() || live.windowId != r.windowId ||
+                    !freshOwnerHeader().first || !livePanel.refresh() || !livePanel.isVisibleToUser ||
+                    Rect().also(livePanel::getBoundsInScreen) != panelBounds || profileNavigationHeld(visible())) return@withContext false
+                kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { continuation ->
+                    val accepted = service.dispatchGesture(GestureDescription.Builder().addStroke(
+                        GestureDescription.StrokeDescription(path,0,500L)).build(),
+                        object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                            override fun onCompleted(gestureDescription: GestureDescription?) {
+                                if (continuation.isActive) continuation.resumeWith(Result.success(true))
+                            }
+                            override fun onCancelled(gestureDescription: GestureDescription?) {
+                                if (continuation.isActive) continuation.resumeWith(Result.success(false))
+                            }
+                        },android.os.Handler(android.os.Looper.getMainLooper()))
+                    if (!accepted && continuation.isActive) continuation.resumeWith(Result.success(false))
+                }
+            }
+        } == true
+        recordProfileTransition("profile_header_gesture", completed)
+        return completed
+    }
+    private suspend fun revealRecycledProfileHeader():Boolean {
+        val service=AccessibilityAgentService.instance ?: return false
+        val before=root()?.let(actions::tikTokSoundFrame) ?: return false
+        val swipe=TikTokProfileHeaderScroll.recycledGesture(before) ?: return false
+        if(!OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive())return false
+        val path=Path().apply { moveTo(swipe.x,swipe.startY);lineTo(swipe.x,swipe.endY) }
+        val completed=kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                val live=root()?.let(actions::tikTokSoundFrame) ?: return@withContext false
+                if(!before.sameWindow(live) || TikTokProfileHeaderScroll.recycledGesture(live)!=swipe ||
+                    !OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive())return@withContext false
+                kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { continuation ->
+                    val accepted=service.dispatchGesture(GestureDescription.Builder().addStroke(
+                        GestureDescription.StrokeDescription(path,0,500L)).build(),
+                        object:android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                            override fun onCompleted(gestureDescription:GestureDescription?) { if(continuation.isActive)continuation.resumeWith(Result.success(true)) }
+                            override fun onCancelled(gestureDescription:GestureDescription?) { if(continuation.isActive)continuation.resumeWith(Result.success(false)) }
+                        },android.os.Handler(android.os.Looper.getMainLooper()))
+                    if(!accepted && continuation.isActive)continuation.resumeWith(Result.success(false))
+                }
+            }
+        }==true
+        recordProfileTransition("recycled_profile_header_scroll",completed)
+        return completed
+    }
     private fun nodes(id: String): List<AccessibilityNodeInfo> {
         val r=root() ?: return emptyList()
         return TikTokSocialControls.ids(id).flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }.filter { it.isVisibleToUser }.distinct()
@@ -32,32 +135,415 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return candidates.firstOrNull()?.let(::tap) ?: false
     }
     private fun text(id: String) = nodes(id).map { it.text?.toString().orEmpty().trim() }.filter(String::isNotBlank).distinct()
+    private val ownerHandleIds = setOf("t1b", "t2z", "t3a", "t3y", "t9q", "t6f", "username")
+    private fun freshOwnerHeader(): Pair<Boolean, List<AccessibilityNodeInfo>> {
+        val r = root() ?: return false to emptyList()
+        val tab = TikTokProfileTab.OBSERVED_IDS.flatMap { r.findAccessibilityNodeInfosByViewId(it) }.singleOrNull()
+            ?: adaptiveNode(TikTokAdaptiveNavigation.Role.PROFILE) ?: return false to emptyList()
+        val window = Rect().also(r::getBoundsInScreen)
+        val bounds = Rect().also(tab::getBoundsInScreen)
+        if (!tab.refresh() || !tab.isVisibleToUser || !tab.isEnabled || !tab.isClickable ||
+            tab.windowId != r.windowId || bounds.isEmpty || !window.contains(bounds) || !tab.isSelected)
+            return false to emptyList()
+        // Android 11 can retain children from the previous TikTok fragment. Query
+        // the observed header controls directly and refresh each returned node.
+        val direct = (ownerHandleIds + setOf("alb", "t89")).flatMap {
+            r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it")
+        } + listOf("Edit profile", "Edit", "Business Suite", "Followers").flatMap {
+            r.findAccessibilityNodeInfosByText(it)
+        }
+        val fresh = direct.filter { it.refresh() && it.isVisibleToUser && it.windowId == r.windowId }.distinct()
+        if (fresh.any { it.viewIdResourceName in ownerHandleIds.map { id -> "$PACKAGE:id/$id" } &&
+                label(it).matches(Regex("@[A-Za-z0-9._]{2,40}")) }) return true to fresh
+        val semanticHandle = TikTokAdaptiveNavigation.ownerHandle(actions.tikTokSoundFrame(r))?.let { expected ->
+            r.findAccessibilityNodeInfosByViewId(expected.id).singleOrNull { node ->
+                node.refresh() && label(node) == expected.text.ifBlank { expected.description }.trim() &&
+                    node.windowId == expected.windowId && Rect().also(node::getBoundsInScreen) ==
+                    Rect(expected.bounds.left,expected.bounds.top,expected.bounds.right,expected.bounds.bottom)
+            }
+        }
+        return true to (fresh + listOfNotNull(semanticHandle)).distinct()
+    }
     private fun ownerHeaderHandle(profileNodes: List<AccessibilityNodeInfo>): String? {
-        val labels = profileNodes.map(::label)
-        if (!co.sanaa.agent.core.social.TikTokProfileIdentity.hasOwnerControls(labels)) return null
-        return profileNodes.filter {
-            it.viewIdResourceName in setOf("$PACKAGE:id/t1b", "$PACKAGE:id/t2z", "$PACKAGE:id/t3a", "$PACKAGE:id/t9q", "$PACKAGE:id/username")
-        }.map(::label).filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct().singleOrNull()
-            ?: co.sanaa.agent.core.social.TikTokProfileIdentity.handle(labels)
+        val direct = freshOwnerHeader()
+        if (!direct.first) return null
+        val header = direct.second
+        val labels = header.map(::label)
+        val handles = header.filter {
+            label(it).matches(Regex("@[A-Za-z0-9._]{2,40}"))
+        }.map(::label)
+        return co.sanaa.agent.core.social.TikTokProfileIdentity.handle(labels, handles)
+    }
+    private fun profileTab(values: List<AccessibilityNodeInfo>): AccessibilityNodeInfo? {
+        val r = root() ?: return null
+        val window = Rect().also(r::getBoundsInScreen)
+        val direct = TikTokProfileTab.OBSERVED_IDS.flatMap { r.findAccessibilityNodeInfosByViewId(it) }
+            .filter { it.refresh() }
+        val candidates = (values + direct).distinct()
+        val index = TikTokProfileTab.index(candidates.map { node ->
+            val bounds = Rect().also(node::getBoundsInScreen)
+            TikTokProfileTab.Control(node.viewIdResourceName.orEmpty(), label(node), node.isVisibleToUser,
+                node.isEnabled, node.isClickable,
+                node.windowId == r.windowId && !bounds.isEmpty && window.contains(bounds))
+        })
+        return index?.let(candidates::get)?.takeIf { it.viewIdResourceName in TikTokProfileTab.OBSERVED_IDS }
+            ?: adaptiveNode(TikTokAdaptiveNavigation.Role.PROFILE)
+    }
+    private fun adaptiveNode(role: TikTokAdaptiveNavigation.Role): AccessibilityNodeInfo? {
+        val r = root() ?: return null
+        val frame = actions.tikTokSoundFrame(r) ?: return null
+        val expected = TikTokAdaptiveNavigation.target(frame,role) ?: return null
+        return r.findAccessibilityNodeInfosByViewId(expected.id).singleOrNull { node ->
+            node.refresh() && node.isVisibleToUser && node.isEnabled && node.isClickable &&
+                node.windowId == expected.windowId && node.packageName?.toString() == PACKAGE &&
+                label(node) == expected.text.ifBlank { expected.description }.trim() &&
+                Rect().also(node::getBoundsInScreen) == Rect(expected.bounds.left,expected.bounds.top,expected.bounds.right,expected.bounds.bottom)
+        }
+    }
+    private fun tapAdaptive(role: TikTokAdaptiveNavigation.Role): Boolean {
+        val before = root()?.let(actions::tikTokSoundFrame) ?: return false
+        val expected = TikTokAdaptiveNavigation.target(before,role) ?: return false
+        val target = adaptiveNode(role) ?: return false
+        val live = root()?.let(actions::tikTokSoundFrame) ?: return false
+        if (!before.sameWindow(live) || TikTokAdaptiveNavigation.target(live,role) != expected ||
+            !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
+        val accepted = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        AccessibilityAgentService.instance?.applicationContext?.let { context ->
+            EvaluationJournal(context).record("adaptive_public_navigation", fields=JSONObject()
+                .put("role",role.name).put("control",expected.id).put("click_accepted",accepted)
+                .put("read_only",true).put("publication_attempted",false).put("transition_verified",false))
+        }
+        return accepted
+    }
+    private fun tapProfileGesture(node: AccessibilityNodeInfo): Boolean {
+        if (node.viewIdResourceName !in TikTokProfileTab.OBSERVED_IDS) return tapAdaptive(TikTokAdaptiveNavigation.Role.PROFILE)
+        if (!node.refresh()) return false
+        val r = root() ?: return false
+        val values = visible()
+        val exact = profileTab(values) ?: return false
+        if (exact != node || !node.isVisibleToUser || !node.isEnabled || !node.isClickable ||
+            node.windowId != r.windowId) return false
+        val bounds = Rect().also(node::getBoundsInScreen)
+        val window = Rect().also(r::getBoundsInScreen)
+        if (bounds.isEmpty || !window.contains(bounds)) return false
+        val dispatched = actions.tapByPosition(bounds.centerX(), bounds.centerY())
+        recordProfileTransition("profile_tab_gesture", dispatched)
+        return dispatched
     }
     private fun tap(node: AccessibilityNodeInfo): Boolean {
         if(node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
         val bounds=Rect().also(node::getBoundsInScreen);val window=root()?.let { Rect().also(it::getBoundsInScreen) } ?: return false
         return !bounds.isEmpty && window.contains(bounds) && actions.tapByPosition(bounds.centerX(),bounds.centerY())
     }
+    private fun dismissObservedShareSheet(): Boolean {
+        val before = root()?.let(actions::tikTokSoundFrame) ?: return false
+        val close = TikTokShareSheetReturn.close(before) ?: return false
+        val liveRoot = root() ?: return false
+        val liveFrame = actions.tikTokSoundFrame(liveRoot) ?: return false
+        if (!before.sameWindow(liveFrame) || TikTokShareSheetReturn.close(liveFrame) != close) return false
+        val target = liveRoot.findAccessibilityNodeInfosByViewId(close.id).filter { it.isVisibleToUser }
+            .singleOrNull() ?: return false
+        val bounds = Rect().also(target::getBoundsInScreen)
+        if (target.windowId != close.windowId || !target.isEnabled || !target.isClickable ||
+            bounds != Rect(close.bounds.left, close.bounds.top, close.bounds.right, close.bounds.bottom) ||
+            !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
+        return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+    private fun emptyCommentPlaceholder(root: AccessibilityNodeInfo): Boolean =
+        TikTokCommentSheetReturn.EDITOR_IDS.flatMap { root.findAccessibilityNodeInfosByViewId(it) }.filter { it.isVisibleToUser }.singleOrNull()?.let {
+            it.isEditable && it.isShowingHintText && it.hintText?.toString() == "Add comment..."
+        } == true
+    private fun dismissObservedCommentSheet(): Boolean {
+        val initialRoot = root() ?: return false
+        val before = actions.tikTokSoundFrame(initialRoot) ?: return false
+        val initialPlaceholder = emptyCommentPlaceholder(initialRoot)
+        val close = TikTokCommentSheetReturn.close(before, initialPlaceholder)
+        AccessibilityAgentService.instance?.applicationContext?.let { context ->
+            EvaluationJournal(context).record("tiktok_profile_comment_sheet_check", fields = JSONObject()
+                .put("empty_placeholder_proven", initialPlaceholder).put("close_available", close != null)
+                .put("publication_attempted", false))
+        }
+        if (close == null) return false
+        val liveRoot = root() ?: return false
+        val liveFrame = actions.tikTokSoundFrame(liveRoot) ?: return false
+        if (!before.sameWindow(liveFrame) || TikTokCommentSheetReturn.close(liveFrame, emptyCommentPlaceholder(liveRoot)) != close) return false
+        val target = liveRoot.findAccessibilityNodeInfosByViewId(close.id).filter { it.isVisibleToUser }.singleOrNull() ?: return false
+        val bounds = Rect().also(target::getBoundsInScreen)
+        if (target.windowId != close.windowId || !target.isEnabled || !target.isClickable ||
+            bounds != Rect(close.bounds.left, close.bounds.top, close.bounds.right, close.bounds.bottom) ||
+            !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
+        return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+    private fun leaveObservedPublicVideo():Boolean {
+        fun placeholder(r:AccessibilityNodeInfo)=r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ejs")
+            .filter { it.isVisibleToUser }.singleOrNull()?.let { it.isShowingHintText && it.hintText?.toString()=="Add comment..." } == true
+        val beforeRoot=root() ?: return false
+        val before=actions.tikTokSoundFrame(beforeRoot) ?: return false
+        val back=TikTokPublicVideoReturn.back(before,placeholder(beforeRoot)) ?: return false
+        val liveRoot=root() ?: return false
+        val live=actions.tikTokSoundFrame(liveRoot) ?: return false
+        if(!before.sameWindow(live) || TikTokPublicVideoReturn.back(live,placeholder(liveRoot))!=back) return false
+        val target=liveRoot.findAccessibilityNodeInfosByViewId(back.id).singleOrNull { it.isVisibleToUser } ?: return false
+        if(!target.refresh() || target.windowId!=back.windowId || !target.isEnabled || !target.isClickable ||
+            Rect().also(target::getBoundsInScreen)!=Rect(back.bounds.left,back.bounds.top,back.bounds.right,back.bounds.bottom) ||
+            !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
+        val clicked=target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        AccessibilityAgentService.instance?.applicationContext?.let { EvaluationJournal(it).record("tiktok_public_video_return",fields=JSONObject().put("back_dispatched",clicked).put("publication_attempted",false)) }
+        return clicked
+    }
+    private suspend fun leaveObservedPublicSearch(): Boolean {
+        val before = root()?.let(actions::tikTokSoundFrame) ?: return false
+        fun fields(frame: TikTokSoundSelection.Frame) = frame.nodes.filter { it.visible && it.editable }.map {
+            TikTokSearchNavigation.Field(it.id, it.text, it.description, false, it.packageName, it.windowId, it.bounds)
+        }
+        val originalFields = fields(before)
+        val originalBack = TikTokSearchNavigation.back(before, originalFields,allowEmptyQuery=true) ?: return false
+        fun bound(): Pair<TikTokSoundSelection.Frame, TikTokSoundSelection.Node>? {
+            val frame = root()?.let(actions::tikTokSoundFrame) ?: return null
+            val liveFields = fields(frame)
+            val back = TikTokSearchNavigation.back(frame, liveFields,allowEmptyQuery=true) ?: return null
+            val context = AccessibilityAgentService.instance?.applicationContext ?: return null
+            if (!before.sameWindow(frame) || liveFields != originalFields || back != originalBack ||
+                !OwnerPower(context).isOn() || PostingAccountWarning.reason(frame.nodes.map { it.text + " " + it.description }) != null ||
+                ProtectedScreenClassifier.classify(frame.nodes.map { it.text + " " + it.description }) != null) return null
+            return frame to back
+        }
+        val returned = TikTokReadOnlyTransition.await(
+            owned = { bound() != null },
+            ready = {
+                refreshProfileTree()
+                val frame = root()?.let(actions::tikTokSoundFrame)
+                frame != null && frame.nodes.none { it.visible && TikTokSearchNavigation.isQueryId(it.id) } &&
+                    visible().any { label(it).equals("Profile", true) || label(it).equals("Home", true) }
+            },
+            semantic = {
+                val live = bound()
+                val node = live?.let { bound -> root()?.findAccessibilityNodeInfosByViewId(bound.second.id)?.singleOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable } }
+                live != null && node != null && node.windowId == live.first.windowId && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            },
+            gesture = { bound()?.second?.let { actions.tapByPosition(
+                it.bounds.left + (it.bounds.right-it.bounds.left)/2,
+                it.bounds.top + (it.bounds.bottom-it.bounds.top)/2) } == true },
+            settle = { delay(250) })
+        AccessibilityAgentService.instance?.applicationContext?.let {
+            val after = root()?.let(actions::tikTokSoundFrame)
+            val afterFields = after?.let(::fields).orEmpty()
+            EvaluationJournal(it).record("tiktok_search_return_transition", fields = JSONObject()
+                .put("returned", returned).put("query_hash", ContentHashing.hash(originalFields.single().text))
+                .put("before_window_id", before.windowId).put("after_window_id", after?.windowId ?: -1)
+                .put("after_root_available", after != null).put("same_window", after?.let(before::sameWindow) == true)
+                .put("after_search_field_count", afterFields.size)
+                .put("after_query_hash", afterFields.singleOrNull()?.let { field -> ContentHashing.hash(field.text) }.orEmpty())
+                .put("after_back_bound", after?.let { frame -> TikTokSearchNavigation.back(frame, afterFields) == originalBack } == true)
+                .put("after_header_hold", TikTokSearchNavigation.holdReason(after, afterFields).orEmpty())
+                .put("publication_attempted", false))
+        }
+        val after=root()?.let(actions::tikTokSoundFrame)
+        val progress=!returned && TikTokSearchNavigation.changedPublicQuery(originalFields,after,after?.let(::fields).orEmpty())
+        if(progress) AccessibilityAgentService.instance?.applicationContext?.let {
+            EvaluationJournal(it).record("tiktok_search_return_progress",fields=JSONObject().put("next_public_search_step",true).put("publication_attempted",false))
+        }
+        return returned || progress
+    }
+    private fun profileNavigationHeld(values: List<AccessibilityNodeInfo>): Boolean {
+        val warning = PostingAccountWarning.reason(values.map(::label))
+        val protected = ProtectedScreenClassifier.classify(values.map(::label))
+        val editable = values.filter {
+            it.isEditable && !(it.viewIdResourceName == "$PACKAGE:id/sk0" &&
+                it.text?.toString().orEmpty() in setOf("", "Add comment..."))
+        }
+        // The bounded generic reader supports Search and feed surfaces. A public
+        // query is preserved by Back; focused publication drafts remain protected.
+        val frame=if(editable.isNotEmpty()) root()?.let(actions::tikTokSoundFrame) else null
+        val searchFields = editable.map { node ->
+            val bounds=Rect().also(node::getBoundsInScreen)
+            TikTokSearchNavigation.Field(node.viewIdResourceName.orEmpty(), node.text?.toString().orEmpty(),
+                node.contentDescription?.toString().orEmpty(), node.isFocused, node.packageName?.toString().orEmpty(),
+                node.windowId, TikTokSoundSelection.Bounds(bounds.left,bounds.top,bounds.right,bounds.bottom))
+        }
+        val searchReason = TikTokSearchNavigation.holdReason(frame, searchFields,allowEmptyQuery=true)
+        val canLeaveSearch = searchReason == null
+        if (searchFields.any { TikTokSearchNavigation.isQueryId(it.id) }) {
+            AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                EvaluationJournal(context).record("tiktok_search_return_check", fields = JSONObject()
+                    .put("allowed",canLeaveSearch).put("hold_reason",searchReason.orEmpty())
+                    .put("field_focused",searchFields.singleOrNull()?.focused ?: false)
+                    .put("frame_available",frame!=null).put("publication_attempted",false))
+            }
+        }
+        val canLeaveEmptyFeedField=TikTokProfileFeedNavigation.canLeave(frame,editable.map { node ->
+            val bounds=Rect().also(node::getBoundsInScreen)
+            TikTokProfileFeedNavigation.Field(node.viewIdResourceName.orEmpty(),node.text?.toString().orEmpty(),
+                node.contentDescription?.toString().orEmpty(),node.isFocused,node.packageName?.toString().orEmpty(),
+                node.windowId,TikTokSoundSelection.Bounds(bounds.left,bounds.top,bounds.right,bounds.bottom))
+        })
+        val held = warning != null || protected != null || (editable.isNotEmpty() && !canLeaveEmptyFeedField && !canLeaveSearch)
+        if (held) recordProfileRead("navigation_held", values, warning, protected?.kind?.name)
+        return held
+    }
+    private fun recordProfileRead(stage: String, values: List<AccessibilityNodeInfo>, warning: String? = null, protected: String? = null) {
+        AccessibilityAgentService.instance?.applicationContext?.let { context ->
+            val direct = freshOwnerHeader()
+            EvaluationJournal(context).record("tiktok_profile_read_check", fields = JSONObject()
+                .put("fresh_profile_tab_selected", direct.first)
+                .put("fresh_header_nodes", direct.second.size)
+                .put("fresh_owner_controls", co.sanaa.agent.core.social.TikTokProfileIdentity.hasOwnerControls(direct.second.map(::label)))
+                .put("service_flags", AccessibilityAgentService.instance?.serviceInfo?.flags ?: -1)
+                .put("tree_nodes", root()?.let(::all)?.size ?: 0)
+                .put("header_controls", org.json.JSONArray().apply {
+                    val r = root()
+                    if (r != null) for (id in ownerHandleIds + setOf("alb", "t89")) {
+                        for (node in r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$id")) {
+                            val beforeVisible = node.isVisibleToUser
+                            val refreshed = node.refresh()
+                            val bounds = Rect().also(node::getBoundsInScreen)
+                            put(JSONObject().put("id", id).put("refresh", refreshed)
+                                .put("visible_before", beforeVisible).put("visible_after", node.isVisibleToUser)
+                                .put("window_matches", node.windowId == r.windowId)
+                                .put("bounds", bounds.toShortString())
+                                .put("ancestors", org.json.JSONArray().apply {
+                                    var parent = node.parent
+                                    repeat(12) {
+                                        val current = parent ?: return@repeat
+                                        val parentBounds = Rect().also(current::getBoundsInScreen)
+                                        put(JSONObject().put("id", current.viewIdResourceName.orEmpty())
+                                            .put("scrollable", current.isScrollable).put("visible", current.isVisibleToUser)
+                                            .put("bounds", parentBounds.toShortString()))
+                                        parent = current.parent
+                                    }
+                                })
+                                .put("label_kind", when {
+                                    label(node).matches(Regex("@[A-Za-z0-9._]{2,40}")) -> "handle"
+                                    label(node).equals("Followers", true) -> "followers"
+                                    label(node).equals("Business Suite", true) || label(node).equals("Edit profile", true) || label(node).equals("Edit", true) -> "owner_control"
+                                    else -> "other"
+                                }))
+                        }
+                    }
+                })
+                .put("window_frames", org.json.JSONArray().apply {
+                    if(stage=="header_unreadable") {
+                        val service=AccessibilityAgentService.instance
+                        for(window in service?.windows.orEmpty().take(8)) {
+                            val windowRoot=window.root ?: continue
+                            if(windowRoot.packageName?.toString()!=PACKAGE) continue
+                            val frame=actions.tikTokSoundFrame(windowRoot) ?: continue
+                            // Omit input/security windows rather than export private fields.
+                            if(frame.nodes.any { it.visible && it.editable } ||
+                                ProtectedScreenClassifier.classify(frame.nodes.filter { it.visible }.flatMap {
+                                    listOf(it.text,it.description) })!=null) continue
+                            put(TikTokProfileReadEvidence.capture(frame)
+                                .put("window_type",window.type).put("active",window.isActive)
+                                .put("focused",window.isFocused).put("title",window.title?.toString().orEmpty())
+                                .put("root_actions",org.json.JSONArray(windowRoot.actionList.map { it.id })))
+                        }
+                    }
+                })
+                .put("stage", stage).put("visible_nodes", values.size)
+                .put("owner_controls", co.sanaa.agent.core.social.TikTokProfileIdentity.hasOwnerControls(values.map(::label)))
+                .put("header_handle_nodes", values.count { it.viewIdResourceName == "$PACKAGE:id/t3y" })
+                .put("unique_handle_labels", values.map(::label).filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct().size)
+                .put("editable_ids", org.json.JSONArray(values.filter { it.isEditable }.map { it.viewIdResourceName.orEmpty() }.distinct()))
+                .put("warning", warning.orEmpty()).put("protected", protected.orEmpty()).put("publication_attempted", false))
+        }
+    }
+    private fun recordProfileTransition(stage: String, acknowledged: Boolean) {
+        val service = AccessibilityAgentService.instance ?: return
+        val r = actions.foregroundRoot()
+        val bounds = r?.let { Rect().also(it::getBoundsInScreen) }
+        EvaluationJournal(service.applicationContext).record("tiktok_profile_transition", fields = JSONObject()
+            .put("stage", stage).put("acknowledged", acknowledged)
+            .put("observed_package", r?.packageName?.toString().orEmpty())
+            .put("window_id", r?.windowId ?: -1)
+            .put("root_bounds", bounds?.toShortString().orEmpty()).put("publication_attempted", false))
+    }
+    suspend fun saveObservedResumeDraft(): Boolean {
+        val service=AccessibilityAgentService.instance ?: return false
+        val candidates=service.windows.orEmpty().mapNotNull { window ->
+            val r=window.root ?: return@mapNotNull null
+            val frame=actions.tikTokSoundFrame(r) ?: return@mapNotNull null
+            val control=TikTokDraftResume.save(frame) ?: return@mapNotNull null
+            r to control
+        }
+        val (r,control)=candidates.singleOrNull() ?: return false
+        if(!OwnerPower(service.applicationContext).isOn() || !r.refresh()) return false
+        val live=TikTokDraftResume.save(actions.tikTokSoundFrame(r)) ?: return false
+        if(live.path!=control.path || live.bounds!=control.bounds || live.windowId!=control.windowId) return false
+        val node=r.findAccessibilityNodeInfosByViewId(live.id).singleOrNull {
+            it.isVisibleToUser && it.isEnabled && it.isClickable && it.text?.toString()=="Save draft"
+        } ?: return false
+        val saved=node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        recordProfileTransition("resume_prompt_saved_as_draft",saved)
+        if(saved) { delay(600); refreshProfileTree() }
+        return saved
+    }
+
     suspend fun profile(): JSONObject? {
-        if(!actions.openTikTok() || actions.waitForForegroundPackage(PACKAGE)==null) return null
-        // Navigate by the visible tab; do not use an obfuscated ID to decide to press Back.
+        val launched = actions.openTikTok()
+        recordProfileTransition("launch", launched)
+        if (!launched) return null
+        val foreground = actions.waitForForegroundPackage(PACKAGE)
+        recordProfileTransition("foreground", foreground?.packageName == PACKAGE)
+        if (foreground?.packageName != PACKAGE) return null
+        // Android 11 can expose children of the previously active app as soon as
+        // TikTok's window appears. Refresh before treating an editable node or a
+        // missing tab as the current screen. This only renews observations; the
+        // original editor, warning and account checks remain below.
+        recordProfileTransition("launch_cache_refreshed", refreshProfileTree())
+        delay(400)
+        // Navigate by the visible tab, with narrowly observed read-only sheet recovery.
+        var shareDismissAttempts = 0
+        var commentDismissAttempts = 0
+        var draftRecoveries = 0
         for(attempt in 0 until 12) {
             // Feed captions often contain @mentions. They are not profile identity
             // and must never stop navigation before owner controls are present.
-            if (ownerHeaderHandle(visible()) != null) break
-            val tab = visible().firstOrNull { label(it).equals("Profile", true) && !Rect().also(it::getBoundsInScreen).isEmpty }
+            if(draftRecoveries < 3 && saveObservedResumeDraft()) { draftRecoveries++; continue }
+            val current = visible()
+            if(leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
+            // The comments reader exposes an obscured Profile tab beneath its Share
+            // button. Close this observed reader first; never tap through its footer.
+            if (current.any { it.viewIdResourceName in TikTokCommentSheetReturn.EDITOR_IDS }) {
+                if (commentDismissAttempts++ >= 2) return null
+                val dismissed = dismissObservedCommentSheet()
+                AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                    EvaluationJournal(context).record("tiktok_profile_comment_sheet_recovery", fields = JSONObject()
+                        .put("close_dispatched", dismissed).put("publication_attempted", false))
+                }
+                if (!dismissed) return null
+                delay(600)
+                continue
+            }
+            if (profileNavigationHeld(current)) return null
+            if (current.any { it.isEditable && TikTokSearchNavigation.isQueryId(it.viewIdResourceName.orEmpty()) }) {
+                // Acknowledged global Back left the observed Search unchanged.
+                // Leave only through its exact freshly bound header Back control.
+                if (!leaveObservedPublicSearch()) return null
+                continue
+            }
+            if (ownerHeaderHandle(current) != null) break
+            // Back alone did not leave the captured OPPO share sheet. Dismiss only
+            // its freshly revalidated close control before attempting the Profile tab.
+            if (current.any { label(it) == "Send to" }) {
+                if (shareDismissAttempts++ >= 2) return null
+                val dismissed = dismissObservedShareSheet()
+                AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                    EvaluationJournal(context).record("tiktok_profile_share_sheet_recovery", fields = JSONObject()
+                        .put("close_dispatched", dismissed).put("publication_attempted", false))
+                }
+                if (!dismissed) return null
+                delay(600)
+                continue
+            }
+            val tab = profileTab(current)
+            recordProfileTransition("profile_tab_lookup", tab != null)
             if (tab != null) {
                 val bounds = Rect().also(tab::getBoundsInScreen)
                 val window = root()?.let { Rect().also(it::getBoundsInScreen) }
                 if (!bounds.isEmpty && window?.contains(bounds) == true &&
-                    actions.tapByPosition(bounds.centerX(), bounds.centerY())) break
+                    tab.isEnabled && tab.isVisibleToUser &&
+                    (if (tab.viewIdResourceName in TikTokProfileTab.OBSERVED_IDS) tap(tab)
+                        else tapAdaptive(TikTokAdaptiveNavigation.Role.PROFILE))) break
             }
             if (root() == null) {
                 if (actions.snapshot().packageName.isNotBlank()) return null
@@ -66,29 +552,60 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             }
             actions.globalBack();delay(400)
         }
+        // TikTok can keep a previous fragment in Android 11's node cache even
+        // while the Profile tab is selected. Invalidate that observation only.
+        recordProfileTransition("screen_cache_refreshed", refreshProfileTree())
+        delay(250)
         var profileNodes=emptyList<AccessibilityNodeInfo>()
         var handle: String? = null
         var display: String? = null
-        for(wait in 0 until 40) {
+        var headerScrollAttempts = 0
+        for(wait in 0 until 20) {
+            // Resume prompts can arrive after the Profile tab transition.
+            if(draftRecoveries < 3 && saveObservedResumeDraft()) {
+                draftRecoveries++
+                continue
+            }
             profileNodes=visible()
+            if (profileNavigationHeld(profileNodes)) return null
             handle = ownerHeaderHandle(profileNodes)
             display=nodes("profile_name")
                 .map(::label).filter(String::isNotBlank).distinct().singleOrNull()
             if(handle != null) break
+            if (wait in setOf(0, 4, 8) && headerScrollAttempts < 3 && revealOwnProfileHeader()) {
+                headerScrollAttempts++
+                delay(600)
+                refreshProfileTree()
+                continue
+            }
             // A dispatched gesture is not proof that navigation completed. Retry the
             // observed tab twice while waiting, without leaving the TikTok surface.
-            if (wait in setOf(10, 25)) {
-                val tab = visible().firstOrNull { label(it).equals("Profile", true) && !Rect().also(it::getBoundsInScreen).isEmpty }
+            if (wait in setOf(6, 12)) {
+                val tab = profileTab(visible())
                 val bounds = tab?.let { Rect().also(it::getBoundsInScreen) }
                 val window = root()?.let { Rect().also(it::getBoundsInScreen) }
-                if (bounds != null && window?.contains(bounds) == true)
-                    actions.tapByPosition(bounds.centerX(), bounds.centerY())
+                if (tab != null && bounds != null && window?.contains(bounds) == true && tab.isEnabled && tab.isVisibleToUser)
+                    // Some TikTok tab controls acknowledge ACTION_CLICK while
+                    // retaining the feed. Retry this freshly observed tab using a
+                    // gesture, then require selected-tab and account proof.
+                    tapProfileGesture(tab)
+                recordProfileTransition("screen_cache_refreshed", refreshProfileTree())
             }
             delay(400)
         }
         if(handle == null) {
+            recordProfileRead("header_unreadable", profileNodes)
             android.util.Log.w("SanaaAgentSocial", "Own profile incomplete: nodes=${profileNodes.size} edit=${profileNodes.any { label(it).equals("Edit",true) || label(it).equals("Edit profile",true) }} header_handle_missing=true display=${display != null}")
             return null
+        }
+        recordProfileRead("ready", profileNodes)
+        val hasKnownProfile=TikTokProfileTab.OBSERVED_IDS.any { root()?.findAccessibilityNodeInfosByViewId(it)?.isNotEmpty()==true }
+        val adaptiveProfile=if(hasKnownProfile) null else adaptiveNode(TikTokAdaptiveNavigation.Role.PROFILE)
+        if(adaptiveProfile!=null) {
+            AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                AgentRuntime.get(context).memory.recordSelectorOutcome(PACKAGE,"read_own_profile",
+                    adaptiveProfile.viewIdResourceName.orEmpty(),true,"Selected Profile and own account header verified; semantics revalidated on every use")
+            }
         }
         val result=JSONObject().put("handle",handle).put("display_name",display ?: handle.removePrefix("@"))
         for(stat in profileNodes.filter { label(it).lowercase() in setOf("following","followers","likes") }) {
@@ -97,13 +614,45 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         return result
     }
-    private fun homeVisible(): Boolean = visible().any { it.isSelected && it.isClickable && label(it).equals("Home", true) } &&
-        nodes("user_avatar").isNotEmpty()
+    private fun homeVisible(): Boolean {
+        val visibleNodes=visible()
+        val home=visibleNodes.filter { label(it).equals("Home",true) }
+        return TikTokFeedReadiness.ready(
+            homeTabPresent=home.isNotEmpty(),homeSelected=home.any { it.isSelected },
+            ownerHeaderPresent=ownerHeaderHandle(visibleNodes)!=null,
+            avatarPresent=nodes("user_avatar").isNotEmpty(),
+            feedHeadingPresent=visibleNodes.any { label(it).equals("For You",true) || label(it).equals("Following",true) },
+            globalSearchPresent=nodes("global_search").size==1,
+            uniqueCaptionPresent=text("desc").size==1,
+            uniqueCreatorPresent=TikTokSocialText.creator(::text)!=null)
+    }
 
     suspend fun home(): Boolean {
         if(!actions.openTikTok() || actions.waitForForegroundPackage(PACKAGE)==null) return false
+        var readerDismissals = 0
         for(attempt in 0 until 6) {
+            refreshProfileTree()
+            val current = visible()
+            if(leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
+            // The exact empty reader can remain attached when Home is selected.
+            // A typed comment or publication editor must never be left by this path.
+            if (current.any { it.viewIdResourceName in TikTokCommentSheetReturn.EDITOR_IDS }) {
+                if (readerDismissals++ >= 2 || !dismissObservedCommentSheet()) return false
+                delay(600)
+                continue
+            }
+            if (profileNavigationHeld(current)) return false
+            if (current.any { it.isEditable && TikTokSearchNavigation.isQueryId(it.viewIdResourceName.orEmpty()) }) {
+                if (!leaveObservedPublicSearch()) return false
+                continue
+            }
             if(homeVisible()) return true
+            val recoveredHome = adaptiveNode(TikTokAdaptiveNavigation.Role.HOME)
+            if (recoveredHome != null) {
+                if (!tapAdaptive(TikTokAdaptiveNavigation.Role.HOME)) return false
+                delay(800)
+                continue
+            }
             val tab=visible().firstOrNull { label(it).equals("Home",true) && !Rect().also(it::getBoundsInScreen).isEmpty }
             if(tab != null) {
                 val bounds=Rect().also(tab::getBoundsInScreen)
@@ -115,21 +664,94 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
     suspend fun search(query: String): Boolean {
         if(query.isBlank() || query.length>80 || !home()) return false
+        if(profileNavigationHeld(visible())) return false
         // The feed also has a contextual Search label near the caption. Use the
         // observed global search control, never the first matching label.
-        val globalSearch=nodes("global_search").singleOrNull { it.isClickable && it.isEnabled && (label(it).equals("Search",true) || (it.viewIdResourceName == "$PACKAGE:id/k_8" && label(it).isBlank())) } ?: return false
-        if(!tap(globalSearch)) return false
+        val globalSearch=nodes("global_search").singleOrNull { it.isClickable && it.isEnabled &&
+            TikTokSocialControls.globalSearch(it.viewIdResourceName.orEmpty(),label(it)) }
+        if (globalSearch != null) {
+            if (!tap(globalSearch)) return false
+        } else if (!tapAdaptive(TikTokAdaptiveNavigation.Role.SEARCH)) return false
         delay(600)
-        if(root()==null || !actions.setFirstEditableField(query)) return false
-        delay(300)
+        // ACTION_SET_TEXT acknowledges delivery before Android refreshes the
+        // node text. Bind the public Search header and observe fresh nodes;
+        // never choose a generic first editable field or trust a stale snapshot.
+        fun queryNode(): AccessibilityNodeInfo? {
+            val r = root() ?: return null
+            if (!r.refresh()) return null
+            val frame = actions.tikTokSoundFrame(r) ?: return null
+            val fields = frame.nodes.filter { it.visible && it.editable }.map {
+                TikTokSearchNavigation.Field(it.id,it.text,it.description,false,it.packageName,it.windowId,it.bounds)
+            }
+            val target = TikTokSearchNavigation.queryInput(frame,fields) ?: return null
+            val context = AccessibilityAgentService.instance?.applicationContext ?: return null
+            if (!OwnerPower(context).isOn() || PostingAccountWarning.reason(visible().map(::label)) != null) return null
+            return r.findAccessibilityNodeInfosByViewId(target.id).singleOrNull {
+                it.refresh() && it.isVisibleToUser && it.isEnabled && it.isEditable && it.windowId == target.windowId &&
+                    Rect().also(it::getBoundsInScreen) == Rect(target.bounds.left,target.bounds.top,target.bounds.right,target.bounds.bottom)
+            }
+        }
+        val original = queryNode() ?: return false
+        val queryWindow = original.windowId
+        val queryId = original.viewIdResourceName
+        val oldText = original.text?.toString().orEmpty()
+        fun boundQuery() = queryNode()?.takeIf { it.windowId == queryWindow && it.viewIdResourceName == queryId &&
+            it.text?.toString().orEmpty() in setOf(oldText,query) }
+        val value = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,query) }
+        val entered = TikTokReadOnlyTransition.await(
+            owned = { boundQuery() != null }, ready = { boundQuery()?.text?.toString() == query },
+            semantic = { boundQuery()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value) == true },
+            gesture = {
+                boundQuery()?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                boundQuery()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value) == true
+            }, settle = { delay(250) })
+        AccessibilityAgentService.instance?.applicationContext?.let { context ->
+            EvaluationJournal(context).record("tiktok_search_input",fields=JSONObject()
+                .put("query_hash",ContentHashing.hash(query)).put("input_observed",entered).put("publication_attempted",false))
+        }
+        if (!entered) return false
         fun editors(node: AccessibilityNodeInfo): List<AccessibilityNodeInfo> =
             (if(node.isEditable && node.isVisibleToUser) listOf(node) else emptyList()) +
                 (0 until node.childCount).flatMap { node.getChild(it)?.let(::editors).orEmpty() }
         val input=editors(root() ?: return false).singleOrNull { it.text?.toString()==query } ?: return false
+        val inputId=input.viewIdResourceName
         val searchButton=nodes("tv_search_textview").singleOrNull() ?: return false
-        if(!tap(searchButton)) return false
-        delay(1800)
-        return root()!=null && text("tvl_unified_sug").isEmpty()
+        val initial=root() ?: return false
+        val bounds=Rect().also(searchButton::getBoundsInScreen)
+        val initialWindow=initial.windowId
+        fun exactInput(): Boolean {
+            val r=root() ?: return false
+            val fields=editors(r)
+            return fields.size==1 && fields.single().refresh() && fields.single().windowId==r.windowId &&
+                fields.single().viewIdResourceName==inputId &&
+                fields.single().text?.toString()==query
+        }
+        fun boundButton(): AccessibilityNodeInfo? {
+            val r=root() ?: return null
+            if(!r.refresh() || r.windowId!=initialWindow || !exactInput()) return null
+            val button=nodes("tv_search_textview").singleOrNull() ?: return null
+            if(!button.refresh()) return null
+            val liveBounds=Rect().also(button::getBoundsInScreen)
+            val window=Rect().also(r::getBoundsInScreen)
+            return button.takeIf { it.isVisibleToUser && it.isEnabled && it.isClickable && it.windowId==initialWindow &&
+                label(it).equals("Search",true) && !liveBounds.isEmpty && liveBounds==bounds && window.contains(liveBounds) &&
+                co.sanaa.agent.core.OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return null).isOn() }
+        }
+        fun resultsReady(): Boolean {
+            if(!exactInput() || text("tvl_unified_sug").isNotEmpty()) return false
+            val labels=visible().map(::label).toSet()
+            return labels.containsAll(setOf("Top","Videos","Users")) && nodes("tv_search_textview").isEmpty()
+        }
+        val submitted=TikTokReadOnlyTransition.await(
+            owned={ boundButton()!=null },ready={ resultsReady() },
+            semantic={ boundButton()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true },
+            gesture={ boundButton()?.let { actions.tapByPosition(bounds.centerX(),bounds.centerY()) }==true },
+            settle={ delay(250) })
+        AccessibilityAgentService.instance?.applicationContext?.let { context ->
+            EvaluationJournal(context).record("tiktok_search_transition",fields=JSONObject()
+                .put("query_hash",ContentHashing.hash(query)).put("results_ready",submitted).put("publication_attempted",false))
+        }
+        return submitted
     }
 
     suspend fun discover(query: String): Boolean {
@@ -138,19 +760,53 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             val cards=nodes("desc").filter { it.text?.toString().orEmpty().length>=20 }
             if(cards.isNotEmpty()) {
                 val candidate=cards.first()
-                if(!tap(candidate)) return false
-                for(wait in 0 until 24) {
-                    if(root()==null) return false
-                    if(text("desc").size==1 && (nodes("user_avatar").isNotEmpty() || nodes("eli").isNotEmpty())) return true
-                    delay(500)
+                val initial=root() ?: return false
+                val originalWindow=initial.windowId
+                val caption=candidate.text?.toString().orEmpty()
+                val captured=actions.tikTokSoundFrame(initial) ?: return false
+                val control=TikTokSearchResultCard.control(captured,query,caption)
+                // Captured 47 results use an expandable caption inside the video cell.
+                // Bind that cell; a caption tap can leave us in the search grid.
+                if(captured.nodes.any{it.id=="$PACKAGE:id/hvg"} && control==null) return false
+                val bounds=control?.bounds?.let{Rect(it.left,it.top,it.right,it.bottom)} ?: Rect().also(candidate::getBoundsInScreen)
+                fun boundCard(): AccessibilityNodeInfo? {
+                    val r=root() ?: return null
+                    if(!r.refresh() || r.windowId!=originalWindow || nodes("hu0").singleOrNull()?.text?.toString()!=query) return null
+                    val node=if(control!=null) {
+                        val live=actions.tikTokSoundFrame(r) ?: return null
+                        val fresh=TikTokSearchResultCard.control(live,query,caption) ?: return null
+                        if(fresh.path!=control.path || fresh.bounds!=control.bounds) return null
+                        r.findAccessibilityNodeInfosByViewId(fresh.id).singleOrNull{it.refresh() && Rect().also(it::getBoundsInScreen)==bounds}
+                    } else nodes("desc").singleOrNull { it.refresh() && it.text?.toString()==caption && Rect().also(it::getBoundsInScreen)==bounds }
+                    if(node==null) return null
+                    val window=Rect().also(r::getBoundsInScreen)
+                    return node.takeIf { it.isVisibleToUser && it.isEnabled && it.windowId==originalWindow && !bounds.isEmpty &&
+                        window.contains(bounds) && co.sanaa.agent.core.OwnerPower(
+                            AccessibilityAgentService.instance?.applicationContext ?: return null).isOn() }
                 }
-                return false
+                return TikTokReadOnlyTransition.await(
+                    owned={ boundCard()!=null },
+                    ready={ root()!=null && nodes("hu0").isEmpty() && text("desc").size==1 &&
+                        (nodes("user_avatar").isNotEmpty() || nodes("eli").isNotEmpty()) },
+                    semantic={ boundCard()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true },
+                    gesture={ boundCard()?.let { actions.tapByPosition(bounds.centerX(),bounds.top+(bounds.height()/3)) }==true },
+                    settle={ delay(250) })
             }
             delay(500)
         }
         return false
     }
+    private fun expandedReader(): Post? {
+        val r=root() ?: return null
+        val editorPresent=TikTokCommentSheetReturn.EDITOR_IDS.any { id ->
+            r.findAccessibilityNodeInfosByViewId(id).any { it.isVisibleToUser }
+        }
+        val evidence=TikTokExpandedReaderEvidence.readWhenPresent(editorPresent,
+            frame={actions.tikTokSoundFrame(r)},placeholderShown={emptyCommentPlaceholder(r)}) ?: return null
+        return Post(evidence.creator,evidence.caption,evidence.comments)
+    }
     suspend fun readPost(): Post? {
+        if(nodes("hu0").isNotEmpty()) return null
         // Home can become selected before TikTok populates the feed. Wait for
         // both post fields instead of treating its empty shell as a bad caption.
         // Only an actual description can be expanded, and only once.
@@ -159,6 +815,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         var creator: String? = null
         for(wait in 0 until 20) {
             if(root()==null) break
+            expandedReader()?.let { return it }
             caption=TikTokSocialText.caption(::text)
             creator=TikTokSocialText.creator(::text)
             if(caption!=null && creator!=null) break
@@ -173,38 +830,138 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         return Post(creator,caption,text("f15").take(8).map { it.take(240) })
     }
-    private fun samePost(post: Post): Boolean = TikTokSocialText.creator(::text)==post.creator &&
-        TikTokSocialText.caption(::text)==post.caption
-    suspend fun next(): Boolean {
+    private fun samePost(post: Post): Boolean {
+        expandedReader()?.let { return it.creator==post.creator && it.caption==post.caption }
+        return TikTokSocialText.creator(::text)==post.creator && TikTokSocialText.caption(::text)==post.caption
+    }
+    /** A completed gesture is only a bounded seek, never proof of a new post or send.
+     * Captionless feed items cannot supply model context; move past at most one per
+     * caller iteration, then require readPost() again before any decision. */
+    suspend fun skipUnreadableFeedPost(): Boolean {
         if(root()==null) return false
-        if(nodes("ywb").isNotEmpty()) { tap(nodes("ywb").first());delay(400) }
-        else if(nodes("skr").isNotEmpty()) { actions.globalBack();delay(400) }
+        val values=visible()
+        if(!TikTokFeedReadiness.canSkipUnreadable(
+                feedReady=homeVisible(), avatarPresent=nodes("user_avatar").size==1,
+                ownerHeaderPresent=ownerHeaderHandle(values)!=null,
+                readablePostPresent=TikTokSocialText.caption(::text)!=null && TikTokSocialText.creator(::text)!=null,
+                warningPresent=PostingAccountWarning.reason(values.map(::label))!=null)) return false
+        if(!actions.swipeUpForPostNavigation(PACKAGE)) return false
+        delay(600)
+        return root()!=null
+    }
+
+    suspend fun next(): Boolean {
+        if(root()==null || PostingAccountWarning.reason(visible().map(::label))!=null) return false
+        fun identity(navigationOnly:Boolean=false):TikTokPostAdvance.Identity? {
+            expandedReader()?.let { return TikTokPostAdvance.Identity(it.creator,it.caption) }
+            val creator=TikTokSocialText.creator(::text) ?: return null
+            val caption=(if(navigationOnly) TikTokSocialText.navigationCaption(::text)
+                else TikTokSocialText.caption(::text)) ?: return null
+            return TikTokPostAdvance.Identity(creator,caption)
+        }
+        var before=identity(navigationOnly=true) ?: return false
+        suspend fun advanced():Boolean {
+            repeat(10) {
+                if(root()==null) return false
+                if(TikTokPostAdvance.changed(before,identity(navigationOnly=true))) return true
+                delay(400)
+            }
+            return false
+        }
+        // Expanded photo captions can consume the swipe as a text scroll. Collapse
+        // the unique visible affordance first; never interpret animation as navigation.
+        val less=visible().filter { label(it).equals("less",true) }.singleOrNull()
+        val close=nodes("ywb").singleOrNull()
+        if(expandedReader()!=null) {
+            if(!dismissObservedCommentSheet())return false
+            delay(400)
+        } else if(less!=null) { tap(less);delay(400) }
+        else if(close!=null) { tap(close);delay(400) }
+        else if(TikTokSocialText.expandedSheetVisible(::text)) { actions.globalBack();delay(400) }
         if(root()==null || (text("desc").isEmpty() && !homeVisible())) return false
-        return actions.swipeUpAndConfirm(PACKAGE)
+        // Collapsing deliberately creates an incomplete preview. It can anchor a
+        // swipe, but readPost() still requires full text before any decision/send.
+        before=identity(navigationOnly=true) ?: return false
+        if(actions.swipeUpForPostNavigation(PACKAGE) && advanced()) return true
+        if(root()==null || !home()) return false
+        if(TikTokPostAdvance.changed(before,identity(navigationOnly=true))) return true
+        return actions.swipeUpForPostNavigation(PACKAGE) && advanced()
+    }
+    private fun commentEntry(): AccessibilityNodeInfo? {
+        val r = root() ?: return null
+        val specific = (TikTokSocialControls.ids("l8h").filter { it != "v_touch_area" }
+            .flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
+            .filter { it.isVisibleToUser } + r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/eq2")
+            .filter { it.isVisibleToUser && it.isEnabled && it.isClickable && TikTokCommentEntryChoice.observedCommentButton(
+                it.viewIdResourceName.orEmpty(), it.className?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()) }).distinct()
+        val inline = r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/v_touch_area")
+            .filter { it.isVisibleToUser && TikTokCommentEntryChoice.inlineCommentLabel(all(it).map(::label)) }.distinct()
+        return when (TikTokCommentEntryChoice.choose(specific.size, inline.size)) {
+            TikTokCommentEntryChoice.Choice.SPECIFIC -> specific.single()
+            TikTokCommentEntryChoice.Choice.INLINE -> inline.single()
+            TikTokCommentEntryChoice.Choice.NONE -> null
+        }
     }
     @RequiresTransaction(reason = "public TikTok comment")
     suspend fun comment(post: Post, response: String): Boolean {
-        if(!samePost(post) || text("f15").any { ContentHashing.normalize(it)==ContentHashing.normalize(response) }) return false
-        val entry=nodes("l8h").singleOrNull() ?: return false
-        if(!tap(entry)) return false
+        fun held(stage: String): Boolean {
+            android.util.Log.i("SanaaAgentSocial", "Comment held before dispatch: stage=$stage")
+            AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                if (stage == "comment_entry_unavailable_or_ambiguous") {
+                    val frame = root()?.let(actions::tikTokSoundFrame)
+                    co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_entry_frame", post.key,
+                        org.json.JSONObject().put("package", frame?.packageName.orEmpty())
+                            .put("window_id", frame?.windowId ?: -1)
+                            .put("nodes", org.json.JSONArray(frame?.nodes.orEmpty().filter { frame?.usable(it) == true }.map { node ->
+                                val label = "${node.text} ${node.description}".lowercase()
+                                org.json.JSONObject().put("id", node.id).put("path", node.path).put("parent", node.parent)
+                                    .put("class", node.className).put("clickable", node.clickable).put("editable", node.editable)
+                                    .put("comment_label", "comment" in label).put("reply_label", "reply" in label)
+                                    .put("left", node.bounds.left).put("top", node.bounds.top)
+                                    .put("right", node.bounds.right).put("bottom", node.bounds.bottom)
+                            })).put("publication_attempted", false))
+                }
+                co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_pre_dispatch_held", post.key,
+                    org.json.JSONObject().put("stage",stage))
+            }
+            return false
+        }
+        if(!samePost(post)) return held("post_identity_changed_or_unreadable")
+        if(text("f15").any { ContentHashing.normalize(it)==ContentHashing.normalize(response) }) return held("matching_comment_already_visible")
+        val entry=commentEntry() ?: return held("comment_entry_unavailable_or_ambiguous")
+        if(!tap(entry)) return held("comment_entry_tap_failed")
         var editor: AccessibilityNodeInfo? = null
         for(wait in 0 until 12) {
             editor=nodes("eg4").singleOrNull()?.takeIf { it.isEditable }
             if(editor != null) break
             delay(250)
         }
-        val boundEditor=editor ?: return false
-        if(!boundEditor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) })) return false
-        delay(400)
+        val boundEditor=editor ?: return held("comment_editor_unavailable_or_ambiguous")
+        if (!tap(boundEditor)) return held("comment_editor_focus_failed")
+        delay(250)
+        // Focusing opens a new composer subtree. Rebind its live editor before staging text.
+        fun liveEditor() = nodes("eg4").singleOrNull()?.takeIf {
+            it.refresh() && it.isEditable && it.isEnabled &&
+                it.text?.toString().orEmpty() in setOf("", "Add comment...", response)
+        }
+        val value = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) }
+        val staged = TikTokReadOnlyTransition.await(
+            owned = { liveEditor()!=null }, ready = { liveEditor()?.text?.toString()==response },
+            semantic = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
+            gesture = { liveEditor()?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,value)==true },
+            settle = { delay(250) })
+        if(!staged) return held("comment_text_not_staged")
         // The TPS comment sheet intentionally hides the underlying feed nodes.
         // It is still bound to the exact post proven immediately before opening;
         // require the unique sheet/editor transition and exact staged text.
         val sheetBound = samePost(post) || nodes("comment_header").size == 1
-        if(!sheetBound || nodes("eg4").singleOrNull()?.text?.toString()!=response) return false
-        val send=nodes("cz_").singleOrNull()?.takeIf { it.isEnabled } ?: return false
+        if(!sheetBound || nodes("eg4").singleOrNull()?.text?.toString()!=response) return held("comment_sheet_or_staged_text_not_bound")
+        val send=nodes("cz_").singleOrNull()?.takeIf { it.isEnabled } ?: return held("comment_send_control_unavailable_or_ambiguous")
         return tap(send)
     }
+    private var exactCommentAuthor: AccessibilityNodeInfo? = null
     private fun exactCommentVisible(response: String, ownName: String): Boolean {
+        exactCommentAuthor = null
         val wantedText=ContentHashing.normalize(response)
         val wantedAuthor=ContentHashing.normalize(ownName)
         for(comment in nodes("f15").filter { ContentHashing.normalize(it.text?.toString().orEmpty())==wantedText }) {
@@ -220,16 +977,19 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     val statuses=TikTokSocialControls.ids("ekn")
                         .flatMap { container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
                         .map { it.text?.toString().orEmpty() }
-                    if(authors.size==1 && authors.single()==wantedAuthor && texts.size==1 && texts.single()==wantedText &&
-                        statuses.isNotEmpty() && statuses.none { it.contains("sending",true) || it.contains("failed",true) })
-                        return true
+                    if(authors.size==1 && texts.size==1 && texts.single()==wantedText &&
+                        statuses.isNotEmpty() && statuses.none { it.contains("sending",true) || it.contains("failed",true) }) {
+                        if(authors.single()==wantedAuthor) return true
+                        exactCommentAuthor=container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/title")
+                            .singleOrNull { it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable }
+                    }
                 }
                 row=row?.parent
             }
         }
         return false
     }
-    suspend fun verify(post: Post,response: String,ownName: String): VerificationEvidence {
+    suspend fun verify(post: Post,response: String,ownName: String,ownHandle: String = ""): VerificationEvidence {
         repeat(12) {
             if(root()==null) return VerificationEvidence.impossible("TikTok foreground lost",PACKAGE)
             val commentSurface = nodes("eg4").isNotEmpty() || nodes("comment_header").isNotEmpty()
@@ -238,12 +998,45 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 if(reopened!=null && reopened.key!=post.key)
                     return VerificationEvidence.impossible("TikTok post identity changed",PACKAGE)
                 if(!samePost(post)) { delay(500); return@repeat }
-                val entry=nodes("l8h").singleOrNull()
+                val entry=commentEntry()
                 if(entry==null || !tap(entry)) { delay(500);return@repeat }
                 delay(500)
             }
             if(exactCommentVisible(response,ownName))
                 return VerificationEvidence(true,0.9,PACKAGE,"comment_visible",System.currentTimeMillis())
+            // TikTok can append an unread badge to the accessibility profile name.
+            // Resolve the exact comment author by its live profile handle instead of trimming names.
+            if(ownHandle.matches(Regex("@[A-Za-z0-9._]{2,40}"))) {
+                val author=exactCommentAuthor
+                if(author!=null && tap(author)) {
+                    var matched=false
+                    var observedHandle: String? = null
+                    for(attempt in 0 until 24) {
+                        val r=root() ?: break
+                        val bounds=Rect().also(r::getBoundsInScreen)
+                        val handles=ownerHandleIds.flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
+                            .filter { node -> node.refresh() && node.isVisibleToUser && node.windowId==r.windowId &&
+                                Rect().also(node::getBoundsInScreen).let { bounds.contains(it) && it.bottom < bounds.top+bounds.height()/2 } }
+                            .map(::label).filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct()
+                        observedHandle=handles.singleOrNull()
+                        if(nodes("eg4").isEmpty() && observedHandle!=null) { matched=observedHandle.equals(ownHandle,true);break }
+                        delay(350)
+                    }
+                    AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                        EvaluationJournal(context).record("tiktok_comment_author_check",post.key,JSONObject()
+                            .put("matched",matched).put("header_observed",observedHandle!=null).put("publication_attempted",false))
+                        actions.captureScreenshot("comment_author_check").path?.let { path ->
+                            context.getExternalFilesDir("evaluation")?.let { dir ->
+                                dir.mkdirs();java.io.File(path).copyTo(java.io.File(dir,"owner-comment-author.png"),overwrite=true)
+                            }
+                        }
+                    }
+                    actions.globalBack()
+                    delay(400)
+                    if(matched) return VerificationEvidence(true,0.95,PACKAGE,"exact_comment_author_handle",System.currentTimeMillis())
+                    return VerificationEvidence.impossible("Exact comment author handle could not be bound",PACKAGE)
+                }
+            }
             delay(500)
         }
         actions.captureScreenshot("tiktok_comment_unverified_${post.key.take(12)}")

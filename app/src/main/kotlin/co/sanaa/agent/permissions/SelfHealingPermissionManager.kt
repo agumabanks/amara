@@ -47,6 +47,7 @@ class SelfHealingPermissionManager(private val context: Context) {
         val wasAlive = wasAccessibilityServiceAlive()
         val status = when {
             enabled && bound -> PermissionStatus.READY
+            enabled && !bound -> PermissionStatus.BLOCKED
             // The service WAS bound in this app's lifetime but is no longer enabled:
             // this is the post-ColorOS-force-stop / post-APK-replace signature, where
             // the OS reset the enabled flag. Treat as BLOCKED (crashed-services
@@ -59,9 +60,10 @@ class SelfHealingPermissionManager(private val context: Context) {
             key = "accessibility",
             label = "Accessibility",
             status = status,
-            fixIntent = accessibilityFixIntent(enabled),
+            fixIntent = accessibilityFixIntent(preferOppoAutostart = false),
             description = when {
                 enabled && bound -> "Active — Amara can read and operate screens"
+                enabled -> "Phone control disconnected — open Accessibility, select Sanaa Agent, turn it off and back on, then return to Amara to check the connection"
                 !enabled && wasAlive -> "Disabled by Android — open settings to re-enable Sanaa Agent's phone control"
                 else -> "Required — allows Amara to see and operate the phone"
             },

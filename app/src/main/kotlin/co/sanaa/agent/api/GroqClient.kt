@@ -74,7 +74,8 @@ class GroqClient(
      * three-attempt budget. [correlationId] (contract §3) is the owning logical
      * task id threaded into every durable brain-failure row for this call.
      */
-    suspend fun completeJson(prompt: String, schema: ModelSchema?, correlationId: String): JSONObject {
+    suspend fun completeJson(prompt: String, schema: ModelSchema?, correlationId: String,
+        includePrivateDeviceContext: Boolean = true): JSONObject {
         val key = configuredKeys().firstOrNull() ?: throw IllegalStateException("Groq API key is not configured")
         val stage = schema?.name ?: STAGE_CHAT_JSON
         // Defense in depth: no credential material can reach the provider request body
@@ -83,7 +84,7 @@ class GroqClient(
         return withContext(Dispatchers.IO) {
             gateway.execute(stage, config.groqModel, allowRepair = true, correlationId = correlationId) { ctx ->
                 val messages = JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", systemPrompt(jsonMode = true)))
+                    .put(JSONObject().put("role", "system").put("content", systemPrompt(jsonMode = true, includePrivateDeviceContext = includePrivateDeviceContext)))
                     .put(JSONObject().put("role", "user").put("content", safePrompt))
                 ctx.repairDirective?.let { repair ->
                     messages.put(
@@ -93,7 +94,7 @@ class GroqClient(
                 val body = JSONObject()
                     .put("model", config.groqModel)
                     .put("temperature", 0.2)
-                    .put("max_completion_tokens", 1200)
+                    .put("max_completion_tokens", if (stage == "tiktok_contextual_interaction") 220 else 1200)
                     .put("response_format", JSONObject().put("type", "json_object"))
                     .put("messages", messages)
                 if (config.groqModel.startsWith("openai/gpt-oss-")) body.put("reasoning_effort", "low")
@@ -201,13 +202,16 @@ class GroqClient(
         }
     }
 
-    private fun systemPrompt(jsonMode: Boolean): String {
+    internal fun systemPrompt(jsonMode: Boolean, includePrivateDeviceContext: Boolean = true): String {
         val context = BusinessContext(
-            config.agentName, memory?.currentVerifiedShopName() ?: "the currently verified shop", "UGX ${config.orderThresholdUgx}",
-            memoryContext = runCatching { memory?.promptContext() }.getOrNull() ?: "No device memory available",
+            config.agentName,
+            if(includePrivateDeviceContext) memory?.currentVerifiedShopName() ?: "the currently verified shop" else "the verified shop described in the request",
+            if(includePrivateDeviceContext) "UGX ${config.orderThresholdUgx}" else "the shop's verified approval limit (if unknown, ask the manager)",
+            memoryContext = if(includePrivateDeviceContext) runCatching { memory?.promptContext() }.getOrNull() ?: "No device memory available"
+                else "Use only the shop-bound catalogue and this conversation supplied in the request. Private device notes and other conversations are withheld.",
         )
         val base = SystemPromptBuilder.build(context)
-        val localGuidance = runCatching { runtimeContextProvider().take(6_000) }.getOrDefault("")
+        val localGuidance = if(includePrivateDeviceContext) runCatching { runtimeContextProvider().take(6_000) }.getOrDefault("") else ""
         val enriched = if (localGuidance.isBlank()) base else "$base\n\nOwner-controlled local guidance:\n${co.sanaa.agent.core.Redactor.redact(localGuidance)}"
         return if (jsonMode) "$enriched\nReturn ONLY valid JSON. No commentary." else enriched
     }
@@ -235,7 +239,8 @@ class GroqClient(
             .post(body.toString().toRequestBody(JSON)).build()
         Log.i(TAG, "Model call: stage=$stage model=${body.optString("model")} requestBytes=${body.length()}")
         val exchange = try {
-            cancellableExchange(client.newCall(request))
+            cancellableExchange((if (stage == "tiktok_contextual_interaction") client.newBuilder()
+                .callTimeout(6, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build() else client).newCall(request))
         } catch (error: IOException) {
             return WireOutcome.Failed(classifiedTransportFailure(error, stage))
         }

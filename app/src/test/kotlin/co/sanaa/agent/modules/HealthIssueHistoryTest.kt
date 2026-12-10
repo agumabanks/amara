@@ -21,9 +21,11 @@ class HealthIssueHistoryTest {
         store.observe(emptyList(),200)
         val restarted = HealthIssueHistory(context)
         assertEquals(200L,(restarted.rows().single()["resolvedAt"] as Number).toLong())
+        assertTrue(restarted.rows().single().containsKey("evidence"))
         restarted.observe(listOf("Autonomous loop stalled"),300)
         assertEquals(2,(restarted.rows().single()["episodes"] as Number).toInt())
         assertEquals(0L,(restarted.rows().single()["resolvedAt"] as Number).toLong())
+        assertFalse(restarted.rows().single().containsKey("evidence"))
     }
     @Test fun managerMessageIncludesNextStepWithoutInventingRecovery() {
         val message = co.sanaa.agent.core.work.ManagerReportWork.blockerMessage(listOf("Battery is 7%; screen work pauses at 15% or lower"))

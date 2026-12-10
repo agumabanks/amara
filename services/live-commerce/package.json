@@ -1,0 +1,19 @@
+{
+  "name": "sanaa-live-commerce",
+  "version": "0.1.0",
+  "description": "Sanaa Live Commerce TypeScript service — Accessibility-only platform integration",
+  "private": true,
+  "scripts": {
+    "build": "tsc --build",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "typescript": "^5.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.2",
+    "vitest": "^2.0.5",
+    "eslint": "^8.57.0"
+  }
+}

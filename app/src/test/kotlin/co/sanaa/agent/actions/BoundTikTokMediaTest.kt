@@ -54,4 +54,13 @@ class BoundTikTokMediaTest {
     @Test fun hashesPreserveCaseAndBytes() {
         assertNotEquals(BoundTikTokMedia.sha256("A".toByteArray()), BoundTikTokMedia.sha256("a".toByteArray()))
     }
+    @Test fun retainedVideoHashIncludesEveryChunkAndDetectsLastByteTampering() {
+        val file = java.io.File(temp.newFolder(), "retained.mp4")
+        val bytes = ByteArray(3 * 64 * 1024 + 37) { (it * 31).toByte() }
+        file.writeBytes(bytes)
+        assertEquals(BoundTikTokMedia.sha256(bytes), BoundTikTokMedia.sha256(file))
+        java.io.RandomAccessFile(file,"rw").use { it.seek(file.length()-1); it.write(0) }
+        assertNotEquals(BoundTikTokMedia.sha256(bytes), BoundTikTokMedia.sha256(file))
+    }
+
 }

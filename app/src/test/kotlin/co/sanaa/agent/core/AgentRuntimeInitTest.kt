@@ -111,6 +111,34 @@ class AgentRuntimeInitTest {
         assertFalse("resetForTest must clear the cached instance", a === b)
     }
 
+    /** Replace only the completed test runtime's readiness signal; production
+     * migrations and work state are untouched. Exercises the actual public API. */
+    private fun failedReadiness(runtime: AgentRuntime, cancelled: Boolean) {
+        val signal=kotlinx.coroutines.CompletableDeferred<AgentRuntime>()
+        if(cancelled) signal.cancel() else signal.completeExceptionally(java.io.IOException("test startup read failed"))
+        AgentRuntime::class.java.getDeclaredField("readyDeferred").apply { isAccessible=true }.set(runtime, signal)
+    }
+
+    @Test fun completedInitializationFailureIsNeverReady() {
+        val runtime=AgentRuntime.get(context, useEncryptedPrefs=false)
+        runBlocking { runtime.awaitReady() }
+        failedReadiness(runtime, false)
+        assertFalse(runtime.isReady())
+        repeat(2) {
+            try { runBlocking { runtime.awaitReady() }; throw AssertionError("failed startup returned a ready runtime") }
+            catch (expected: java.io.IOException) { assertTrue(expected.message!!.contains("startup read failed")) }
+        }
+    }
+
+    @Test fun cancelledInitializationIsNeverReady() {
+        val runtime=AgentRuntime.get(context, useEncryptedPrefs=false)
+        runBlocking { runtime.awaitReady() }
+        failedReadiness(runtime, true)
+        assertFalse(runtime.isReady())
+        try { runBlocking { runtime.awaitReady() }; throw AssertionError("cancelled startup returned a ready runtime") }
+        catch (expected: kotlinx.coroutines.CancellationException) { }
+    }
+
     @Test
     fun runtimeExposesCoreComponentesBeforeHeavyInit() {
         val runtime = AgentRuntime.get(context, useEncryptedPrefs = false)

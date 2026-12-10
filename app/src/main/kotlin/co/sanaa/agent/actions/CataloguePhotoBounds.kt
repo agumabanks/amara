@@ -1,0 +1,25 @@
+package co.sanaa.agent.actions
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+
+/** Removes only a uniform white/transparent outer margin. Every nonblank pixel is retained. */
+internal object CataloguePhotoBounds {
+    fun content(bitmap:Bitmap):Rect {
+        val w=bitmap.width;val h=bitmap.height;val full=Rect(0,0,w,h)
+        if(w.toLong()*h>4_000_000L) return full
+        val pixels=IntArray(w*h);bitmap.getPixels(pixels,0,w,0,0,w,h)
+        fun blank(color:Int)=Color.alpha(color)<16 ||
+            (Color.red(color)>=248 && Color.green(color)>=248 && Color.blue(color)>=248)
+        if((0 until w).any { !blank(pixels[it]) || !blank(pixels[(h-1)*w+it]) } ||
+            (0 until h).any { !blank(pixels[it*w]) || !blank(pixels[it*w+w-1]) }) return full
+        var left=w;var top=h;var right=-1;var bottom=-1
+        for(y in 0 until h) for(x in 0 until w) if(!blank(pixels[y*w+x])) {
+            left=minOf(left,x);right=maxOf(right,x);top=minOf(top,y);bottom=maxOf(bottom,y)
+        }
+        if(right<left) return full
+        val padding=maxOf(12,((maxOf(right-left+1,bottom-top+1))*0.06f).toInt())
+        return Rect((left-padding).coerceAtLeast(0),(top-padding).coerceAtLeast(0),
+            (right+padding+1).coerceAtMost(w),(bottom+padding+1).coerceAtMost(h))
+    }
+}

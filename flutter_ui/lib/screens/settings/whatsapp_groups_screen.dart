@@ -106,7 +106,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'A fresh notification from this group is needed to open it safely.',
+              'Couldn’t confirm this group. Check access in Doctor.',
             ),
           ),
         );
@@ -115,6 +115,42 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not open this group.')),
+        );
+      }
+    }
+  }
+
+  Future<void> startFreshCampaign(Map<String, dynamic> group) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Start fresh ads'),
+        content: const Text(
+          'Older sends remain unverified. Start a new campaign with different ads, keeping old receipts unknown and never retrying them?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Start fresh'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await channel.invokeMethod('startFreshWhatsAppGroupCampaign', {
+        'id': group['id'],
+        'acknowledgeUnknown': true,
+      });
+      await load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not start a fresh campaign.')),
         );
       }
     }
@@ -237,6 +273,10 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                   ? () => update(g, 'resume', true)
                                   : null,
                               child: const Text('Resume ads'),
+                            ),
+                            TextButton(
+                              onPressed: () => startFreshCampaign(g),
+                              child: const Text('Start fresh ads'),
                             ),
                           ] else if ((g['nextPromotionAt'] as num? ?? 0) > 0)
                             Text(

@@ -22,6 +22,30 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RevenueStoreTest {
+    @Test fun exactLegacyRedactionDamageRestoresOnlyAClosedPolicyAndKeepsTheStoredEvidence() {
+        val policy=CommercialPolicy(ownerTimeZoneId="Africa/Kampala",dailyGlobalMessageCap=0,
+            perCustomerDailyCap=0,followUpLimitPerOpportunity=0)
+        val damaged=co.sanaa.agent.core.Redactor.redact(policy.toJson())
+        assertTrue(damaged.contains("[REDACTED:"))
+        memory.writableDatabase.execSQL("INSERT INTO commercial_policy(id,config_json,updated_at) VALUES(1,?,100)",arrayOf(damaged))
+        assertEquals(policy,store.loadPolicy())
+        assertEquals(damaged,memory.readableDatabase.rawQuery("SELECT config_json FROM commercial_policy",null).use { it.moveToFirst();it.getString(0) })
+        assertTrue(store.savePolicy(store.loadPolicy()!!,200))
+        assertEquals(policy,store.loadPolicy())
+        assertTrue(store.loadPolicy()!!.evaluateOutreachEligibility("product","whatsapp",java.time.LocalTime.NOON,0,0,0) is CommercialPolicy.PolicyVerdict.Blocked)
+    }
+    @Test fun unknownDamageOrPreviouslyActiveOutreachPolicyCannotBeReconstructed() {
+        val active=CommercialPolicy(ownerTimeZoneId="Africa/Kampala",allowedProducts=setOf("product"),
+            approvedChannels=setOf("whatsapp"),permittedAudience="approved customers")
+        assertNull(CommercialPolicy.fromJson(co.sanaa.agent.core.Redactor.redact(active.toJson())))
+        val closed=active.copy(allowedProducts=emptySet(),approvedChannels=emptySet(),permittedAudience="",
+            dailyGlobalMessageCap=0,perCustomerDailyCap=0,followUpLimitPerOpportunity=0)
+        val damaged=co.sanaa.agent.core.Redactor.redact(closed.toJson())
+        assertNull(CommercialPolicy.fromJson(damaged.replace("0a07ac14","00000000")))
+        assertNull(CommercialPolicy.fromJson(damaged.replace("e4ee343d","00000000")))
+        assertEquals(active,CommercialPolicy.fromJson(active.toJson()))
+    }
+
     @Test fun largeCataloguePolicyPreservesTimezoneAndEveryAllowedOffering() {
         val policy = CommercialPolicy(ownerTimeZoneId = "Africa/Kampala",
             allowedProducts = (1..2500).map { "offering-$it" }.toSet())

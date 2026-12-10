@@ -52,7 +52,10 @@ class WhatsAppFollowUpSource(
  * SokoWorkSource — proposes Soko Terminal audits and discovered work.
  * Proposes cheap audit items that, when executed, emit more specific work.
  */
-class SokoWorkSource(private val enabled: () -> Boolean = { true }) : WorkSource {
+class SokoWorkSource(
+    private val enabled: () -> Boolean = { true },
+    private val managerAvailable: () -> Boolean = { true },
+) : WorkSource {
 
     override val domain: Domain = Domain.SOKO
 
@@ -60,9 +63,9 @@ class SokoWorkSource(private val enabled: () -> Boolean = { true }) : WorkSource
         if (!enabled() || !snapshot.networkAvailable) return emptyList()
 
         val items = mutableListOf<WorkItem>()
-        items.add(WorkItem(dedupeKey="manager-orders-${System.currentTimeMillis()/(15*60_000L)}",
+        if(managerAvailable()) items.add(WorkItem(dedupeKey="manager-orders-${System.currentTimeMillis()/(15*60_000L)}",
             domain=Domain.INTERNAL,kind=WorkKind.MARKET_ANALYSIS,payload=org.json.JSONObject().put("manager_orders",true),
-            baseValueKes=220.0,urgencyHalfLifeHours=0.5,estimatedScreenSeconds=0,requires=setOf(Capability.NETWORK)))
+            baseValueKes=220.0,urgencyHalfLifeHours=0.5,estimatedScreenSeconds=30,requires=setOf(Capability.SCREEN,Capability.NETWORK)))
 
 
         // Propose an audit every 4 hours
@@ -108,9 +111,17 @@ class TikTokWorkSource(
     private val nextPostAt: (() -> Long)? = null,
     private val ownerClosed: (String) -> Boolean = { false },
     private val skipOwnerClosedOpportunity: (String, Long) -> Unit = { _, _ -> },
+    private val dailyMode: () -> Boolean = { false },
+    private val dailyPost: suspend () -> WorkItem? = { null },
+    private val fixedPayload: () -> org.json.JSONObject = { org.json.JSONObject() },
+    private val communityIntervalMinutes: () -> Long = { 30L },
 ) : WorkSource {
 
     override val domain: Domain = Domain.TIKTOK
+    override suspend fun proposeDeadlineWork(snapshot: WorldSnapshot): List<WorkItem> =
+        if (enabled() && snapshot.networkAvailable && !snapshot.ownerActive && !snapshot.quietHours)
+            if (dailyMode()) listOfNotNull(dailyPost()) else propose(snapshot).filter { it.kind == WorkKind.TIKTOK_POST_PUBLISH }
+        else emptyList()
 
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
         if (!enabled() || !snapshot.networkAvailable || snapshot.ownerActive) return emptyList()
@@ -120,7 +131,7 @@ class TikTokWorkSource(
 
         // Bounded interaction/research pulse every 30 minutes during owner-enabled hours
         if (commentsEnabled() && (alwaysOn() || !snapshot.quietHours)) {
-            val commentCheckKey = "tiktok-comments-${System.currentTimeMillis() / (30 * 60000)}"
+            val commentCheckKey = "tiktok-comments-${System.currentTimeMillis() / (communityIntervalMinutes().coerceIn(10,480) * 60000)}"
             items.add(WorkItem(
                 dedupeKey = commentCheckKey,
                 domain = Domain.TIKTOK,
@@ -136,14 +147,17 @@ class TikTokWorkSource(
 
         // The owner's selected cadence is honored all day only under the explicit
         // always-on switch; otherwise it is restricted to the peak window.
-        if (alwaysOn() || !snapshot.quietHours) {
+        if (dailyMode()) {
+            if (!snapshot.quietHours) dailyPost()?.let(items::add)
+        } else if (alwaysOn() || !snapshot.quietHours) {
             val intervalMs = intervalMinutes().coerceIn(10, 480) * 60_000L
             val due = nextPostAt?.invoke()
             if (due != null && System.currentTimeMillis() < due) return items
             val postKey = due?.let { "tiktok-due-$it" }
                 ?: "tiktok-post-${System.currentTimeMillis() / intervalMs}"
-            // WorkQueue deliberately retains an owner-closed entry as evidence.
-            // Without advancing the cadence, that same key is deduped forever and
+            // Closed and completed entries remain as evidence, including when a process
+            // dies between queue completion and its cadence callback.
+            // Without settling the cadence, that same key is deduped forever and
             // the scheduler wakes on time but can never enqueue another post.
             if (due != null && ownerClosed(postKey)) {
                 skipOwnerClosedOpportunity(postKey, intervalMinutes())
@@ -153,7 +167,7 @@ class TikTokWorkSource(
                 dedupeKey = postKey,
                 domain = Domain.TIKTOK,
                 kind = WorkKind.TIKTOK_POST_PUBLISH,
-                payload = org.json.JSONObject().put("owner_always_on", alwaysOn()),
+                payload = fixedPayload().put("owner_always_on", alwaysOn()),
                 baseValueKes = WorkScorer.defaultBaseValue(WorkKind.TIKTOK_POST_PUBLISH),
                 urgencyHalfLifeHours = WorkScorer.defaultHalfLife(WorkKind.TIKTOK_POST_PUBLISH),
                 estimatedScreenSeconds = WorkScorer.defaultScreenSeconds(WorkKind.TIKTOK_POST_PUBLISH),

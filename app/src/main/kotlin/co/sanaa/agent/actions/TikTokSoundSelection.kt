@@ -127,11 +127,34 @@ internal object TikTokSoundSelection {
             (it.text.trim() == "Add sound" || isSelectedTitle(it.text)) && frame.action(it) != null }
     }
 
+    // OPPO 47.1.4: the unresolved removal label belongs to this exact sound capsule.
+    // A matching resource ID elsewhere in the editor is not attached-sound evidence.
+    private fun captured47Remove(frame: Frame, sound: Node, remove: Node): Boolean {
+        if (remove.id != "$PACKAGE:id/e1z" || remove.className != "android.widget.LinearLayout" ||
+            remove.description != "@2131823387" || !remove.clickable || !frame.usable(remove) ||
+            frame.visible(remove.id).size != 1) return false
+        val titleRow = frame.parent(sound) ?: return false
+        val control = frame.parent(titleRow) ?: return false
+        val capsule = frame.parent(control) ?: return false
+        if (titleRow.id != "$PACKAGE:id/e29" || control.id != "$PACKAGE:id/e2a" ||
+            capsule.id != "$PACKAGE:id/e21" || !control.clickable || remove.parent != capsule.path ||
+            !listOf(titleRow,control,capsule).all(frame::usable) ||
+            !titleRow.bounds.contains(sound.bounds) || !control.bounds.contains(titleRow.bounds) ||
+            !capsule.bounds.contains(control.bounds) || !capsule.bounds.contains(remove.bounds) ||
+            remove.bounds.left < control.bounds.right ||
+            frame.nodes.any { frame.inside(it,capsule) && it.visible &&
+                (it.editable || it.text.trim()=="Next" || it.description.trim()=="Next") }) return false
+        val icon=frame.nodes.filter { it.id=="$PACKAGE:id/e20" && it.visible }.singleOrNull() ?: return false
+        return frame.usable(icon) && icon.className=="android.widget.ImageView" &&
+            icon.parent==remove.path && remove.bounds.contains(icon.bounds)
+    }
+
     fun composerConfirmed(frame: Frame, expected: String): Boolean {
         val sound = composerSound(frame) ?: return false
         if (!isSelectedTitle(expected) || normalizedTitle(sound.text) != normalizedTitle(expected)) return false
         val remove = frame.nodes.filter { frame.usable(it) &&
-            (it.id in REMOVE_IDS || it.description.equals("Close", true) || it.description.equals("Remove sound", true))
+            (it.id in REMOVE_IDS || it.description.equals("Close", true) || it.description.equals("Remove sound", true) ||
+                captured47Remove(frame, sound, it))
         }.singleOrNull() ?: return false
         var group = frame.parent(sound)
         while (group != null && group.parent != null) {
@@ -280,7 +303,7 @@ internal object TikTokSoundSelection {
                 mismatchReported = true
                 report("COMPOSER_SOUND_MISMATCH", expected)
             }
-            if (composerVisible >= 20 && composerStable == 0) {
+            if (composerVisible >= 60 && composerStable == 0) {
                 return failed("COMPOSER_SOUND_MISMATCH", expected)
             }
             if (dismissed) {

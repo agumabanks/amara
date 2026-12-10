@@ -1,0 +1,10 @@
+{
+  "status": "failed",
+  "reported_errors": 286,
+  "reported_warnings": 200,
+  "error_categories": {
+    "NewApi": 283,
+    "WrongConstant": 3
+  },
+  "scope": "Isolated native candidate; no baseline comparison or release certification"
+}

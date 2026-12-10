@@ -14,7 +14,10 @@ class SafetyGovernor(
     private val maxDailyScreenMinutes: () -> Int = { 90 },
     private val maxRetryCooldownMinutes: () -> Int = { 1440 },
     private val tikTokPostingMinutes: () -> Int = { 0 },
-) : SQLiteOpenHelper(context, "amara_safety.db", null, 1) {
+    private val publishingRetryMinutes: () -> Int = { 30 },
+) : SQLiteOpenHelper(context, "amara_safety.db", null, 1), java.io.Closeable {
+
+    private val creativeQuality = co.sanaa.agent.core.CreativeQualityHold(context)
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -52,7 +55,7 @@ class SafetyGovernor(
 
     enum class GovernorState { NORMAL, DEGRADED, HALTED }
 
-    data class BreakerVerdict(val allowed: Boolean, val reason: String = "")
+    data class BreakerVerdict(val allowed: Boolean, val reason: String = "", val retryAfterMs: Long = 0L)
 
     /**
      * Get current governor state.
@@ -92,6 +95,7 @@ class SafetyGovernor(
         sessionExternalActions: Int,
         snapshot: WorldSnapshot? = null,
     ): BreakerVerdict {
+        creativeQuality.blocker(item)?.let { return BreakerVerdict(false, it) }
         val state = getState()
 
         // HALTED: nothing allowed
@@ -101,8 +105,9 @@ class SafetyGovernor(
 
         // Check per-kind circuit breaker
         val destinationManagedGroup = item.kind == WorkKind.WA_BROADCAST && item.payload.optString("group_target").isNotBlank()
-        if (!destinationManagedGroup && getKindBreakerCooldown(item.kind,breakerKey(item)) > 0) {
-            return BreakerVerdict(false, "Kind ${item.kind} is circuit-broken")
+        val kindCooldown = if (destinationManagedGroup) 0L else getKindBreakerCooldown(item.kind, breakerKey(item))
+        if (kindCooldown > 0) {
+            return BreakerVerdict(false, "Kind ${item.kind} is circuit-broken", kindCooldown)
         }
 
         // DEGRADED: only T0/T1 work allowed
@@ -120,11 +125,11 @@ class SafetyGovernor(
 
         // Check session limits
         if (sessionExternalActions >= 3 && item.requires.contains(Capability.CONSENT_TIER_2)) {
-            return BreakerVerdict(false, "Session external action limit reached (3)")
+            return BreakerVerdict(false, "Session external action limit reached (3)", 60_000L)
         }
 
         if (sessionScreenSeconds >= 900) { // 15 min
-            return BreakerVerdict(false, "Session screen time limit reached (15 min)")
+            return BreakerVerdict(false, "Session screen time limit reached (15 min)", 60_000L)
         }
 
         // Check daily limits
@@ -133,8 +138,9 @@ class SafetyGovernor(
         val dailyScreenLimit = maxDailyScreenMinutes().coerceIn(10, 1440) * 60
         val inboundReserveUsed = getCounter("daily", "inbound_screen_reserve", dayStart)
         val inboundReserveAvailable = item.kind == WorkKind.WA_REPLY_INBOUND && !item.payload.optBoolean("manager_report") && inboundReserveUsed < 180
+        val channelReserveAvailable=publishingSecondsRemaining(item)>=180
         val postingReserveAvailable = item.kind == WorkKind.TIKTOK_POST_PUBLISH && tikTokPostingSecondsRemaining() >= 180
-        if (Capability.SCREEN in item.requires && dailyScreen >= dailyScreenLimit && !inboundReserveAvailable && !postingReserveAvailable) {
+        if (Capability.SCREEN in item.requires && dailyScreen >= dailyScreenLimit && !inboundReserveAvailable && !postingReserveAvailable && !channelReserveAvailable) {
             return BreakerVerdict(false, "Daily screen budget exhausted (${maxDailyScreenMinutes()} min)")
         }
 
@@ -159,6 +165,7 @@ class SafetyGovernor(
         // Update daily counters
         incrementCounter("daily", "attempts", dayStart, 1)
         incrementCounter("daily", "screen_seconds", dayStart, result.screenSecondsUsed)
+        publishingChannel(result.item)?.let { incrementCounter("daily","publishing_seconds:$it",dayStart,result.screenSecondsUsed) }
         if (result.item.kind == WorkKind.TIKTOK_POST_PUBLISH) {
             incrementCounter("daily", "tiktok_posting_seconds", dayStart, result.screenSecondsUsed)
         }
@@ -202,13 +209,29 @@ class SafetyGovernor(
         // One difficult conversation must not silence every other customer for hours.
         val capMinutes = when(kind) {
             WorkKind.WA_REPLY_INBOUND -> minOf(configuredCap, 2)
-            WorkKind.TIKTOK_POST_PUBLISH, WorkKind.TIKTOK_COMMENT_REPLY -> minOf(configuredCap, 30)
+            WorkKind.TIKTOK_POST_PUBLISH, WorkKind.TIKTOK_COMMENT_REPLY, WorkKind.TIKTOK_STORY_PUBLISH,
+            WorkKind.YOUTUBE_SHORT_PUBLISH, WorkKind.WA_BROADCAST, WorkKind.MARKET_ANALYSIS ->
+                minOf(configuredCap,publishingRetryMinutes().coerceIn(10,480))
             else -> configuredCap
         }
         val cooldown = if (cursor.moveToFirst() && capMinutes > 0)
             minOf(cursor.getLong(0), cursor.getLong(1) + capMinutes * 60_000L) else 0L
         cursor.close()
         return maxOf(0, cooldown - System.currentTimeMillis())
+    }
+
+    // Bounded independent publishing allowances prevent another channel's retries
+    // from consuming all screen time. Successful and failed work both count.
+    private fun publishingChannel(item:WorkItem):String? = when(item.kind) {
+        WorkKind.YOUTUBE_SHORT_PUBLISH -> "youtube"
+        WorkKind.WA_BROADCAST -> if(item.payload.optString("group_target").isNotBlank()) "wa_groups" else if(item.payload.optBoolean("status_media")) "wa_status" else null
+        else -> null
+    }
+
+    fun publishingSecondsRemaining(item:WorkItem):Int {
+        val channel=publishingChannel(item) ?: return 0
+        return (minOf(30,maxDailyScreenMinutes().coerceAtLeast(10))*60-
+            getCounter("daily","publishing_seconds:$channel",dayStart())).coerceAtLeast(0)
     }
 
     fun screenSecondsToday(): Int = getCounter("daily", "screen_seconds", dayStart())
@@ -221,6 +244,8 @@ class SafetyGovernor(
 
     fun dashboard(): Map<String, Any> = mapOf(
         "state" to getState().name,
+        "adPublishingHold" to creativeQuality.active,
+        "adPublishingHoldReason" to if (creativeQuality.active) co.sanaa.agent.core.CreativeQualityHold.REASON else "",
         "attemptsToday" to attemptsToday(),
         "successesToday" to getCounter("daily", "successes", dayStart()),
         "failuresToday" to getCounter("daily", "failures", dayStart()),
@@ -273,7 +298,28 @@ class SafetyGovernor(
         return changed
     }
 
+    /** Overnight reset releases old publishing cooldowns; receipts and totals stay intact. */
+    @Synchronized fun resetPublishingBefore(cutoff:Long):Int {
+        if(cutoff<=0) return 0
+        return writableDatabase.compileStatement("UPDATE kind_breakers SET cooldown_until=0,consecutive_failures=0,trip_count=0 WHERE kind IN ('TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','TIKTOK_COMMENT_REPLY','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST','WA_MEDIA_STATUS','MARKET_ANALYSIS') AND last_trip_at<?").use {
+            it.bindLong(1,cutoff);it.executeUpdateDelete()
+        }
+    }
+
+    /** Owner-supervised retest after replacing a repaired media-Status build. */
+    @Synchronized
+    fun clearMediaStatusCooldownTrippedBefore(cutoff: Long): Boolean {
+        if (cutoff <= 0L) return false
+        return writableDatabase.compileStatement(
+            "UPDATE kind_breakers SET cooldown_until=0, consecutive_failures=0 WHERE kind='WA_MEDIA_STATUS' AND cooldown_until>? AND last_trip_at<?"
+        ).use {
+            it.bindLong(1, System.currentTimeMillis()); it.bindLong(2, cutoff)
+            it.executeUpdateDelete() == 1
+        }
+    }
+
     private fun breakerKey(item: WorkItem): String = when {
+        item.kind == WorkKind.WA_BROADCAST && item.payload.optBoolean("status_media") -> "WA_MEDIA_STATUS"
         item.payload.optBoolean("manager_report") -> "MANAGER_REPORT"
         item.payload.optBoolean("manager_command_candidate") -> "MANAGER_COMMAND"
         item.kind == WorkKind.WA_REPLY_INBOUND && item.payload.optBoolean("inbound") -> {
@@ -284,6 +330,9 @@ class SafetyGovernor(
         }
         else -> item.kind.name
     }
+
+    private fun getKindBreakerCooldownForStorage(key: String): Long = readableDatabase.rawQuery(
+        "SELECT cooldown_until FROM kind_breakers WHERE kind=?",arrayOf(key)).use { if(it.moveToFirst()) it.getLong(0) else 0L }
 
     private fun updateKindBreaker(key: String, success: Boolean) {
         val now = System.currentTimeMillis()
@@ -299,8 +348,7 @@ class SafetyGovernor(
             val failuresTotal = if (success) existing.getInt(3) else existing.getInt(3) + 1
 
             // Check trip condition
-            val shouldTrip = !success && (consecutiveFailures >= 3 ||
-                (attemptsTotal >= 6 && (failuresTotal + 1).toDouble() / (attemptsTotal + 2) > 0.5))
+            val shouldTrip = !success && consecutiveFailures >= 3
 
             if (shouldTrip) {
                 val newTripCount = tripCount + 1
@@ -315,8 +363,10 @@ class SafetyGovernor(
                 )
             } else {
                 writableDatabase.execSQL(
-                    "UPDATE kind_breakers SET consecutive_failures = ?, attempts_total = ?, failures_total = ? WHERE kind = ?",
-                    arrayOf(consecutiveFailures.toString(), attemptsTotal.toString(), failuresTotal.toString(), key)
+                    "UPDATE kind_breakers SET consecutive_failures = ?, attempts_total = ?, failures_total = ?, trip_count = ?, cooldown_until = ? WHERE kind = ?",
+                    arrayOf(consecutiveFailures.toString(), attemptsTotal.toString(), failuresTotal.toString(),
+                        (if(success) 0 else tripCount).toString(),
+                        (if(success) 0L else getKindBreakerCooldownForStorage(key)).toString(), key)
                 )
             }
         } else {

@@ -65,6 +65,21 @@ class AccessibilityAgentServiceStartTest {
     }
 
     @Test
+    fun connectedServiceCanReadGroupTitlesOmittedFromTheImportantViewsTree() {
+        val controller = Robolectric.buildService(AccessibilityAgentService::class.java)
+        val service = controller.get()
+        // Robolectric has no bound Android connection, so getServiceInfo returns null.
+        // Exercise the same configuration function used by the real bind path.
+        val info = android.accessibilityservice.AccessibilityServiceInfo()
+        service.configurePhoneControlInfo(info)
+        val flags = info.flags
+        assertTrue(flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS != 0)
+        assertTrue(flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)
+        assertTrue(flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS != 0)
+        controller.destroy()
+    }
+
+    @Test
     fun onServiceConnectedMarksAliveForCrashedStateDetection() {
         val controller = Robolectric.buildService(AccessibilityAgentService::class.java)
         val service = controller.get()
@@ -100,6 +115,21 @@ class AccessibilityAgentServiceStartTest {
             "onServiceConnected must not have run heavy init on the main thread",
             AgentRuntime.get(context, useEncryptedPrefs = false).isReady(),
         )
+        controller.destroy()
+    }
+
+    @Test
+    fun resumedEventsRestoreReadinessAfterInterrupt() {
+        val controller = Robolectric.buildService(AccessibilityAgentService::class.java)
+        val service = controller.get()
+        service.invokeOnServiceConnectedForTest()
+        service.onInterrupt()
+        assertFalse(AccessibilityAgentService.isBound())
+        service.onAccessibilityEvent(null)
+        assertFalse(AccessibilityAgentService.isBound())
+        service.onAccessibilityEvent(android.view.accessibility.AccessibilityEvent.obtain(
+            android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED))
+        assertTrue(AccessibilityAgentService.isBound())
         controller.destroy()
     }
 

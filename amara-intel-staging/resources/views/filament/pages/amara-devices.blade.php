@@ -175,7 +175,7 @@
                     <x-filament::button color="success" wire:click="issueRemoteCommand('system_unlock')" wire:confirm="Unlock this device?">Unlock</x-filament::button>
                 </div>
                 <label class="mt-2 block text-sm">Lockout reason (required for system lockout)<x-filament::input.wrapper><x-filament::input wire:model="lockoutReason" maxlength="240" placeholder="Subscription past due, fraud review, etc." /></x-filament::input.wrapper></label>
-                <p class="mt-2 text-xs text-gray-500">Status changes to acknowledged after the next authenticated heartbeat reports the command revision and matching pause and lockout states.</p>
+                <p class="mt-2 text-xs text-gray-500">Status changes to acknowledged after the next authenticated heartbeat reports the command revision.</p>
             </div>
             <div class="mb-4 space-y-2">
                 <p class="text-sm">Reconnect this device without deleting its memories. Generate a code, then enter it in Amara Settings → Connect to Cards admin on the matching device. The old credential is replaced only when that device redeems the code.</p>
@@ -251,6 +251,9 @@
                 <div class="border-b py-2 text-sm">
                     <p>{{ $sample->reported_at }} · {{ $sample->agent_version ?: 'Unknown build' }} · heartbeat #{{ $sample->id }}</p>
                     <p>Battery {{ \App\Services\AmaraFleetStatus::observed($sample, 'battery_level') !== null ? $sample->battery_level.'%' : 'unknown' }} · Control {{ \App\Services\AmaraFleetStatus::observed($sample, 'accessibility_bound') === null ? 'unknown' : ($sample->accessibility_bound ? 'bound' : 'unbound') }} · Pending {{ \App\Services\AmaraFleetStatus::observed($sample, 'pending_tasks') ?? 'unknown' }}</p>
+                    @foreach(\App\Services\AmaraFleetStatus::observed($sample, 'operational_alerts') ?? [] as $alert)
+                        <p class="{{ $alert['status'] === 'open' ? 'text-amber-600' : 'text-green-600' }}">{{ $alert['status'] === 'open' ? 'Needs recovery' : 'Resolved' }} · {{ $alert['kind'] }} · {{ $alert['reason_code'] }} · {{ $alert['count'] }} consecutive failures · {{ $alert['last_seen'] }}</p>
+                    @endforeach
                 </div>
             @empty<p>No heartbeat history received. This does not prove that the worker is Off.</p>@endforelse
             @if($this->heartbeatHistory)<div class="mt-3">{{ $this->heartbeatHistory->links() }}</div>@endif

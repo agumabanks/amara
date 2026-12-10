@@ -44,7 +44,13 @@ class FlutterBridgeParityTest {
 
         val service = File(repoRoot(), "app/src/main/kotlin/co/sanaa/agent/services/AgentService.kt").readText()
         val onCreate = service.substringAfter("override fun onCreate()")
-            .substringBefore("private suspend fun accessibilityWatchdog")
-        assertTrue(onCreate.indexOf("scope.launch") < onCreate.indexOf("AgentRuntime.get"))
+            .substringBefore("internal fun startForegroundAndInitialize")
+        assertTrue(onCreate.contains("startForegroundAndInitialize {"))
+        assertTrue(onCreate.indexOf("startForegroundAndInitialize {") < onCreate.indexOf("AgentRuntime.get"))
+        val initialization = service.substringAfter("internal fun startForegroundAndInitialize")
+            .substringBefore("private fun startupNotification")
+        assertTrue(initialization.contains("scope.launch"))
+        assertTrue(initialization.indexOf("startForegroundCompat(") < initialization.indexOf("scope.launch"))
+        assertTrue(initialization.indexOf("scope.launch") < initialization.indexOf("initialization()"))
     }
 }

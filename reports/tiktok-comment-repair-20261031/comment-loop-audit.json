@@ -1,0 +1,173 @@
+{
+  "source": {
+    "exported_at": 1793466891929,
+    "version": "0.10.336",
+    "active_file": "evaluation-1793460395749.jsonl",
+    "last_recorded_at": 1793466891000,
+    "window_start": 1793460395749,
+    "window_end": 1793546795749,
+    "continuous_observation": true,
+    "rolling_release": true,
+    "capacity_reached": false
+  },
+  "latest_readiness": {
+    "at": 1793466891794,
+    "community": {
+      "states": {
+        "FAILED": 51,
+        "OBSERVED": 1881,
+        "UNCERTAIN": 32,
+        "VERIFIED": 10
+      },
+      "profile_samples": 2,
+      "unreadable_history_rows": 0,
+      "latest_profile": {
+        "handle": "@sanaamedia",
+        "display_name": "Sanaa media1",
+        "following": 8,
+        "followers": 852,
+        "likes": 2953,
+        "shop_scope": "708:128"
+      },
+      "observed_follower_change": 0,
+      "attribution": "Follower changes are observations, not proof that comments caused growth"
+    },
+    "settings": {
+      "tikTokIntervalMinutes": 19,
+      "tikTokCommentsEnabled": true,
+      "tikTokSocialEnabled": true
+    }
+  },
+  "recent_events": [
+    {
+      "at": 1793461303631,
+      "event": "tiktok_community_result",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "interaction_outcome": "YIELDED_TO_PRIORITY_WORK",
+        "blocked": "",
+        "observed": 0,
+        "model_failure_kind": ""
+      },
+      "key": "bf505212de083e885245148d9682cec462fa19f6721a55187a8f1996eb8240be"
+    },
+    {
+      "at": 1793461304396,
+      "event": "business_cycle_turn",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "cycle": 1573211,
+        "interval_minutes": 19,
+        "lane": "community",
+        "outcome": "SKIPPED",
+        "other_lanes_continue": true,
+        "turn_succeeded": false,
+        "delivery_claimed": false
+      },
+      "key": "bf505212de083e885245148d9682cec462fa19f6721a55187a8f1996eb8240be"
+    },
+    {
+      "at": 1793461787560,
+      "event": "tiktok_community_result",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "interaction_outcome": "YIELDED_TO_PRIORITY_WORK",
+        "blocked": "",
+        "observed": 0,
+        "model_failure_kind": ""
+      },
+      "key": "d1cbbc9fe5f822c59e061a03ce3103f4cf9cffd18b2ec264c185c321799b9eef"
+    },
+    {
+      "at": 1793461788415,
+      "event": "business_cycle_turn",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "cycle": 1573212,
+        "interval_minutes": 19,
+        "lane": "community",
+        "outcome": "SKIPPED",
+        "other_lanes_continue": true,
+        "turn_succeeded": false,
+        "delivery_claimed": false
+      },
+      "key": "d1cbbc9fe5f822c59e061a03ce3103f4cf9cffd18b2ec264c185c321799b9eef"
+    },
+    {
+      "at": 1793465341206,
+      "event": "tiktok_community_discovery_attempt",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "navigation": "unavailable",
+        "post_readable": false,
+        "elapsed_ms": 8903,
+        "publication_attempted": false
+      }
+    },
+    {
+      "at": 1793465349340,
+      "event": "tiktok_community_discovery_attempt",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "navigation": "unavailable",
+        "post_readable": false,
+        "elapsed_ms": 8122,
+        "publication_attempted": false
+      }
+    },
+    {
+      "at": 1793465349571,
+      "event": "tiktok_community_result",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "interaction_outcome": "DISCOVERY_STALLED",
+        "blocked": "",
+        "observed": 0,
+        "model_failure_kind": ""
+      },
+      "key": "cf820f2223dbec1dc258818afa7df74e9a4f450b1a7d8b20c3997255ffa957ee"
+    },
+    {
+      "at": 1793465350648,
+      "event": "business_cycle_turn",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "cycle": 1573215,
+        "interval_minutes": 19,
+        "lane": "community",
+        "outcome": "FAILED",
+        "other_lanes_continue": true,
+        "turn_succeeded": false,
+        "delivery_claimed": false
+      },
+      "key": "cf820f2223dbec1dc258818afa7df74e9a4f450b1a7d8b20c3997255ffa957ee"
+    },
+    {
+      "at": 1793466208430,
+      "event": "tiktok_community_result",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "interaction_outcome": "",
+        "blocked": "Own TikTok profile identity unavailable",
+        "observed": 0,
+        "model_failure_kind": ""
+      },
+      "key": "0d226aac0aa84ee7d48c6c306efe4749babdbf50e18d92dd611b14d0efdd219e"
+    },
+    {
+      "at": 1793466209540,
+      "event": "business_cycle_turn",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "cycle": 786607,
+        "interval_minutes": 38,
+        "lane": "community",
+        "outcome": "FAILED",
+        "other_lanes_continue": true,
+        "turn_succeeded": false,
+        "delivery_claimed": false
+      },
+      "key": "0d226aac0aa84ee7d48c6c306efe4749babdbf50e18d92dd611b14d0efdd219e"
+    }
+  ]
+}

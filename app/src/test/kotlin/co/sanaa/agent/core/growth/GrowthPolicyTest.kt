@@ -37,9 +37,34 @@ class GrowthPolicyTest {
         // Unseen products still get a turn; demand does not permit endless repetition.
         assertEquals("1",GrowthStore.select(listOf(listing("1"),listing("2")),listOf(GrowthStore.Promotion("2","PRODUCT")),mapOf("2" to 5)) { 1 }!!.id)
     }
-    @Test fun rotatesToUnseenServiceAfterProduct() {
+    @Test fun randomCoverageDoesNotForceCategoryAlternation() {
         val choices = listOf(listing("1"), listing("2"), listing("3", true))
-        assertEquals("3", GrowthStore.select(choices, listOf(GrowthStore.Promotion("1", "PRODUCT"))) { 0 }!!.id)
+        assertEquals("2", GrowthStore.select(choices, listOf(GrowthStore.Promotion("1", "PRODUCT"))) { 0 }!!.id)
+        assertEquals("3", GrowthStore.select(choices, listOf(GrowthStore.Promotion("1", "PRODUCT"))) { 1 }!!.id)
+    }
+    @Test fun catalogueMixAndSingleCategoryShopsCompleteWithoutStarvation() {
+        assertNull(GrowthStore.select(emptyList(),emptyList()))
+        for(services in listOf(0, 2, 8, 10)) {
+            val choices=(0 until 10).map { listing("$it", it<services) }
+            val history=mutableListOf<GrowthStore.Promotion>()
+            val rng=kotlin.random.Random(42)
+            repeat(30) {
+                val chosen=GrowthStore.select(choices,history,random={ rng.nextInt(it) })!!
+                assertNotEquals(history.firstOrNull()?.listingId,chosen.id)
+                history.add(0,GrowthStore.Promotion(chosen.id,GrowthStore.typeOf(chosen)))
+            }
+            assertEquals(services*3,history.count{it.type=="SERVICE"})
+            assertEquals(10,history.take(10).map{it.listingId}.toSet().size)
+        }
+    }
+    @Test fun missingServiceImagesAreExplicitInEligibilityEvidence() {
+        val rows=listOf(listing("p"),listing("s",true).copy(imageUrl=null),listing("stock").copy(stock=0),listing("route",true).apply{raw.remove("slug")})
+        val summary=co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(rows)
+        assertEquals(1,summary.getJSONObject("product").getInt("eligible"))
+        assertEquals(1,summary.getJSONObject("product").getInt("out_of_stock"))
+        assertEquals(1,summary.getJSONObject("service").getInt("missing_image"))
+        assertEquals(1,summary.getJSONObject("service").getInt("invalid_media_or_route"))
+        assertEquals(0,summary.getJSONObject("service").getInt("eligible"))
     }
     @Test fun exhaustsUnseenBeforeRecyclingAndAvoidsImmediateRepeat() {
         val choices = listOf(listing("1"), listing("2"), listing("3"))

@@ -1,0 +1,102 @@
+{
+  "start_utc": "2026-11-15 18:23:51",
+  "end_utc": "2026-11-17 18:23:51",
+  "files": [
+    {
+      "name": "evaluation-1794759374221.jsonl",
+      "bytes": 8303615,
+      "sha256": "a5b39b323fac9c892e80de6a4f295c798c50c770556ec1cae9a17b8ece828ed9",
+      "records": 15775
+    },
+    {
+      "name": "evaluation-1794847309662.jsonl",
+      "bytes": 3208649,
+      "sha256": "3b2ba9aca2bd79eddc8d93c7382c4e643f21c95c1ef39355ee9d8b465a45c682",
+      "records": 12867
+    },
+    {
+      "name": "evaluation-1794933933517.jsonl",
+      "bytes": 2870776,
+      "sha256": "47bf96b99b174340ad698f3cb40598a435e1af5ada343027878741dd25c7fc6b",
+      "records": 376
+    }
+  ],
+  "window_records": 27130,
+  "window_outcome_events": 1739,
+  "window_first_event_utc": "2026-11-15T18:24:09.489000+00:00",
+  "window_last_event_utc": "2026-11-17T18:23:24.640000+00:00",
+  "capture_last_event_utc": "2026-11-17T18:30:01.560000+00:00",
+  "failure_events": {
+    "whatsapp_waiting_signed_terminal": 160,
+    "whatsapp_terminal_refresh_failed": 18,
+    "tiktok_post_profile_unreadable": 58,
+    "tiktok_post_no_usable_offering": 14,
+    "tiktok_comment_profile_unavailable": 29,
+    "tiktok_comment_navigation_unreadable": 17,
+    "group_exact_result_unavailable": 6,
+    "group_prior_effect_held": 5
+  },
+  "search_return_checks": {
+    "": 88,
+    "search_query_changed": 5,
+    "search_results_header_incomplete": 42,
+    "search_header_mismatch": 281
+  },
+  "origin_navigation": {
+    "events": 38,
+    "exact_header": 33,
+    "route_opened": 38,
+    "matching_rows": {
+      "0": 36,
+      "2": 2
+    }
+  },
+  "policy_deferrals": {
+    "Kind WA_REPLY_INBOUND is circuit-broken": 143,
+    "Kind TIKTOK_COMMENT_REPLY is circuit-broken": 13,
+    "Kind TIKTOK_POST_PUBLISH is circuit-broken": 13,
+    "Session external action limit reached (3)": 2
+  },
+  "session_budget_deferrals": {
+    "Quiet hours; scheduled screen work will resume afterwards": 98
+  },
+  "world_thermal": {
+    "WARM": 431,
+    "NORMAL": 4296
+  },
+  "terminal_recovery_screens": {
+    "loading_or_branding": 36,
+    "point_of_sale": 55,
+    "unclassified": 33,
+    "foreign_app": 29
+  },
+  "followup_snapshot": {
+    "at_utc": "2026-11-17T18:29:46.339000+00:00",
+    "queue_statuses": {
+      "OWNER_CLOSED": 1164,
+      "NEEDS_REVIEW": 724,
+      "PENDING": 1
+    },
+    "owner_on": true,
+    "running": true,
+    "loop_state": "WAITING",
+    "last_summary": "Cycle observed the phone in use and yielded to the owner",
+    "blocker_rows": 645,
+    "ad_hold": false,
+    "youtube_enabled": false,
+    "instagram_enabled": false,
+    "groq_rate_limit": {
+      "allRateLimited": false,
+      "configuredKeyCount": 3,
+      "rateLimitedKeyCount": 0,
+      "retryAfterMs": 0
+    },
+    "last_terminal_identity_observed_utc": "2026-11-17T18:29:19.863000+00:00",
+    "last_terminal_identity_refreshed_utc": "2026-11-17T18:04:17.320000+00:00"
+  },
+  "limitations": [
+    "Event counters include retries and are not unique customers or deliveries.",
+    "Queue and blocker snapshots include older history outside the 48-hour window.",
+    "Follow-up snapshot is later than the fixed comparison window."
+  ]
+}

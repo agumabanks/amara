@@ -22,6 +22,13 @@ import org.robolectric.annotation.Config
 class DeviceActivityMonitorTest {
     @After fun reset() = DeviceActivityMonitor.resetForTest()
 
+    @Test fun passiveTextLabelsCannotPretendTheOwnerIsTyping() {
+        DeviceActivityMonitor.observe(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,10_000,1_000,editableTextChange=false)
+        assertFalse(DeviceActivityMonitor.isUserLikelyActive(10_001))
+        DeviceActivityMonitor.observe(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,10_002,1_002,editableTextChange=true)
+        assertTrue(DeviceActivityMonitor.isUserLikelyActive(10_003))
+    }
+
     @Test fun recentExternalClickMarksTheOwnerActive() {
         DeviceActivityMonitor.observe(AccessibilityEvent.TYPE_VIEW_CLICKED, 10_000)
         assertTrue(DeviceActivityMonitor.isUserLikelyActive(20_000, 30_000))

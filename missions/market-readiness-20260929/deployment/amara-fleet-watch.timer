@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Amara reporting devices every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=amara-fleet-watch.service
+
+[Install]
+WantedBy=timers.target

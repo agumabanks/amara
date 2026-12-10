@@ -1,0 +1,14 @@
+{
+  "negative_fixture_command": "bash mission/amara-complete-employee/scripts/check_traceability.sh negative-fixture",
+  "negative_fixture_exit": 0,
+  "defective_matrices_rejected": 23,
+  "defective_matrices_total": 23,
+  "full_command": "timeout 120s bash mission/amara-complete-employee/scripts/check_traceability.sh",
+  "full_exit": 1,
+  "full_findings": {
+    "production_reachability_rows": 12,
+    "execution_log_declared_tests": 1193,
+    "fresh_xml_tests": 2033
+  },
+  "note": "No synthetic fixture XML was counted as application evidence. Existing mission reachability claims and execution log were not altered to silence the checker."
+}

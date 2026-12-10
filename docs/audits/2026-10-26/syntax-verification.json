@@ -1,0 +1,73 @@
+{
+  "php_syntax": [
+    {
+      "file": "amara-intel-staging/app/Console/Commands/AmaraWatchFleet.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/app/Filament/Pages/AmaraDevices.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/app/Http/Controllers/Api/AgentController.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/app/Models/AgentHeartbeat.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/app/Services/AmaraDeviceIntelligence.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/app/Services/AmaraFleetStatus.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/app/Services/AmaraRemoteCommands.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/database/migrations/2026_09_25_000001_add_amara_remote_intelligence.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/database/migrations/2026_09_25_000002_add_remote_lockout_reason.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/database/migrations/2026_09_27_000001_add_heartbeat_system_lockout.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/database/migrations/2026_09_29_000001_add_heartbeat_sample_identity.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/database/migrations/2026_09_30_000001_add_operational_alerts_to_agent_heartbeats.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/resources/views/filament/pages/amara-devices.blade.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/tests/Feature/AgentControlConcurrencyTest.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/tests/Feature/AmaraDeviceManagementTest.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/tests/Feature/AmaraHeartbeatRoutesTest.php",
+      "exit": 0
+    },
+    {
+      "file": "amara-intel-staging/tests/Feature/heartbeat_history_sqlite.php",
+      "exit": 0
+    }
+  ],
+  "javascript_syntax_exit": 0
+}

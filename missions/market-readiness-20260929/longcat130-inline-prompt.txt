@@ -1,0 +1,21 @@
+Read-only code review. Do not use tools, inspect git, or edit anything. Review only the code below. User explicitly authorized retiring old unfinished task notices every quiet-hours session. Cleanup retains canonical unknown-send receipts and duplicate keys. Check for inadvertent closure of current work, future failures, device/global holds, security/OTP/account warnings or permission holds. Return concise concrete findings or no blocking findings.
+    /** Owner retires stale task notices; active work and permission/device safeguards remain visible. */
+    @Synchronized fun retireOwnerBacklog(cutoff: Long, activeScopes: Set<String>): Int {
+        val keys = prefs.all.entries.mapNotNull { (key, value) ->
+            val row = runCatching { JSONObject(value.toString()) }.getOrNull() ?: return@mapNotNull null
+            val scope = key.removePrefix("failure:")
+            val category = runCatching { BlockerCategory.valueOf(row.optString("category")) }.getOrDefault(BlockerCategory.GENERIC)
+            val failure = row.optString("failure_class")
+            val unknown = category == BlockerCategory.GROUP_RECOVERY_UNRESOLVED
+            val protectedReason = co.sanaa.agent.core.ProtectedScreenClassifier.classify(listOf(row.optString("reason"))) != null ||
+                Regex("(?i)\\b(warning|security|password|owner paused|owner off)\\b").containsMatchIn(row.optString("reason"))
+            val retire = key.startsWith("failure:") && scope !in activeScopes && !row.optBoolean("global") && !protectedReason &&
+                row.optLong("observedAt", Long.MAX_VALUE) < cutoff &&
+                category !in setOf(BlockerCategory.GROUP_PERMISSION_DENIED, BlockerCategory.DEVICE_NOT_READY) &&
+                (failure !in setOf("POLICY_BLOCKED", "PERMISSION_DENIED") || unknown)
+            key.takeIf { retire }
+        }
+        keys.forEach { clear(it, "Owner archived this unfinished task notice. No delivery, repair, or permission change is claimed.") }
+        return keys.size
+    }
+

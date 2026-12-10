@@ -1,0 +1,38 @@
+{
+  "suites": 4,
+  "tests": 37,
+  "errors": 0,
+  "failures": 0,
+  "skipped": 0,
+  "results": [
+    {
+      "name": "co.sanaa.agent.core.ShopSessionRecoveryTest",
+      "tests": "4",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "co.sanaa.agent.actions.BoundTikTokMediaTest",
+      "tests": "5",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "co.sanaa.agent.actions.AmaraCreativeLibraryTest",
+      "tests": "3",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "co.sanaa.agent.actions.BoundMediaCleanupPolicyTest",
+      "tests": "25",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0"
+    }
+  ],
+  "scope": "Isolated native candidate excludes unfinished Avatar Ads sources; not a release build"
+}

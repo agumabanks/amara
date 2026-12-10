@@ -1,0 +1,22 @@
+{
+  "device_serial": "192.168.1.65:40907",
+  "device_model": "CPH1933",
+  "android_version": "11",
+  "apk_path": "/root/amara-internal-builds/20261008-191-design-ae49e4bb/amara-191.apk",
+  "local_apk_sha256": "ae49e4bbd987ab1ad108695e392374082c42846384b69314d8ae8a2a5fd7b03a",
+  "installed_apk_path": "/data/app/~~7QKMb2c0BZw_HQvqmJRoJA==/co.sanaa.agent-nLRymT_D1sY-7uvsltWsFg==/base.apk",
+  "installed_apk_sha256": "ae49e4bbd987ab1ad108695e392374082c42846384b69314d8ae8a2a5fd7b03a",
+  "apk_identity": "PASS",
+  "package": "co.sanaa.agent",
+  "version_name": "0.10.178",
+  "version_code": "191",
+  "pid": "12527",
+  "accessibility": "PASS enabled=yes bound=yes crashed=no",
+  "overlay": "PASS",
+  "notification_listener": "PASS component=co.sanaa.agent/co.sanaa.agent.services.AgentNotificationListenerService",
+  "battery_exemption": "PASS",
+  "agent_service": "PASS",
+  "agent_service_foreground": "PASS",
+  "jobscheduler_matches": "66",
+  "recent_fatal_anr": "0"
+}

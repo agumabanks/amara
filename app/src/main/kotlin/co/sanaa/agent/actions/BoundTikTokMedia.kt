@@ -6,8 +6,7 @@ import java.security.MessageDigest
 
 /** Freeze exact normalized bytes before sharing; retries never re-download a mutable URL. */
 object BoundTikTokMedia {
-    // Owner asked for sustained autonomous posting; 512 MiB stays under 1% of the
-    // OPPO test device's free disk while bounding unproven prepared-media growth.
+    // Fallback for reusable/non-publication caches; publication stores use a shared device-sized budget.
     const val LIMIT_BYTES = 512L * 1024 * 1024
 
     /** Store is at capacity even after automatic reclaim offered everything provably terminal. */
@@ -16,11 +15,25 @@ object BoundTikTokMedia {
     fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(bytes).joinToString("") { "%02x".format(it) }
 
+    /** Hash retained videos in bounded memory, preserving their exact byte identity. */
+    fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     @Synchronized
-    fun prepare(directory: File, bindingKey: String, extension: String = "jpg", maxBytes: Int = 15 * 1024 * 1024, storeLimitBytes: Long = LIMIT_BYTES, reclaimSpace: (store: File, neededBytes: Long) -> Long = { _, _ -> 0L }, download: () -> ByteArray): File {
+    fun prepare(directory: File, bindingKey: String, extension: String = "jpg", maxBytes: Int = 15 * 1024 * 1024, storeLimitBytes: Long = -1L, reclaimSpace: (store: File, neededBytes: Long) -> Long = { _, _ -> 0L }, download: () -> ByteArray): File {
         require(bindingKey.isNotBlank())
         require(extension in setOf("jpg", "mp4") && maxBytes in 1..40 * 1024 * 1024)
-        require(storeLimitBytes in 1..LIMIT_BYTES) { "Store capacity cannot exceed the owner-set limit" }
+        require(storeLimitBytes == -1L || storeLimitBytes in 1..LIMIT_BYTES) { "Invalid explicit media store capacity" }
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create TikTok media store" }
         val bindingHash = sha256(bindingKey.toByteArray())
         val retirementStores = if (directory.name in setOf("tiktok-bound-media", "tiktok-bound-video")) {
@@ -37,7 +50,7 @@ object BoundTikTokMedia {
             check(digest.matches(Regex("[a-f0-9]{64}"))) { "Invalid TikTok media binding" }
             val image = File(directory, "$digest.$extension")
             check(image.isFile && image.length() in 1..maxBytes.toLong()) { "Bound TikTok media missing" }
-            check(sha256(image.readBytes()) == digest) { "Bound TikTok media changed; review required" }
+            check(sha256(image) == digest) { "Bound TikTok media changed; review required" }
             return image
         }
         check(!File(directory, "$bindingHash.binding.new").exists()) { "Incomplete TikTok media binding" }
@@ -48,13 +61,24 @@ object BoundTikTokMedia {
         if (!image.exists()) {
             // Give the caller one bounded chance to free provably-terminal evidence
             // before refusing the write; the FS is re-read, never the hook's report.
-            if (storeBytes(directory) + bytes.size > storeLimitBytes) reclaimSpace(directory, bytes.size.toLong())
-            if (storeBytes(directory) + bytes.size > storeLimitBytes) {
-                throw MediaStoreFullException("TikTok media evidence store full; review retained publications")
+            fun hasRoom(): Boolean {
+                val limit = if(storeLimitBytes == -1L) AdaptiveMediaStorage.limit(directory) else storeLimitBytes
+                return storeBytes(directory) + bytes.size <= limit &&
+                    (storeLimitBytes != -1L || AdaptiveMediaStorage.canWrite(directory, bytes.size.toLong()))
+            }
+            if (!hasRoom()) {
+                val limit = if(storeLimitBytes == -1L) AdaptiveMediaStorage.limit(directory) else storeLimitBytes
+                val shortage = if(storeLimitBytes == -1L && directory.name in AdaptiveMediaStorage.stores)
+                    bytes.size - AdaptiveMediaStorage.read(directory).availableForWrite else 0L
+                val needed = maxOf(bytes.size.toLong(), storeBytes(directory) + bytes.size - limit, shortage)
+                reclaimSpace(directory, needed)
+            }
+            if (!hasRoom()) {
+                throw MediaStoreFullException("Phone storage reserve reached after safe automatic cleanup; retained unconfirmed publications are protected")
             }
             write(AtomicFile(image), bytes)
         }
-        check(sha256(image.readBytes()) == digest) { "TikTok media integrity check failed" }
+        check(sha256(image) == digest) { "TikTok media integrity check failed" }
         write(manifest, digest.toByteArray(Charsets.US_ASCII))
         return image
     }

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "co.sanaa.agent.permissions.SelfHealingAccessibilityRecoveryTest",
+    "tests": "6",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  },
+  {
+    "name": "co.sanaa.agent.services.AccessibilityAgentServiceStartTest",
+    "tests": "5",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0"
+  }
+]

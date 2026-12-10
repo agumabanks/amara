@@ -25,4 +25,16 @@ class ConversationReplyPolicyTest {
             ConversationReplyPolicy.relevantOfferings(rows, "Do you offer wedding photography?", emptyList()).first())
         assertEquals(5, ConversationReplyPolicy.relevantOfferings(rows, "Hello", emptyList()).size)
     }
+    @Test fun familiarIdentityCheckNamesAmaraInsteadOfImpersonatingOwner() {
+        for (message in listOf("Broooo, that's youuuuu", "Is that you?", "Who is this?", "Are you a bot?", "Are you human?")) {
+            val reply = ConversationReplyPolicy.identityReply(message, "Example Shop")!!
+            assertTrue(reply.contains("Amara"))
+            assertTrue(reply.contains("AI business assistant"))
+            assertFalse(reply.contains("it's me", true))
+        }
+        assertNull(ConversationReplyPolicy.identityReply("Are you available?", "Example Shop"))
+        assertNull(ConversationReplyPolicy.identityReply("Who are you and what is the stamp price?", "Example Shop"))
+        assertNull(ConversationReplyPolicy.identityReply("Can you deliver?", "Example Shop"))
+    }
+
 }

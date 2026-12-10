@@ -103,32 +103,38 @@ class MainActivity : FlutterActivity() {
                     co.sanaa.agent.certification.CertificationEvaluator.compute(initialized.certificationRunRecords()),
                 )
             }.getOrDefault(0)
-            runCatching { initialized.backend.registerAndSync() }
             statusRefresher.start()
             withContext(Dispatchers.Main) {
                 ensureAgentRunning()
                 handleTestCommand(intent)
                 handleTikTokTest(intent)
             }
+            // Device startup and the first status frame must not wait for a
+            // remote configuration request. BackendSync retains its own guards.
+            runCatching { initialized.backend.registerAndSync() }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "permissionStatus" -> result.success(permissions.statusMap())
                 "capabilityHealth" -> CoroutineScope(Dispatchers.IO).launch {
-                    val permissionState = permissions.statusMap()
-                    fun installed(packageName: String) = packageManager.getLaunchIntentForPackage(packageName) != null
-                    val payload = permissionState + mapOf(
-                        "accessibilityBound" to runtime.actions.isAvailable(),
-                        "groqConfigured" to config.groqApiKey.isNotBlank(),
-                        "sokoTerminalInstalled" to installed("com.soko24.soko_seller_terminal"),
-                        "sokoBuyerInstalled" to installed("com.sanaa.soko24u.buyer"),
-                        // Single authority: vault health only. The legacy plaintext
-                        // config copy is never treated as a stored credential.
-                        "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },
-                        "contactsAccess" to permissions.isContactsGranted(),
-                        "screenshotSupported" to runtime.actions.isScreenshotSupported(),
-                    )
-                    withContext(Dispatchers.Main) { result.success(payload) }
+                    try {
+                        val permissionState = permissions.statusMap()
+                        fun installed(packageName: String) = packageManager.getLaunchIntentForPackage(packageName) != null
+                        val payload = permissionState + mapOf(
+                            "accessibilityBound" to co.sanaa.agent.services.AccessibilityAgentService.isBound(),
+                            "groqConfigured" to config.groqApiKey.isNotBlank(),
+                            "sokoTerminalInstalled" to installed("com.soko24.soko_seller_terminal"),
+                            "sokoBuyerInstalled" to installed("com.sanaa.soko24u.buyer"),
+                            // Single authority: vault health only. The legacy plaintext
+                            // config copy is never treated as a stored credential.
+                            "sokoPinStored" to runtime.vault.status(AgentRuntime.SOKO_PIN_ID).let { it.configured && !it.locked },
+                            "contactsAccess" to permissions.isContactsGranted(),
+                            "screenshotSupported" to runtime.actions.isScreenshotSupported(),
+                        )
+                        withContext(Dispatchers.Main) { result.success(payload) }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) { result.error("CHECK_FAILED", co.sanaa.agent.core.Redactor.safeDiagnostic(e), null) }
+                    }
                 }
                 "doctorStatus" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
@@ -141,13 +147,14 @@ class MainActivity : FlutterActivity() {
                 }
                 "deepRepairWhatsAppGroups" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
+                        val repair = runtime.queue.withExclusiveDeviceAction { repairWhatsAppGroups(runtime) }
                         val outcome = runtime.health.run()
                         co.sanaa.agent.core.ModuleActivityStore(applicationContext).use {
                             it.record("owner-repair:${java.util.UUID.randomUUID()}","DOCTOR_REPAIR",
                                 if (!co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) "SKIPPED" else if(outcome.success) "DONE" else "ESCALATED",outcome.summary)
                         }
                         runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_group_repair", ""))
-                        mapOf("success" to outcome.success, "summary" to outcome.summary)
+                        mapOf("success" to outcome.success, "summary" to "$repair\n${outcome.summary}")
                     }.fold(
                         onSuccess = { withContext(Dispatchers.Main) { result.success(it) } },
                         onFailure = { withContext(Dispatchers.Main) { result.error("REPAIR_FAILED", it.message, null) } },
@@ -188,15 +195,15 @@ class MainActivity : FlutterActivity() {
                             val item=co.sanaa.agent.core.work.WorkItem("owner-research:$kind:${co.sanaa.agent.core.ContentHashing.hash(query)}:${System.currentTimeMillis()/900000}",
                                 co.sanaa.agent.core.work.Domain.INTERNAL,kind,payload,baseValueKes=240.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=120,
                                 requires=setOf(co.sanaa.agent.core.work.Capability.SCREEN,co.sanaa.agent.core.work.Capability.NETWORK))
-                            if(runtime.workQueue.offer(item)==co.sanaa.agent.core.work.WorkQueue.OfferResult.REJECTED_CAP) held += "$label queue is full"
+                            if(runtime.workQueue.offer(item.copy(payload=org.json.JSONObject(payload.toString()).put("owner_requested_research",true)))==co.sanaa.agent.core.work.WorkQueue.OfferResult.REJECTED_CAP) held += "$label queue is full"
                             else requested += label
                         }
-                        if(config.jijiScrapingEnabled && runtime.jijiScraper.isInstalled())
+                        if(runtime.jijiScraper.isInstalled())
                             offer(co.sanaa.agent.core.work.WorkKind.JIJI_SCRAPE,"Jiji",org.json.JSONObject().put("catalogue_research",query.isBlank()).put("query",query))
-                        else held += "Enable Jiji research and install Jiji"
-                        if(config.jumiaIntelligenceEnabled && runtime.jumiaScraper.isInstalled())
+                        else held += "Install Jiji to run this read-only research"
+                        if(runtime.jumiaScraper.isInstalled())
                             offer(co.sanaa.agent.core.work.WorkKind.JUMIA_CAPTURE,"Jumia",org.json.JSONObject())
-                        else held += "Enable Jumia research and install Jumia; vision is needed only if product cards are inaccessible"
+                        else held += "Install Jumia to research its visible offers; vision is needed only if product cards are inaccessible"
                         runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_market_research",""))
                     }
                     withContext(Dispatchers.Main) { result.success(mapOf("queued" to requested,"blockers" to held)) }
@@ -287,7 +294,8 @@ class MainActivity : FlutterActivity() {
                 }
                 "startAgent" -> {
                     ContextCompat.startForegroundService(this, Intent(this, AgentService::class.java))
-                    AgentWorkScheduler.scheduleAll(applicationContext, config.broadcastTime)
+                    // AgentService schedules work on IO after runtime readiness;
+                    // this UI callback must return before its foreground deadline.
                     getSharedPreferences("agent_ui", MODE_PRIVATE).edit().putBoolean("setup_complete", true).apply()
                     result.success(true)
                 }
@@ -521,8 +529,8 @@ class MainActivity : FlutterActivity() {
                             mapOf("id" to "health", "name" to "System health check", "rule" to "Every 30 minutes", "enabled" to true, "authority" to "Internal only"),
                             mapOf("id" to "commercial_cycle", "name" to "Commercial planning cycle", "rule" to "Every 4 hours", "enabled" to true, "authority" to "Internal planning"),
                             mapOf("id" to "jiji_market", "name" to "Jiji market intelligence", "rule" to "Every ${config.jijiScrapeIntervalHours} hours, 08:00–20:00", "enabled" to config.jijiScrapingEnabled, "authority" to "Read only"),
-                            mapOf("id" to "jumia_market", "name" to "Jumia market intelligence", "rule" to "Every ${config.jijiScrapeIntervalHours} hours, 08:00–20:00", "enabled" to (config.jumiaIntelligenceEnabled && config.visionConsent), "configured" to config.jumiaIntelligenceEnabled, "authority" to if (config.visionConsent) "Read only + owner-approved vision" else "Needs vision consent"),
-                            mapOf("id" to "tiktok", "name" to "TikTok growth", "rule" to "Every ${config.tikTokPostIntervalMinutes} minutes", "enabled" to config.tikTokTestMode, "authority" to "Standing policy + verification"),
+                            mapOf("id" to "jumia_market", "name" to "Jumia market intelligence", "rule" to "Every ${config.jijiScrapeIntervalHours} hours, 08:00–20:00", "enabled" to config.jumiaIntelligenceEnabled, "configured" to config.jumiaIntelligenceEnabled, "authority" to if (config.visionConsent) "Read only + owner-approved vision" else "Read only; inaccessible cards need vision consent"),
+                            mapOf("id" to "tiktok", "name" to "TikTok growth", "rule" to if(runtime.dailyPosting.mode("tiktok")=="daily") "Saved daily plan" else "Every ${config.tikTokPostIntervalMinutes} minutes", "enabled" to config.tikTokTestMode, "authority" to "Standing policy + verification"),
                             mapOf("id" to "morning", "name" to "Morning broadcast", "rule" to "Daily at ${config.broadcastTime}", "enabled" to config.morningBroadcastEnabled, "authority" to "Consent gated"),
                         ),
                         "templates" to co.sanaa.agent.workflows.WorkflowRegistry.all().map { workflow -> mapOf(
@@ -609,6 +617,7 @@ class MainActivity : FlutterActivity() {
                     "configSyncEnabled" to config.configSyncEnabled,
                     "artifactUploadOptIn" to config.artifactUploadOptIn,
                     "visionConsent" to config.visionConsent,
+                    "consoleOptIn" to config.consoleOptIn,
                     "retainUnmonitoredContactEvents" to config.retainUnmonitoredContactEvents,
                     "retentionDays" to config.retentionDays,
                 ))
@@ -622,6 +631,9 @@ class MainActivity : FlutterActivity() {
                         "configSyncEnabled" -> config.configSyncEnabled = enabled
                         "artifactUploadOptIn" -> config.artifactUploadOptIn = enabled
                         "visionConsent" -> config.visionConsent = enabled
+                        "consoleOptIn" -> config.consoleOptIn = enabled
+                        // Revocation takes effect on the next config poll (the lease is
+                        // authoritative there); no synchronous runtime access here.
                         "retainUnmonitoredContactEvents" -> config.retainUnmonitoredContactEvents = enabled
                         else -> known = false
                     }
@@ -663,10 +675,31 @@ class MainActivity : FlutterActivity() {
                     AgentWorkScheduler.scheduleAll(applicationContext, config.broadcastTime)
                     result.success(true)
                 }
+                "startFreshWhatsAppGroupCampaign" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        require(call.argument<Boolean>("acknowledgeUnknown") == true) { "Owner acknowledgment is required" }
+                        val id = call.argument<String>("id").orEmpty()
+                        runtime.queue.withExclusiveDeviceAction {
+                            co.sanaa.agent.core.OwnerGroupCampaignRestart(applicationContext).start(runtime, id)
+                        }
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_fresh_group", ""))
+                        withContext(Dispatchers.Main) { result.success(true) }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (error: Exception) {
+                        withContext(Dispatchers.Main) { result.error("FRESH_CAMPAIGN", co.sanaa.agent.core.Redactor.safeDiagnostic(error), null) }
+                    }
+                }
                 "openWhatsappGroup" -> {
                     val id=call.argument<String>("id").orEmpty()
                     val entry=runtime.contacts.byId(id)
-                    result.success(entry?.isGroup==true && co.sanaa.agent.modules.WhatsAppConversationRoutes.open(id))
+                    if (entry?.isGroup != true || !entry.canMonitor ||
+                        entry.ambiguity != co.sanaa.agent.core.Ambiguity.UNIQUE) result.success(false)
+                    else CoroutineScope(Dispatchers.IO).launch {
+                        val opened = runtime.queue.withExclusiveDeviceAction {
+                            runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)
+                        }
+                        withContext(Dispatchers.Main) { result.success(opened) }
+                    }
                 }
                 "checkWhatsappGroup" -> {
                     val entry=runtime.contacts.byId(call.argument<String>("id").orEmpty())
@@ -683,6 +716,134 @@ class MainActivity : FlutterActivity() {
                         else result.success(true)
                     }
                 }
+                "promoteCatalog" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        runtime.soko.promotableOfferings().distinctBy { it.id }.map { listing -> mapOf(
+                            "id" to listing.id, "title" to listing.title, "description" to listing.description.take(220),
+                            "priceUgx" to listing.priceUgx, "type" to co.sanaa.agent.core.growth.GrowthStore.typeOf(listing),
+                            "imageAvailable" to !listing.imageUrl.isNullOrBlank(),
+                        ) }
+                    }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
+                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CATALOG", error.message, null) } })
+                }
+                "promoteTargets" -> {
+                    val deviceId = runtime.backend.pairingDeviceId()
+                    val rows = runtime.contacts.listAll().filter { it.isGroup }.map { entry ->
+                        val policy = runtime.groupSettings.row(entry)
+                        mapOf("id" to entry.id, "name" to entry.displayName, "deviceId" to deviceId,
+                            "allowed" to runtime.groupSettings.allows(entry, "promote"),
+                            "ready" to (policy["promotionsReady"] == true && policy["paused"] != true),
+                            "paused" to (policy["paused"] == true),
+                            "intervalMinutes" to runtime.groupSettings.interval(entry))
+                    }
+                    result.success(rows)
+                }
+                "promoteCampaigns" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { runtime.promoteCampaigns.campaigns().map { campaign ->
+                        val receipts = runtime.promoteCampaigns.slots(campaign.id)
+                        mapOf("id" to campaign.id, "name" to campaign.name,
+                            "primaryListingId" to campaign.primaryListingId,
+                            "supportingListingIds" to campaign.supportingListingIds,
+                            "startsAtMillis" to campaign.startsAtMillis, "endsAtMillis" to campaign.endsAtMillis,
+                            "durationMillis" to campaign.durationMillis, "targetAdCount" to campaign.targetAdCount,
+                            "targetCount" to campaign.targets.size, "status" to campaign.status.name,
+                            "verified" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.VERIFIED },
+                            "uncertain" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.UNCERTAIN },
+                            "failed" to receipts.count { it.outcome in setOf(co.sanaa.agent.core.promote.SlotOutcome.FAILED, co.sanaa.agent.core.promote.SlotOutcome.HELD) },
+                            "missed" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.MISSED },
+                            "pending" to (campaign.targetAdCount - receipts.size).coerceAtLeast(0),
+                            "targets" to campaign.targets.map { mapOf("destination" to it.destination.name, "targetId" to it.targetId) })
+                    } }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
+                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CAMPAIGNS", error.message, null) } })
+                }
+                "createPromoteCampaign" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val args = call.arguments as? Map<*, *> ?: error("Campaign details are required")
+                        val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
+                        val primaryId = args["primaryListingId"]?.toString().orEmpty()
+                        check(offerings[primaryId]?.let { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) } == true) {
+                            "Choose an active catalogue listing with a usable photo and product link"
+                        }
+                        val selectedGroups = (args["targetIds"] as? List<*>)?.map { it.toString() }?.toSet().orEmpty()
+                        check(selectedGroups.isNotEmpty()) { "Select at least one WhatsApp group" }
+                        val deviceId = runtime.backend.pairingDeviceId()
+                        check(deviceId.isNotBlank()) { "Pair this device before creating a campaign" }
+                        val groups = runtime.contacts.listAll().filter { it.isGroup }.associateBy { it.id }
+                        val targets = selectedGroups.map { groupId ->
+                            val group = groups[groupId] ?: error("A selected group is no longer saved on this device")
+                            val policy = runtime.groupSettings.row(group)
+                            check(group.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE && group.canSend &&
+                                policy["promotionsReady"] == true && policy["paused"] != true && runtime.groupSettings.allows(group, "promote")) {
+                                "${group.displayName} needs identity review, posting permission, or resume before it can be selected"
+                            }
+                            co.sanaa.agent.core.promote.PromoteTarget(
+                                co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS,
+                                group.id, deviceId,
+                                runtime.groupSettings.interval(group).coerceIn(60, 10080) * 60_000L,
+                            )
+                        }
+                        val supportIds = (args["supportingListingIds"] as? List<*>)?.map { it.toString() }?.distinct().orEmpty()
+                        check(supportIds.all { id -> offerings[id]?.let { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) } == true }) {
+                            "Every supporting item must be an active catalogue listing with a usable photo and link"
+                        }
+                        val discountLabel = args["discountLabel"]?.toString()?.trim().orEmpty()
+                        val discountAmount = args["discountAmount"]?.toString()?.trim().orEmpty()
+                        val widgets = (args["widgets"] as? List<*>)?.mapNotNull { raw ->
+                            val widget = raw as? Map<*, *> ?: return@mapNotNull null
+                            val type = co.sanaa.agent.core.promote.PromoteWidget.Type.valueOf(widget["type"].toString())
+                            co.sanaa.agent.core.promote.PromoteWidget(type, widget["value"]?.toString().orEmpty())
+                        }.orEmpty()
+                        val campaign = co.sanaa.agent.core.promote.PromoteCampaign(
+                            id = java.util.UUID.randomUUID().toString(),
+                            name = args["name"]?.toString()?.trim().orEmpty(), primaryListingId = primaryId,
+                            supportingListingIds = supportIds, startsAtMillis = (args["startsAtMillis"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                            durationMillis = ((args["durationHours"] as? Number)?.toLong() ?: 24L) * 60 * 60 * 1000,
+                            targetAdCount = (args["targetAdCount"] as? Number)?.toInt() ?: 1,
+                            targets = targets,
+                            discount = if (discountLabel.isBlank() && discountAmount.isBlank()) null else
+                                co.sanaa.agent.core.promote.PromoteDiscount(discountLabel, discountAmount),
+                            widgets = widgets,
+                        )
+                        check(campaign.validationError() == null) { campaign.validationError().orEmpty() }
+                        check(runtime.promoteCampaigns.save(campaign)) { "A campaign with this ID already exists" }
+                        mapOf("id" to campaign.id, "status" to campaign.status.name,
+                            "slotIntervalMinutes" to (campaign.durationMillis / campaign.targetAdCount / 60_000L),
+                            "message" to "Draft saved. Review its targets and activate it to schedule WhatsApp group ads.")
+                    }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
+                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CREATE", error.message, null) } })
+                }
+                "setPromoteCampaignStatus" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val id = call.argument<String>("id").orEmpty()
+                        val status = co.sanaa.agent.core.promote.PromoteStatus.valueOf(call.argument<String>("status").orEmpty())
+                        val campaign = runtime.promoteCampaigns.campaign(id) ?: error("Campaign was not found")
+                        if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) {
+                            check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn() &&
+                                runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled) {
+                                "Turn Amara and WhatsApp group ads on before activating this campaign"
+                            }
+                            val deviceId = runtime.backend.pairingDeviceId()
+                            check(campaign.targets.all { it.destination == co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS && it.deviceId == deviceId }) {
+                                "This app currently activates WhatsApp group targets assigned to this paired device"
+                            }
+                            campaign.targets.forEach { target ->
+                                val group = runtime.contacts.byId(target.targetId) ?: error("A campaign group is no longer saved")
+                                check(group.isGroup && group.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE && group.canSend &&
+                                    runtime.groupSettings.allows(group, "promote") && runtime.groupSettings.row(group)["paused"] != true) {
+                                    "${group.displayName} is no longer ready for promotion"
+                                }
+                                check(runtime.groupSettings.interval(group).coerceIn(60, 10080) * 60_000L == target.minIntervalMillis) {
+                                    "${group.displayName} posting interval changed; create a new schedule to use the updated cadence"
+                                }
+                            }
+                        }
+                        check(runtime.promoteCampaigns.setStatus(id, status)) { "Campaign status change is not allowed" }
+                        if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE)
+                            runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated", id))
+                        mapOf("id" to id, "status" to status.name)
+                    }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
+                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_STATUS", error.message, null) } })
+                }
                 "whatsappGroupSettings" -> {
                     result.success(runtime.contacts.listAll().filter { it.isGroup }.map(runtime.groupSettings::row))
                 }
@@ -693,6 +854,63 @@ class MainActivity : FlutterActivity() {
                         runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("group_settings_changed", ""))
                         result.success(true)
                     } catch(e:Exception) { result.error("GROUP_SETTING",e.message,null) }
+                }
+                "detectYouTubeChannel" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Enable Amara first" }
+                        runtime.workLoop.pauseForInspection(90_000)
+                        try {
+                            val channel = runtime.queue.withExclusiveDeviceAction {
+                                co.sanaa.agent.actions.YouTubeChannelReader(applicationContext, runtime.actions).read()
+                            }
+                            check(co.sanaa.agent.core.shorts.ShortsSettings(applicationContext).set("youtubeChannel", channel)) { "YouTube returned an unsupported handle" }
+                            channel
+                        } finally {
+                            withContext(Dispatchers.Main) {
+                                startActivity(Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                            }
+                            runtime.workLoop.pauseForInspection(0)
+                            runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("youtube_channel_detected", ""))
+                        }
+                    }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
+                        { withContext(Dispatchers.Main) { result.error("YOUTUBE_CHANNEL", it.message, null) } })
+                }
+                "recoverYouTubePreparation" -> CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        val settings = co.sanaa.agent.core.shorts.ShortsSettings(applicationContext)
+                        check(settings.enabled && co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Enable Amara and YouTube first" }
+                        check(settings.audioCleared && co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(settings.channel)) { "Confirm the destination and soundtrack permission first" }
+                        val scope = runtime.queue.withExclusiveDeviceAction {
+                            co.sanaa.agent.core.ShopSessionRecovery(
+                                read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext) },
+                                reopen = { runtime.actions.openSokoTerminal() && runtime.actions.waitForForegroundPackage("com.soko24.soko_seller_terminal") != null },
+                                settle = { kotlinx.coroutines.delay(1000) },
+                            ).ensure().scope
+                        }
+                        val receipts = runtime.memory.allSideEffectTransactions()
+                        val token = System.currentTimeMillis().toString()
+                        val count = co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { queue ->
+                            queue.recoverPrepared(scope, token) { source ->
+                                val sourceVerified = runtime.memory.findSideEffectTransaction(source)?.let {
+                                    it.capability == CapabilityIds.POST_TIKTOK && it.state == co.sanaa.agent.core.SideEffectState.VERIFIED
+                                } == true
+                                val closed = runtime.workQueue.readableDatabase.rawQuery(
+                                    "SELECT payload FROM work_items WHERE kind='YOUTUBE_SHORT_PUBLISH' AND status='OWNER_CLOSED'", null,
+                                ).use { rows ->
+                                    var found = false
+                                    while (rows.moveToNext()) if (org.json.JSONObject(rows.getString(0)).optString("source_post_key") == source) found = true
+                                    found
+                                }
+                                sourceVerified && !closed &&
+                                    co.sanaa.agent.core.shorts.ShortsMediaPolicy.priorDispatch(source, receipts) == null &&
+                                    co.sanaa.agent.actions.TikTokFinishedExport.retained(applicationContext, source) != null
+                            }
+                        }
+                        settings.status("Recovered $count prepared Shorts; normal channel, interval and daily limits still apply")
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_shorts_recovery", token))
+                        "$count held Shorts recovered. Published, uncertain and missing-media items remain unchanged."
+                    }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
+                        { withContext(Dispatchers.Main) { result.error("SHORTS_RECOVERY", it.message, null) } })
                 }
                 "checkYouTubePreparation" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
@@ -733,6 +951,7 @@ class MainActivity : FlutterActivity() {
                         "appBuild" to BuildConfig.VERSION_CODE,
                         "deviceModel" to listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
                             .filter(String::isNotBlank).joinToString(" "),
+                    ) + if (call.argument<Boolean>("includeDetails") == false) emptyMap() else mapOf(
                         "youtubeQueue" to co.sanaa.agent.core.shorts.ShortsQueue(applicationContext).use { it.summary() },
                         "moduleStats" to co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { it.dashboard(runtime.memory.allSideEffectTransactions()) },
                         "tiktokCommentInbox" to co.sanaa.agent.modules.TikTokCommentInbox(applicationContext).use { it.summary() },
@@ -741,6 +960,18 @@ class MainActivity : FlutterActivity() {
                     )
                     withContext(Dispatchers.Main) { result.success(payload) }
                     } catch(e: Exception) { withContext(Dispatchers.Main) { result.error("SETTINGS_READ",e.message,null) } }
+                }
+                "checkAppUpdate" -> CoroutineScope(Dispatchers.IO).launch {
+                    val update = co.sanaa.agent.core.AppUpdateChecker(applicationContext).check()
+                    withContext(Dispatchers.Main) { result.success(update) }
+                }
+                "openAppUpdate" -> {
+                    val url = call.argument<String>("url")
+                    if (url.isNullOrBlank() || !url.startsWith("https://github.com/agumabanks/amara/releases/")) {
+                        result.error("UPDATE_URL", "Release link is not valid", null)
+                    } else runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }.fold({ result.success(true) }, { result.error("UPDATE_OPEN", it.message, null) })
                 }
                 "marketReport" -> CoroutineScope(Dispatchers.IO).launch {
                     val report = runCatching { runtime.marketAnalyzer.generateReport() }
@@ -757,6 +988,9 @@ class MainActivity : FlutterActivity() {
                                 else mapOf("review" to "A fresh review for this shop is needed before showing recommendations."),
                             "catalogueBlocker" to (catalogue.exceptionOrNull()?.message ?: ""),
                             "researchScope" to "Jiji: selected search or your products and services · Jumia: featured offers",
+                            "researchAvailability" to listOf(
+                                mapOf("source" to "Jiji","enabled" to config.jijiScrapingEnabled,"installed" to runtime.jijiScraper.isInstalled()),
+                                mapOf("source" to "Jumia","enabled" to config.jumiaIntelligenceEnabled,"installed" to runtime.jumiaScraper.isInstalled())),
                             "operational" to runtime.health.snapshot(),"updatedAt" to System.currentTimeMillis())
                     }
                     withContext(Dispatchers.Main) {
@@ -807,9 +1041,76 @@ class MainActivity : FlutterActivity() {
                     runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_dashboard_refresh", ""))
                     result.success(true)
                 }
+                "getDailyPostingSchedule" -> CoroutineScope(Dispatchers.IO).launch {
+                    val loaded=runCatching {
+                        val platform=call.argument<String>("platform").orEmpty()
+                        require(platform in setOf("tiktok","youtube"))
+                        val handle=if(platform=="tiktok") runtime.dailyPosting.tikTokHandle() else co.sanaa.agent.core.shorts.ShortsSettings(applicationContext).channel
+                        // Viewing preferences is not a publishing authorization. A short
+                        // Terminal lease must not hide the controls in background use.
+                        val scope=try { runtime.currentShopScope() }
+                            catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            catch(_: Exception) { runtime.dailyPosting.storedSettingsAccount(platform,handle)?.shop.orEmpty() }
+                        if(handle.isBlank()) mapOf("platform" to platform,"account" to "","shop" to scope,"mode" to runtime.dailyPosting.mode(platform),
+                            "config" to co.sanaa.agent.core.work.DailyPostingStore.configJson(co.sanaa.agent.core.work.DailyPostingConfig.defaults(platform)).toString(),"days" to "[]")
+                        else if(scope.isNotBlank()) {
+                            val summary=runtime.dailyPosting.summary(co.sanaa.agent.core.work.PostingAccount(platform,handle,scope))
+                            mapOf("platform" to platform,"account" to handle,"shop" to scope,"mode" to summary.getString("mode"),
+                                "config" to summary.getJSONObject("config").toString(),"days" to summary.getJSONArray("days").toString())
+                        } else mapOf("platform" to platform,"account" to handle,"shop" to "","mode" to runtime.dailyPosting.mode(platform),
+                            "config" to co.sanaa.agent.core.work.DailyPostingStore.configJson(co.sanaa.agent.core.work.DailyPostingConfig.defaults(platform)).toString(),"days" to "[]")
+                    }
+                    withContext(Dispatchers.Main) { loaded.fold(result::success) { result.error("POSTING_PLAN_READ",it.message,null) } }
+                }
+                "saveDailyPostingSchedule" -> CoroutineScope(Dispatchers.IO).launch {
+                    val saved=runCatching {
+                        val platform=call.argument<String>("platform").orEmpty()
+                        val mode=call.argument<String>("mode").orEmpty()
+                        require(platform in setOf("tiktok","youtube") && mode in setOf("fixed","daily"))
+                        val scope=runtime.currentShopScope()
+                        val expected=call.argument<String>("shop").orEmpty()
+                        check(scope==expected) { "Shop changed; reload settings before saving" }
+                        val handle=call.argument<String>("account").orEmpty().trim()
+                        if(mode=="fixed" && handle.isBlank()) {
+                            runtime.dailyPosting.setMode(platform,mode)
+                            return@runCatching true
+                        }
+                        val config=co.sanaa.agent.core.work.DailyPostingStore.parseConfig(org.json.JSONObject(call.argument<String>("config").orEmpty()))
+                        val account=co.sanaa.agent.core.work.PostingAccount(platform,handle,scope)
+                        if(platform=="youtube") check(handle==co.sanaa.agent.core.shorts.ShortsSettings(applicationContext).channel) { "YouTube channel changed" }
+                        runtime.dailyPosting.save(account,config)
+                        if(platform=="tiktok") runtime.dailyPosting.setTikTokHandle(handle)
+                        runtime.dailyPosting.setMode(platform,mode)
+                        runtime.evaluation.record("daily_posting_config_saved",fields=org.json.JSONObject().put("platform",platform).put("account",handle).put("shop",scope).put("mode",mode))
+                        runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("posting_schedule_updated",""))
+                        true
+                    }
+                    withContext(Dispatchers.Main) { saved.fold(result::success) { result.error("POSTING_PLAN_SAVE",it.message,null) } }
+                }
                 "setAmaraSetting" -> {
                     val key = call.argument<String>("key").orEmpty()
                     val value = call.argument<Any>("value")
+                    if (key == "amaraOn") {
+                        // Persist owner power without constructing SecureConfig or
+                        // waiting for ledger reads. Disk writes stay off the UI thread.
+                        CoroutineScope(Dispatchers.IO).launch {
+                            val saved = runCatching {
+                                require(value is Boolean)
+                                co.sanaa.agent.core.OwnerPower(applicationContext).setOn(value)
+                                true
+                            }.getOrDefault(false)
+                            withContext(Dispatchers.Main) {
+                                if (saved) {
+                                    accessibilityPromptShown = false
+                                    accessibilityPromptHandler.removeCallbacks(accessibilityPromptCheck)
+                                    accessibilityPromptHandler.postDelayed(accessibilityPromptCheck, 1500L)
+                                }
+                                result.success(saved)
+                            }
+                            if (saved) runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("settings_changed", key))
+                        }
+                        return@setMethodCallHandler
+                    }
                     val settings = co.sanaa.agent.core.AmaraSettings(this@MainActivity)
                     val success = if (value != null) settings.set(key, value) else false
                     if (success && key == "amaraOn") {
@@ -1071,8 +1372,9 @@ class MainActivity : FlutterActivity() {
                                 target = "status",
                                 content = if (caption.isBlank()) "media:${uri.lastPathSegment.orEmpty()}" else caption,
                                 initiator = Initiator.OWNER_CHAT,
+                                inputs = mapOf("mediaUri" to uri.toString(), "mimeType" to mimeType, "caption" to caption),
                                 act = { runtime.actions.transacted { postWhatsAppMediaStatus(uri, mimeType, caption) } },
-                                verify = { runtime.targetVerifiers.verifyWhatsAppStatus(caption) },
+                                verify = { runtime.targetVerifiers.verifyWhatsAppMediaStatus(caption) },
                             )
                         }
                         if (outcome is SideEffectOutcome.Verified) {
@@ -1402,6 +1704,7 @@ class MainActivity : FlutterActivity() {
     /** Reads WhatsApp chat surfaces, classifies known groups, then merges into the same durable directory. */
     private suspend fun importWhatsAppContacts(runtime: AgentRuntime): Int {
         val groups = runtime.actions.discoverWhatsAppGroups().map(String::trim).filter(String::isNotBlank).toSet()
+        repairObservedGroupNames(runtime, groups.toList())
         val chats = runtime.actions.discoverWhatsAppChats().map(String::trim).filter(String::isNotBlank).toSet()
         var imported = 0
         (chats - groups).forEach { name ->
@@ -1411,6 +1714,61 @@ class MainActivity : FlutterActivity() {
             if (upsertWhatsAppIdentity(runtime, name, true)) imported++
         }
         return imported
+    }
+
+    /** Owner-requested recovery: refresh complete names, inspect chats, and resume proven pre-send holds. */
+    private suspend fun repairWhatsAppGroups(runtime: AgentRuntime): String {
+        if (!co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) return "Turn Amara on to check WhatsApp groups."
+        val observed = runtime.actions.discoverWhatsAppGroups(15)
+        val repaired = repairObservedGroupNames(runtime, observed)
+        var found = 0
+        var resumed = 0
+        var held = 0
+        val groups = runtime.contacts.listAll().filter {
+            it.isGroup && it.canSend && it.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE &&
+                !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(it.displayName)
+        }
+        for (entry in groups.take(25)) {
+            val restart = co.sanaa.agent.core.OwnerGroupCampaignRestart(applicationContext).latest(entry.id)
+            val scope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext).scope }.getOrDefault("")
+            val unresolved = runtime.memory.allSideEffectTransactions().any {
+                it.capability == co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP &&
+                    it.target in (entry.aliases + entry.displayName) &&
+                    it.state in setOf(co.sanaa.agent.core.SideEffectState.ACTING, co.sanaa.agent.core.SideEffectState.VERIFICATION_PENDING,
+                        co.sanaa.agent.core.SideEffectState.UNCERTAIN) &&
+                    !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(restart, entry.id, scope, System.currentTimeMillis(), it)
+            }
+            if (unresolved) { runtime.groupSettings.retainUnresolvedHold(entry); held++; continue }
+            val readable = !co.sanaa.agent.actions.WhatsAppTargetMatching.isTruncated(entry.displayName) &&
+                runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)
+            runtime.groupSettings.recordCheck(entry, readable, if (readable) "Exact WhatsApp group and message box checked by Doctor."
+                else "Group selection needs attention: ${runtime.actions.lastWhatsAppNavigationFailure.take(180)}")
+            if (!readable) continue
+            found++
+            val row = runtime.groupSettings.row(entry)
+            if (row["paused"] == true && co.sanaa.agent.modules.GroupRecoveryPolicy.canRetry(
+                    row["lastWorkKey"].toString(), row["lastDispatchState"].toString(), false)) {
+                runtime.groupSettings.update(runtime.contacts, entry.id, "resume", true)
+                resumed++
+            }
+        }
+        runtime.evaluation.record("doctor_group_repair", fields = org.json.JSONObject()
+            .put("names_repaired", repaired).put("conversations_found", found).put("schedules_resumed", resumed)
+            .put("uncertain_held", held).put("groups_checked", groups.take(25).size))
+        return "Recovered $repaired complete group name(s), checked $found conversation(s), resumed $resumed schedule(s). $held group(s) still need delivery evidence."
+    }
+
+    private fun repairObservedGroupNames(runtime: AgentRuntime, observed: List<String>): Int {
+        val saved = runtime.contacts.listAll().filter { it.isGroup }
+        var repaired = 0
+        for (entry in saved) {
+            val full = co.sanaa.agent.actions.WhatsAppGroupNameRepair.resolve(entry.displayName,
+                saved.map { it.displayName }, observed) ?: continue
+            runtime.contacts.upsert(entry.copy(displayName = full, aliases = entry.aliases + entry.displayName,
+                lastVerifiedAt = System.currentTimeMillis(), whatsappSurfaceEvidence = "Complete group name observed on WhatsApp group profile icon"))
+            repaired++
+        }
+        return repaired
     }
 
     private fun upsertWhatsAppIdentity(runtime: AgentRuntime, name: String, isGroup: Boolean): Boolean {
@@ -1466,13 +1824,7 @@ class MainActivity : FlutterActivity() {
     )
 
     private fun ensureAgentRunning() {
-        val setupComplete = getSharedPreferences("agent_ui", MODE_PRIVATE).getBoolean("setup_complete", false)
-        if (!setupComplete) return
-        val agentRunning = (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
-            .getRunningServices(Int.MAX_VALUE).any { it.service.className == AgentService::class.java.name }
-        if (!agentRunning) {
-            ContextCompat.startForegroundService(this, Intent(this, AgentService::class.java))
-        }
+        co.sanaa.agent.core.AgentServiceRecovery.ensure(applicationContext)
     }
 
     private fun handleTestCommand(intent: Intent?) {
@@ -1517,6 +1869,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Foreground notification/watchdog must not wait for long database
+        // recovery in the background Flutter/runtime initialization path.
+        ensureAgentRunning()
         handleTestCommand(intent)
         handleTikTokTest(intent)
         if (::permissions.isInitialized) {

@@ -13,12 +13,16 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
 
     private val config = SecureConfig(context, useEncryptedPrefs)
     private val power = OwnerPower(context)
+    private val creativeQuality=CreativeQualityHold(context)
+    private val cyclePrefs=context.getSharedPreferences("business_activity_cycle",Context.MODE_PRIVATE)
+    private val instagram=co.sanaa.agent.core.instagram.InstagramSettings(context)
     private val shorts = co.sanaa.agent.core.shorts.ShortsSettings(context)
 
     // --- TikTok Settings ---
     
     enum class TikTokInterval(val minutes: Long, val label: String) {
         MIN_10(10, "10 min"),
+        MIN_19(19, "19 min"),
         MIN_30(30, "30 min"),
         HOUR_1(60, "1 hour"),
         HOUR_2(120, "2 hours"),
@@ -76,9 +80,21 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
         get() = config.whatsAppGroupsEnabled
         set(value) { config.whatsAppGroupsEnabled = value }
 
+    var whatsAppStatusEnabled: Boolean
+        get() = config.whatsAppStatusEnabled
+        set(value) { config.whatsAppStatusEnabled = value }
+
+    var whatsAppStatusIntervalMinutes: Int
+        get() = config.whatsAppStatusIntervalMinutes
+        set(value) { config.whatsAppStatusIntervalMinutes = value }
+
     var whatsAppAlwaysOn: Boolean
         get() = config.whatsAppAlwaysOn
         set(value) { config.whatsAppAlwaysOn = value }
+
+    var whatsAppReplyDelaySeconds: Int
+        get() = config.whatsAppReplyDelaySeconds
+        set(value) { config.whatsAppReplyDelaySeconds = value }
 
     var memoryBackupEnabled: Boolean
         get() = config.memoryBackupEnabled
@@ -113,6 +129,11 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
         get() = config.visionConsent
         set(value) { config.visionConsent = value }
 
+    /** Explicit consent required before the admin console can stream the screen. */
+    var consoleOptIn: Boolean
+        get() = config.consoleOptIn
+        set(value) { config.consoleOptIn = value }
+
     // --- Broadcast Settings ---
 
     var morningBroadcastEnabled: Boolean
@@ -144,8 +165,9 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
     /**
      * Get all settings as a map for the Flutter UI.
      */
-    fun getAll(): Map<String, Any> = shorts.all() + mapOf(
+    fun getAll(): Map<String, Any> = shorts.all() + instagram.all() + mapOf(
         "amaraOn" to power.isOn(),
+        "businessActivityCycleEnabled" to cyclePrefs.getBoolean("enabled",false),
         "publicAdWhatsApp" to config.publicAdWhatsApp,
         "tikTokNotificationRepliesEnabled" to config.tikTokNotificationRepliesEnabled,
         "tikTokEnabled" to tikTokEnabled,
@@ -161,7 +183,10 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
         "whatsAppInboundEnabled" to whatsAppInboundEnabled,
         "whatsAppFollowUpsEnabled" to whatsAppFollowUpsEnabled,
         "whatsAppGroupsEnabled" to whatsAppGroupsEnabled,
+        "whatsAppStatusEnabled" to whatsAppStatusEnabled,
+        "whatsAppStatusIntervalMinutes" to whatsAppStatusIntervalMinutes,
         "whatsAppAlwaysOn" to whatsAppAlwaysOn,
+        "whatsAppReplyDelaySeconds" to whatsAppReplyDelaySeconds,
         "whatsAppFollowUpDays" to whatsAppFollowUpDays,
         "memoryBackupEnabled" to memoryBackupEnabled,
         "operationalReportingEnabled" to config.operationalReportingEnabled,
@@ -173,6 +198,7 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
         "jijiScrapeIntervalHours" to jijiScrapeIntervalHours,
         "jumiaIntelligenceEnabled" to jumiaIntelligenceEnabled,
         "visionConsent" to visionConsent,
+        "consoleOptIn" to consoleOptIn,
         "groqVisionModel" to config.groqVisionModel,
         "morningBroadcastEnabled" to morningBroadcastEnabled,
         "broadcastTime" to broadcastTime,
@@ -180,6 +206,8 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
         "quietHoursStart" to quietHoursStart,
         "quietHoursEnd" to quietHoursEnd,
         "nightlyDoctorEnabled" to nightlyDoctorEnabled,
+        "adPublishingHold" to creativeQuality.active,
+        "adPublishingHoldReason" to if(creativeQuality.active) CreativeQualityHold.REASON else "",
         "maxRetryCooldownMinutes" to config.maxRetryCooldownMinutes,
     )
 
@@ -187,10 +215,12 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
      * Update a setting by key.
      */
     fun set(key: String, value: Any): Boolean {
+        if (key.startsWith("instagram")) return runCatching { instagram.set(key,value) }.getOrDefault(false)
         if (key.startsWith("youtube")) return runCatching { shorts.set(key, value) }.getOrDefault(false)
         return try {
             when (key) {
                 "amaraOn" -> power.setOn(value as Boolean)
+                "adPublishingHold" -> creativeQuality.setPaused(value as Boolean)
                 "managerWhatsApp" -> {
                     val raw=value as? String ?: return false
                     config.managerWhatsApp=if(raw.isBlank()) "" else co.sanaa.agent.modules.AmaraAdSpec.phone(raw) ?: return false
@@ -214,7 +244,10 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
                 "whatsAppInboundEnabled" -> whatsAppInboundEnabled = value as Boolean
                 "whatsAppFollowUpsEnabled" -> whatsAppFollowUpsEnabled = value as Boolean
                 "whatsAppGroupsEnabled" -> whatsAppGroupsEnabled = value as Boolean
+                "whatsAppStatusEnabled" -> whatsAppStatusEnabled = value as Boolean
+                "whatsAppStatusIntervalMinutes" -> whatsAppStatusIntervalMinutes = (value as Number).toInt()
                 "whatsAppAlwaysOn" -> whatsAppAlwaysOn = value as Boolean
+                "whatsAppReplyDelaySeconds" -> whatsAppReplyDelaySeconds = (value as Number).toInt()
                 "whatsAppFollowUpDays" -> whatsAppFollowUpDays = (value as Number).toInt()
                 "memoryBackupEnabled" -> memoryBackupEnabled = value as Boolean
                 "memoryAutoRestoreEnabled" -> memoryAutoRestoreEnabled = value as Boolean
@@ -223,6 +256,7 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
                 "jijiScrapeIntervalHours" -> jijiScrapeIntervalHours = (value as Number).toInt()
                 "jumiaIntelligenceEnabled" -> jumiaIntelligenceEnabled = value as Boolean
                 "visionConsent" -> visionConsent = value as Boolean
+                "consoleOptIn" -> consoleOptIn = value as Boolean
                 "groqVisionModel" -> {
                     val model = (value as String).trim()
                     require(model.isEmpty() || model.matches(Regex("[A-Za-z0-9._/-]{1,160}")))

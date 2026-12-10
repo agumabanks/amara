@@ -58,11 +58,71 @@ class BoundMediaCleanupPolicyTest {
     private fun ids(preview: Map<String, Any> = policy.previewMediaCleanup()): List<String> =
         (preview.getValue("candidates") as List<*>).map { (it as Map<*, *>)["id"] as String }
 
+    @Test fun closedUndispatchedPreparationReclaimedButActiveUnknownAndSharedStay() {
+        fun prepared(key:String,status:String="COMPLETED",bytes:ByteArray=byteArrayOf(41)):File {
+            row(key,status,org.json.JSONObject().put("caption","caption").put("shop_scope","328:41").toString())
+            return BoundTikTokMedia.prepare(File(root,"tiktok-bound-video"),key,extension="mp4") { bytes }
+        }
+        val closed=prepared("closed")
+        val active=prepared("active","PENDING",byteArrayOf(42))
+        val unknown=prepared("unknown-prepared",bytes=byteArrayOf(43))
+        assertTrue(memory.upsertSideEffectTransaction(SideEffectTransaction("unknown-prepared",CapabilityIds.POST_TIKTOK,"tiktok","hash",null,SideEffectState.UNCERTAIN,1,1,"")))
+        val shared=prepared("shared",bytes=byteArrayOf(44))
+        prepared("shared-active","PENDING",byteArrayOf(44))
+        assertEquals(1L,policy.reclaimClosedPreparations(closed.parentFile!!))
+        assertFalse(closed.exists());assertTrue(active.exists());assertTrue(unknown.exists());assertTrue(shared.exists())
+        assertEquals(1,memory.allSideEffectTransactions().size)
+    }
+
+    @Test fun closedOriginalShortWithoutLedgerReclaimedAndPrunedBindingRetained() {
+        val key="youtube-original:test"
+        row(key,payload=org.json.JSONObject().put("catalogue_cycle",true).put("source_post_key",key).toString(),kind="YOUTUBE_SHORT_PUBLISH")
+        val file=BoundTikTokMedia.prepare(File(root,"youtube-bound-video"),key,extension="mp4") { byteArrayOf(46) }
+        val orphan=BoundTikTokMedia.prepare(file.parentFile!!,"pruned",extension="mp4") { byteArrayOf(47) }
+        assertEquals(1L,policy.reclaimClosedPreparations(file.parentFile!!))
+        assertFalse(file.exists());assertTrue(orphan.exists())
+    }
+
+    @Test fun oldSharedVerifiedAndFailedMediaReclaimedAfterQueuePruning() {
+        val file=binding("shared-old-verified",bytes=byteArrayOf(61),video=true)
+        binding("shared-old-failed",state=SideEffectState.FAILED,bytes=byteArrayOf(61),video=true)
+        val now=System.currentTimeMillis()
+        file.setLastModified(now-172_800_000L)
+        queue.writableDatabase.execSQL("DELETE FROM work_items")
+        assertEquals(1,policy.reclaimOldVerified(now)["removedCount"])
+        assertFalse(file.exists());assertEquals(2,memory.allSideEffectTransactions().size)
+    }
+
+    @Test fun periodicCleanupRetainsRecentUncertainAndPendingMedia() {
+        val old = binding("old-verified")
+        val recent = binding("recent", bytes = byteArrayOf(4))
+        val unknown = binding("unknown", SideEffectState.UNCERTAIN, bytes = byteArrayOf(5))
+        val pending = binding("pending", status = "PENDING", bytes = byteArrayOf(6))
+        val now = System.currentTimeMillis()
+        listOf(old, unknown, pending).forEach { assertTrue(it.setLastModified(now - 172_800_000L)) }
+        assertEquals(1, policy.reclaimOldVerified(now)["removedCount"])
+        assertFalse(old.exists())
+        assertTrue(recent.exists()); assertTrue(unknown.exists()); assertTrue(pending.exists())
+        assertEquals(4, memory.allSideEffectTransactions().size)
+    }
+
+    @Test fun oldVerifiedReceiptSurvivesPrunedQueueButPendingReferencesStillPreventCleanup() {
+        val old=binding("pruned");val held=binding("referenced",bytes=byteArrayOf(8))
+        val unknown=binding("pruned-unknown",SideEffectState.UNCERTAIN,bytes=byteArrayOf(9))
+        val now=System.currentTimeMillis()
+        listOf(old,held,unknown).forEach { it.setLastModified(now-172_800_000L) }
+        queue.writableDatabase.execSQL("DELETE FROM work_items")
+        row("active",status="PENDING",payload=org.json.JSONObject().put("media",held.nameWithoutExtension).toString())
+        assertEquals(1,policy.reclaimOldVerified(now)["removedCount"])
+        assertFalse(old.exists());assertTrue(held.exists());assertTrue(unknown.exists())
+        assertEquals(3,memory.allSideEffectTransactions().size)
+    }
+
     @Test fun previewDoesNotDeleteAndConfirmationPreservesBindingAndPermanentTombstone() {
         val file = binding("post")
         val preview = policy.previewMediaCleanup()
         assertEquals(3L, preview["totalReclaimableBytes"])
-        assertEquals(2, (preview["stores"] as List<*>).size)
+        assertEquals(4, (preview["stores"] as List<*>).size)
         assertTrue(file.exists())
         assertEquals(mapOf<String, Any>("reclaimedBytes" to 3L, "removedCount" to 1), policy.confirmMediaCleanup(ids(preview)))
         assertFalse(file.exists())
@@ -292,7 +352,7 @@ class BoundMediaCleanupPolicyTest {
         assertEquals(0L, policy.autoReclaimSpace(uncertain.parentFile!!, 3))
         assertTrue(uncertain.exists())
         assertThrows(IllegalArgumentException::class.java) {
-            policy.autoReclaimSpace(File(root, "whatsapp-bound-media"), 3)
+            policy.autoReclaimSpace(File(root, "unmanaged-media"), 3)
         }
     }
 
@@ -321,4 +381,70 @@ class BoundMediaCleanupPolicyTest {
         }
         assertTrue(guarded.exists())
     }
+    @Test fun originalYouTubeCleanupRequiresItsOwnVerifiedUploadProofAndProtectsUnknown() {
+        fun youtube(key:String,state:SideEffectState,media:ByteArray):File {
+            val digest=BoundTikTokMedia.sha256(media)
+            val payload=org.json.JSONObject().put("caption","Caption").put("ad",org.json.JSONObject().put("headline","Title"))
+                .put("youtube_channel","@soko24-co").put("bound_media_sha256",digest).put("upload_media_sha256",digest)
+            row(key,payload=payload.toString(),kind="YOUTUBE_SHORT_PUBLISH")
+            assertTrue(memory.upsertSideEffectTransaction(SideEffectTransaction(key,CapabilityIds.POST_YOUTUBE_SHORT,"@soko24-co",
+                ContentHashing.hash("Title\nCaption\n$digest"),null,state,1,1,"test")))
+            return BoundTikTokMedia.prepare(File(root,"youtube-bound-video"),key,extension="mp4") { media }
+        }
+        val verified=youtube("youtube-original:verified",SideEffectState.VERIFIED,byteArrayOf(22))
+        val unknown=youtube("youtube-original:unknown",SideEffectState.UNCERTAIN,byteArrayOf(23))
+        val mismatch=youtube("youtube-original:mismatch",SideEffectState.VERIFIED,byteArrayOf(24))
+        queue.writableDatabase.execSQL("UPDATE work_items SET payload='{}' WHERE dedupe_key='youtube-original:mismatch'")
+        val now=System.currentTimeMillis()
+        listOf(verified,unknown,mismatch).forEach { it.setLastModified(now-172_800_000L) }
+        assertEquals(1,policy.reclaimOldVerified(now)["removedCount"])
+        assertFalse(verified.exists());assertTrue(unknown.exists());assertTrue(mismatch.exists())
+        assertEquals(3,memory.allSideEffectTransactions().size)
+    }
+
+    @Test fun whatsappGroupAndVideoStatusCleanupRequireVerifiedCaptionMediaAndClosedReferences() {
+        fun whatsapp(key:String,status:Boolean,state:SideEffectState,media:ByteArray):File {
+            val digest=BoundTikTokMedia.sha256(media)
+            val payload=org.json.JSONObject().put("message","Caption").put("ad",org.json.JSONObject().put("format",if(status) "video" else "photo"))
+            val target=if(status) "status" else "Business Center Uganda"
+            if(status) payload.put("status_media",true) else payload.put("group_target",target)
+            row(key,payload=payload.toString(),kind="WA_BROADCAST")
+            assertTrue(memory.upsertSideEffectTransaction(SideEffectTransaction(key,if(status) CapabilityIds.POST_WHATSAPP_MEDIA_STATUS else CapabilityIds.BROADCAST_GROUP_WHATSAPP,target,
+                ContentHashing.hash("Caption\n${if(status) "video" else "photo"}-sha256:$digest"),null,state,1,1,"test")))
+            return BoundTikTokMedia.prepare(File(root,"whatsapp-bound-media"),key,extension=if(status) "mp4" else "jpg") { media }
+        }
+        val group=whatsapp("group",false,SideEffectState.VERIFIED,byteArrayOf(31))
+        val status=whatsapp("status",true,SideEffectState.VERIFIED,byteArrayOf(32))
+        val unknown=whatsapp("unknown",true,SideEffectState.UNCERTAIN,byteArrayOf(33))
+        val held=whatsapp("held",false,SideEffectState.VERIFIED,byteArrayOf(34))
+        queue.writableDatabase.execSQL("UPDATE work_items SET status='NEEDS_REVIEW' WHERE dedupe_key='held'")
+        val now=System.currentTimeMillis();listOf(group,status,unknown,held).forEach { it.setLastModified(now-172_800_000L) }
+        assertEquals(2,policy.reclaimOldVerified(now)["removedCount"])
+        assertFalse(group.exists());assertFalse(status.exists());assertTrue(unknown.exists());assertTrue(held.exists())
+        assertEquals(4,memory.allSideEffectTransactions().size)
+    }
+
+    @Test fun neverDispatchedOriginalPreparationReleasesOnlyItsUniqueBinding() {
+        val key="youtube-original:unused"
+        val payload=org.json.JSONObject().put("catalogue_cycle",true).put("source_post_key",key)
+        row(key,status="IN_FLIGHT",payload=payload.toString(),kind="YOUTUBE_SHORT_PUBLISH")
+        val file=BoundTikTokMedia.prepare(File(root,"youtube-bound-video"),key,extension="mp4") { byteArrayOf(41) }
+        assertTrue(policy.releaseUnusedOriginal(key,file))
+        assertFalse(file.exists())
+        assertTrue(File(file.parentFile,BoundTikTokMedia.sha256(key.toByteArray())+".reclaimed").exists())
+    }
+    @Test fun originalPreparationWithAnyReceiptOrSharedBindingNeverReleases() {
+        val key="youtube-original:shared";val media=byteArrayOf(42)
+        row(key,status="IN_FLIGHT",payload=org.json.JSONObject().put("catalogue_cycle",true).put("source_post_key",key).toString(),kind="YOUTUBE_SHORT_PUBLISH")
+        val file=BoundTikTokMedia.prepare(File(root,"youtube-bound-video"),key,extension="mp4") { media }
+        val other="youtube-original:other"
+        BoundTikTokMedia.prepare(file.parentFile!!,other,extension="mp4") { media }
+        assertFalse(policy.releaseUnusedOriginal(key,file));assertTrue(file.exists())
+        val unique="youtube-original:uncertain"
+        row(unique,status="IN_FLIGHT",payload=org.json.JSONObject().put("catalogue_cycle",true).put("source_post_key",unique).toString(),kind="YOUTUBE_SHORT_PUBLISH")
+        val protected=BoundTikTokMedia.prepare(file.parentFile!!,unique,extension="mp4") { byteArrayOf(43) }
+        memory.upsertSideEffectTransaction(SideEffectTransaction(unique,CapabilityIds.POST_YOUTUBE_SHORT,"@soko24-co","hash",null,SideEffectState.UNCERTAIN,1,1,"test"))
+        assertFalse(policy.releaseUnusedOriginal(unique,protected));assertTrue(protected.exists())
+    }
+
 }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import co.sanaa.agent.services.AgentService
+import kotlinx.coroutines.launch
 
 /**
  * Restores foreground service + WorkManager scheduling after reboot, package
@@ -32,14 +33,25 @@ class BootReceiver : BroadcastReceiver() {
                 }
         }
         if (scheduleEnqueued.compareAndSet(false, true)) {
-            // Reboot AND timezone/clock changes reschedule the commercial cycle: the daily
-            // plan/brief phases are keyed on the OWNER timezone, so a zone or time change
-            // must re-run scheduling to stay phase-correct.
-            runCatching { co.sanaa.agent.workers.AgentWorkScheduler.scheduleAll(context, "") }
-                .onFailure {
+            // WorkManager's cold database/provider initialization can block. After
+            // requesting a foreground host, onReceive must return immediately so
+            // Android can deliver that host's onCreate within its deadline.
+            val pending = goAsync()
+            val app = context.applicationContext
+            val schedule = schedulerOverrideForTest ?: { target: Context ->
+                co.sanaa.agent.workers.AgentWorkScheduler.scheduleAll(target, "")
+            }
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                try { schedule(app) }
+                catch (failure: Exception) {
+                    android.util.Log.w("SanaaBoot", "reschedule failed: ${failure.javaClass.simpleName}")
+                } finally {
+                    // Coalesce only concurrent requests. A later timezone/clock
+                    // event must rebuild the phase-correct schedule again.
                     scheduleEnqueued.set(false)
-                    android.util.Log.w("SanaaBoot", "reschedule failed: ${it.javaClass.simpleName}")
+                    pending?.finish()
                 }
+            }
         }
     }
 
@@ -56,9 +68,16 @@ class BootReceiver : BroadcastReceiver() {
         private val scheduleEnqueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
         @androidx.annotation.VisibleForTesting
+        internal var schedulerOverrideForTest: ((Context) -> Unit)? = null
+
+        @androidx.annotation.VisibleForTesting
+        internal fun isSchedulingForTest(): Boolean = scheduleEnqueued.get()
+
+        @androidx.annotation.VisibleForTesting
         internal fun resetForTest() {
             serviceStartEnqueued.set(false)
             scheduleEnqueued.set(false)
+            schedulerOverrideForTest = null
         }
     }
 }

@@ -6,6 +6,9 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,11 +38,13 @@ class BootReceiverIdempotencyTest {
         receiver = BootReceiver()
         shadow = Shadows.shadowOf(context as android.app.Application)
         BootReceiver.resetForTest()
+        BootReceiver.schedulerOverrideForTest = {}
         shadow.clearStartedServices()
     }
 
     @After
     fun tearDown() {
+        waitForScheduling()
         BootReceiver.resetForTest()
         shadow.clearStartedServices()
     }
@@ -52,6 +57,45 @@ class BootReceiverIdempotencyTest {
             shadow.nextStartedService
         }
         return count
+    }
+
+    @Test fun blockedSchedulerDoesNotHoldTheMainThreadAfterForegroundStart() {
+        val entered=CountDownLatch(1)
+        val release=CountDownLatch(1)
+        var ranOnMain=true
+        BootReceiver.schedulerOverrideForTest = {
+            ranOnMain=Looper.myLooper()==Looper.getMainLooper()
+            entered.countDown()
+            release.await(5, TimeUnit.SECONDS)
+        }
+        try {
+            receiver.onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+            assertEquals(1, countAgentServiceStarts())
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertTrue("WorkManager initialization must not occupy the main thread", !ranOnMain)
+            receiver.onReceive(context, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+            assertEquals("concurrent recovery does not enqueue another host", 0, countAgentServiceStarts())
+        } finally {
+            release.countDown()
+            waitForScheduling()
+        }
+    }
+
+    private fun waitForScheduling() {
+        val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5)
+        while(BootReceiver.isSchedulingForTest() && System.nanoTime()<deadline) Thread.sleep(5)
+        assertTrue("receiver scheduling must finish", !BootReceiver.isSchedulingForTest())
+    }
+
+    @Test fun laterClockChangeReschedulesAfterTheBootRequestCompleted() {
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        BootReceiver.schedulerOverrideForTest = { calls.incrementAndGet() }
+        receiver.onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+        waitForScheduling()
+        receiver.onReceive(context, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+        waitForScheduling()
+        assertEquals("a later clock/zone update cannot be permanently suppressed", 2, calls.get())
+        assertEquals(1, countAgentServiceStarts())
     }
 
     @Test

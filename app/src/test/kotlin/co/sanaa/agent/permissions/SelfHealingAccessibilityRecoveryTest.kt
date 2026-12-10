@@ -109,6 +109,16 @@ class SelfHealingAccessibilityRecoveryTest {
     }
 
     @Test
+    fun enabledButDisconnectedIsBlockedWithToggleGuidance() {
+        setEnabledAccessibilityServices("co.sanaa.agent/co.sanaa.agent.services.AccessibilityAgentService")
+        co.sanaa.agent.services.AccessibilityAgentService.setInstanceForTest(null)
+        val diagnosis = manager.diagnoseAccessibility()
+        assertEquals(PermissionStatus.BLOCKED, diagnosis.status)
+        assertTrue(diagnosis.description.contains("off and back on"))
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, diagnosis.fixIntent?.action)
+    }
+
+    @Test
     fun markingAliveAndClearingAliveRoundTrips() {
         manager.markAccessibilityServiceAlive()
         assertTrue(manager.wasAccessibilityServiceAlive())

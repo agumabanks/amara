@@ -24,6 +24,15 @@ internal object TikTokSocialText {
         return values("desc").singleOrNull()?.let(::complete)
     }
 
+    /** A collapsed preview is navigation evidence only, never model/send context. */
+    fun navigationCaption(values: (String) -> List<String>): String? =
+        caption(values) ?: values("desc").singleOrNull()?.trim()?.takeIf { it.length in 8..2200 }
+
+    /** Known expanded sheet bodies, excluding feed previews and ambiguous observations. */
+    fun expandedSheetVisible(values: (String) -> List<String>): Boolean =
+        (values("efv") + values("skr")).filter(String::isNotBlank).distinct().singleOrNull() != null &&
+            caption(values) != null
+
     fun creator(values: (String) -> List<String>): String? =
         values("user_name").singleOrNull() ?: values("k2w").singleOrNull()
             ?: values("title").singleOrNull()

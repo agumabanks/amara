@@ -1,0 +1,15 @@
+{
+  "scope": "Diagnostic collection, source review and fix-agent mission only",
+  "journal_integrity": "14/14 device-export SHA256 matches",
+  "local_links": "PASS",
+  "raw_evidence": "/root/.codex/private-evidence/wa-groups-20260928",
+  "application_code_changed": false,
+  "messages_sent": false,
+  "device_permissions_changed": false,
+  "fresh_application_tests_run": false,
+  "files_sha256": {
+    "AGENT-PROMPT.md": "1adb13bfa90ece5f436c4ded39b18a8c0a82d3d2b4cd01be473e774c091e6afd",
+    "FINDINGS.md": "6616e1aaee4c24d263df8b6bc02603f7f31558b5286e194f7c6f4032eba16a19",
+    "summary.json": "eaa8357a4f24a7445778186a81b0deb43e9a233dae6b024b03f6a090db5116a5"
+  }
+}

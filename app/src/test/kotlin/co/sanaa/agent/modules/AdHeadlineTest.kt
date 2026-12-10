@@ -33,4 +33,18 @@ class AdHeadlineTest {
         assertEquals("Solar Water Pump",AdHeadline.validated("Sanaa Solar Water Pump","Solar Water Pump"))
         assertEquals("Office Chair",AdHeadline.fallback("Office Chair Deluxe"))
     }
+    @Test fun rejectedCatalogueOfferingsHaveGroundedFallbackWithoutDroppingTheirIdentity() {
+        val refill="Stamp Ink Refill - Black - 30ml"
+        assertEquals("Stamp Ink Refill",AdHeadline.fallback(refill))
+        assertEquals("Stamp Ink Refill",AdHeadline.validated(refill,"Stamp Ink Refill"))
+        assertNull(AdHeadline.validated(refill,"Black Ink"))
+        val labels="Branded Product Labels (Roll Labels for Bottles, Jars, Bags)"
+        assertEquals("Product Labels",AdHeadline.fallback(labels))
+        assertEquals("Product Labels",AdHeadline.validated(labels,"Product Labels"))
+        assertNull(AdHeadline.validated(labels,"Labels Bags"))
+        assertNull(AdHeadline.validated(labels,"Best Product Labels"))
+        try { AdHeadline.fallback("Beans"); fail("Do not invent an adjective to satisfy a word count") }
+        catch (_:AdHeadlineUnavailable) { }
+    }
+
 }

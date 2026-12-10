@@ -1,0 +1,157 @@
+--- before/app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt
++++ after/app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt
+@@ -464,7 +464,10 @@
+                     evaluation.record("daily_posting_blocked",fields=org.json.JSONObject().put("reason","Set the TikTok account handle before daily scheduling"))
+                     null
+                 } else {
+-                    val account=dailyPosting.proposalAccount("tiktok",handle) { currentShopScope() }
++                    // A proposal is an owner-bound scheduling hint, never permission to
++                    // post. Fresh Terminal/account checks stay in the SCREEN executor
++                    // and irreversible dispatch guard. No provider/network I/O here.
++                    val account=dailyPosting.boundProposalAccount("tiktok",handle)
+                     account?.let { dailyPosting.claim(it) }?.let { slot ->
+                         co.sanaa.agent.core.work.WorkItem(slot.id,co.sanaa.agent.core.work.Domain.TIKTOK,
+                             co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH,slot.bind(org.json.JSONObject()),
+--- before/app/src/main/kotlin/co/sanaa/agent/core/TerminalShopIdentity.kt
++++ after/app/src/main/kotlin/co/sanaa/agent/core/TerminalShopIdentity.kt
+@@ -11,6 +11,11 @@
+ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: String, val expiresAt: Long, val assertion: String) {
+     val scope: String get() = "$sellerId:$shopId"
+     companion object {
++        /** Last signed scope acknowledged on this device, for local queue filtering
++         * only. This hint is never a Terminal identity or dispatch authorization. */
++        fun observedScopeHint(context: Context): String? = context
++            .getSharedPreferences("terminal_shop_identity",Context.MODE_PRIVATE)
++            .getString("scope",null)?.takeIf { it.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")) }
+         /** Bounded, authenticated demand refresh; never reuse an expired proof. */
+         @Synchronized fun readFresh(context: Context): TerminalShopIdentity {
+             val current = runCatching { read(context) }.getOrNull()
+--- before/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt
++++ after/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt
+@@ -28,16 +28,15 @@
+         }
+         val attempts = ShortsCadence.dailyDispatches(receipts, settings.channel, now, settings.zone)
+         if (!daily && attempts >= settings.dailyCap) { settings.status("Daily Shorts cap reached; waiting for tomorrow"); return emptyList() }
+-        val proposalAccount=if(daily) runtime.dailyPosting.proposalAccount("youtube",settings.channel) {
+-            co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope
+-        } else null
++        // Keep proposals local even when Terminal is refreshing its signed lease.
++        // ShortsPublisher rechecks the exact fresh shop before preparation and upload.
++        val proposalAccount=if(daily) runtime.dailyPosting.boundProposalAccount("youtube",settings.channel) else null
+         if(daily && proposalAccount==null) {
+             settings.status("Open Soko Terminal and save the daily schedule for this channel to verify its shop")
+             return emptyList()
+         }
+-        val shopScope = proposalAccount?.shop ?: try { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope }
+-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+-            catch (_: Exception) { settings.status("Waiting for signed Soko Terminal shop identity"); return emptyList() }
++        val shopScope = proposalAccount?.shop ?: co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context)
++            ?: run { settings.status("Waiting for an observed signed Soko Terminal shop before planning"); return emptyList() }
+         val next = ShortsQueue(context).use { it.nextForShop(shopScope) } ?: return emptyList()
+         ShortsMediaPolicy.priorDispatch(next.first, receipts)?.let { prior ->
+             ShortsQueue(context).use { it.update(next.first,
+--- before/app/build.gradle
++++ after/app/build.gradle
+@@ -11,8 +11,8 @@
+         applicationId "co.sanaa.agent"
+         minSdk 24
+         targetSdk 36
+-        versionCode 126
+-        versionName "0.10.113"
++        versionCode 127
++        versionName "0.10.114"
+ 
+         // Include only ABIs with a Flutter engine; x86 has native code but no
+         // libflutter.so in the current Flutter dependency.
+--- before/app/src/test/kotlin/co/sanaa/agent/core/TerminalShopIdentityTest.kt
++++ after/app/src/test/kotlin/co/sanaa/agent/core/TerminalShopIdentityTest.kt
+@@ -46,4 +46,18 @@
+         assertEquals(1,events.count { it=="terminal_identity_refreshed" })
+         assertEquals(1,events.count { it=="terminal_shop_changed" })
+     }
++    @Test fun observedScopeHintRemainsLocalAndCannotValidateAnExpiredProof() {
++        val context=ApplicationProvider.getApplicationContext<Context>()
++        val prefs=context.getSharedPreferences("terminal_shop_identity",Context.MODE_PRIVATE)
++        prefs.edit().clear().commit()
++        assertNull(TerminalShopIdentity.observedScopeHint(context))
++        TerminalShopIdentity.acknowledgeScope(context,TerminalShopIdentity(22,7,"Osa Gadgets",1100,"expired"))
++        assertEquals("22:7",TerminalShopIdentity.observedScopeHint(context))
++        assertTrue(runCatching { TerminalShopIdentity.verify(proof(),pem(),1100) }.isFailure)
++        prefs.edit().putString("scope","platform-wide").commit()
++        assertNull(TerminalShopIdentity.observedScopeHint(context))
++        prefs.edit().putString("scope","0:7").commit()
++        assertNull(TerminalShopIdentity.observedScopeHint(context))
++    }
++
+ }
+--- before/app/src/test/kotlin/co/sanaa/agent/core/work/DailyPostingStoreTest.kt
++++ after/app/src/test/kotlin/co/sanaa/agent/core/work/DailyPostingStoreTest.kt
+@@ -306,4 +306,19 @@
+         q.close()
+     }
+ 
++    @Test fun localProposalHintCannotRebindOrReplayAnOriginalMissedSlot() {
++        val q=queue();val s=DailyPostingStore(context,q,midnight);s.setMode("tiktok","daily")
++        s.save(account,DailyPostingConfig.defaults("tiktok"));val plan=s.ensurePlan(account,midnight)
++        val original=slots(q,plan);val due=original.first()
++        assertEquals(account,s.boundProposalAccount("tiktok",account.handle))
++        assertNull(s.boundProposalAccount("tiktok","@another"))
++        assertNull(s.claim(account,due+60_001L))
++        assertNull(s.claim(account,due+60_002L))
++        assertEquals(original,slots(q,plan))
++        q.readableDatabase.rawQuery("SELECT state FROM posting_slots WHERE plan_key=? AND at=?",arrayOf(plan,due.toString())).use {
++            assertTrue(it.moveToFirst());assertEquals("MISSED",it.getString(0))
++        }
++        q.close()
++    }
++
+ }
+--- before/app/src/main/kotlin/co/sanaa/agent/modules/AudienceAdCopy.kt
++++ after/app/src/main/kotlin/co/sanaa/agent/modules/AudienceAdCopy.kt
+@@ -20,6 +20,7 @@
+             "banner" in title || "poster" in title -> listOf(Angle("Your offer needs to be readable before someone walks past.","Where will it be displayed, and what size do you need?"))
+             "badge" in title || "id card" in title -> listOf(Angle("Getting staff or guests ready for the day?", "How many people need one, and when are they needed?"))
+             "website" in title || "web design" in title -> listOf(Angle("Customers asking where they can see what you offer?", "What should visitors be able to find or do on your site?"))
++            "gift set" in title -> listOf(Angle("Choosing a gift for a client or your team?", "How many sets do you need, and who are they for?"))
+             service -> listOf(Angle("Have a project in mind? Start with the brief.", "Send your brief and deadline so we can confirm the scope."))
+             else -> listOf(Angle("Compare the details before you choose.", "Ask us about the details that matter to you."))
+         }
+@@ -29,9 +30,14 @@
+         val plain=MarketGrowthReview.plainText(listing.description).replace(Regex("\\s+")," ").trim()
+         // Keep a complete factual sentence. Do not turn unverifiable catalogue hype into a trust claim.
+         return plain.split(Regex("(?<=[.!?])\\s+"))
+-            .map { if(it.startsWith(listing.title,ignoreCase=true)) it.drop(listing.title.length).trimStart(' ', '-', '—', ':', '.') else it }
++             .map { sentence ->
++                val rest=sentence.takeIf { it.startsWith(listing.title,ignoreCase=true) }?.drop(listing.title.length)
++                if(rest!=null && (rest.isEmpty() || rest.first().isWhitespace() || rest.first() in "-—:."))
++                    rest.trimStart(' ', '-', '—', ':', '.') else sentence
++            }
+             .firstOrNull { sentence ->
+             sentence.length in 1..limit && sentence.any(Char::isLetterOrDigit) && !sentence.endsWith("…") &&
++                !Regex("(?i)^(?:is|are|was|were|has|have|had|can|could|will|would|should|may|might|must|helps?|keeps?|combines?|includes?|features?|offers?|provides?)\\b").containsMatchIn(sentence) &&
+                 !Regex("(?i)guarantee|best|number one|#1|trusted by|everyone|perfect|life.changing|limited.time|hurry|only today|picture this|premium quality|elevate|unlock|game.changer|transform your").containsMatchIn(sentence)
+         }.orEmpty()
+     }
+--- before/app/src/test/kotlin/co/sanaa/agent/modules/AudienceAdCopyTest.kt
++++ after/app/src/test/kotlin/co/sanaa/agent/modules/AudienceAdCopyTest.kt
+@@ -43,4 +43,20 @@
+         assertEquals("",AudienceAdCopy.fact(item("Stamp","Stamp.")))
+     }
+ 
++    @Test fun actualGiftSetCaptionDoesNotLoseItsSubjectAfterTitleRemoval() {
++        val title="Bamboo Gift Set MB03"
++        assertEquals("",AudienceAdCopy.fact(item(title,"$title should keep your brand visible long after the event or meeting ends.")))
++        assertEquals("Bamboo finish.",AudienceAdCopy.fact(item(title,"$title is a gift for clients. Bamboo finish.")))
++        assertEquals("",AudienceAdCopy.fact(item(title,"should keep your brand visible.")))
++    }
++    @Test fun giftSetQuestionIsRelevantEvenWhenCatalogueLabelsItAsService() {
++        val listing=item("Bamboo Gift Set MB03").copy(raw=JSONObject().put("offering_type","SERVICE"))
++        val angle=AudienceAdCopy.angle(listing)
++        assertTrue(angle.opening.contains("gift"));assertTrue(angle.question.contains("sets"))
++        assertFalse(angle.question.contains("brief"));assertFalse(angle.opening.contains("guarantee"))
++    }
++    @Test fun titlePrefixCannotStripPartOfAnotherWord() {
++        assertEquals("Stamping documents keeps records clear.",AudienceAdCopy.fact(item("Stamp","Stamping documents keeps records clear.")))
++    }
++
+ }

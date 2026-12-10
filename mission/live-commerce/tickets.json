@@ -1,0 +1,957 @@
+[
+  {
+    "id": "LC-00",
+    "title": "Establish isolated build, contracts and baseline",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [],
+    "objective": "Establish isolated build, contracts and baseline",
+    "files": [
+      "services/live-commerce/package.json",
+      "services/live-commerce/tsconfig.json",
+      "services/live-commerce/package-lock.json",
+      "services/live-commerce/compose.test.yaml",
+      "services/live-commerce/src/config.ts",
+      "services/live-commerce/test/fixtures/",
+      "mission/live-commerce/evidence/baseline.json"
+    ],
+    "inputs": [
+      "Audit hashes; actual checkout; OpenAPI"
+    ],
+    "outputs": [
+      "Locked TypeScript service skeleton; local DB/object/queue fixture; evidence baseline"
+    ],
+    "acceptance_criteria": [
+      "No running Laravel host edits or production DB calls; default flags OFF",
+      "Validate contracts; record current Kotlin tests/lint independently of historical artifacts; no mock advertised as production adapter"
+    ],
+    "test_cases": [
+      "Boot isolated dependencies and shut them down without touching production",
+      "Reject missing encryption/auth secrets in production config; test offline fixture startup"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-01",
+    "title": "Certify Accessibility-only TikTok avatar transport",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-00"
+    ],
+    "objective": "Certify Accessibility-only TikTok avatar transport",
+    "files": [
+      "mission/live-commerce/evidence/platform-capabilities.json",
+      "mission/live-commerce/evidence/ui-fixtures/",
+      "app/src/main/kotlin/co/sanaa/agent/live/platform/PlatformCapability.kt"
+    ],
+    "inputs": [
+      "Actual device/account/market/build; DEVICE-READINESS procedure"
+    ],
+    "outputs": [
+      "PASS/FAIL/NOT_TESTED certificate for each critical capability; redacted UI fixtures"
+    ],
+    "acceptance_criteria": [
+      "Prove native screen-share/internal sound/mic exclusion, safe simultaneous comments and zero-touch repeat start",
+      "No direct platform traffic/client; no public stream without authorization; failed capability keeps mode unavailable"
+    ],
+    "test_cases": [
+      "Two complete starts/stops; visible comment read and supported link write; app/notification privacy capture",
+      "Physical mic clap, headset/audio focus/consent withdrawal, device lock and platform update invalidation"
+    ],
+    "gate": "Exact device/account and authorized broadcast test required"
+  },
+  {
+    "id": "LC-02",
+    "title": "Qualify voice and lip-sync dependencies",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-00"
+    ],
+    "objective": "Qualify voice and lip-sync dependencies",
+    "files": [
+      "services/live-commerce/models/manifest.json",
+      "services/live-commerce/models/LICENSES.md",
+      "services/live-commerce/test/model-qualification/",
+      "mission/live-commerce/evidence/model-capabilities.json"
+    ],
+    "inputs": [
+      "Seller-authorized test samples or consented synthetic fixtures; upstream licenses"
+    ],
+    "outputs": [
+      "Pinned model/runtime hashes, licenses, language capability results and runtime interface spec"
+    ],
+    "acceptance_criteria": [
+      "Every transitive weight/model/artifact licensed for intended commerce use; no assumed Wav2Lip permission",
+      "Actual English/French/Swahili cloning tested; Luganda remains unavailable until demonstrated; no seller data in repo"
+    ],
+    "test_cases": [
+      "Native speaker evaluation, consent revocation, wrong-speaker isolation",
+      "Cold/warm timings for30/45 s; pose/identity quality; upstream CLI/network boundary"
+    ],
+    "gate": "GPU capacity, licensed artifacts and native-language validation"
+  },
+  {
+    "id": "LC-03",
+    "title": "Repair Android admission, lifecycle and compatibility debt",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-00"
+    ],
+    "objective": "Repair Android admission, lifecycle and compatibility debt",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/core/SideEffectTransaction.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/AutonomyController.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt",
+      "app/src/main/kotlin/co/sanaa/agent/services/AccessibilityAgentService.kt",
+      "app/src/main/kotlin/co/sanaa/agent/receivers/BootReceiver.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/work/WorkQueue.kt",
+      "app/build.gradle",
+      "app/src/main/kotlin/co/sanaa/agent/live/guard/EffectAdmission.kt",
+      "app/src/test/kotlin/co/sanaa/agent/live/AdmissionRegressionTest.kt"
+    ],
+    "inputs": [
+      "Existing boundary/redaction scripts; audit findings"
+    ],
+    "outputs": [
+      "Shared final guard port, safe unknown-kind decode, lifecycle/boot/log fixes; API-level repair commits"
+    ],
+    "acceptance_criteria": [
+      "Guard checks owner, current remote control revision, shop and reservation immediately before effects, including direct commands",
+      "Cancel old accessibility scope on destroy/rebind, remove raw notification logs; repeated time/timezone broadcasts reschedule",
+      "Resolve existing lint errors with real guards/desugaring, no blanket suppression"
+    ],
+    "test_cases": [
+      "Concurrent remote lockout/owner off while queued effect waits; stop cleanup still works",
+      "Unknown WorkKind old/new DB, repeated boot/time events, service bind/destroy cycles, API24/28/29/32 relevant guarded branches"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-04",
+    "title": "Repair legacy backend control and shop-binding races in a versioned fixture",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-00"
+    ],
+    "objective": "Repair legacy backend control and shop-binding races in a versioned fixture",
+    "files": [
+      "amara-intel-staging/app/Http/Controllers/Api/AgentController.php",
+      "amara-intel-staging/tests/Feature/AgentControlConcurrencyTest.php",
+      "mission/live-commerce/evidence/legacy-host-diff.md"
+    ],
+    "inputs": [
+      "Actual host/staging drift; read-only copy of host test harness; language exception decision"
+    ],
+    "outputs": [
+      "Reviewable PHP maintenance patch with replayable host integration instructions"
+    ],
+    "acceptance_criteria": [
+      "No production-host mutation; lock device row before backup/config merge and preserve concurrent command revisions",
+      "Soko observed-shop update goes through same binding history transaction as observeShop; desired/observed lockout remain distinct",
+      "If PHP exception unavailable, record UNRESOLVED; Live must not trust mutable legacy config for control"
+    ],
+    "test_cases": [
+      "Concurrent remote command and memory backup; signed shop switch racing reads",
+      "Staging/current pagination parity, desired locked but device not yet acknowledged"
+    ],
+    "gate": "Narrow existing PHP maintenance exception and host test fixture; no pretending TS isolation fixes old defect"
+  },
+  {
+    "id": "LC-05",
+    "title": "Implement durable on-device session state and stop authority",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-03"
+    ],
+    "objective": "Implement durable on-device session state and stop authority",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/session/LiveSessionManager.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/session/LiveSessionStore.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/session/LiveSessionModels.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/session/LiveClock.kt",
+      "app/src/test/kotlin/co/sanaa/agent/live/SessionStateTest.kt"
+    ],
+    "inputs": [
+      "Architecture transition/epoch table; fake clock and UI port"
+    ],
+    "outputs": [
+      "Transactional lifecycle, occurrence dedupe, persisted stop latch/reconciliation records"
+    ],
+    "acceptance_criteria": [
+      "LIVE/ENDED require UI evidence; unknown effects enter RECOVERING/NEEDS_OWNER",
+      "Revision/epoch fence stale coroutines and media; stop survives process restart and queue overload"
+    ],
+    "test_cases": [
+      "Crash at every journal/dispatch/verify boundary; duplicate occurrence and stale epoch",
+      "Clock jumps, reboot boot-ID change, conflicting stop/start, unknown end does not free screen"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-06",
+    "title": "Implement live schedules and persistent screen reservations",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-05"
+    ],
+    "objective": "Implement live schedules and persistent screen reservations",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/planner/LiveSchedule.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/planner/LiveSettingsRepository.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/planner/DeviceReservationStore.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/work/SafetyGovernor.kt",
+      "app/src/test/kotlin/co/sanaa/agent/live/ScheduleTest.kt"
+    ],
+    "inputs": [
+      "Current cadence/quiet-hour/budget semantics; owner live settings"
+    ],
+    "outputs": [
+      "Timezone-aware occurrences,1 h preparation reservation, live budget policy"
+    ],
+    "acceptance_criteria": [
+      "Reserve at\u221260 min, prepare at\u22125; single+30 min reschedule within window then skip",
+      "No SCREEN claim overlaps live; lease expiry reconciles rather than frees active unknown session",
+      "Toggle off leaves original posting cadence untouched; active off winds down"
+    ],
+    "test_cases": [
+      "DST gap/fold, Kampala timezone, overnight6 h, phone timezone change",
+      "Two overlapping slots, pending/inflight posting, WA priority collision, toggle roundtrip, no catch-up burst"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-07",
+    "title": "Integrate LIVE_SESSION without replacing the planner",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-06"
+    ],
+    "objective": "Integrate LIVE_SESSION without replacing the planner",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/planner/LiveWorkSource.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/LiveComposition.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/work/WorkModels.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/work/WorkScorer.kt",
+      "app/src/main/kotlin/co/sanaa/agent/core/TaskQueue.kt",
+      "app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt"
+    ],
+    "inputs": [
+      "Existing eight work sources and executor dependencies; reservation port"
+    ],
+    "outputs": [
+      "Ninth work source, short idempotent dispatch, admission on every UI path"
+    ],
+    "acceptance_criteria": [
+      "Dispatch completes\u226410 s and does not hold global mutex for session duration",
+      "No source performs blocking network; lease/timing and enum rollout safe; existing posting pipelines unchanged"
+    ],
+    "test_cases": [
+      "Run post and live proposals concurrently; all workers/owner direct effects respect final guard",
+      "Repeat claim after crash does not start twice; posting resumes at next eligible time; existing posting regression"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-08",
+    "title": "Implement Sanaa authentication, tenant authority and control adapter",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-00"
+    ],
+    "objective": "Implement Sanaa authentication, tenant authority and control adapter",
+    "files": [
+      "services/live-commerce/src/auth/",
+      "services/live-commerce/src/adapters/legacyIdentity.ts",
+      "services/live-commerce/src/adapters/controlLedger.ts",
+      "services/live-commerce/migrations/001_identity_controls.sql",
+      "services/live-commerce/test/auth.test.ts"
+    ],
+    "inputs": [
+      "Existing signed Terminal assertion and agent token hashing; read-only command ledger schema"
+    ],
+    "outputs": [
+      "Scoped device/dashboard tokens; revocation/current binding checks; control revision response"
+    ],
+    "acceptance_criteria": [
+      "No client-chosen tenant; short expiry with single-flight refresh; separate dashboard/device audiences",
+      "Live consumes append-only authoritative controls; ambiguous binding fails closed; no secrets in logs"
+    ],
+    "test_cases": [
+      "Wrong shop/device/audience, expired signature, revoked command, replay, multi-shop account",
+      "Race binding switch vs job admission; time skew; issuer key rotation; database permission denial"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-09",
+    "title": "Implement immutable catalogue API and authoritative deals",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-08"
+    ],
+    "objective": "Implement immutable catalogue API and authoritative deals",
+    "files": [
+      "services/live-commerce/src/catalogue/",
+      "services/live-commerce/src/adapters/sokoRead.ts",
+      "services/live-commerce/migrations/002_catalogue.sql",
+      "services/live-commerce/test/catalogue.test.ts"
+    ],
+    "inputs": [
+      "Existing read-only Soko projection incl pagination; authoritative inventory/deals"
+    ],
+    "outputs": [
+      "Snapshot revision, cursor pages, deleted IDs, normalized products/currency/assets"
+    ],
+    "acceptance_criteria": [
+      "Stable product/service IDs; exact money/currency; no hardcoded UGX for all shops",
+      "Snapshot pages consistent under concurrent catalogue update; deals expire server-side; image fetch allowlist"
+    ],
+    "test_cases": [
+      "5000 products/pagination/update/delete, wrong shop, negative stock, CDF and UGX",
+      "Absent source deals become none, not generated discounts; image SSRF/oversize rejection"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-10",
+    "title": "Build native Kotlin mode settings and consented seller onboarding",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-06"
+    ],
+    "objective": "Build native Kotlin mode settings and consented seller onboarding",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/ui/LiveActivity.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/ui/EnrollmentRecorder.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/ui/LiveSettingsViewModel.kt",
+      "app/src/main/AndroidManifest.xml",
+      "app/src/main/res/xml/shortcuts.xml",
+      "app/src/main/kotlin/co/sanaa/agent/services/AgentService.kt"
+    ],
+    "inputs": [
+      "Schedule settings; recorder/upload port; mode capability status"
+    ],
+    "outputs": [
+      "Toggle, days/times, language/persona, status/stop/delete UI;60/90 s recording workflow"
+    ],
+    "acceptance_criteria": [
+      "All new UI Kotlin, responsive IO off Main; runtime CAMERA/RECORD_AUDIO only at recording",
+      "Guided footage explains gesture/product limitations; privacy/consent visible; upload confirms receipt before processing",
+      "Native shortcut/notification opens settings without Dart; no false Ready while capabilities gated"
+    ],
+    "test_cases": [
+      "Permission deny/revoke, rotate/background recording, low storage, canceled enrollment",
+      "TalkBack labels/focus, progress and retry, toggle during active session, native entry routes"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-10B",
+    "title": "Optionally expose native settings from existing Flutter navigation",
+    "status": "pending",
+    "optional": true,
+    "depends_on": [
+      "LC-10"
+    ],
+    "objective": "Optionally expose native settings from existing Flutter navigation",
+    "files": [
+      "mission/live-commerce/evidence/flutter-entry-path.md",
+      "app/src/main/kotlin/co/sanaa/agent/MainActivity.kt",
+      "flutter_ui/lib/screens/settings/settings_screen.dart"
+    ],
+    "inputs": [
+      "Explicit minimal Dart exception; actual Flutter source ownership"
+    ],
+    "outputs": [
+      "One settings entry invokes native LiveActivity; no Live logic in Dart"
+    ],
+    "acceptance_criteria": [
+      "Optional; strict Kotlin path remains usable without this ticket; verify the existing settings entry layout before edit"
+    ],
+    "test_cases": [
+      "MethodChannel launch, back navigation, disabled/unsupported status"
+    ],
+    "gate": "Only if owner accepts minimal Dart navigation change"
+  },
+  {
+    "id": "LC-11",
+    "title": "Implement encrypted device catalogue/media repositories and sync",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-09",
+      "LC-10"
+    ],
+    "objective": "Implement encrypted device catalogue/media repositories and sync",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/data/LiveApi.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/data/SokoSyncManager.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/data/EncryptedCatalogueStore.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/data/ChunkStore.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/data/LiveKeyStore.kt",
+      "app/build.gradle"
+    ],
+    "inputs": [
+      "OpenAPI; Keystore; scoped identity; data caps"
+    ],
+    "outputs": [
+      "Bounded encrypted stable-ID cache, resumable hashed media download, on-open/pre-live/30 min sync"
+    ],
+    "acceptance_criteria": [
+      "Atomic snapshot swap; same trigger coalesced; per-shop keys and delete on switch",
+      "Retry with jitter/deadlines; no rawframe buffering; cap byte/time concurrently; cached facts obey freshness"
+    ],
+    "test_cases": [
+      "Offline with valid/stale/empty cache, tombstones, rotated key, disk full, corrupt hash",
+      "Partial/resumed upload/download, size lie, canceled session, cache migration, main-thread StrictMode"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-12",
+    "title": "Implement consent, encrypted media uploads and pack jobs",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-08"
+    ],
+    "objective": "Implement consent, encrypted media uploads and pack jobs",
+    "files": [
+      "services/live-commerce/src/enrollment/",
+      "services/live-commerce/src/storage/",
+      "services/live-commerce/src/jobs/",
+      "services/live-commerce/migrations/003_media_jobs.sql",
+      "services/live-commerce/test/enrollment.test.ts"
+    ],
+    "inputs": [
+      "OpenAPI, KMS/object store/test fixtures"
+    ],
+    "outputs": [
+      "Enrollment state, scoped upload grants, complete/hash validation, job outbox, delete receipt"
+    ],
+    "acceptance_criteria": [
+      "Per-seller encryption context; max sizes/duration/codecs validated; no raw samples logged",
+      "Consent version gates model jobs; replay-safe complete and transactional dispatch"
+    ],
+    "test_cases": [
+      "Cross-tenant signedURL/object traversal, MIME lie, oversized/chunked upload, archive bomb",
+      "Worker retries, revoked consent midupload, storage outage, deletion and backup expiry"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-13",
+    "title": "Implement seller voice inference adapter",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-02",
+      "LC-12"
+    ],
+    "objective": "Implement seller voice inference adapter",
+    "files": [
+      "services/live-commerce/src/workers/voiceWorker.ts",
+      "services/live-commerce/src/inference/VoiceAdapter.ts",
+      "services/live-commerce/src/inference/chatterbox.ts",
+      "services/live-commerce/test/voice.test.ts"
+    ],
+    "inputs": [
+      "Pinned runtime protocol and language certificate; consented reference audio"
+    ],
+    "outputs": [
+      "Isolated seller voice model/reference and TTS output with timing metadata"
+    ],
+    "acceptance_criteria": [
+      "No invented Kokoro clone endpoint; actual runtime integration; resources killed on deadline",
+      "Seller/language compatibility checked; model objects encrypted and cannot cross tenant"
+    ],
+    "test_cases": [
+      "Two sellers concurrently, consent revoked, malformed text, extreme duration",
+      "Real licensed sample end-to-end, missing language/model, GPU OOM/retry/dedupe"
+    ],
+    "gate": "LC-02 model certificate; unit tests can run before actual GPU qualification"
+  },
+  {
+    "id": "LC-14",
+    "title": "Implement avatar packs and lip-synced fragment generation",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-13"
+    ],
+    "objective": "Implement avatar packs and lip-synced fragment generation",
+    "files": [
+      "services/live-commerce/src/workers/avatarWorker.ts",
+      "services/live-commerce/src/workers/chunkWorker.ts",
+      "services/live-commerce/src/inference/LipSyncAdapter.ts",
+      "services/live-commerce/src/media/manifest.ts",
+      "services/live-commerce/src/media/encode.ts",
+      "services/live-commerce/test/chunks.test.ts"
+    ],
+    "inputs": [
+      "Guided footage; approved voice outputs; pinned MuseTalk candidate"
+    ],
+    "outputs": [
+      "30 validated3\u20135 s loops; muxed30\u201345 s segments and2 s boundary fragments with signed manifests"
+    ],
+    "acceptance_criteria": [
+      "Compatible codec/timestamps and validated duration/hashes; full chunk timing measured",
+      "Actual gesture footage/product truthfulness; priority response jobs cancel stale uncommitted render; no shell text interpolation"
+    ],
+    "test_cases": [
+      "Cut/flash/PTS/encoder delay/phase continuity checks, transition visual QA",
+      "Corrupt input, partial object commit, stale epoch, cold/warm parallel GPU timing"
+    ],
+    "gate": "Real licensed inference integration/quality/latency required for readiness"
+  },
+  {
+    "id": "LC-15",
+    "title": "Implement bounded native avatar playback and synchronized audio",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-11",
+      "LC-14"
+    ],
+    "objective": "Implement bounded native avatar playback and synchronized audio",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/media/LivePlaybackService.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/media/AvatarPlaybackActivity.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/media/AvatarEngine.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/media/AudioEngine.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/media/PlaybackSupervisor.kt",
+      "app/src/main/AndroidManifest.xml",
+      "app/src/androidTest/kotlin/co/sanaa/agent/live/PlaybackSoakTest.kt"
+    ],
+    "inputs": [
+      "Compatible media manifests; local failure fixtures; architecture budgets"
+    ],
+    "outputs": [
+      "Hardware muxed player, safe interrupt/loop boundary, fallback and thermal policy"
+    ],
+    "acceptance_criteria": [
+      "Foreground mediaPlayback service for actual playback; no virtual input claims",
+      "\u22642 decoders, disk/RAM caps;30 fps and\u226480 ms drift target; safe audio capture policy",
+      "Audio engine uses shared muxed clock, physical mic unused by Amara during live"
+    ],
+    "test_cases": [
+      "Six-hour local loop/interrupt drift; codec reset, memory pressure, thermal degradation",
+      "Sanaa disconnect90 s, late/corrupt chunk, seek/decode fail, Bluetooth/audio focus, format transition"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-16",
+    "title": "Implement certified TikTok Accessibility lifecycle adapter",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-01",
+      "LC-07",
+      "LC-15"
+    ],
+    "objective": "Implement certified TikTok Accessibility lifecycle adapter",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/platform/LivePlatformUi.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/platform/TikTokLiveUiAdapter.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/platform/TikTokLiveSelectors.kt",
+      "app/src/main/kotlin/co/sanaa/agent/services/AccessibilityAgentService.kt",
+      "app/src/test/kotlin/co/sanaa/agent/live/TikTokLiveUiTest.kt"
+    ],
+    "inputs": [
+      "Capability certificate and redacted UI fixtures; existing SideEffectRunner"
+    ],
+    "outputs": [
+      "UI-only prepare/start/observe/end with capability allowlist and verified effects"
+    ],
+    "acceptance_criteria": [
+      "Ambiguous/changed UI fails closed; no absolute blind taps or platform HTTP clients",
+      "LIVE and ENDED confirmed; internal sound/mic controls reverified; no capture/privacy regression",
+      "Owner stop/remote lockout always interrupts start pipeline; unknown state retained"
+    ],
+    "test_cases": [
+      "Version/locale/tree mismatch, duplicate start, popup, missing screen-share/audio control",
+      "Crash between tap and proof; owner interaction, app update mid-live, stop timeout"
+    ],
+    "gate": "LC-01 critical capabilities must PASS for production adapter activation"
+  },
+  {
+    "id": "LC-17",
+    "title": "Implement grounded Groq session planning and priority scripts",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-09",
+      "LC-12"
+    ],
+    "objective": "Implement grounded Groq session planning and priority scripts",
+    "files": [
+      "services/live-commerce/src/script/LiveScriptEngine.ts",
+      "services/live-commerce/src/script/ScriptValidator.ts",
+      "services/live-commerce/src/script/GroqAdapter.ts",
+      "services/live-commerce/test/script.test.ts",
+      "app/src/main/kotlin/co/sanaa/agent/live/script/LiveScriptCoordinator.kt"
+    ],
+    "inputs": [
+      "Catalogue/persona/time/deals/hour plan; schema and token budgets"
+    ],
+    "outputs": [
+      "Durable bounded context; validated gesture/product/deal/CTA; interrupt queue"
+    ],
+    "acceptance_criteria": [
+      "Provider API key backend-only; no assumed persistent Groq socket session",
+      "Never invent price/stock/discount; stale jobs fenced; authoritative deals revalidated at playback",
+      "Replace future programme at\u22642 s safe boundary while preserving fallback"
+    ],
+    "test_cases": [
+      "Prompt injection via product/comment, hallucinated SKU/discount, expired deal",
+      "429/timeouts, context growth6 h, token budgets, multilingual output, response priority under saturation"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-18",
+    "title": "Implement observed live comments and verified UI responses",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-16",
+      "LC-17"
+    ],
+    "objective": "Implement observed live comments and verified UI responses",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/comments/LiveCommentObserver.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/comments/CommentQueue.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/comments/LiveReplyCoordinator.kt",
+      "services/live-commerce/src/comments/",
+      "services/live-commerce/test/comments.test.ts"
+    ],
+    "inputs": [
+      "Simultaneous safe-comment-access certificate; six allowed classes"
+    ],
+    "outputs": [
+      "Deduped sampled observations, classification, priority speech, supported link effects and engagement reorder"
+    ],
+    "acceptance_criteria": [
+      "Capture only accessible actual live UI; retain gap/coverage metrics; never pretend complete hidden feed",
+      "Product/price/intention grounded; spam/hostile ignored; comment reply/link through guarded verified UI only",
+      "Purchase intent does not place an order or mint a deal; no raw comments in logs"
+    ],
+    "test_cases": [
+      "Duplicate/fast scroll/reused text/node ordering, 128queue overflow, invisible comments",
+      "Prompt injection, hostile batch, language mix, wrong product link, reply verification ambiguity",
+      "Receiver-side response latency incl platform delay; playback/privacy while typing"
+    ],
+    "gate": "Safe simultaneous visibility and actual link behavior must be demonstrated"
+  },
+  {
+    "id": "LC-19",
+    "title": "Implement session telemetry and durable log sync",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-05",
+      "LC-08"
+    ],
+    "objective": "Implement session telemetry and durable log sync",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/telemetry/LiveEventOutbox.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/telemetry/SessionSummary.kt",
+      "services/live-commerce/src/events/",
+      "services/live-commerce/migrations/004_events.sql",
+      "services/live-commerce/test/events.test.ts"
+    ],
+    "inputs": [
+      "Existing outbox/event conventions; API schemas"
+    ],
+    "outputs": [
+      "Metadata-only bounded spool/batch ACK, digital map session records"
+    ],
+    "acceptance_criteria": [
+      "No reuse of legacy event allowlist without schema migration; accepted/duplicate ACK only",
+      "Null unavailable metrics; observed peak labeled lower bound; estimate GMV explicitly labeled",
+      "All state changes/API outcomes/errors logged asynchronously and redacted"
+    ],
+    "test_cases": [
+      "Out-of-order sequence, duplicate batch, partial rejection, server500, spool full",
+      "Six-hour summary/timeclock discontinuity, no face/voice/token/commentbody in logs"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-20",
+    "title": "Implement bounded supervision and recovery reconciliation",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-15",
+      "LC-16",
+      "LC-19"
+    ],
+    "objective": "Implement bounded supervision and recovery reconciliation",
+    "files": [
+      "app/src/main/kotlin/co/sanaa/agent/live/session/LiveRecovery.kt",
+      "app/src/main/kotlin/co/sanaa/agent/live/session/LiveSupervisor.kt",
+      "services/live-commerce/src/jobs/recovery.ts",
+      "app/src/test/kotlin/co/sanaa/agent/live/RecoveryTest.kt"
+    ],
+    "inputs": [
+      "Persisted epochs/leases/control revisions; component failures"
+    ],
+    "outputs": [
+      "Restart budgets/circuit breakers, player fallback, platform reconciliation and reschedule logic"
+    ],
+    "acceptance_criteria": [
+      "Restart eligible internal child\u22643 s; unknown UI blocks conflicting work",
+      "Sanaa outage distinct from full internet outage; no universal OS restart guarantee",
+      "Complete stop cleanup, logs and reservation release only under confirmed conditions"
+    ],
+    "test_cases": [
+      "Parser/download/script fail, player crash, process kill, OS FGS denial, reboot",
+      "TikTok crash, network partition, expired identity, stalled UI stop, queue saturation, battery<30 prestart"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-21",
+    "title": "Complete privacy, deletion and cross-tenant security verification",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-11",
+      "LC-12",
+      "LC-18",
+      "LC-19"
+    ],
+    "objective": "Complete privacy, deletion and cross-tenant security verification",
+    "files": [
+      "services/live-commerce/src/privacy/",
+      "services/live-commerce/test/security/",
+      "app/src/main/kotlin/co/sanaa/agent/live/privacy/LivePrivacy.kt",
+      "mission/live-commerce/evidence/security-report.md"
+    ],
+    "inputs": [
+      "Consent/retention contracts; capture fixtures; keys"
+    ],
+    "outputs": [
+      "Deletion flow, revocation receipts and security tests"
+    ],
+    "acceptance_criteria": [
+      "Biometric models/data only seller purpose; no untrusted URL/shell/model effect execution",
+      "Screen/mic leakage tests pass; backups and temp caches addressed; grants revoked promptly"
+    ],
+    "test_cases": [
+      "Adversarial tenant IDs, stolen expired URL, keyrotation/offline deletion, APK backup inspection",
+      "Notification/private-app/comment input exposure during capture; raw-log scanner; batch retention expiry"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-22",
+    "title": "Implement Soko-facing analytics API",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-09",
+      "LC-19"
+    ],
+    "objective": "Implement Soko-facing analytics API",
+    "files": [
+      "services/live-commerce/src/analytics/",
+      "services/live-commerce/migrations/005_rollups.sql",
+      "services/live-commerce/test/analytics.test.ts"
+    ],
+    "inputs": [
+      "Session observations + authorized Soko order attribution"
+    ],
+    "outputs": [
+      "Tenant dashboard endpoints and regional network aggregates with retention"
+    ],
+    "acceptance_criteria": [
+      "Duration/viewers/comments/products/engagement/estimate vs verified GMV available with provenance",
+      "Never sum currencies or infer orders from intent; owner scope required for seller analytics"
+    ],
+    "test_cases": [
+      "Late/replayed events, partial metrics, disconnected device, multiple currencies",
+      "Verified order attribution dedupe/reversal, cross-shop dashboard request"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-23",
+    "title": "Run contract and existing-functionality regression gates",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-07",
+      "LC-08",
+      "LC-11",
+      "LC-17",
+      "LC-19",
+      "LC-22"
+    ],
+    "objective": "Run contract and existing-functionality regression gates",
+    "files": [
+      "services/live-commerce/test/contracts/",
+      "app/src/test/kotlin/co/sanaa/agent/live/ContractFixtureTest.kt",
+      "mission/live-commerce/tools/check-package.py",
+      "mission/live-commerce/evidence/ci-report.json"
+    ],
+    "inputs": [
+      "OpenAPI sharedfixtures; audit baseline and existing scripts"
+    ],
+    "outputs": [
+      "Fresh build/lint/JVM/API integration/security reports; DTO compatibility fixtures"
+    ],
+    "acceptance_criteria": [
+      "Run side-effect and evidence-redaction scripts; compile and relevant tests pass",
+      "No new main-thread work, no direct platform clients; unknown-kind rollback compatibility tested",
+      "Old lint reports cannot be cited as new runs; no suppression to hide defect"
+    ],
+    "test_cases": [
+      "Gradle testDebugUnitTest/assembleDebug/lintDebug in compatible environment",
+      "TS typecheck/unit/integration; validate example responses and error cases; inspect dependency/network policy"
+    ],
+    "gate": "none"
+  },
+  {
+    "id": "LC-24",
+    "title": "Certify device readiness and OEM enrollment flows",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-03",
+      "LC-10"
+    ],
+    "objective": "Certify device readiness and OEM enrollment flows",
+    "files": [
+      "mission/live-commerce/evidence/devices/",
+      "mission/live-commerce/runbooks/oem/"
+    ],
+    "inputs": [
+      "Device recovery skill; physical OEM/OS cohorts; DEVICE-READINESS fields"
+    ],
+    "outputs": [
+      "Exact per-build Samsung/OPPO/Tecno/Infinix runbooks and signed evidence records"
+    ],
+    "acceptance_criteria": [
+      "Accessibility enabled AND bound not crashed; appropriate notifications/background operation",
+      "No data loss or protected-setting bypass; exact-menu uncertainty remains until actually observed"
+    ],
+    "test_cases": [
+      "Upgrade preserving keys/data, reboot, overnight idle, clock/timezone update",
+      "Accessibility service drop/restore through visible settings, power-save/OEM process pressure"
+    ],
+    "gate": "Target physical devices and owner-visible permission setup"
+  },
+  {
+    "id": "LC-25",
+    "title": "Measure original promises and fleet cost/capacity",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-02",
+      "LC-18",
+      "LC-20",
+      "LC-21",
+      "LC-23",
+      "LC-24"
+    ],
+    "objective": "Measure original promises and fleet cost/capacity",
+    "files": [
+      "mission/live-commerce/benchmarks/",
+      "mission/live-commerce/evidence/performance.json",
+      "mission/live-commerce/evidence/capacity-cost.csv"
+    ],
+    "inputs": [
+      "PERFORMANCE targets; authorized fixtures/accounts and actual GPUs/devices"
+    ],
+    "outputs": [
+      "Six-hour traces, drift/latency distributions, data/battery/thermal/memory, cost and load model"
+    ],
+    "acceptance_criteria": [
+      "Real3 GB Android9\u201312 profile evidence or explicit unsupported result; no synthetic substitute",
+      "Measure worst concurrent demand and GPU admission queue; attach failure matrix",
+      "Every original promise PASS/FAIL/UNTESTED, never waived silently"
+    ],
+    "test_cases": [
+      "6 h live+comment+sync workload,90 s Sanaa outage and separate uplink outage",
+      "100k registered load;1/10/100% concurrent capacity calculations backed by measured perworker throughput"
+    ],
+    "gate": "Physical/GPU/platform test resources and any public-test authorization"
+  },
+  {
+    "id": "LC-26",
+    "title": "Ship a controlled1\u21923\u219210-node pilot",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-25"
+    ],
+    "objective": "Ship a controlled1\u21923\u219210-node pilot",
+    "files": [
+      "mission/live-commerce/evidence/pilot/",
+      "mission/live-commerce/runbooks/rollback.md",
+      "services/live-commerce/src/flags/"
+    ],
+    "inputs": [
+      "ROLLOUT gates, concrete APK/service artifacts and installation plan"
+    ],
+    "outputs": [
+      "Per-node enrollment, admission allowlist/kill switch, pilot incident/metric report"
+    ],
+    "acceptance_criteria": [
+      "All critical gates passed; deploy only with existing or explicit action authorization",
+      "No new starts on unsupported builds; stop reconciliation before downgrade; prior post cadence restored"
+    ],
+    "test_cases": [
+      "Kill switch during start/live, unknown effect, oldAPK queue compatibility",
+      "Pilot stage durations and safety halt criteria, rollback rehearsal on nonproduction node"
+    ],
+    "gate": "Deployment/public LIVE authority and successful qualification"
+  },
+  {
+    "id": "LC-27",
+    "title": "Deliver final evidence and close only proven requirements",
+    "status": "pending",
+    "optional": false,
+    "depends_on": [
+      "LC-26"
+    ],
+    "objective": "Deliver final evidence and close only proven requirements",
+    "files": [
+      "mission/live-commerce/evidence/completion.json",
+      "mission/live-commerce/requirements.json",
+      "mission/live-commerce/BLOCKERS.md",
+      "mission/live-commerce/AGENT-PROMPT.md"
+    ],
+    "inputs": [
+      "All ticket/incident/test artifacts; optional maintenance status"
+    ],
+    "outputs": [
+      "Reviewable implementation summary, API/deploy/rollback docs, unresolved requirement list"
+    ],
+    "acceptance_criteria": [
+      "Every completion assertion linked to actual evidence and revision; no open critical gate claimed fixed",
+      "Explicitly report LC-04 if unrepaired; optional LC-10B does not imply missing primary native settings"
+    ],
+    "test_cases": [
+      "Cross-check ticket DAG/links/schema hashes, final audit vs installed artifacts; reviewer can replay tests"
+    ],
+    "gate": "none"
+  }
+]

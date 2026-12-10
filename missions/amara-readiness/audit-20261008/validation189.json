@@ -1,0 +1,19 @@
+{
+  "version_code": 189,
+  "version_name": "0.10.176",
+  "variant": "debug",
+  "apk_sha256": "6e97ffc586fe6925cde5335abf97672b51ff6be8cc8670e5411186475bd0451c",
+  "source_files": 755,
+  "android": {
+    "tests": 1790,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "flutter_tests": 59,
+  "release_kotlin": true,
+  "signing_certificate_sha256": "83a1760330649b8de634583dde0a3ec853751fcdddea41fbf2cf026315960729",
+  "frozen_archive": "/root/amara-internal-builds/20261008-189-audit-6e97ffc5",
+  "frozen_at_utc": "2026-10-07T22:52:50.830853+00:00",
+  "distribution": "Existing Oppo development certificate; production distribution remains open"
+}

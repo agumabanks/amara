@@ -8,7 +8,7 @@ import co.sanaa.agent.modules.TikTokProductContent
 import org.json.JSONObject
 
 /** Records business work as attempts and verified outcomes, never as invented revenue. */
-class GrowthStore(context: Context) : SQLiteOpenHelper(context, "amara_growth.db", null, 1) {
+class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "amara_growth.db", null, 1), java.io.Closeable {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE promotions (work_key TEXT PRIMARY KEY, audience TEXT NOT NULL, listing_id TEXT NOT NULL, offering_type TEXT NOT NULL, created_at INTEGER NOT NULL, outcome TEXT NOT NULL)")
         db.execSQL("CREATE TABLE reports (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, updated_at INTEGER NOT NULL)")
@@ -21,12 +21,77 @@ class GrowthStore(context: Context) : SQLiteOpenHelper(context, "amara_growth.db
         "SELECT listing_id, offering_type FROM promotions WHERE audience=? GROUP BY listing_id, offering_type ORDER BY MAX(created_at) DESC", arrayOf(audience),
     ).use { c -> buildList { while (c.moveToNext()) add(Promotion(c.getString(0), c.getString(1))) } }
 
+    fun verifiedHistory(audience: String): List<Promotion> = readableDatabase.rawQuery(
+        "SELECT listing_id, offering_type FROM promotions WHERE audience=? AND outcome='VERIFIED' GROUP BY listing_id, offering_type ORDER BY MAX(created_at) DESC", arrayOf(audience),
+    ).use { c -> buildList { while (c.moveToNext()) add(Promotion(c.getString(0), c.getString(1))) } }
+
+    fun unresolvedListingIds(audience: String): Set<String> = readableDatabase.rawQuery(
+        "SELECT DISTINCT listing_id FROM promotions WHERE audience=? AND outcome='UNCERTAIN'", arrayOf(audience),
+    ).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+
+    /** Verified exposure controls coverage; attempt recency prevents one broken item monopolizing it. */
+    fun selectForAudience(listings: List<SokoListing>, audience: String,
+        inquiryCounts: Map<String, Int> = emptyMap(), trendingListingIds: Set<String> = emptySet(),
+        requireMedia: Boolean = true, random: (Int) -> Int = { kotlin.random.Random.nextInt(it) },
+    ): SokoListing? {
+        val unresolved = unresolvedListingIds(audience)
+        val verified = verifiedHistory(audience)
+        // A new cadence key must not turn the same recently published product
+        // into a fresh opportunity. Filter before BOTH model and local fallback
+        // selection, persist across restart, and keep shops isolated.
+        val recentPublished = recentTikTokListingIds(audience)
+        val recentMediaFailures = if(requireMedia) recentMediaRejections(audience) else emptySet()
+        val candidates = listings.distinctBy { it.id }.filter {
+            it.id !in unresolved && it.id !in recentPublished && mediaFingerprint(it) !in recentMediaFailures && it.stock != 0 && it.title.isNotBlank() &&
+                (!requireMedia || TikTokProductContent.isEligible(it))
+        }
+        val unseen = candidates.filter { candidate -> verified.none { it.listingId == candidate.id } }
+        val attempts = history(audience).map { it.listingId }
+        val neverAttempted = unseen.filter { it.id !in attempts }
+        val pool = when {
+            neverAttempted.isNotEmpty() -> neverAttempted
+            unseen.isNotEmpty() -> {
+                val oldest = unseen.maxOf { attempts.indexOf(it.id) }
+                unseen.filter { attempts.indexOf(it.id) == oldest }
+            }
+            else -> candidates
+        }
+        return select(pool, verified, inquiryCounts, trendingListingIds, requireMedia, random)
+    }
+
+    fun recentTikTokListingIds(audience: String): Set<String> =
+        if (!audience.startsWith("tiktok:")) emptySet() else readableDatabase.rawQuery(
+            "SELECT DISTINCT listing_id FROM promotions WHERE audience=? AND outcome='VERIFIED' AND created_at>=?",
+            arrayOf(audience, (System.currentTimeMillis() - 6 * 60 * 60 * 1000L).toString()),
+        ).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+
     fun bind(key: String, audience: String, listing: SokoListing) {
         writableDatabase.execSQL("INSERT OR IGNORE INTO promotions VALUES (?, ?, ?, ?, ?, 'PREPARED')",
             arrayOf<Any>(key, audience, listing.id, typeOf(listing), System.currentTimeMillis()))
     }
     fun outcome(key: String, outcome: String) = writableDatabase.execSQL(
         "UPDATE promotions SET outcome=? WHERE work_key=?", arrayOf(outcome, key))
+    /** Reversible photo failure is attempt history, never delivery or an unresolved upload.
+     * Recording it lets untouched offerings take the next turn after a restart. */
+    fun recordMediaRejection(workKey: String, audience: String, listing: SokoListing) {
+        val key = "media:$workKey:${mediaFingerprint(listing)}"
+        bind(key, audience, listing)
+        outcome(key, "MEDIA_REJECTED")
+    }
+
+    private fun mediaFingerprint(listing:SokoListing):String = co.sanaa.agent.core.ContentHashing.hash(
+        listOf(listing.id,listing.title,listing.imageUrl.orEmpty(),
+            listing.raw.optJSONArray("gallery_urls")?.toString().orEmpty(),
+            co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION).joinToString("\u0000"))
+
+    /** Applies even to previously successful items. A changed photo/title/version
+     * is immediately eligible; unchanged failed media is retried after one hour. */
+    private fun recentMediaRejections(audience:String,now:Long=System.currentTimeMillis()):Set<String> =
+        readableDatabase.rawQuery("SELECT work_key FROM promotions WHERE audience=? AND outcome='MEDIA_REJECTED' AND created_at>=? AND created_at<=?",
+            arrayOf(audience,(now-60*60_000L).toString(),now.toString())).use { c ->
+            buildSet { while(c.moveToNext()) add(c.getString(0).substringAfterLast(':')) }
+        }
+
     fun recordReply(key: String, observedAt: Long, outcome: String) {
         if (observedAt <= 0) return
         val now = System.currentTimeMillis()
@@ -49,7 +114,10 @@ class GrowthStore(context: Context) : SQLiteOpenHelper(context, "amara_growth.db
         val verifiedLatencies = readableDatabase.rawQuery("SELECT latency_ms FROM reply_results WHERE updated_at>=? AND outcome='DONE' ORDER BY latency_ms", arrayOf(since.toString())).use {
             buildList<Long> { while(it.moveToNext()) add(it.getLong(0)) }
         }
-        val report = report()
+        val saved = report()
+        val scope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.read(context).scope }.getOrNull()
+        val report = if (MarketGrowthReview.reportMatchesScope(saved,scope)) saved else JSONObject()
+
         return mapOf("promotionOutcomes" to promotions, "replyOutcomes" to replies,
             "verifiedReplyP95Seconds" to (if(verifiedLatencies.isEmpty()) "UNKNOWN" else verifiedLatencies[(kotlin.math.ceil(verifiedLatencies.size * .95).toInt()-1).coerceAtLeast(0)] / 1000.0),
             "review" to report.optString("summary", "Waiting for market and catalogue review"),
@@ -72,7 +140,7 @@ class GrowthStore(context: Context) : SQLiteOpenHelper(context, "amara_growth.db
         }
 
         fun typeOf(listing: SokoListing) = if (listing.raw.optString("offering_type") == "SERVICE") "SERVICE" else "PRODUCT"
-        /** Cycle through unseen offerings before recycling; alternate products/services when possible. */
+        /** Cycle through unseen offerings before recycling; category share follows the eligible catalogue. */
         fun select(listings: List<SokoListing>, history: List<Promotion>, inquiryCounts: Map<String, Int> = emptyMap(), trendingListingIds: Set<String> = emptySet(), requireMedia: Boolean = true, random: (Int) -> Int = { kotlin.random.Random.nextInt(it) }): SokoListing? {
             val usable = listings.distinctBy { it.id }.filter { it.stock != 0 && it.title.isNotBlank() && (!requireMedia || TikTokProductContent.isEligible(it)) }
             if (usable.isEmpty()) return null
@@ -86,8 +154,9 @@ class GrowthStore(context: Context) : SQLiteOpenHelper(context, "amara_growth.db
                 val oldest = eligible.maxOf { recentRanks.getValue(it.id) }
                 pool = eligible.filter { recentRanks.getValue(it.id) == oldest }
             }
-            val lastType = history.firstOrNull()?.type
-            val otherType = pool.filter { typeOf(it) != lastType }.ifEmpty { pool }
+            // Alternation overweights a small product category in service-heavy catalogues.
+            // Draw from the complete coverage pool; never invent a missing category.
+            val otherType = pool
             // Explore one time in four; otherwise prefer evidenced demand within the
             // rotation pool. Counts are qualified inquiries, never fabricated sales.
             val explore = (inquiryCounts.isEmpty() && trendingListingIds.isEmpty()) || random(4).coerceIn(0,3) == 0

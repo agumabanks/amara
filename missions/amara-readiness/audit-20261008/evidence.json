@@ -1,0 +1,1376 @@
+{
+  "timezone": "Africa/Kampala",
+  "window_start": "2026-10-06T00:21:00+03:00",
+  "note": "Non-atomic live snapshot; each copied database passes integrity_check. Receipt counts use creation time and state at capture, not a production SLA.",
+  "inputs": [
+    {
+      "file": "amara_chats.db",
+      "bytes": 1867776,
+      "sha256": "b6563ebcd1a8ccefd8c697de9d2b80bbecead4a414ece140d6170b5e43ecf217",
+      "integrity": "ok"
+    },
+    {
+      "file": "amara_memory.db",
+      "bytes": 57880576,
+      "sha256": "b1569fd371e264443fcadc62b11575ede9b6fd42c739d2d4c63098e000e273da",
+      "integrity": "ok"
+    },
+    {
+      "file": "amara_tiktok_social.db",
+      "bytes": 1544192,
+      "sha256": "e7cf893d220d930b35b7571e576ac93449207b7114c2ff0ea48feecae22bb7ea",
+      "integrity": "ok"
+    },
+    {
+      "file": "amara_work_queue.db",
+      "bytes": 1794048,
+      "sha256": "bdf449c8115508a2af5ba0cb3307e7d725e26d51cc1409b3dd2499421647a9ee",
+      "integrity": "ok"
+    },
+    {
+      "file": "module_activity.db",
+      "bytes": 11366400,
+      "sha256": "5984559218f647e20519a18693d5f633013997f5a3a3a71cb0d36ea504b0fa20",
+      "integrity": "ok"
+    },
+    {
+      "file": "shorts_queue.db",
+      "bytes": 761856,
+      "sha256": "8fb18189c085667aa007d42aba8f3790575d9cfdd4ed98d94034dc75c8588c79",
+      "integrity": "ok"
+    }
+  ],
+  "transactions": [
+    {
+      "capability": "broadcast_group_whatsapp",
+      "state": "FAILED",
+      "count": 1
+    },
+    {
+      "capability": "broadcast_group_whatsapp",
+      "state": "UNCERTAIN",
+      "count": 11
+    },
+    {
+      "capability": "broadcast_group_whatsapp",
+      "state": "VERIFIED",
+      "count": 49
+    },
+    {
+      "capability": "post_tiktok",
+      "state": "FAILED",
+      "count": 1
+    },
+    {
+      "capability": "post_tiktok",
+      "state": "VERIFIED",
+      "count": 15
+    },
+    {
+      "capability": "post_tiktok_story",
+      "state": "UNCERTAIN",
+      "count": 2
+    },
+    {
+      "capability": "post_whatsapp_media_status",
+      "state": "UNCERTAIN",
+      "count": 2
+    },
+    {
+      "capability": "reply_whatsapp",
+      "state": "CANCELLED",
+      "count": 1
+    },
+    {
+      "capability": "reply_whatsapp",
+      "state": "VERIFIED",
+      "count": 26
+    }
+  ],
+  "daily_transactions": [
+    {
+      "day": "2026-10-06",
+      "capability": "broadcast_group_whatsapp",
+      "state": "UNCERTAIN",
+      "count": 8
+    },
+    {
+      "day": "2026-10-06",
+      "capability": "broadcast_group_whatsapp",
+      "state": "VERIFIED",
+      "count": 22
+    },
+    {
+      "day": "2026-10-06",
+      "capability": "post_tiktok",
+      "state": "VERIFIED",
+      "count": 7
+    },
+    {
+      "day": "2026-10-06",
+      "capability": "post_tiktok_story",
+      "state": "UNCERTAIN",
+      "count": 1
+    },
+    {
+      "day": "2026-10-06",
+      "capability": "post_whatsapp_media_status",
+      "state": "UNCERTAIN",
+      "count": 1
+    },
+    {
+      "day": "2026-10-06",
+      "capability": "reply_whatsapp",
+      "state": "VERIFIED",
+      "count": 17
+    },
+    {
+      "day": "2026-10-07",
+      "capability": "broadcast_group_whatsapp",
+      "state": "FAILED",
+      "count": 1
+    },
+    {
+      "day": "2026-10-07",
+      "capability": "broadcast_group_whatsapp",
+      "state": "UNCERTAIN",
+      "count": 3
+    },
+    {
+      "day": "2026-10-07",
+      "capability": "broadcast_group_whatsapp",
+      "state": "VERIFIED",
+      "count": 25
+    },
+    {
+      "day": "2026-10-07",
+      "capability": "post_tiktok",
+      "state": "FAILED",
+      "count": 1
+    },
+    {
+      "day": "2026-10-07",
+      "capability": "post_tiktok",
+      "state": "VERIFIED",
+      "count": 5
+    },
+    {
+      "day": "2026-10-07",
+      "capability": "post_tiktok_story",
+      "state": "UNCERTAIN",
+      "count": 1
+    },
+    {
+      "day": "2026-10-07",
+      "capability": "post_whatsapp_media_status",
+      "state": "UNCERTAIN",
+      "count": 1
+    },
+    {
+      "day": "2026-10-07",
+      "capability": "reply_whatsapp",
+      "state": "CANCELLED",
+      "count": 1
+    },
+    {
+      "day": "2026-10-07",
+      "capability": "reply_whatsapp",
+      "state": "VERIFIED",
+      "count": 9
+    },
+    {
+      "day": "2026-10-08",
+      "capability": "broadcast_group_whatsapp",
+      "state": "VERIFIED",
+      "count": 2
+    },
+    {
+      "day": "2026-10-08",
+      "capability": "post_tiktok",
+      "state": "VERIFIED",
+      "count": 3
+    }
+  ],
+  "all_uncertain": [
+    {
+      "capability": "audit_soko_services",
+      "count": 1
+    },
+    {
+      "capability": "broadcast_group_whatsapp",
+      "count": 66
+    },
+    {
+      "capability": "internal:tiktok_campaign:plan_post",
+      "count": 2
+    },
+    {
+      "capability": "internal:tiktok_campaign:retrieve",
+      "count": 2
+    },
+    {
+      "capability": "notify_owner_whatsapp",
+      "count": 132
+    },
+    {
+      "capability": "post_tiktok",
+      "count": 67
+    },
+    {
+      "capability": "post_tiktok_story",
+      "count": 21
+    },
+    {
+      "capability": "post_whatsapp_media_status",
+      "count": 6
+    },
+    {
+      "capability": "post_youtube_short",
+      "count": 9
+    },
+    {
+      "capability": "propose_soko_edit",
+      "count": 1
+    },
+    {
+      "capability": "reply_whatsapp",
+      "count": 3
+    },
+    {
+      "capability": "scan_soko_inventory",
+      "count": 1
+    },
+    {
+      "capability": "tiktok_public_comment",
+      "count": 31
+    }
+  ],
+  "sales": [
+    {
+      "count": 0,
+      "amount_ugx": 0
+    }
+  ],
+  "brain_failures": [],
+  "attempts": [
+    {
+      "capability": "INTERNAL_BRIEFING_PREP",
+      "outcome": "completed",
+      "failure_category": "",
+      "count": 2
+    },
+    {
+      "capability": "INTERNAL_COMMERCIAL_CYCLE",
+      "outcome": "completed",
+      "failure_category": "",
+      "count": 12
+    },
+    {
+      "capability": "INTERNAL_CONFIG_SYNC",
+      "outcome": "completed",
+      "failure_category": "",
+      "count": 4
+    },
+    {
+      "capability": "INTERNAL_HEALTH_CHECK",
+      "outcome": "completed",
+      "failure_category": "",
+      "count": 81
+    },
+    {
+      "capability": "INTERNAL_RECONCILIATION",
+      "outcome": "completed",
+      "failure_category": "",
+      "count": 7
+    },
+    {
+      "capability": "SOKO_AUDIT",
+      "outcome": "completed",
+      "failure_category": "",
+      "count": 9
+    },
+    {
+      "capability": "SOKO_AUDIT",
+      "outcome": "completed",
+      "failure_category": "UI_MISMATCH",
+      "count": 1
+    },
+    {
+      "capability": "SOKO_INVENTORY_CHECK",
+      "outcome": "completed",
+      "failure_category": "",
+      "count": 6
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "failed_before_dispatch",
+      "failure_category": "UI_MISMATCH",
+      "count": 73
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "failure_category": "",
+      "count": 18
+    },
+    {
+      "capability": "TIKTOK_POST_PUBLISH",
+      "outcome": "failed_before_dispatch",
+      "failure_category": "PRECONDITION_GONE",
+      "count": 2
+    },
+    {
+      "capability": "TIKTOK_POST_PUBLISH",
+      "outcome": "failed_before_dispatch",
+      "failure_category": "UNKNOWN",
+      "count": 1
+    },
+    {
+      "capability": "TIKTOK_POST_PUBLISH",
+      "outcome": "held",
+      "failure_category": "PRECONDITION_GONE",
+      "count": 56
+    },
+    {
+      "capability": "TIKTOK_POST_PUBLISH",
+      "outcome": "verified",
+      "failure_category": "",
+      "count": 14
+    },
+    {
+      "capability": "TIKTOK_POST_PUBLISH",
+      "outcome": "verified",
+      "failure_category": "UNKNOWN",
+      "count": 1
+    },
+    {
+      "capability": "TIKTOK_STORY_PUBLISH",
+      "outcome": "uncertain",
+      "failure_category": "UNKNOWN",
+      "count": 2
+    },
+    {
+      "capability": "WA_BROADCAST",
+      "outcome": "failed_before_dispatch",
+      "failure_category": "POLICY_BLOCKED",
+      "count": 5
+    },
+    {
+      "capability": "WA_BROADCAST",
+      "outcome": "failed_before_dispatch",
+      "failure_category": "UNKNOWN",
+      "count": 4
+    },
+    {
+      "capability": "WA_BROADCAST",
+      "outcome": "held",
+      "failure_category": "",
+      "count": 12
+    },
+    {
+      "capability": "WA_BROADCAST",
+      "outcome": "held",
+      "failure_category": "POLICY_BLOCKED",
+      "count": 42
+    },
+    {
+      "capability": "WA_BROADCAST",
+      "outcome": "uncertain",
+      "failure_category": "UNKNOWN",
+      "count": 13
+    },
+    {
+      "capability": "WA_BROADCAST",
+      "outcome": "verified",
+      "failure_category": "",
+      "count": 49
+    },
+    {
+      "capability": "WA_REPLY_INBOUND",
+      "outcome": "completed",
+      "failure_category": "",
+      "count": 45
+    },
+    {
+      "capability": "WA_REPLY_INBOUND",
+      "outcome": "failed_before_dispatch",
+      "failure_category": "UI_MISMATCH",
+      "count": 15
+    },
+    {
+      "capability": "WA_REPLY_INBOUND",
+      "outcome": "held",
+      "failure_category": "UI_MISMATCH",
+      "count": 5
+    },
+    {
+      "capability": "reply_whatsapp",
+      "outcome": "cancelled",
+      "failure_category": "",
+      "count": 1
+    },
+    {
+      "capability": "reply_whatsapp",
+      "outcome": "verified",
+      "failure_category": "",
+      "count": 26
+    }
+  ],
+  "top_failure_reasons": [
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "failed_before_dispatch",
+      "reason": "Own TikTok profile identity unavailable",
+      "count": 57
+    },
+    {
+      "capability": "TIKTOK_POST_PUBLISH",
+      "outcome": "held",
+      "reason": "TikTok own-profile identity remained unreadable after bounded recovery; no post dispatched",
+      "count": 56
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "failed_before_dispatch",
+      "reason": "TikTok search or post navigation did not produce a readable result; no comment dispatched",
+      "count": 15
+    },
+    {
+      "capability": "WA_REPLY_INBOUND",
+      "outcome": "failed_before_dispatch",
+      "reason": "Originating WhatsApp conversation could not be verified: WhatsApp opened but the exact conversation and incoming message were not visible together",
+      "count": 14
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "reason": "{\"interaction_outcome\":\"DISCOVERY_STALLED\",\"observed_this_cycle\":0,\"discovery_query\":\"business paperwork stamps\"}",
+      "count": 4
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "reason": "{\"interaction_outcome\":\"YIELDED_TO_PRIORITY_WORK\",\"observed_this_cycle\":0}",
+      "count": 4
+    },
+    {
+      "capability": "WA_REPLY_INBOUND",
+      "outcome": "held",
+      "reason": "Escalated WhatsApp conversation: WhatsApp thread changed during reply preparation; stale draft held without sending",
+      "count": 4
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "reason": "{\"interaction_outcome\":\"DISCOVERY_STALLED\",\"observed_this_cycle\":0,\"discovery_query\":\"small business print design\"}",
+      "count": 2
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "failed_before_dispatch",
+      "reason": "Own TikTok profile read timed out; no comment dispatched",
+      "count": 1
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "reason": "{\"interaction_outcome\":\"DISCOVERY_STALLED\",\"observed_this_cycle\":0,\"discovery_query\":\"Branded Folders \\/ Document\"}",
+      "count": 1
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "reason": "{\"interaction_outcome\":\"DISCOVERY_STALLED\",\"observed_this_cycle\":0,\"discovery_query\":\"CV \\/ Resume Design\"}",
+      "count": 1
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "reason": "{\"interaction_outcome\":\"DISCOVERY_STALLED\",\"observed_this_cycle\":0,\"discovery_query\":\"Corporate Company Seals -Professional. business\"}",
+      "count": 1
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "reason": "{\"interaction_outcome\":\"DISCOVERY_STALLED\",\"observed_this_cycle\":0,\"discovery_query\":\"Custom Software Design &\"}",
+      "count": 1
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "reason": "{\"interaction_outcome\":\"DISCOVERY_STALLED\",\"observed_this_cycle\":0,\"discovery_query\":\"EH Heavy-Duty Embossing Seal.\"}",
+      "count": 1
+    },
+    {
+      "capability": "TIKTOK_COMMENT_REPLY",
+      "outcome": "held",
+      "reason": "{\"interaction_outcome\":\"DISCOVERY_STALLED\",\"observed_this_cycle\":0,\"discovery_query\":\"Money Lending - Complete\"}",
+      "count": 1
+    }
+  ],
+  "queue": [
+    {
+      "kind": "INTERNAL_BRIEFING_PREP",
+      "status": "COMPLETED",
+      "count": 2
+    },
+    {
+      "kind": "INTERNAL_COMMERCIAL_CYCLE",
+      "status": "COMPLETED",
+      "count": 12
+    },
+    {
+      "kind": "INTERNAL_CONFIG_SYNC",
+      "status": "COMPLETED",
+      "count": 4
+    },
+    {
+      "kind": "INTERNAL_HEALTH_CHECK",
+      "status": "COMPLETED",
+      "count": 78
+    },
+    {
+      "kind": "INTERNAL_HEALTH_CHECK",
+      "status": "OWNER_CLOSED",
+      "count": 1
+    },
+    {
+      "kind": "INTERNAL_RECONCILIATION",
+      "status": "COMPLETED",
+      "count": 7
+    },
+    {
+      "kind": "JIJI_SCRAPE",
+      "status": "OWNER_CLOSED",
+      "count": 1
+    },
+    {
+      "kind": "SOKO_AUDIT",
+      "status": "COMPLETED",
+      "count": 10
+    },
+    {
+      "kind": "SOKO_AUDIT",
+      "status": "OWNER_CLOSED",
+      "count": 3
+    },
+    {
+      "kind": "SOKO_INVENTORY_CHECK",
+      "status": "COMPLETED",
+      "count": 6
+    },
+    {
+      "kind": "SOKO_ORDER_CONFIRM",
+      "status": "COMPLETED",
+      "count": 5
+    },
+    {
+      "kind": "SOKO_RESTOCK_DRAFT",
+      "status": "COMPLETED",
+      "count": 2
+    },
+    {
+      "kind": "TIKTOK_COMMENT_REPLY",
+      "status": "COMPLETED",
+      "count": 4
+    },
+    {
+      "kind": "TIKTOK_COMMENT_REPLY",
+      "status": "OWNER_CLOSED",
+      "count": 1
+    },
+    {
+      "kind": "TIKTOK_COMMENT_REPLY",
+      "status": "PENDING",
+      "count": 2
+    },
+    {
+      "kind": "TIKTOK_POST_PUBLISH",
+      "status": "COMPLETED",
+      "count": 72
+    },
+    {
+      "kind": "TIKTOK_POST_PUBLISH",
+      "status": "OWNER_CLOSED",
+      "count": 1
+    },
+    {
+      "kind": "TIKTOK_STORY_PUBLISH",
+      "status": "PENDING",
+      "count": 4
+    },
+    {
+      "kind": "WA_BROADCAST",
+      "status": "COMPLETED",
+      "count": 134
+    },
+    {
+      "kind": "WA_BROADCAST",
+      "status": "OWNER_CLOSED",
+      "count": 2
+    },
+    {
+      "kind": "WA_BROADCAST",
+      "status": "PENDING",
+      "count": 2
+    },
+    {
+      "kind": "WA_FOLLOWUP",
+      "status": "OWNER_CLOSED",
+      "count": 3
+    },
+    {
+      "kind": "WA_REPLY_INBOUND",
+      "status": "COMPLETED",
+      "count": 45
+    },
+    {
+      "kind": "WA_REPLY_INBOUND",
+      "status": "NEEDS_REVIEW",
+      "count": 11
+    },
+    {
+      "kind": "WA_REPLY_INBOUND",
+      "status": "OWNER_CLOSED",
+      "count": 709
+    }
+  ],
+  "posting_slots": [
+    {
+      "day": "2026-10-06",
+      "platform": "youtube",
+      "state": "BACKOFF",
+      "outcome": "",
+      "count": 7
+    },
+    {
+      "day": "2026-10-06",
+      "platform": "youtube",
+      "state": "FAILED",
+      "outcome": "Saved ad uses retired artwork. Review a new creative for a future scheduled post; the previous record is retained.",
+      "count": 3
+    },
+    {
+      "day": "2026-10-06",
+      "platform": "youtube",
+      "state": "PAUSED",
+      "outcome": "",
+      "count": 1
+    },
+    {
+      "day": "2026-10-07",
+      "platform": "youtube",
+      "state": "BACKOFF",
+      "outcome": "",
+      "count": 8
+    },
+    {
+      "day": "2026-10-07",
+      "platform": "youtube",
+      "state": "FAILED",
+      "outcome": "Saved ad uses retired artwork. Review a new creative for a future scheduled post; the previous record is retained.",
+      "count": 2
+    },
+    {
+      "day": "2026-10-07",
+      "platform": "youtube",
+      "state": "MISSED",
+      "outcome": "",
+      "count": 1
+    },
+    {
+      "day": "2026-10-07",
+      "platform": "youtube",
+      "state": "SKIPPED",
+      "outcome": "App restarted before dispatch; opportunity missed",
+      "count": 1
+    },
+    {
+      "day": "2026-10-08",
+      "platform": "youtube",
+      "state": "PLANNED",
+      "outcome": "",
+      "count": 20
+    }
+  ],
+  "shorts_queue": [
+    {
+      "state": "HELD",
+      "ad_version": "amara-creative-v5",
+      "source_kind": "tiktok_export",
+      "count": 145
+    },
+    {
+      "state": "HELD",
+      "ad_version": "amara-creative-v7",
+      "source_kind": "tiktok_export",
+      "count": 25
+    },
+    {
+      "state": "PENDING",
+      "ad_version": "amara-creative-v7",
+      "source_kind": "tiktok_export",
+      "count": 187
+    },
+    {
+      "state": "PENDING",
+      "ad_version": "amara-creative-v8",
+      "source_kind": "tiktok_export",
+      "count": 1
+    },
+    {
+      "state": "PENDING",
+      "ad_version": "amara-creative-v9",
+      "source_kind": "tiktok_export",
+      "count": 51
+    },
+    {
+      "state": "UNCERTAIN",
+      "ad_version": "amara-creative-v5",
+      "source_kind": "tiktok_export",
+      "count": 2
+    },
+    {
+      "state": "UNCERTAIN",
+      "ad_version": "amara-creative-v7",
+      "source_kind": "tiktok_export",
+      "count": 7
+    },
+    {
+      "state": "VERIFIED",
+      "ad_version": "amara-creative-v5",
+      "source_kind": "tiktok_export",
+      "count": 40
+    },
+    {
+      "state": "VERIFIED",
+      "ad_version": "amara-creative-v6",
+      "source_kind": "tiktok_export",
+      "count": 3
+    },
+    {
+      "state": "VERIFIED",
+      "ad_version": "amara-creative-v7",
+      "source_kind": "tiktok_export",
+      "count": 1
+    }
+  ],
+  "chat_events": [
+    {
+      "direction": "received",
+      "delivery_state": "",
+      "count": 49
+    },
+    {
+      "direction": "sent",
+      "delivery_state": "verified",
+      "count": 26
+    }
+  ],
+  "journal_segments": [
+    {
+      "file": "evaluation-1790490739719.jsonl",
+      "bytes": 3635964,
+      "sha256": "dff58494d2d423b238d2f74bc9f1c6e91f9b07873870ebc2af751c78acbb9080",
+      "first_at": 1790490739719,
+      "last_at": 1790577138145,
+      "events": {
+        "window_started": 1,
+        "world": 4181,
+        "terminal_identity_observed": 1054,
+        "operational_health": 377,
+        "offered": 960,
+        "accepted": 960,
+        "started": 979,
+        "outcome": 976,
+        "completed": 816,
+        "returned_to_amara": 699,
+        "inbound_observed": 927,
+        "tiktok_community_stage": 409,
+        "tiktok_community_result": 126,
+        "deferred": 154,
+        "return_to_amara_unverified": 129,
+        "tiktok_preparation_stage": 656,
+        "ad_headline_rejected": 140,
+        "policy_deferred": 253,
+        "external_effect": 344,
+        "tiktok_sound_stage": 488,
+        "tiktok_sound_selected": 62,
+        "youtube_preparation_stage": 95,
+        "terminal_identity_refreshed": 61,
+        "inbound_reply_result": 34,
+        "needs_review": 6,
+        "tiktok_preparation_blocked": 14,
+        "session_budget_deferred": 15,
+        "device_unavailable": 25,
+        "group_caption_prepared": 2,
+        "queue_inspection": 1,
+        "model_failure_summary": 1,
+        "tiktok_sound_surface": 1,
+        "shorts_source_diagnostics": 1
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1790577168695.jsonl",
+      "bytes": 7832312,
+      "sha256": "0fadf9a5780be906cb2ccfb948d861c856e03655d2efcc1ff7715d098b124f88",
+      "first_at": 1790577168688,
+      "last_at": 1790663562624,
+      "events": {
+        "window_started": 1,
+        "world": 3904,
+        "offered": 978,
+        "accepted": 849,
+        "started": 908,
+        "outcome": 903,
+        "completed": 683,
+        "returned_to_amara": 661,
+        "terminal_identity_refreshed": 77,
+        "operational_health": 330,
+        "tiktok_preparation_stage": 590,
+        "ad_headline_rejected": 105,
+        "terminal_identity_observed": 868,
+        "external_effect": 367,
+        "tiktok_sound_stage": 435,
+        "tiktok_sound_selected": 62,
+        "return_to_amara_unverified": 88,
+        "tiktok_community_stage": 445,
+        "tiktok_community_result": 126,
+        "deferred": 193,
+        "tiktok_preparation_blocked": 6,
+        "policy_deferred": 390,
+        "inbound_observed": 898,
+        "youtube_preparation_stage": 102,
+        "inbound_reply_result": 97,
+        "needs_review": 27,
+        "session_budget_deferred": 155,
+        "group_caption_prepared": 2,
+        "group_photo_blocked": 1,
+        "queue_inspection": 18,
+        "model_failure_summary": 18,
+        "tiktok_sound_surface": 18,
+        "shorts_source_diagnostics": 17,
+        "release_updated": 6,
+        "group_diagnostics_export": 3,
+        "device_unavailable": 1,
+        "rejected_capacity": 129,
+        "inbound_queue_rejected": 129,
+        "health_recovery_requested": 2,
+        "tiktok_comment_dispatch": 1
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1790663569502.jsonl",
+      "bytes": 6246971,
+      "sha256": "1ca7de97c17aaa049d8f096907d856156d8c711393a755e7148131ae47a622ee",
+      "first_at": 1790663569499,
+      "last_at": 1790749965907,
+      "events": {
+        "window_started": 1,
+        "tiktok_community_result": 48,
+        "outcome": 802,
+        "deferred": 192,
+        "returned_to_amara": 326,
+        "world": 7422,
+        "offered": 686,
+        "accepted": 685,
+        "terminal_identity_refreshed": 48,
+        "started": 805,
+        "tiktok_preparation_stage": 454,
+        "ad_headline_rejected": 194,
+        "completed": 537,
+        "terminal_identity_observed": 1038,
+        "operational_health": 378,
+        "tiktok_community_stage": 97,
+        "inbound_observed": 1263,
+        "return_to_amara_unverified": 321,
+        "youtube_preparation_stage": 98,
+        "external_effect": 273,
+        "policy_deferred": 374,
+        "tiktok_sound_stage": 206,
+        "tiktok_sound_selected": 22,
+        "tiktok_preparation_blocked": 22,
+        "group_caption_prepared": 10,
+        "group_photo_blocked": 4,
+        "session_budget_deferred": 9,
+        "inbound_reply_result": 117,
+        "owner_review_closed": 35,
+        "queue_inspection": 9,
+        "model_failure_summary": 9,
+        "tiktok_sound_surface": 9,
+        "shorts_source_diagnostics": 9,
+        "device_unavailable": 4,
+        "rejected_capacity": 1,
+        "inbound_queue_rejected": 1,
+        "needs_review": 73,
+        "group_diagnostics_export": 1,
+        "owner_status_check_queued": 7,
+        "doctor_group_repair": 1,
+        "owner_status_preupdate_cooldown": 1,
+        "owner_group_campaign_restart": 3,
+        "nightly_doctor_cleanup": 1,
+        "daily_posting_plan": 2,
+        "daily_posting_device_check": 3,
+        "posting_outcome": 1,
+        "work_source_failed": 174,
+        "owner_tiktok_breakers_cleared": 1,
+        "work_source_recovered": 6,
+        "unsent_navigation_recovery": 13,
+        "daily_posting_backoff": 4,
+        "daily_posting_outcome": 4,
+        "daily_posting_daily_totals": 4
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1790749997128.jsonl",
+      "bytes": 24515683,
+      "sha256": "eaa8f41aba32ddb468bd920692c6f10094b030c5aec7200f724d02fa693d2077",
+      "first_at": 1790749997128,
+      "last_at": 1790836037912,
+      "events": {
+        "window_started": 1,
+        "world": 12672,
+        "work_source_failed": 67,
+        "unsent_navigation_recovery": 8,
+        "operational_health": 369,
+        "started": 441,
+        "outcome": 440,
+        "deferred": 125,
+        "return_to_amara_unverified": 85,
+        "needs_review": 40,
+        "offered": 365,
+        "accepted": 365,
+        "terminal_identity_refreshed": 29,
+        "completed": 275,
+        "work_source_recovered": 4,
+        "policy_deferred": 1743,
+        "terminal_identity_observed": 914,
+        "tiktok_community_result": 60,
+        "inbound_observed": 1258,
+        "inbound_reply_result": 79,
+        "tiktok_preparation_stage": 47,
+        "ad_headline_rejected": 40,
+        "daily_posting_backoff": 6,
+        "daily_posting_outcome": 10,
+        "daily_posting_daily_totals": 10,
+        "external_effect": 336,
+        "returned_to_amara": 253,
+        "tiktok_community_stage": 109,
+        "group_caption_prepared": 22,
+        "queue_inspection": 68,
+        "model_failure_summary": 68,
+        "tiktok_sound_surface": 68,
+        "shorts_source_diagnostics": 68,
+        "social_surface_read": 13,
+        "daily_posting_identity_check": 1,
+        "daily_posting_recovery_probe": 2,
+        "daily_posting_recovery_observed": 2,
+        "daily_posting_recovery_resumed": 1,
+        "tiktok_sound_stage": 58,
+        "tiktok_sound_selected": 5,
+        "owner_group_read_inspection": 3,
+        "group_diagnostics_export": 2,
+        "group_photo_blocked": 6,
+        "youtube_preparation_stage": 16,
+        "health_recovery_requested": 2,
+        "daily_posting_plan": 2,
+        "nightly_doctor_cleanup": 1,
+        "group_picker_readiness": 3,
+        "tiktok_comment_dispatch": 1
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1790836806897.jsonl",
+      "bytes": 536841,
+      "sha256": "2c63f11b5c727658da85ae14917410e0083c4eb99936b2d90841b42b01145218",
+      "first_at": 1790836806897,
+      "last_at": 1790893194103,
+      "events": {
+        "window_started": 1,
+        "world": 218,
+        "offered": 66,
+        "accepted": 64,
+        "started": 14,
+        "operational_health": 49,
+        "outcome": 14,
+        "completed": 11,
+        "deferred": 3,
+        "returned_to_amara": 5,
+        "policy_deferred": 3,
+        "daily_posting_backoff": 1,
+        "daily_posting_outcome": 1,
+        "daily_posting_daily_totals": 1,
+        "return_to_amara_unverified": 6,
+        "session_budget_deferred": 488,
+        "inbound_observed": 871,
+        "rejected_capacity": 2,
+        "inbound_queue_rejected": 2
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1790925321646.jsonl",
+      "bytes": 29026242,
+      "sha256": "bc82447fdd5dd643e7f97fec3f400199bcd73531f1f7726394b2a957638bf994",
+      "first_at": 1790925321645,
+      "last_at": 1791011720981,
+      "events": {
+        "window_started": 1,
+        "inbound_observed": 2095,
+        "offered": 320,
+        "rejected_capacity": 36,
+        "inbound_queue_rejected": 32,
+        "world": 5904,
+        "daily_posting_plan": 4,
+        "accepted": 284,
+        "started": 334,
+        "terminal_identity_refreshed": 30,
+        "external_effect": 183,
+        "inbound_reply_result": 73,
+        "outcome": 334,
+        "completed": 239,
+        "returned_to_amara": 210,
+        "needs_review": 27,
+        "policy_deferred": 138,
+        "terminal_identity_observed": 1087,
+        "operational_health": 369,
+        "tiktok_community_stage": 226,
+        "tiktok_community_result": 46,
+        "queue_inspection": 85,
+        "model_failure_summary": 85,
+        "tiktok_sound_surface": 85,
+        "shorts_source_diagnostics": 85,
+        "deferred": 68,
+        "group_caption_prepared": 19,
+        "ad_headline_rejected": 39,
+        "return_to_amara_unverified": 50,
+        "youtube_preparation_stage": 32,
+        "daily_posting_backoff": 7,
+        "daily_posting_outcome": 12,
+        "daily_posting_daily_totals": 12,
+        "tiktok_preparation_stage": 86,
+        "tiktok_sound_stage": 91,
+        "tiktok_sound_selected": 7,
+        "stamp_photo_read": 1,
+        "health_recovery_requested": 3,
+        "social_surface_read": 4,
+        "group_diagnostics_export": 2,
+        "owner_review_closed": 110,
+        "owner_archived_pending": 3,
+        "owner_backlog_cleanup": 3,
+        "health": 1,
+        "operational_health_read": 5,
+        "tiktok_profile_comment_sheet_check": 4,
+        "tiktok_profile_comment_sheet_recovery": 4,
+        "tiktok_community_model_deferred": 2,
+        "ad_photo_wording_held": 5,
+        "tiktok_comment_pre_dispatch_held": 2,
+        "tiktok_comment_dispatch": 2,
+        "owner_group_read_inspection": 8,
+        "group_photo_blocked": 2,
+        "owner_interval_cadence_restored": 1,
+        "posting_outcome": 9,
+        "group_header_identity_check": 2,
+        "tiktok_preparation_blocked": 1
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1791011722195.jsonl",
+      "bytes": 33843230,
+      "sha256": "aed4e036da6b40ccb0469c066e75018e414571d959cb1342526619d6b6423e4d",
+      "first_at": 1791011722195,
+      "last_at": 1791059842133,
+      "events": {
+        "window_started": 1,
+        "world": 2079,
+        "terminal_identity_observed": 531,
+        "operational_health": 217,
+        "inbound_observed": 1351,
+        "offered": 258,
+        "accepted": 258,
+        "started": 284,
+        "youtube_preparation_stage": 8,
+        "external_effect": 208,
+        "outcome": 284,
+        "completed": 207,
+        "daily_posting_backoff": 1,
+        "daily_posting_outcome": 1,
+        "daily_posting_daily_totals": 1,
+        "returned_to_amara": 215,
+        "tiktok_community_result": 36,
+        "deferred": 64,
+        "return_to_amara_unverified": 27,
+        "policy_deferred": 63,
+        "ad_headline_rejected": 55,
+        "group_caption_prepared": 26,
+        "terminal_identity_refreshed": 56,
+        "tiktok_preparation_stage": 132,
+        "posting_outcome": 29,
+        "group_photo_blocked": 3,
+        "inbound_reply_result": 54,
+        "group_header_identity_check": 18,
+        "needs_review": 13,
+        "queue_inspection": 96,
+        "model_failure_summary": 95,
+        "tiktok_sound_surface": 95,
+        "shorts_source_diagnostics": 95,
+        "social_surface_read": 11,
+        "session_budget_deferred": 5,
+        "group_header_identity_return": 15,
+        "owner_group_read_inspection": 3,
+        "owner_group_name_corrected": 2,
+        "tiktok_profile_read_check": 59,
+        "ad_photo_wording_held": 6,
+        "tiktok_profile_transition": 244,
+        "social_surface_read_deferred": 2,
+        "session_limit_delay_repaired": 1,
+        "tiktok_sound_stage": 71,
+        "tiktok_sound_selected": 6,
+        "tiktok_community_stage": 135,
+        "tiktok_comment_pre_dispatch_held": 1,
+        "tiktok_comment_dispatch": 1,
+        "tiktok_profile_comment_sheet_check": 5,
+        "tiktok_profile_comment_sheet_recovery": 5,
+        "tiktok_community_model_deferred": 11,
+        "daily_posting_config_saved": 1,
+        "module_readiness": 13,
+        "capacity_reached": 1
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1791060628336.jsonl",
+      "bytes": 33557405,
+      "sha256": "25808550e6c09ac9d9d1656d97953df8950c16bdeb7550420eb6917ea608f49e",
+      "first_at": 1791060628351,
+      "last_at": 1791073289154,
+      "events": {
+        "window_started": 1,
+        "world": 1369,
+        "terminal_identity_observed": 207,
+        "queue_inspection": 69,
+        "model_failure_summary": 69,
+        "tiktok_sound_surface": 69,
+        "module_readiness": 69,
+        "shorts_source_diagnostics": 68,
+        "offered": 46,
+        "accepted": 46,
+        "started": 49,
+        "outcome": 49,
+        "completed": 44,
+        "returned_to_amara": 33,
+        "operational_health": 59,
+        "tiktok_profile_transition": 50,
+        "tiktok_profile_read_check": 12,
+        "social_surface_read": 3,
+        "daily_posting_plan": 1,
+        "policy_deferred": 551,
+        "tiktok_community_result": 7,
+        "deferred": 5,
+        "return_to_amara_unverified": 5,
+        "inbound_observed": 27,
+        "tiktok_preparation_stage": 14,
+        "posting_outcome": 3,
+        "native_surface_read": 20,
+        "owner_group_read_inspection": 3,
+        "group_caption_prepared": 5,
+        "external_effect": 27,
+        "group_header_identity_check": 1,
+        "group_header_identity_return": 1,
+        "terminal_identity_refreshed": 2,
+        "owner_ad_quality_hold": 2,
+        "tiktok_profile_comment_sheet_check": 1,
+        "tiktok_profile_comment_sheet_recovery": 1,
+        "tiktok_sound_stage": 13,
+        "tiktok_sound_selected": 1,
+        "tiktok_community_stage": 1,
+        "group_photo_blocked": 1
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1791073289346.jsonl",
+      "bytes": 33658632,
+      "sha256": "2d0b4da89d423cfce70c2968b86695c8fe23e0f7503e65e6f08201b3d500b4c6",
+      "first_at": 1791073289346,
+      "last_at": 1791125038557,
+      "events": {
+        "segment_started": 1,
+        "shorts_source_diagnostics": 67,
+        "world": 2337,
+        "terminal_identity_observed": 654,
+        "operational_health": 234,
+        "queue_inspection": 67,
+        "model_failure_summary": 66,
+        "tiktok_sound_surface": 66,
+        "module_readiness": 66,
+        "native_surface_read": 32,
+        "offered": 220,
+        "accepted": 220,
+        "started": 200,
+        "outcome": 199,
+        "completed": 153,
+        "policy_deferred": 115,
+        "tiktok_preparation_stage": 167,
+        "tiktok_profile_transition": 483,
+        "tiktok_profile_read_check": 90,
+        "posting_outcome": 27,
+        "return_to_amara_unverified": 24,
+        "returned_to_amara": 135,
+        "tiktok_community_result": 39,
+        "deferred": 40,
+        "social_surface_read": 6,
+        "inbound_observed": 856,
+        "scheduled_post_priority_yield": 138,
+        "terminal_identity_refreshed": 20,
+        "tiktok_search_return_check": 41,
+        "group_header_identity_check": 16,
+        "group_header_identity_return": 16,
+        "group_caption_prepared": 24,
+        "external_effect": 176,
+        "tiktok_sound_stage": 175,
+        "tiktok_sound_selected": 14,
+        "tiktok_community_stage": 14,
+        "owner_review_closed": 22,
+        "owner_backlog_cleanup": 1,
+        "nightly_doctor_cleanup": 1,
+        "tiktok_profile_comment_sheet_check": 1,
+        "tiktok_profile_comment_sheet_recovery": 1,
+        "tiktok_search_return_transition": 18,
+        "group_photo_blocked": 3,
+        "group_picker_readiness": 1,
+        "inbound_reply_result": 27,
+        "daily_posting_backoff": 3,
+        "daily_posting_outcome": 3,
+        "daily_posting_daily_totals": 3,
+        "needs_review": 6
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1791125038598.jsonl",
+      "bytes": 22694950,
+      "sha256": "d2b211c5f390a9d5c3b3c949bd4f5c46f5ae97fa18ca9bdb8af0dfab0549b9d2",
+      "first_at": 1791125038598,
+      "last_at": 1791147003399,
+      "events": {
+        "segment_started": 1,
+        "model_failure_summary": 44,
+        "tiktok_sound_surface": 44,
+        "native_surface_read": 25,
+        "module_readiness": 44,
+        "shorts_source_diagnostics": 44,
+        "world": 1208,
+        "terminal_identity_observed": 274,
+        "operational_health": 99,
+        "policy_deferred": 170,
+        "queue_inspection": 43,
+        "inbound_observed": 368,
+        "offered": 79,
+        "accepted": 79,
+        "started": 74,
+        "outcome": 74,
+        "completed": 60,
+        "return_to_amara_unverified": 11,
+        "external_effect": 68,
+        "inbound_reply_result": 14,
+        "returned_to_amara": 48,
+        "deferred": 13,
+        "tiktok_profile_transition": 297,
+        "tiktok_profile_comment_sheet_check": 3,
+        "tiktok_profile_comment_sheet_recovery": 2,
+        "tiktok_profile_read_check": 52,
+        "social_surface_read": 7,
+        "tiktok_preparation_stage": 78,
+        "tiktok_sound_stage": 128,
+        "tiktok_preparation_blocked": 3,
+        "posting_outcome": 11,
+        "tiktok_community_stage": 12,
+        "tiktok_community_result": 16,
+        "group_caption_prepared": 3,
+        "owner_group_read_inspection": 3,
+        "needs_review": 1,
+        "scheduled_post_priority_yield": 34,
+        "social_surface_read_deferred": 2,
+        "tiktok_sound_mismatch_frame": 8,
+        "tiktok_search_return_check": 19,
+        "tiktok_search_return_transition": 18,
+        "group_header_identity_check": 1,
+        "group_header_identity_return": 1,
+        "group_photo_blocked": 1,
+        "tiktok_sound_selected": 5,
+        "terminal_identity_refreshed": 1
+      },
+      "malformed_lines": 0
+    },
+    {
+      "file": "evaluation-1791148881667.jsonl",
+      "bytes": 18214306,
+      "sha256": "84a906b882be4e5e2d71e33cfb62a68809898442d243529f8a0936a0e6805fde",
+      "first_at": 1791148881684,
+      "last_at": 1791235262840,
+      "events": {
+        "window_started": 1,
+        "owner_posting_settings": 1,
+        "terminal_identity_observed": 925,
+        "world": 5262,
+        "policy_deferred": 671,
+        "operational_health": 348,
+        "queue_inspection": 15,
+        "model_failure_summary": 15,
+        "tiktok_sound_surface": 15,
+        "module_readiness": 15,
+        "shorts_source_diagnostics": 15,
+        "terminal_identity_refreshed": 52,
+        "offered": 336,
+        "accepted": 336,
+        "started": 360,
+        "tiktok_preparation_stage": 224,
+        "tiktok_profile_transition": 723,
+        "tiktok_search_return_check": 67,
+        "tiktok_search_return_transition": 65,
+        "tiktok_profile_read_check": 114,
+        "external_effect": 251,
+        "tiktok_sound_stage": 229,
+        "tiktok_sound_mismatch_frame": 19,
+        "tiktok_sound_selected": 16,
+        "outcome": 360,
+        "completed": 240,
+        "posting_outcome": 39,
+        "returned_to_amara": 274,
+        "tiktok_community_stage": 32,
+        "adaptive_public_navigation": 32,
+        "tiktok_community_result": 51,
+        "deferred": 96,
+        "inbound_observed": 1891,
+        "return_to_amara_unverified": 23,
+        "scheduled_post_priority_yield": 731,
+        "group_caption_prepared": 35,
+        "inbound_reply_result": 100,
+        "needs_review": 24,
+        "whatsapp_status_picker_advanced": 2,
+        "whatsapp_status_final_send": 2,
+        "native_surface_read": 4,
+        "owner_group_read_inspection": 3,
+        "group_header_identity_check": 19,
+        "group_header_identity_return": 19,
+        "owner_review_closed": 8,
+        "owner_backlog_cleanup": 1,
+        "nightly_doctor_cleanup": 1,
+        "session_budget_deferred": 1085,
+        "whatsapp_photo_verification_unproven": 6,
+        "daily_posting_backoff": 3,
+        "daily_posting_outcome": 3,
+        "daily_posting_daily_totals": 3,
+        "tiktok_preparation_blocked": 1,
+        "daily_posting_plan": 1
+      },
+      "malformed_lines": 0
+    }
+  ]
+}

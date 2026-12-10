@@ -1,0 +1,80 @@
+[
+  {
+    "finished_at": 1796576011247,
+    "inventory_readable": true,
+    "metadata_readable": true,
+    "probe": "reliability-youtube_public",
+    "publication_attempted": false,
+    "same_channel": true,
+    "started_at": 1796575944037,
+    "video_count": 48
+  },
+  {
+    "catalogue_count": 197,
+    "failure_kind": "IllegalStateException",
+    "finished_at": 1796576036300,
+    "prepared": true,
+    "probe": "reliability-catalogue",
+    "publication_attempted": false,
+    "started_at": 1796576023912
+  },
+  {
+    "catalogue_count": 197,
+    "completed": true,
+    "context_review_required": false,
+    "correction_claim_grounded": true,
+    "delivery_verified": false,
+    "finished_at": 1796576069779,
+    "model_schema_valid": true,
+    "probe": "reply-preparation-probe",
+    "send_attempted": false,
+    "started_at": 1796576063837,
+    "synthetic": true
+  },
+  {
+    "at": 1796576154974,
+    "probe": "terminal-session-read",
+    "recovered": true,
+    "same_shop": true,
+    "send_attempted": false,
+    "signed_shop_verified": true
+  },
+  {
+    "discovered": false,
+    "finished_at": 1796576230139,
+    "home_readable": false,
+    "post_readable": false,
+    "probe": "reliability-social",
+    "profile_readable": false,
+    "publication_attempted": false,
+    "started_at": 1796576168431
+  },
+  {
+    "case_id": "R8-CORRECTION-01",
+    "completed": true,
+    "delivery_verified": false,
+    "finished_at": 1796576309065,
+    "probe": "whatsapp-correction-quality",
+    "review_result": "NEEDS_REVIEW_UNSUPPORTED_FUTURE_COMMITMENT",
+    "schema_valid": true,
+    "send_attempted": false,
+    "started_at": 1796576307117,
+    "synthetic": true
+  },
+  {
+    "dispatch_attempted": false,
+    "failure_kind": "TimeoutCancellationException",
+    "finished_at": 1796578247130,
+    "permissions_changed": false,
+    "probe": "whatsapp-current-group-read",
+    "receipt_changed": false,
+    "started_at": 1796578226963
+  },
+  {
+    "authenticated_claim": false,
+    "finished_at": 1796578426813,
+    "probe": "reliability-coordination",
+    "publication_attempted": false,
+    "started_at": 1796578426263
+  }
+]

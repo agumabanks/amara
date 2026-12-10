@@ -12,7 +12,7 @@ import java.util.UUID
  * Deliberately separate from AmaraMemory so contact identity can evolve independently;
  * legacy SecureConfig JSON is imported lazily once and never rewritten.
  */
-class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION), java.io.Closeable {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(

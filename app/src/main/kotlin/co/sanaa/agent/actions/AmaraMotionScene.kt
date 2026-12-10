@@ -4,119 +4,167 @@ import android.graphics.*
 import co.sanaa.agent.modules.AmaraAdSpec
 import kotlin.math.*
 
-/** Shared timeline for preview frames and the encoded ad; no generated commercial claims. */
+/** Four paced beats, purposeful motion, and a persistent offering identity.
+ * All important content stays clear of the feed controls and lower caption overlay. */
 class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bitmap>) {
     companion object {
         const val WIDTH = 720
         const val HEIGHT = 1280
-        const val FPS = 20
+        const val FPS = 24
         const val SECONDS = 12
-        const val CLOSE_AT = 10f
+        const val CLOSE_AT = 9f
+        fun durationSeconds(ad: AmaraAdSpec) = if (ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) 15 else SECONDS
         val INK = Color.rgb(12, 28, 31)
-        val GREEN = Color.rgb(65, 185, 153)
-        val PAPER = Color.rgb(246, 248, 243)
-        fun ctaWhatsApp(seconds: Float, hasPhone: Boolean) = hasPhone && (seconds / 3f).toInt() % 2 == 0
-        fun galleryIndex(seconds: Float, count: Int): Int = if (count <= 1) 0 else ((seconds.coerceAtLeast(0f) / (CLOSE_AT / count)).toInt()).coerceAtMost(count - 1)
+        val GREEN = Color.rgb(130, 232, 198)
+        val PAPER = Color.WHITE
+        fun ctaWhatsApp(seconds: Float, hasPhone: Boolean) = AmaraStaticPortraitScene.ctaWhatsApp(seconds, hasPhone)
+        fun galleryIndex(seconds: Float, count: Int) = if (count <= 1) 0 else
+            (((seconds - 2.6f).coerceAtLeast(0f) / (6.4f / count)).toInt()).coerceAtMost(count - 1)
+        fun beat(seconds: Float) = when { seconds < 2.6f -> 0; seconds < 6f -> 1; seconds < 9f -> 2; else -> 3 }
+        private fun ease(value: Float): Float { val t=value.coerceIn(0f,1f);return 1f-(1f-t).pow(3) }
     }
+    private val conversion = if(ad.motion?.version in setOf(co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION, co.sanaa.agent.modules.AmaraMotionPlan.REFERENCE_VERSION)) AmaraConversionScene(ad,photos) else null
+    private val septemberConversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.SEPTEMBER_CONVERSION_VERSION) AmaraConversionSceneV10(ad,photos) else null
+    private val previousConversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION) AmaraConversionSceneV9(ad,photos) else null
+    private val legacy = if (ad.motion == null) AmaraStaticPortraitScene(ad, photos) else null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private fun ease(t: Float): Float = 1f - (1f-t.coerceIn(0f,1f)).pow(3)
-    private fun panel(c: Canvas, r: RectF, color: Int, radius: Float = 24f) {
-        p.shader=null;p.color=color;c.drawRoundRect(r,radius,radius,p)
+    private val crops = photos.map(CataloguePhotoBounds::content)
+    private val offering = if(ad.motion?.version in setOf("amara-motion-v7","amara-motion-v8")) AmaraOfferingMotionScene(ad,photos) else null
+    private val campaign = if(ad.motion?.version == "amara-motion-v6") AmaraCampaignMotionScene(ad,photos) else null
+    private val branded = if(ad.motion?.version == "amara-motion-v5") AmaraBrandedMotionScene(ad,photos) else null
+    private val polished = if(ad.motion?.version == "amara-motion-v4") AmaraPolishedMotionScene(ad,photos) else null
+    private val editorial = if (ad.motion?.version == "amara-motion-v3")
+        AmaraEditorialMotionScene(ad, photos) else null
+    private val plan = ad.motion
+    private val lightTheme = plan?.direction == "editorial-cuts"
+    private val foreground = if (lightTheme) INK else PAPER
+    private val accent = if (lightTheme) Color.rgb(16,90,75) else GREEN
+    private val left = 54f
+    private val right = 606f
+    private val width = (right-left).toInt()
+    private val brandLayout by lazy { AdTextLayout.headline(ad.brand, width, 64, 26f, 18f, foreground) }
+    private val layouts by lazy {
+        val brief = requireNotNull(plan)
+        listOf(
+            AdTextLayout.headline(brief.hook, width, 340, 88f, 44f, foreground),
+            AdTextLayout.headline(ad.headline, width, 240, 64f, 36f, foreground),
+            AdTextLayout.headline(brief.detail, width, 250, 62f, 36f, foreground),
+            AdTextLayout.headline(brief.question, width, 250, 60f, 36f, foreground)
+        )
     }
-    private fun text(c: Canvas, value: String, x: Float, y: Float, size: Float, width: Float,
-                     color: Int, bold: Boolean = false, alpha: Int = 255) {
-        val weight=when { size>=60f -> 900;bold -> 700;size>=25f -> 500;else -> 300 }
-        p.shader=null;p.typeface=if(android.os.Build.VERSION.SDK_INT>=28) Typeface.create(Typeface.SANS_SERIF,weight,false)
-            else Typeface.create(if(weight>=700) "sans-serif-black" else if(weight>=500) "sans-serif-medium" else "sans-serif-light",Typeface.NORMAL)
-        p.color=color;p.alpha=alpha;p.textSize=size
-        while(p.measureText(value)>width && p.textSize>23f) p.textSize-=1f
-        var shown=value
-        while(p.measureText(shown)>width && shown.isNotEmpty()) shown=shown.dropLast(1)
-        if(shown!=value) { while(p.measureText("$shown…")>width && shown.isNotEmpty()) shown=shown.dropLast(1); shown+="…" }
-        c.drawText(shown,x,y,p);p.alpha=255
+    private fun line(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false) {
+        p.color=color;p.alpha=255;p.textSize=size
+        p.typeface=Typeface.create("sans-serif",if(bold)Typeface.BOLD else Typeface.NORMAL)
+        while(p.measureText(value)>width && p.textSize>22f)p.textSize-=1f
+        require(p.measureText(value)<=width) { "Motion detail exceeds its readable width" }
+        c.drawText(value,x,y,p)
+    }
+    private fun layout(c: Canvas, index: Int, y: Float, local: Float) {
+        val block = layouts[index]
+        c.save()
+        // The opening is readable from frame zero; movement never conceals the hook.
+        c.translate(left, y + 18f*(1f-ease(local/.55f)))
+        block.draw(c)
+        c.restore()
+    }
+    private fun photo(c: Canvas, seconds: Float, top: Float, bottom: Float) {
+        val brief = requireNotNull(plan)
+        if (ad.offeringType == "SERVICE" || brief.direction == "kinetic") return
+        val index=galleryIndex(seconds,photos.size)
+        val crop=crops[index]
+        val area=RectF(left,top,right,bottom)
+        p.color=PAPER;p.alpha=255
+        c.drawRoundRect(area,22f,22f,p)
+        // Scale inside the panel: no catalogue-photo content is cropped or fabricated.
+        val usable=RectF(area).apply { inset(18f,18f) }
+        val wave=(sin(seconds*1.2f)*.5f+.5f)
+        val scale=minOf(usable.width()/crop.width(),usable.height()/crop.height())*(.93f+.04f*wave)
+        val w=crop.width()*scale;val h=crop.height()*scale
+        val drift=if(brief.direction=="editorial-cuts") 4f*sin(seconds*.9f) else 0f
+        c.drawBitmap(photos[index],crop,RectF(usable.centerX()-w/2+drift,usable.centerY()-h/2,
+            usable.centerX()+w/2+drift,usable.centerY()+h/2),p)
+        if(photos.size>1) line(c,"${index+1} / ${photos.size}",left+16f,bottom-18f,22f,INK,true)
     }
     fun draw(c: Canvas, seconds: Float) {
+        conversion?.let { it.draw(c, seconds); return }
+        septemberConversion?.let { it.draw(c, seconds); return }
+        previousConversion?.let { it.draw(c, seconds); return }
         require(photos.isNotEmpty())
-        val dark=ad.template=="showcase" || ad.background==2
-        val bg=if(dark) INK else PAPER;val fg=if(dark) PAPER else INK
-        c.drawColor(bg)
-        if(seconds>=CLOSE_AT) { closing(c,seconds-CLOSE_AT);return }
-        p.color=GREEN;p.alpha=35
-        when(ad.background) {
-            1 -> { c.drawCircle(40f,570f,310f+sin(seconds)*16f,p);c.drawCircle(640f,100f,160f,p) }
-            2 -> { c.drawRoundRect(RectF(-120f,250f,320f,980f),150f,150f,p);c.drawCircle(650f,180f,240f,p) }
-            else -> c.drawCircle(650f,150f,220f+sin(seconds)*12f,p)
-        };p.alpha=255
-        text(c,ad.brand.uppercase(),54f,150f,21f,530f,if(dark) GREEN else INK)
-        headline(c, ad.headline, fg, 255)
-        // The image moves gently within its own card; product edges are never cropped.
-        val card=if(ad.template=="poster") RectF(54f,328f,598f,778f) else RectF(54f,320f,598f,805f)
-        val index=galleryIndex(seconds,photos.size)
-        val segment=CLOSE_AT/photos.size
-        val phase=(seconds-index*segment).coerceAtLeast(0f)
-        val transition=if(index==0) 1f else ease(phase/.5f)
-        fun photo(i:Int,dx:Float,alpha:Float) {
-            c.save();c.translate(dx,0f)
-            if(ad.template=="poster") c.rotate(-2f+sin(seconds*.8f)*.8f,card.centerX(),card.centerY())
-            panel(c,RectF(card.left+3,card.top+10,card.right+3,card.bottom+10),Color.argb(24,0,0,0))
-            panel(c,card,Color.WHITE)
-            val bitmap=photos[i]
-            val pulse=.94f+.025f*sin(seconds*.7f)
-            val scale=min((card.width()-36)/bitmap.width,(card.height()-36)/bitmap.height)*pulse
-            val w=bitmap.width*scale;val h=bitmap.height*scale
-            p.color=Color.WHITE;p.alpha=(alpha*255).toInt()
-            c.drawBitmap(bitmap,null,RectF(card.centerX()-w/2,card.centerY()-h/2,card.centerX()+w/2,card.centerY()+h/2),p)
-            p.alpha=255;c.restore()
+        legacy?.let { it.draw(c, seconds); return }
+        editorial?.let { it.draw(c, seconds); return }
+        polished?.let { it.draw(c, seconds); return }
+        branded?.let { it.draw(c, seconds); return }
+        offering?.let { it.draw(c, seconds); return }
+        campaign?.let { it.draw(c, seconds); return }
+        val t=seconds.coerceIn(0f,SECONDS.toFloat())
+        val brief=requireNotNull(plan)
+        val b=beat(t)
+        val local=t-listOf(0f,2.6f,6f,9f)[b]
+        c.drawColor(if (lightTheme) Color.rgb(244,247,244) else INK)
+        // Quiet geometric depth changes from the first frame; no flashing or strobing.
+        p.color=if(lightTheme) Color.rgb(231,239,231) else Color.rgb(18,44,45)
+        c.drawCircle(660f-38f*sin(t*.35f),360f+24f*cos(t*.3f),330f,p)
+        AdTextLayout.draw(c,brandLayout,left,78f)
+        p.color=accent;p.alpha=255
+        c.drawRect(left,142f,right,144f,p)
+        line(c,listOf("A CLOSER LOOK","THE OFFERING","THE DETAIL","YOUR NEXT STEP")[b],left,198f,22f,accent,true)
+        when(b) {
+            0 -> {
+                layout(c,0,238f,local)
+                val y=238f+layouts[0].height+26f
+                p.color=accent
+                c.drawRect(left,y,left+width*(.24f+.48f*ease(t/2.6f)),y+5f,p)
+                // Product identity is explicit during the hook, rather than a vague teaser.
+                val identityY = y + 35f
+                c.save()
+                // A restrained type pulse resolves into the offering while the hook remains readable.
+                val scale = .97f + .03f*ease(t/1.1f)
+                c.scale(scale,scale,left,identityY)
+                AdTextLayout.draw(c,layouts[1],left,identityY)
+                c.restore()
+                if(brief.direction=="photo-reveal") {
+                    val baseTop = maxOf(700f,identityY+layouts[1].height+25f)
+                    photo(c,t,minOf(900f,baseTop+90f*(1f-ease(t/1.8f))),990f)
+                }
+                line(c,ad.price,left,1050f,32f,accent,true)
+            }
+            1 -> {
+                layout(c,1,235f,local)
+                val top=maxOf(410f,235f+layouts[1].height+28f)
+                if(brief.direction=="kinetic") {
+                    p.color=accent
+                    c.drawRect(left,top,left+10f,top+290f*ease(local/.9f),p)
+                    layout(c,2,top+35f,local)
+                    line(c,if(ad.offeringType=="SERVICE")"Start with the scope." else "Start with what matters to you.",left,1020f,28f,accent)
+                } else if (brief.direction == "detail-focus") {
+                    layout(c,2,top,local)
+                    photo(c,t,maxOf(690f,top+layouts[2].height+30f),1040f)
+                } else photo(c,t,top,1030f)
+            }
+            2 -> {
+                layout(c,2,235f,local)
+                val top=maxOf(450f,235f+layouts[2].height+36f)
+                if(brief.direction=="kinetic") {
+                    AdTextLayout.draw(c,layouts[1],left,top+70f)
+                    p.color=accent
+                    c.drawRect(left,top+40f,left+width*ease(local/.75f),top+44f,p)
+                } else photo(c,t,top,1040f)
+            }
+            3 -> {
+                layout(c,3,235f,local)
+                AdTextLayout.draw(c,layouts[1],left,565f)
+                line(c,ad.price,left,855f,44f,accent,true)
+                line(c,ad.whatsapp?.let { "WhatsApp  $it" } ?: if(ad.youtubeSafeCta) "Search Soko 24" else "View details · Link in caption",left,925f,28f,foreground,true)
+                line(c,if(ad.offeringType=="SERVICE")"Confirm the scope before booking." else "Confirm availability before ordering.",left,990f,24f,foreground)
+                line(c,if(ad.youtubeSafeCta) "Search Soko 24" else "soko24.co · Details in caption",left,1055f,24f,accent)
+            }
         }
-        if(index>0 && transition<1) photo(index-1,-transition*660f,1f)
-        photo(index,(1-transition)*660f,1f)
-        if(photos.size>1) {
-            for(i in photos.indices) panel(c,RectF(54f+i*34,828f,76f+i*34,833f),if(i==index) GREEN else Color.LTGRAY,3f)
+        // Calm progress and beat markers leave an obvious visual reason to continue.
+        for(index in 0..3) {
+            p.color=if(index<=b) accent else if(lightTheme) Color.rgb(190,209,196) else Color.rgb(48,72,73)
+            c.drawRoundRect(RectF(left+index*32f,1110f,left+index*32f+22f,1114f),2f,2f,p)
         }
-        text(c,ad.price,54f,906f,45f,544f,fg,true)
-        val wa=ctaWhatsApp(seconds,ad.whatsapp!=null)
-        val swap=ease((seconds%3f)/.4f)
-        c.save();c.translate(0f,(1-swap)*12f)
-        panel(c,RectF(54f,944f,598f,1065f),if(wa) GREEN else if(dark) PAPER else INK)
-        val cc=if(wa || dark) INK else PAPER
-        text(c,if(wa) "LET’S TALK ON WHATSAPP" else "SHOP / EXPLORE THE DETAILS",76f,981f,19f,496f,cc)
-        text(c,if(wa) ad.whatsapp!! else "soko24.co  →",76f,1033f,38f,496f,cc,true)
-        c.restore()
-        text(c,"Full details & item link in caption",54f,1110f,21f,540f,fg)
-        // Quiet progress accent, not a flashing banner.
-        panel(c,RectF(54f,1144f,54f+544f*(seconds/CLOSE_AT),1148f),GREEN,2f)
-    }
-    private fun headline(c: Canvas, value: String, color: Int, alpha: Int) {
-        val paint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color=color; this.alpha=alpha
-            typeface=if(android.os.Build.VERSION.SDK_INT>=28) Typeface.create(Typeface.SANS_SERIF,900,false)
-                else Typeface.create("sans-serif-black",Typeface.NORMAL)
-        }
-        fun layout(size: Float): android.text.StaticLayout {
-            paint.textSize=size
-            return android.text.StaticLayout.Builder.obtain(value,0,value.length,paint,544)
-                .setIncludePad(false).setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE).build()
-        }
-        var size=66f
-        var lines=layout(size)
-        while ((lines.lineCount>2 || lines.height>144) && size>44f) { size-=1f; lines=layout(size) }
-        require(lines.lineCount <= 2 && lines.height <= 144) { "Ad headline does not fit legibly; shorten it without losing the product identity" }
-        // Retain the product noun: wrapping is preferable to a two-word crop.
-        c.save();c.translate(54f,166f);lines.draw(c);c.restore()
-    }
-    private fun closing(c: Canvas,t: Float) {
-        c.drawColor(INK)
-        val e=ease(t/.7f)
-        p.color=GREEN;p.alpha=45
-        c.drawCircle(330f,580f,80f+e*300f,p);p.alpha=255
-        c.save();c.translate(326f,560f);c.rotate(-12f*(1-e));c.scale(.65f+.35f*e,.65f+.35f*e)
-        panel(c,RectF(-190f,-86f,190f,86f),GREEN,36f)
-        text(c,"soko24",-150f,28f,78f,310f,INK,true)
-        c.restore()
-        text(c,"Find it. Make it yours.",100f,744f,35f,500f,PAPER,true,(e*255).toInt())
-        text(c,"soko24.co",211f,805f,29f,360f,GREEN)
-        // Brand-colour light sweep; original motion, not another service's ident.
-        p.shader=LinearGradient(-200+t*650,0f,t*650,0f,intArrayOf(Color.TRANSPARENT,Color.argb(60,255,255,255),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
-        c.drawRect(0f,460f,720f,660f,p);p.shader=null
+        p.color=accent
+        c.drawRect(left,1140f,left+width*(t/SECONDS),1143f,p)
     }
 }

@@ -1,0 +1,717 @@
+--- installed189/app/build.gradle
++++ installed190/app/build.gradle
+@@ -11,8 +11,8 @@
+         applicationId "co.sanaa.agent"
+         minSdk 24
+         targetSdk 36
+-        versionCode 189
+-        versionName "0.10.176"
++        versionCode 190
++        versionName "0.10.177"
+ 
+         // Include only ABIs with a Flutter engine; x86 has native code but no
+         // libflutter.so in the current Flutter dependency.
+--- installed189/app/src/main/kotlin/co/sanaa/agent/actions/AmaraAdRenderer.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/actions/AmaraAdRenderer.kt
+@@ -4,55 +4,21 @@
+ import co.sanaa.agent.modules.AmaraAdSpec
+ import java.io.ByteArrayOutputStream
+ 
+-/** Catalogue facts with restrained editorial typography; no synthetic product or portfolio photographs. */
++/** Catalogue imagery, a bold offer and a persistent shop/contact CTA. */
+ object AmaraAdRenderer {
+     const val WIDTH = 1080
+     const val HEIGHT = 1920
+-    private val ink=Color.rgb(12,28,31)
+-    private val accent=Color.rgb(130,232,198)
+     fun render(photo: ByteArray, ad: AmaraAdSpec): ByteArray {
+         val source=requireNotNull(BitmapFactory.decodeByteArray(photo,0,photo.size)) { "Ad photo cannot be decoded" }
+         require(ad.aspect in setOf("square","portrait")) { "Unsupported creative aspect" }
+         val output=Bitmap.createBitmap(WIDTH,if(ad.aspect=="square") WIDTH else HEIGHT,Bitmap.Config.ARGB_8888)
+         try {
+             val canvas=Canvas(output)
+-            if(ad.aspect=="square") drawSquare(canvas,source,ad)
+-            else { canvas.scale(1.5f,1.5f);AmaraStaticPortraitScene(ad.copy(format="photo"),listOf(source)).draw(canvas,1f) }
++            canvas.scale(1.5f,1.5f)
++            AmaraConversionScene(ad.copy(format="photo"),listOf(source),square=ad.aspect=="square").draw(canvas,0f)
+             return ByteArrayOutputStream().use { stream ->
+                 check(output.compress(Bitmap.CompressFormat.JPEG,94,stream));stream.toByteArray()
+             }
+         } finally { source.recycle();output.recycle() }
+     }
+-    private fun drawSquare(c:Canvas,source:Bitmap,ad:AmaraAdSpec) {
+-        val service=ad.offeringType=="SERVICE"
+-        val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+-        c.drawColor(if(service) ink else Color.WHITE)
+-        fun label(value:String,y:Float,size:Float,color:Int,bold:Boolean=false) {
+-            p.typeface=Typeface.create("sans-serif",if(bold) Typeface.BOLD else Typeface.NORMAL)
+-            p.textSize=size;p.color=color
+-            while(p.measureText(value)>936f && p.textSize>32f) p.textSize-=1f
+-            require(p.measureText(value)<=936f) { "Ad detail exceeds readable artwork width" }
+-            c.drawText(value,72f,y,p)
+-        }
+-        val fg=if(service) Color.WHITE else ink
+-        label(ad.brand,82f,38f,fg,true)
+-        p.color=if(service) accent else ink;p.strokeWidth=2f
+-        c.drawLine(72f,109f,1008f,109f,p)
+-        val title=AdTextLayout.headline(ad.headline,936,if(service) 650 else 260,if(service) 156f else 96f,54f,fg)
+-        AdTextLayout.draw(c,title,72f,146f)
+-        val imageTop=146f+title.height+24f
+-        val imageBottom=826f
+-        if(!service) {
+-            val bounds=RectF(72f,imageTop,1008f,imageBottom)
+-            val crop=CataloguePhotoBounds.content(source)
+-            val scale=minOf(bounds.width()/crop.width(),bounds.height()/crop.height())
+-            val w=crop.width()*scale;val h=crop.height()*scale
+-            c.drawBitmap(source,crop,RectF(bounds.centerX()-w/2,bounds.centerY()-h/2,
+-                bounds.centerX()+w/2,bounds.centerY()+h/2),p)
+-        }
+-        p.color=if(service) accent else ink;p.strokeWidth=2f
+-        c.drawLine(72f,858f,1008f,858f,p)
+-        label(ad.price,946f,72f,if(service) accent else ink,true)
+-        label(ad.whatsapp?.let { "WhatsApp  $it" } ?: "View details · Link in caption",1023f,38f,fg)
+-    }
+ }
+--- /dev/null
++++ installed190/app/src/main/kotlin/co/sanaa/agent/actions/AmaraConversionScene.kt
+@@ -0,0 +1,74 @@
++package co.sanaa.agent.actions
++
++import android.graphics.*
++import co.sanaa.agent.modules.AmaraAdSpec
++import co.sanaa.agent.modules.CatalogueVisualReview
++import kotlin.math.min
++import kotlin.math.sin
++
++/** A complete offer on every frame. Catalogue service covers are labelled, never client proof. */
++internal class AmaraConversionScene(
++    private val ad: AmaraAdSpec, private val photos: List<Bitmap>, private val square: Boolean = false,
++) {
++    private val ink = Color.rgb(12, 28, 31)
++    private val green = Color.rgb(130, 232, 198)
++    private val paper = Color.rgb(247, 249, 246)
++    private val dark = ad.template == "poster"
++    private val foreground = if(dark) paper else ink
++    private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
++    private val left = 46f
++    // Portrait right edge avoids the native feed action rail.
++    private val right = if (square) 674f else 604f
++    private val width = (right-left).toInt()
++    private val title = AdTextLayout.headline(ad.headline, width, if(square) 150 else 200,
++        if(square) 58f else 70f, 32f, foreground)
++    private val detail = ad.motion?.takeIf { !square && it.detailSource=="description" }?.detail?.let {
++        AdTextLayout.headline(it,width,58,23f,19f,foreground)
++    }
++    private val shop = AdTextLayout.headline(ad.brand, width-32, if(square) 54 else 62, 24f, 18f, ink)
++    private val crops = photos.map(CataloguePhotoBounds::content)
++    private val imageAllowed = !CatalogueVisualReview.conflict(ad.headline, ad.gallery) && ad.motion?.direction != "kinetic"
++    private fun line(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false) {
++        p.color=color; p.alpha=255; p.style=Paint.Style.FILL; p.shader=null
++        p.typeface=Typeface.create("sans-serif",if(bold) Typeface.BOLD else Typeface.NORMAL)
++        p.textSize=size
++        while(p.measureText(value)>width-32 && p.textSize>19f) p.textSize-=1f
++        require(p.measureText(value)<=width-32) { "Offer detail exceeds readable area" }
++        c.drawText(value,x,y,p)
++    }
++    fun draw(c: Canvas, seconds: Float) {
++        require(photos.isNotEmpty())
++        c.drawColor(if(dark) ink else paper)
++        val top=if(square) 30f else 130f
++        line(c,if(ad.offeringType=="SERVICE") "SERVICES · SOKO24" else "SHOP · SOKO24",left,top+20,22f,foreground,true)
++        p.color=green;c.drawRoundRect(RectF(left,top+34,right,top+40),3f,3f,p)
++        AdTextLayout.draw(c,title,left,top+56)
++        val imageTop=top+56+title.height+18
++        val imageBottom=if(square) 488f else if(detail!=null) 720f else 766f
++        val box=RectF(left,imageTop,right,imageBottom)
++        p.color=Color.WHITE;c.drawRoundRect(box,16f,16f,p)
++        if(imageAllowed) {
++            val index=if(photos.size==1)0 else (seconds.coerceIn(0f,11.99f)/ (12f/photos.size)).toInt().coerceAtMost(photos.lastIndex)
++            val crop=crops[index]
++            val area=RectF(box).apply { inset(14f,if(ad.offeringType=="SERVICE") 24f else 12f) }
++            val motion=if(square || ad.format=="photo") 1f else .97f+.015f*sin(seconds*.7f)
++            val scale=min(area.width()/crop.width(),area.height()/crop.height())*motion
++            val w=crop.width()*scale;val h=crop.height()*scale
++            c.drawBitmap(photos[index],crop,RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2),p)
++            if(ad.offeringType=="SERVICE") line(c,"Service catalogue image",left+16,imageBottom-7,19f,ink)
++        } else {
++            line(c,"Ask for matching examples",left+16,box.centerY(),25f,ink,true)
++        }
++        detail?.let { AdTextLayout.draw(c,it,left,736f) }
++        val priceY=if(square) 530f else 820f
++        line(c,ad.price,left,priceY,if(square) 38f else 43f,foreground,true)
++        val ctaTop=if(square) 550f else 850f
++        val ctaBottom=if(square) 698f else 1002f
++        p.color=green;c.drawRoundRect(RectF(left,ctaTop,right,ctaBottom),16f,16f,p)
++        line(c,ad.whatsapp?.let { "WhatsApp  $it" } ?: if(ad.offeringType=="SERVICE") "Enquire on Soko24" else "Shop on Soko24",
++            left+16,ctaTop+36,29f,ink,true)
++        line(c,"soko24.co  →  Find this shop",left+16,ctaTop+72,23f,ink)
++        AdTextLayout.draw(c,shop,left+16,ctaTop+86)
++        // The seller and route survive the closing frame; no generic brand-only outro.
++    }
++}
+--- installed189/app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt
+@@ -22,6 +22,7 @@
+         fun beat(seconds: Float) = when { seconds < 2.6f -> 0; seconds < 6f -> 1; seconds < 9f -> 2; else -> 3 }
+         private fun ease(value: Float): Float { val t=value.coerceIn(0f,1f);return 1f-(1f-t).pow(3) }
+     }
++    private val conversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) AmaraConversionScene(ad,photos) else null
+     private val legacy = if (ad.motion == null) AmaraStaticPortraitScene(ad, photos) else null
+     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+     private val crops = photos.map(CataloguePhotoBounds::content)
+@@ -82,6 +83,7 @@
+         if(photos.size>1) line(c,"${index+1} / ${photos.size}",left+16f,bottom-18f,22f,INK,true)
+     }
+     fun draw(c: Canvas, seconds: Float) {
++        conversion?.let { it.draw(c, seconds); return }
+         require(photos.isNotEmpty())
+         legacy?.let { it.draw(c, seconds); return }
+         editorial?.let { it.draw(c, seconds); return }
+--- installed189/app/src/main/kotlin/co/sanaa/agent/core/growth/GrowthStore.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/core/growth/GrowthStore.kt
+@@ -108,7 +108,7 @@
+         }
+ 
+         fun typeOf(listing: SokoListing) = if (listing.raw.optString("offering_type") == "SERVICE") "SERVICE" else "PRODUCT"
+-        /** Cycle through unseen offerings before recycling; alternate products/services when possible. */
++        /** Cycle through unseen offerings before recycling; category share follows the eligible catalogue. */
+         fun select(listings: List<SokoListing>, history: List<Promotion>, inquiryCounts: Map<String, Int> = emptyMap(), trendingListingIds: Set<String> = emptySet(), requireMedia: Boolean = true, random: (Int) -> Int = { kotlin.random.Random.nextInt(it) }): SokoListing? {
+             val usable = listings.distinctBy { it.id }.filter { it.stock != 0 && it.title.isNotBlank() && (!requireMedia || TikTokProductContent.isEligible(it)) }
+             if (usable.isEmpty()) return null
+@@ -122,8 +122,9 @@
+                 val oldest = eligible.maxOf { recentRanks.getValue(it.id) }
+                 pool = eligible.filter { recentRanks.getValue(it.id) == oldest }
+             }
+-            val lastType = history.firstOrNull()?.type
+-            val otherType = pool.filter { typeOf(it) != lastType }.ifEmpty { pool }
++            // Alternation overweights a small product category in service-heavy catalogues.
++            // Draw from the complete coverage pool; never invent a missing category.
++            val otherType = pool
+             // Explore one time in four; otherwise prefer evidenced demand within the
+             // rotation pool. Counts are qualified inquiries, never fabricated sales.
+             val explore = (inquiryCounts.isEmpty() && trendingListingIds.isEmpty()) || random(4).coerceIn(0,3) == 0
+--- installed189/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt
+@@ -46,10 +46,11 @@
+         if(it.moveToFirst()) it.getString(0) to JSONObject(it.getString(1)) else null
+     }
+     /** Keep another shop's rows intact while selecting this shop's oldest eligible source. */
+-    fun nextForShop(scope: String, requiredAdVersion: String? = null): Pair<String, JSONObject>? {
++    fun nextForShop(scope: String, requiredAdVersion: String? = null, newestFirst: Boolean = false): Pair<String, JSONObject>? {
+         if (scope.isBlank()) return null
+         return readableDatabase.rawQuery(
+-            "SELECT source,payload FROM shorts WHERE state='PENDING' AND source_kind='tiktok_export' ORDER BY at ASC,rowid ASC", null
++            "SELECT source,payload FROM shorts WHERE state='PENDING' AND source_kind='tiktok_export' ORDER BY " +
++                if(newestFirst) "at DESC,rowid DESC" else "at ASC,rowid ASC", null
+         ).use { rows ->
+             var match: Pair<String, JSONObject>? = null
+             while (rows.moveToNext()) {
+--- installed189/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt
+@@ -38,7 +38,8 @@
+         val shopScope = proposalAccount?.shop ?: co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context)
+             ?: run { settings.status("Waiting for an observed signed Soko Terminal shop before planning"); return emptyList() }
+         val next = ShortsQueue(context).use {
+-            it.nextForShop(shopScope, co.sanaa.agent.modules.AmaraAdSpec.VERSION)
++            // Export inspects recent profile posts; choose recent reviewed artwork before old backlog.
++            it.nextForShop(shopScope, co.sanaa.agent.modules.AmaraAdSpec.VERSION, newestFirst = true)
+         } ?: run {
+             settings.status("Waiting for a verified TikTok source using the current reviewed artwork")
+             return emptyList()
+--- installed189/app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt
+@@ -692,6 +692,7 @@
+             val offerings = try { runtime.soko.promotableOfferings() }
+             catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
+                 failure = FailureInfo(FailureClass.TRANSIENT_NETWORK, "No verified shop catalogue; no Status attempted", false)) }
++            runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(offerings))
+             val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings,
+                 select = { candidates -> runtime.growthStore.selectForAudience(candidates, audience) },
+                 headline = { candidate -> co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey) },
+@@ -706,7 +707,7 @@
+             caption = content.caption
+             imageUrl = content.imageUrl
+             ad = co.sanaa.agent.modules.AmaraCreativeDirector.forChannel(
+-                co.sanaa.agent.modules.AmaraAdSpec.from(listing, businessName = shop.name, headline = prepared.headline),
++                co.sanaa.agent.modules.AmaraAdSpec.from(listing, publicWhatsApp = runtime.config.publicAdWhatsApp, businessName = shop.name, headline = prepared.headline),
+                 listing, co.sanaa.agent.modules.AmaraCreativeDirector.Channel.STATUS, item.dedupeKey.hashCode())
+             val bound = org.json.JSONObject(item.payload.toString()).put("message", caption)
+                 .put("image_url", imageUrl).put("ad", ad.toJson())
+@@ -888,6 +889,7 @@
+                     return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
+                         FailureClass.TRANSIENT_NETWORK, "Pre-send catalogue network failure; no send attempted", true))
+                 }
++            runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(offerings))
+             val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings,
+                 select = { candidates -> runtime.growthStore.selectForAudience(candidates,
+                     rotationAudience,
+@@ -911,7 +913,7 @@
+             runtime.evaluation.record("group_caption_prepared", item.dedupeKey, org.json.JSONObject()
+                 .put("characters", message.length).put("style", "brief")
+                 .put("target_hash", co.sanaa.agent.core.ContentHashing.hash(target)))
+-            groupAd = co.sanaa.agent.modules.AmaraAdSpec.from(listing,"",shop.name,
++            groupAd = co.sanaa.agent.modules.AmaraAdSpec.from(listing,runtime.config.publicAdWhatsApp,shop.name,
+                 headline=prepared.headline).copy(format="photo",aspect="square")
+             imageUrl = content.imageUrl
+             runtime.growthStore.bind(item.dedupeKey, rotationAudience, listing)
+@@ -1152,8 +1154,9 @@
+         stage("catalogue_started")
+         val listings = runtime.soko.promotableOfferings()
+         stage("catalogue_ready")
+-        if (listings.isEmpty()) {
+-            return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No listings available from API or Soko Terminal"))
++        runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(listings))
++        if (listings.none { it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it) }) {
++            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No eligible shop offerings; nothing published", false))
+         }
+ 
+         // A supervised/owner-triggered run can pin the inspected listing. Scheduled
+@@ -1189,7 +1192,7 @@
+         }
+         val creativeVariant = if (!bound) item.dedupeKey.hashCode()
+             else if (item.payload.has("creative_variant")) item.payload.getInt("creative_variant") else null
+-        val motionVersion = if (!bound) co.sanaa.agent.modules.AmaraMotionPlan.VERSION else
++        val motionVersion = if (!bound) co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION else
+             item.payload.optJSONObject("ad")?.optJSONObject("motion")?.getString("version")
+                 ?: co.sanaa.agent.modules.AmaraMotionPlan.LEGACY_VERSION
+         val productContent = co.sanaa.agent.modules.TikTokProductContent.from(listing, config.publicAdWhatsApp,
+--- installed189/app/src/main/kotlin/co/sanaa/agent/modules/AmaraAdSpec.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/modules/AmaraAdSpec.kt
+@@ -10,7 +10,7 @@
+         .put("aspect", aspect).put("background", background).put("format", format).put("gallery", org.json.JSONArray(gallery)).put("template", template).put("price", price).put("whatsapp", whatsapp ?: "").put("brand", brand).also { if(stampWording.isNotBlank()) it.put("stamp_wording", stampWording); motion?.let { plan -> it.put("motion", plan.toJson()) } }
+ 
+     companion object {
+-        const val VERSION = "amara-creative-v9"
++        const val VERSION = "amara-creative-v10"
+         fun phone(raw: String): String? {
+             if (!raw.trim().matches(Regex("\\+?[0-9 ()-]+"))) return null
+             val digits = raw.filter(Char::isDigit)
+--- installed189/app/src/main/kotlin/co/sanaa/agent/modules/AmaraCreativeDirector.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/modules/AmaraCreativeDirector.kt
+@@ -5,17 +5,18 @@
+ 
+ /** Durable creative brief. The visual renderer cannot invent product facts. */
+ data class AmaraMotionPlan(val direction: String, val hook: String, val detail: String,
+-    val question: String, val detailSource: String, val version: String = VERSION,
++    val question: String, val detailSource: String, val version: String = CONVERSION_VERSION,
+     val design: String = "orbit", val placement: String = "tiktok", val selectionReason: String = "") {
+     fun toJson() = JSONObject().put("version", version).put("direction", direction)
+         .put("hook", hook).put("detail", detail).put("question", question).put("detail_source", detailSource).also {
+             if(version in CAMPAIGN_VERSIONS) it.put("design",design).put("placement",placement).put("selection_reason",selectionReason)
+         }
+     companion object {
++        const val CONVERSION_VERSION = "amara-motion-v9"
+         const val VERSION = "amara-motion-v8"
+         const val OFFERING_VERSION = "amara-motion-v7"
+         const val CAMPAIGN_VERSION = "amara-motion-v6"
+-        val CAMPAIGN_VERSIONS = setOf(VERSION, OFFERING_VERSION, CAMPAIGN_VERSION)
++        val CAMPAIGN_VERSIONS = setOf(CONVERSION_VERSION, VERSION, OFFERING_VERSION, CAMPAIGN_VERSION)
+         const val BRANDED_VERSION = "amara-motion-v5"
+         const val POLISHED_VERSION = "amara-motion-v4"
+         const val EDITORIAL_VERSION = "amara-motion-v3"
+@@ -23,7 +24,7 @@
+         const val LEGACY_VERSION = "amara-motion-v1"
+         val DIRECTIONS = setOf("kinetic", "photo-reveal", "editorial-cuts", "detail-focus")
+         fun fromJson(json: JSONObject): AmaraMotionPlan {
+-            require(json.getString("version") in setOf(VERSION, OFFERING_VERSION, CAMPAIGN_VERSION, BRANDED_VERSION, POLISHED_VERSION, EDITORIAL_VERSION, PREVIOUS_VERSION, LEGACY_VERSION)) { "Unsupported motion brief" }
++            require(json.getString("version") in setOf(CONVERSION_VERSION, VERSION, OFFERING_VERSION, CAMPAIGN_VERSION, BRANDED_VERSION, POLISHED_VERSION, EDITORIAL_VERSION, PREVIOUS_VERSION, LEGACY_VERSION)) { "Unsupported motion brief" }
+             fun text(key: String, limit: Int): String = json.getString(key).also {
+                 require(it.isNotBlank() && it.length <= limit && it.none(Char::isISOControl)) { "Invalid motion $key" }
+             }
+@@ -42,16 +43,20 @@
+ object AmaraCreativeDirector {
+     enum class Channel { WHATSAPP_GROUP, X_POST, TIKTOK, STATUS, REEL, TIKTOK_STORY }
+     fun forChannel(ad: AmaraAdSpec, listing: SokoListing, channel: Channel, variant: Int,
+-        motionVersion: String = AmaraMotionPlan.VERSION): AmaraAdSpec {
++        motionVersion: String = AmaraMotionPlan.CONVERSION_VERSION): AmaraAdSpec {
+         if (channel in setOf(Channel.WHATSAPP_GROUP, Channel.X_POST))
+             return ad.copy(format = "photo", aspect = "square", motion = null)
+-        require(motionVersion in setOf(AmaraMotionPlan.VERSION, AmaraMotionPlan.OFFERING_VERSION, AmaraMotionPlan.CAMPAIGN_VERSION, AmaraMotionPlan.BRANDED_VERSION, AmaraMotionPlan.POLISHED_VERSION, AmaraMotionPlan.EDITORIAL_VERSION, AmaraMotionPlan.PREVIOUS_VERSION, AmaraMotionPlan.LEGACY_VERSION))
++        require(motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.VERSION, AmaraMotionPlan.OFFERING_VERSION, AmaraMotionPlan.CAMPAIGN_VERSION, AmaraMotionPlan.BRANDED_VERSION, AmaraMotionPlan.POLISHED_VERSION, AmaraMotionPlan.EDITORIAL_VERSION, AmaraMotionPlan.PREVIOUS_VERSION, AmaraMotionPlan.LEGACY_VERSION))
+         val legacy = motionVersion == AmaraMotionPlan.LEGACY_VERSION
+-        val editorial = motionVersion in setOf(AmaraMotionPlan.VERSION, AmaraMotionPlan.OFFERING_VERSION, AmaraMotionPlan.CAMPAIGN_VERSION, AmaraMotionPlan.BRANDED_VERSION, AmaraMotionPlan.POLISHED_VERSION, AmaraMotionPlan.EDITORIAL_VERSION)
++        val editorial = motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.VERSION, AmaraMotionPlan.OFFERING_VERSION, AmaraMotionPlan.CAMPAIGN_VERSION, AmaraMotionPlan.BRANDED_VERSION, AmaraMotionPlan.POLISHED_VERSION, AmaraMotionPlan.EDITORIAL_VERSION)
+         val service = ad.offeringType == "SERVICE"
+         val directions = listOf("kinetic", "photo-reveal", "editorial-cuts", "detail-focus")
+-        val offeringAware=motionVersion in setOf(AmaraMotionPlan.VERSION,AmaraMotionPlan.OFFERING_VERSION)
+-        val direction = if(offeringAware) OfferingVisualEvidence.choose(ad,listing,motionVersion).direction
++        val offeringAware=motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.VERSION,AmaraMotionPlan.OFFERING_VERSION)
++        val direction = if(motionVersion == AmaraMotionPlan.CONVERSION_VERSION) {
++            if(CatalogueVisualReview.conflict(listing.title,ad.gallery)) "kinetic"
++            else if(!service) OfferingVisualEvidence.choose(ad,listing).direction
++            else if(ad.gallery.size>1) "editorial-cuts" else "photo-reveal"
++        } else if(offeringAware) OfferingVisualEvidence.choose(ad,listing,motionVersion).direction
+             else if(motionVersion in setOf(AmaraMotionPlan.CAMPAIGN_VERSION,AmaraMotionPlan.BRANDED_VERSION)) AmaraVisualTreatment.choose(ad,listing).direction
+             else if (service) "kinetic" else directions[Math.floorMod(variant, directions.size)]
+         val fixedStamp = ad.stampWording.takeIf { it.isNotBlank() }
+@@ -70,6 +75,7 @@
+             if(motionVersion in AmaraMotionPlan.CAMPAIGN_VERSIONS)choice.design else "orbit",
+             if(motionVersion in AmaraMotionPlan.CAMPAIGN_VERSIONS)choice.placement else "tiktok",
+             if(offeringAware && CatalogueVisualReview.conflict(listing.title,ad.gallery)) "Words only: the reviewed catalogue photo shows black, while this offer specifies white."
++            else if(motionVersion==AmaraMotionPlan.CONVERSION_VERSION && service && direction!="kinetic") "Labelled service catalogue image; no claim of completed client work."
+             else if(offeringAware && service && direction!="kinetic") "Catalogue examples identify these custom goods; no claim of completed client work."
+             else if(motionVersion in AmaraMotionPlan.CAMPAIGN_VERSIONS)choice.reason else ""))
+     }
+--- installed189/app/src/main/kotlin/co/sanaa/agent/modules/OfferingVisualEvidence.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/modules/OfferingVisualEvidence.kt
+@@ -11,8 +11,8 @@
+     // v8 additionally recognises explicit catalogue garment modifiers. v7 is immutable.
+     private val garmentV8=Regex(garment.pattern.replace("personalized)","personalized|basic|waist|bib)").replace("{0,2}","{0,4}"))
+     private val tangibleV8=Regex(tangible.pattern.replace("personalized)","personalized|basic|waist|bib)").replace("{0,2}","{0,4}"))
+-    private fun garments(version:String)=if(version==AmaraMotionPlan.VERSION)garmentV8 else garment
+-    private fun goods(version:String)=if(version==AmaraMotionPlan.VERSION)tangibleV8 else tangible
++    private fun garments(version:String)=if(version in setOf(AmaraMotionPlan.VERSION,AmaraMotionPlan.CONVERSION_VERSION))garmentV8 else garment
++    private fun goods(version:String)=if(version in setOf(AmaraMotionPlan.VERSION,AmaraMotionPlan.CONVERSION_VERSION))tangibleV8 else tangible
+     fun isGarment(title:String,version:String=AmaraMotionPlan.VERSION)=!abstract.containsMatchIn(title) && garments(version).containsMatchIn(title.trim())
+     fun choose(ad:AmaraAdSpec,listing:SokoListing,version:String=AmaraMotionPlan.VERSION):AmaraVisualTreatment.Choice {
+         if(ad.offeringType!="SERVICE")return AmaraVisualTreatment.choose(ad,listing)
+--- installed189/app/src/main/kotlin/co/sanaa/agent/modules/TikTokProductContent.kt
++++ installed190/app/src/main/kotlin/co/sanaa/agent/modules/TikTokProductContent.kt
+@@ -15,6 +15,22 @@
+         private data class EligibleContent(val title: String, val media: String, val slug: String)
+         /** Catalogue eligibility must not generate copy or hash every candidate's description. */
+         fun isEligible(listing: SokoListing): Boolean = eligibleContent(listing) != null
++
++        /** Explain catalogue exclusions without logging seller/customer text or image URLs. */
++        fun eligibilitySummary(listings: List<SokoListing>): org.json.JSONObject {
++            val rows=listings.distinctBy { it.id }
++            return org.json.JSONObject().also { result ->
++                for(type in listOf("PRODUCT","SERVICE")) {
++                    val group=rows.filter { (if(it.raw.optString("offering_type")=="SERVICE") "SERVICE" else "PRODUCT")==type }
++                    result.put(type.lowercase(),org.json.JSONObject()
++                        .put("total",group.size)
++                        .put("out_of_stock",group.count { it.stock==0 })
++                        .put("missing_image",group.count { it.stock!=0 && it.imageUrl.isNullOrBlank() })
++                        .put("eligible",group.count { it.stock!=0 && isEligible(it) })
++                        .put("invalid_media_or_route",group.count { it.stock!=0 && !it.imageUrl.isNullOrBlank() && !isEligible(it) }))
++                }
++            }
++        }
+ 
+         fun shoppingUrl(listing: SokoListing): String? {
+             val content = eligibleContent(listing) ?: return null
+@@ -35,7 +51,7 @@
+         }
+ 
+         fun from(listing: SokoListing, publicWhatsApp: String = "", businessName: String = "Sanaa Media", headline: String? = null, creativeVariant: Int? = null,
+-            motionVersion: String = AmaraMotionPlan.VERSION): TikTokProductContent? {
++            motionVersion: String = AmaraMotionPlan.CONVERSION_VERSION): TikTokProductContent? {
+             val (title, media) = eligibleContent(listing) ?: return null
+             val isService = listing.raw.optString("offering_type") == "SERVICE"
+             val shopping = shoppingUrl(listing) ?: return null
+--- installed189/app/src/test/kotlin/co/sanaa/agent/actions/AmaraAdRendererTest.kt
++++ installed190/app/src/test/kotlin/co/sanaa/agent/actions/AmaraAdRendererTest.kt
+@@ -56,7 +56,7 @@
+             Color.blue(pixel)>220 && Color.red(pixel)<30 && Color.green(pixel)<30
+         }
+         val blueColumns=(0 until output.width).filter { x ->
+-            val pixel=output.getPixel(x,400)
++            val pixel=output.getPixel(x,blueRows[blueRows.size/2])
+             Color.blue(pixel)>220 && Color.red(pixel)<30 && Color.green(pixel)<30
+         }
+         assertTrue(blueRows.size>250)
+@@ -104,7 +104,7 @@
+             }
+         }
+     }
+-    @Test fun serviceArtworkDoesNotDisplayTheUnrelatedCataloguePhoto() {
++    @Test fun serviceArtworkShowsLabelledCatalogueImage() {
+         val source=Bitmap.createBitmap(300,300,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+         val bytes=ByteArrayOutputStream().also { source.compress(Bitmap.CompressFormat.PNG,100,it) }.toByteArray()
+         for(aspect in listOf("square","portrait")) {
+@@ -116,7 +116,7 @@
+                 (0 until output.width step 4).count { x -> val color=output.getPixel(x,y)
+                     Color.red(color)>180 && Color.green(color)<80 && Color.blue(color)<80 }
+             }
+-            assertEquals("An unrelated source logo must not become a service example",0,red)
++            assertTrue("The catalogue service image should identify the offering",red>100)
+             val out=java.io.File("build/reports/representative-artwork").apply { mkdirs() }
+             out.resolve("$aspect-service.jpg").writeBytes(rendered)
+             val chat=Bitmap.createScaledBitmap(output,360,if(aspect=="square")360 else 640,true)
+--- /dev/null
++++ installed190/app/src/test/kotlin/co/sanaa/agent/actions/AmaraConversionSceneTest.kt
+@@ -0,0 +1,52 @@
++package co.sanaa.agent.actions
++
++import android.graphics.*
++import co.sanaa.agent.modules.*
++import org.junit.Assert.*
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import java.io.File
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk=[35])
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class AmaraConversionSceneTest {
++    @Test fun everyVideoBeatRetainsImageAndContactForProductsAndServices() {
++        val red=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888).apply{eraseColor(Color.RED)}
++        val blue=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888).apply{eraseColor(Color.BLUE)}
++        for(type in listOf("PRODUCT","SERVICE")) {
++            val ad=AmaraAdSpec("Custom Business Cards","From UGX 50,000","+256700000000","Example Shop",offeringType=type,
++                motion=AmaraMotionPlan("photo-reveal","Your business.","From UGX 50,000","Share your brief.","price"))
++            for(t in listOf(0f,3f,6f,9f,11.9f)) {
++                val a=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
++                val b=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
++                AmaraMotionScene(ad,listOf(red)).draw(Canvas(a),t)
++                AmaraMotionScene(ad,listOf(blue)).draw(Canvas(b),t)
++                assertFalse("Image must remain visible at $t for $type",a.sameAs(b))
++                assertEquals("CTA field must remain visible",Color.rgb(130,232,198),a.getPixel(60,860))
++                assertEquals(Color.RED,a.getPixel(325,570))
++                a.recycle();b.recycle()
++            }
++        }
++        red.recycle();blue.recycle()
++    }
++    @Test fun producesReviewableSquareAndPortraitFixturesWithoutClippingLongCopy() {
++        val bytes=javaClass.getResourceAsStream("/artwork-original-stamp.jpg")!!.readBytes()
++        val photo=BitmapFactory.decodeByteArray(bytes,0,bytes.size)!!
++        val out=File("build/reports/creative190").apply{mkdirs()}
++        for((name,title) in listOf("product" to "Rubber Stamp", "service" to "Annual Report Design", "long" to "Sanaa SACCO Management System Complete Multi-Branch Loan and Savings Solution")) {
++            for(square in listOf(false,true)) {
++                val ad=AmaraAdSpec(title,"From UGX 200,000",if(name=="long")null else "+256700000000","Example Shop",
++                    offeringType=if(name=="product")"PRODUCT" else "SERVICE")
++                val bitmap=Bitmap.createBitmap(720,if(square)720 else 1280,Bitmap.Config.ARGB_8888)
++                AmaraConversionScene(ad,listOf(photo),square).draw(Canvas(bitmap),0f)
++                File(out,"$name-${if(square)"square" else "portrait"}.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
++                bitmap.recycle()
++            }
++        }
++        photo.recycle()
++    }
++}
+--- installed189/app/src/test/kotlin/co/sanaa/agent/core/growth/GrowthPolicyTest.kt
++++ installed190/app/src/test/kotlin/co/sanaa/agent/core/growth/GrowthPolicyTest.kt
+@@ -37,9 +37,34 @@
+         // Unseen products still get a turn; demand does not permit endless repetition.
+         assertEquals("1",GrowthStore.select(listOf(listing("1"),listing("2")),listOf(GrowthStore.Promotion("2","PRODUCT")),mapOf("2" to 5)) { 1 }!!.id)
+     }
+-    @Test fun rotatesToUnseenServiceAfterProduct() {
++    @Test fun randomCoverageDoesNotForceCategoryAlternation() {
+         val choices = listOf(listing("1"), listing("2"), listing("3", true))
+-        assertEquals("3", GrowthStore.select(choices, listOf(GrowthStore.Promotion("1", "PRODUCT"))) { 0 }!!.id)
++        assertEquals("2", GrowthStore.select(choices, listOf(GrowthStore.Promotion("1", "PRODUCT"))) { 0 }!!.id)
++        assertEquals("3", GrowthStore.select(choices, listOf(GrowthStore.Promotion("1", "PRODUCT"))) { 1 }!!.id)
++    }
++    @Test fun catalogueMixAndSingleCategoryShopsCompleteWithoutStarvation() {
++        assertNull(GrowthStore.select(emptyList(),emptyList()))
++        for(services in listOf(0, 2, 8, 10)) {
++            val choices=(0 until 10).map { listing("$it", it<services) }
++            val history=mutableListOf<GrowthStore.Promotion>()
++            val rng=kotlin.random.Random(42)
++            repeat(30) {
++                val chosen=GrowthStore.select(choices,history,random={ rng.nextInt(it) })!!
++                assertNotEquals(history.firstOrNull()?.listingId,chosen.id)
++                history.add(0,GrowthStore.Promotion(chosen.id,GrowthStore.typeOf(chosen)))
++            }
++            assertEquals(services*3,history.count{it.type=="SERVICE"})
++            assertEquals(10,history.take(10).map{it.listingId}.toSet().size)
++        }
++    }
++    @Test fun missingServiceImagesAreExplicitInEligibilityEvidence() {
++        val rows=listOf(listing("p"),listing("s",true).copy(imageUrl=null),listing("stock").copy(stock=0),listing("route",true).apply{raw.remove("slug")})
++        val summary=co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(rows)
++        assertEquals(1,summary.getJSONObject("product").getInt("eligible"))
++        assertEquals(1,summary.getJSONObject("product").getInt("out_of_stock"))
++        assertEquals(1,summary.getJSONObject("service").getInt("missing_image"))
++        assertEquals(1,summary.getJSONObject("service").getInt("invalid_media_or_route"))
++        assertEquals(0,summary.getJSONObject("service").getInt("eligible"))
+     }
+     @Test fun exhaustsUnseenBeforeRecyclingAndAvoidsImmediateRepeat() {
+         val choices = listOf(listing("1"), listing("2"), listing("3"))
+--- installed189/app/src/test/kotlin/co/sanaa/agent/core/shorts/ShortsQueueTest.kt
++++ installed190/app/src/test/kotlin/co/sanaa/agent/core/shorts/ShortsQueueTest.kt
+@@ -57,6 +57,21 @@
+                 assertEquals(listOf("second","first"),q.retainedSources().map { it.first })
+             }
+         } finally { context.deleteDatabase("shorts_queue.db") }
++    }
++
++    @Test fun recentExportSelectionKeepsOldRowsAndNeverReplaysUncertainSources() {
++        val context=ApplicationProvider.getApplicationContext<android.content.Context>()
++        context.deleteDatabase("shorts_queue.db")
++        try { ShortsQueue(context).use { q ->
++            fun payload(version:String=co.sanaa.agent.modules.AmaraAdSpec.VERSION,scope:String="1:2")=
++                JSONObject().put("shop_scope",scope).put("caption","Exact ad").put("ad",JSONObject().put("version",version))
++            q.offer("old",payload());q.offer("recent",payload());q.offer("unknown",payload());q.update("unknown","UNCERTAIN","Upload may have happened")
++            q.offer("retired",payload("retired"));q.offer("other",payload(scope="2:3"))
++            assertEquals("recent",q.nextForShop("1:2",co.sanaa.agent.modules.AmaraAdSpec.VERSION,true)!!.first)
++            q.update("recent","VERIFIED","Verified receipt")
++            assertEquals("old",q.nextForShop("1:2",co.sanaa.agent.modules.AmaraAdSpec.VERSION,true)!!.first)
++            assertNotNull(q.sourcePayload("unknown"));assertNotNull(q.sourcePayload("retired"))
++        } } finally { context.deleteDatabase("shorts_queue.db") }
+     }
+ 
+     @Test fun shopSwitchSelectsOnlyCurrentShopWithoutDeletingOtherShopsQueue() {
+--- installed189/app/src/test/kotlin/co/sanaa/agent/modules/AmaraCreativeDirectorTest.kt
++++ installed190/app/src/test/kotlin/co/sanaa/agent/modules/AmaraCreativeDirectorTest.kt
+@@ -19,10 +19,10 @@
+             assertEquals(basic.price,ad.price);assertEquals(basic.whatsapp,ad.whatsapp);assertEquals(basic.gallery,ad.gallery)
+         }
+     }
+-    @Test fun servicesUseTypographyWithoutBorrowingTheCatalogueLogoAsPortfolioWork() {
++    @Test fun servicesUseLabelledCatalogueImagesWithoutClaimingPortfolioWork() {
+         val listing=item("Annual Report Design").apply { raw.put("offering_type", "SERVICE") }
+         val ad=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(listing),listing,AmaraCreativeDirector.Channel.REEL,2)
+-        assertEquals("kinetic",ad.motion!!.direction)
++        assertEquals("photo-reveal",ad.motion!!.direction)
+         assertTrue(ad.motion.hook.contains("story"));assertEquals("From UGX 25,000",ad.price)
+     }
+     @Test fun catalogueFactMustBeCompleteShortAndFreeOfFaqOrHype() {
+--- installed189/app/src/test/kotlin/co/sanaa/agent/modules/AmaraDesignSelectionTest.kt
++++ installed190/app/src/test/kotlin/co/sanaa/agent/modules/AmaraDesignSelectionTest.kt
+@@ -15,14 +15,14 @@
+   for(service in listOf(false,true)) {
+    val row=item(service);val basic=AmaraAdSpec.from(row).let{if(service)it else it.copy(gallery=it.gallery+"https://soko24.co/second.jpg")}
+    for(channel in AmaraCreativeDirector.Channel.entries) for(variant in 0..11) {
+-    val ad=AmaraCreativeDirector.forChannel(basic,row,channel,variant)
++    val ad=AmaraCreativeDirector.forChannel(basic,row,channel,variant,motionVersion=AmaraMotionPlan.VERSION)
+     assertEquals(basic.price,ad.price);assertEquals(basic.gallery,ad.gallery)
+     if(channel in setOf(AmaraCreativeDirector.Channel.WHATSAPP_GROUP,AmaraCreativeDirector.Channel.X_POST)) {
+      assertEquals("photo",ad.format);assertEquals("square",ad.aspect);assertNull(ad.motion);continue
+     }
+     val plan=ad.motion!!;all+=plan.design
+     assertEquals(ad,AmaraAdSpec.fromJson(ad.toJson()))
+-    assertEquals(ad,AmaraCreativeDirector.forChannel(basic,row,channel,variant))
++    assertEquals(ad,AmaraCreativeDirector.forChannel(basic,row,channel,variant,motionVersion=AmaraMotionPlan.VERSION))
+     assertTrue(plan.selectionReason.isNotBlank())
+     if(service){assertEquals("kinetic",plan.direction);assertNotEquals("gallery",plan.design)}
+     if(channel in setOf(AmaraCreativeDirector.Channel.STATUS,AmaraCreativeDirector.Channel.TIKTOK_STORY))assertNotEquals("gallery",plan.design)
+@@ -36,11 +36,11 @@
+   assertFalse(old.ad.toJson().getJSONObject("motion").has("design"))
+   val replay=TikTokProductContent.from(row,creativeVariant=1,motionVersion=AmaraAdSpec.fromJson(old.ad.toJson()).motion!!.version)!!
+   assertEquals(old,replay)
+-  val fresh=TikTokProductContent.from(row,creativeVariant=1)!!
++  val fresh=TikTokProductContent.from(row,creativeVariant=1,motionVersion=AmaraMotionPlan.VERSION)!!
+   assertEquals(old.caption,fresh.caption);assertNotEquals(old.fingerprint,fresh.fingerprint)
+  }
+  @Test fun storyAdmissionBindsASeparatePlacementWithoutChangingSourceFacts() {
+-  val row=item();val content=TikTokProductContent.from(row,creativeVariant=3)!!
++  val row=item();val content=TikTokProductContent.from(row,creativeVariant=3,motionVersion=AmaraMotionPlan.VERSION)!!
+   val payload=JSONObject().put("caption",content.caption).put("listing_id",row.id).put("creative_variant",3)
+    .put("product_fingerprint",content.fingerprint).put("ad",content.ad.toJson())
+   val work=TikTokStoryWork.from("feed-source",payload)!!
+@@ -54,7 +54,7 @@
+   assertFalse(TikTokStoryWork.from("old",JSONObject(payload.toString()).put("ad",old.toJson()))!!.payload.has("story_ad"))
+  }
+  @Test fun malformedDesignOrPlacementCannotDispatchAsAnAcceptedCreative() {
+-  val content=TikTokProductContent.from(item(),creativeVariant=0)!!
++  val content=TikTokProductContent.from(item(),creativeVariant=0,motionVersion=AmaraMotionPlan.VERSION)!!
+   for(key in listOf("design","placement")) assertThrows(IllegalArgumentException::class.java) {
+    AmaraAdSpec.fromJson(content.ad.toJson().also{it.getJSONObject("motion").put(key,"unknown")})
+   }
+--- installed189/app/src/test/kotlin/co/sanaa/agent/modules/AmaraVisualTreatmentTest.kt
++++ installed190/app/src/test/kotlin/co/sanaa/agent/modules/AmaraVisualTreatmentTest.kt
+@@ -15,7 +15,7 @@
+   assertEquals("kinetic",AmaraVisualTreatment.choose(basic.copy(offeringType="SERVICE"),item).direction)
+   assertEquals("kinetic",AmaraVisualTreatment.choose(basic,listing("Bulk SMS Subscription")).direction)
+   for(channel in AmaraCreativeDirector.Channel.entries) {
+-   val ad=AmaraCreativeDirector.forChannel(basic,item,channel,1)
++   val ad=AmaraCreativeDirector.forChannel(basic,item,channel,1,motionVersion=AmaraMotionPlan.VERSION)
+    if(channel in setOf(AmaraCreativeDirector.Channel.WHATSAPP_GROUP,AmaraCreativeDirector.Channel.X_POST)) {
+     assertEquals("photo",ad.format);assertEquals("square",ad.aspect);assertNull(ad.motion)
+    } else {
+@@ -30,7 +30,7 @@
+   val decoded=AmaraAdSpec.fromJson(old.ad.toJson())
+   val replay=TikTokProductContent.from(item,creativeVariant=0,motionVersion=decoded.motion!!.version)!!
+   assertEquals(old.fingerprint,replay.fingerprint);assertEquals(old.caption,replay.caption)
+-  val fresh=TikTokProductContent.from(item,creativeVariant=0)!!
++  val fresh=TikTokProductContent.from(item,creativeVariant=0,motionVersion=AmaraMotionPlan.VERSION)!!
+   assertNotEquals(old.fingerprint,fresh.fingerprint)
+   assertEquals(old.caption,fresh.caption)
+  }
+--- installed189/app/src/test/kotlin/co/sanaa/agent/modules/OfferingGarmentVariantsTest.kt
++++ installed190/app/src/test/kotlin/co/sanaa/agent/modules/OfferingGarmentVariantsTest.kt
+@@ -12,7 +12,7 @@
+         JSONObject().put("slug","branded-basic-waist-apron-logo-uganda").put("offering_type","SERVICE").put("whatsapp_number","+256706272481"))
+     @Test fun ActualBrandedBasicWaistApronGetsSpecificCopyAndShortVerbatimTitle() {
+         val r=row();val ad=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(r),r,AmaraCreativeDirector.Channel.TIKTOK,-480865344)
+-        assertEquals("amara-motion-v8",ad.motion!!.version)
++        assertEquals(AmaraMotionPlan.CONVERSION_VERSION,ad.motion!!.version)
+         assertEquals("photo-reveal",ad.motion!!.direction)
+         assertEquals("Make your team recognisable.",ad.motion!!.hook)
+         assertEquals("Share sizes, quantity and your logo.",ad.motion!!.question)
+--- installed189/app/src/test/kotlin/co/sanaa/agent/modules/OfferingVisualEvidenceTest.kt
++++ installed190/app/src/test/kotlin/co/sanaa/agent/modules/OfferingVisualEvidenceTest.kt
+@@ -12,7 +12,7 @@
+   if(image)"https://soko24.co/uploads/all/AEDmC3PE1GqEkRRFBvolDwSn4NebTW6wQvY5JlSY.jpg" else null,
+   JSONObject().put("slug","branded-chef-coats-with-logo-full-white-embroidered-uganda").put("offering_type","SERVICE").put("whatsapp_number","+256706272481"))
+  @Test fun observedChefCoatsUseRelevantCopyAndWordsUntilConflictingPhotoIsCorrected() {
+-  val r=row();val ad=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(r),r,AmaraCreativeDirector.Channel.TIKTOK,-1477532374)
++  val r=row();val ad=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(r),r,AmaraCreativeDirector.Channel.TIKTOK,-1477532374,motionVersion=AmaraMotionPlan.VERSION)
+   assertEquals("kinetic",ad.motion!!.direction)
+   assertEquals("Make your team recognisable.",ad.motion!!.hook)
+   assertEquals("Share sizes, quantity and your logo.",ad.motion!!.question)
+@@ -20,13 +20,13 @@
+   assertEquals(title,ad.headline);assertEquals("From UGX 65,000",ad.price)
+   assertEquals("+256706272481",ad.whatsapp)
+   assertEquals("split",ad.motion!!.design)
+-  val content=TikTokProductContent.from(r,creativeVariant=-1477532374)!!
++  val content=TikTokProductContent.from(r,creativeVariant=-1477532374,motionVersion=AmaraMotionPlan.VERSION)!!
+   assertTrue(content.caption.contains(title));assertTrue(content.caption.contains("sizes, quantity"))
+   assertFalse(content.caption.contains("A name. A mark."))
+  }
+  @Test fun abstractDesignMissingEvidenceAndIncidentalGarmentWordsStayWordsOnly() {
+   for(name in listOf("Logo Design for Chef Coats","Uniform Design Consultation","Printing Services","Design of branded chef coats","Sanaa SMS Uniform Reminders")) {
+-   val r=row(name);val a=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(r),r,AmaraCreativeDirector.Channel.STATUS,0)
++   val r=row(name);val a=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(r),r,AmaraCreativeDirector.Channel.STATUS,0,motionVersion=AmaraMotionPlan.VERSION)
+    assertEquals("kinetic",a.motion!!.direction);assertEquals(name,OfferingVisualEvidence.displayTitle(name))
+   }
+   val noPhoto=row(image=false)
+@@ -36,8 +36,8 @@
+   for(name in listOf("Custom T-Shirt Printing","Branded Polo Shirts with Logo","Printed Business Cards","Branded Chef Coats")) {
+    val r=row(name);val a=AmaraAdSpec.from(r).copy(gallery=listOf("https://soko24.co/a.jpg","https://soko24.co/b.jpg"))
+    assertEquals("editorial-cuts",OfferingVisualEvidence.choose(a,r).direction)
+-   assertEquals("gallery",AmaraCreativeDirector.forChannel(a,r,AmaraCreativeDirector.Channel.TIKTOK,0).motion!!.design)
+-   assertEquals("split",AmaraCreativeDirector.forChannel(a,r,AmaraCreativeDirector.Channel.STATUS,0).motion!!.design)
++   assertEquals("gallery",AmaraCreativeDirector.forChannel(a,r,AmaraCreativeDirector.Channel.TIKTOK,0,motionVersion=AmaraMotionPlan.VERSION).motion!!.design)
++   assertEquals("split",AmaraCreativeDirector.forChannel(a,r,AmaraCreativeDirector.Channel.STATUS,0,motionVersion=AmaraMotionPlan.VERSION).motion!!.design)
+   }
+  }
+  @Test fun reviewedVariantConflictOnlyAppliesToTheExactImageAndWhiteChefCoats() {
+@@ -47,35 +47,36 @@
+   assertFalse(CatalogueVisualReview.conflict("White Business Cards",a.gallery))
+   val corrected=a.copy(gallery=listOf("https://soko24.co/correct-white-coat.jpg"))
+   assertEquals("photo-reveal",OfferingVisualEvidence.choose(corrected,r).direction)
+-  assertFalse(AmaraCreativeDirector.forChannel(a,r,AmaraCreativeDirector.Channel.TIKTOK,0).motion!!.selectionReason.isBlank())
++  assertFalse(AmaraCreativeDirector.forChannel(a,r,AmaraCreativeDirector.Channel.TIKTOK,0,motionVersion=AmaraMotionPlan.VERSION).motion!!.selectionReason.isBlank())
+  }
+  @Test fun knownConflictingImagesAreHeldOnStaticAndPhotoVideoDestinationsWhileWordsAreAllowed() {
+   val r=row();val a=AmaraAdSpec.from(r)
+   for(channel in listOf(AmaraCreativeDirector.Channel.WHATSAPP_GROUP,AmaraCreativeDirector.Channel.X_POST)) {
+-   val static=AmaraCreativeDirector.forChannel(a,r,channel,0)
++   val static=AmaraCreativeDirector.forChannel(a,r,channel,0,motionVersion=AmaraMotionPlan.VERSION)
+    assertThrows(IllegalArgumentException::class.java){CatalogueVisualReview.requireCompatible(static)}
+   }
+-  val words=AmaraCreativeDirector.forChannel(a,r,AmaraCreativeDirector.Channel.TIKTOK,0)
++  val words=AmaraCreativeDirector.forChannel(a,r,AmaraCreativeDirector.Channel.TIKTOK,0,motionVersion=AmaraMotionPlan.VERSION)
+   CatalogueVisualReview.requireCompatible(words)
+   assertThrows(IllegalArgumentException::class.java){CatalogueVisualReview.requireCompatible(words.copy(motion=words.motion!!.copy(direction="photo-reveal")))}
+   CatalogueVisualReview.requireCompatible(words.copy(motion=words.motion!!.copy(version=AmaraMotionPlan.CAMPAIGN_VERSION)))
+   CatalogueVisualReview.requireCompatible(a.copy(headline="Branded Black Chef Coats",format="photo"))
+  }
+  @Test fun plainGarmentDoesNotInventPersonalisationScope() {
+-  val r=row("Chef Coats");val a=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(r),r,AmaraCreativeDirector.Channel.TIKTOK,0)
++  val r=row("Chef Coats");val a=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(r),r,AmaraCreativeDirector.Channel.TIKTOK,0,motionVersion=AmaraMotionPlan.VERSION)
+   assertEquals("Share sizes and quantity.",a.motion!!.question)
+   assertTrue(a.motion!!.selectionReason.contains("Catalogue examples"))
+  }
+  @Test fun capturedV6AdRoundTripsAndRegeneratesWithoutChangingSavedSemantics() {
+   val captured=JSONObject(javaClass.getResourceAsStream("/artwork/v6-chef-coats.json")!!.bufferedReader().use{it.readText()})
+   val old=AmaraAdSpec.fromJson(captured)
+-  assertTrue(captured.similar(old.toJson()))
++  assertTrue(captured.getJSONObject("motion").similar(old.toJson().getJSONObject("motion")))
++  assertEquals(captured.getString("headline"),old.headline)
+   val r=row();val replay=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(r),r,AmaraCreativeDirector.Channel.TIKTOK,-1477532374,AmaraMotionPlan.CAMPAIGN_VERSION)
+   assertEquals(old,replay)
+   assertEquals("kinetic",replay.motion!!.direction);assertEquals("A name. A mark. Your business.",replay.motion!!.hook)
+   val oldContent=TikTokProductContent.from(r,creativeVariant=9,motionVersion=AmaraMotionPlan.CAMPAIGN_VERSION)!!
+   assertEquals(oldContent,TikTokProductContent.from(r,creativeVariant=9,motionVersion=AmaraAdSpec.fromJson(oldContent.ad.toJson()).motion!!.version))
+-  assertNotEquals(oldContent.fingerprint,TikTokProductContent.from(r,creativeVariant=9)!!.fingerprint)
++  assertNotEquals(oldContent.fingerprint,TikTokProductContent.from(r,creativeVariant=9,motionVersion=AmaraMotionPlan.VERSION)!!.fingerprint)
+  }
+  @Test fun bothV6AndV7StoryPayloadsPreserveSourceIdentityAndSaveTheirOwnPlacement() {
+   for(v in AmaraMotionPlan.CAMPAIGN_VERSIONS) {

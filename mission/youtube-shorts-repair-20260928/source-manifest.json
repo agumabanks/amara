@@ -1,0 +1,47 @@
+[
+  {
+    "path": "app/src/main/kotlin/co/sanaa/agent/MainActivity.kt",
+    "sha256": "dec5e5c4f73d3328db85a7c5a83a3c50faeeb6a0d16253cdcc5b9ecdacc0a6b3",
+    "build_matches_workspace": true
+  },
+  {
+    "path": "app/src/main/kotlin/co/sanaa/agent/actions/TikTokFinishedExport.kt",
+    "sha256": "dc885801449857935dcefdd5cdaec337bc202a9241c8d1b3124829c11aeac164",
+    "build_matches_workspace": true
+  },
+  {
+    "path": "app/src/main/kotlin/co/sanaa/agent/actions/YouTubeChannelIdentity.kt",
+    "sha256": "082ef97eed7a1b3b41d347f3634a701114041ebc95dca522aceaa22284d6cb72",
+    "build_matches_workspace": true
+  },
+  {
+    "path": "app/src/main/kotlin/co/sanaa/agent/actions/YouTubeChannelReader.kt",
+    "sha256": "2a0220e3d61cdac4a63731b13f84da732b32cdb006e383cf17aec46627ce42a9",
+    "build_matches_workspace": true
+  },
+  {
+    "path": "app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsQueue.kt",
+    "sha256": "61b7e8c1bada2a0d272bed18d4e7c1fe95496ac4f815facb6d33f4a76cf07c91",
+    "build_matches_workspace": true
+  },
+  {
+    "path": "app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt",
+    "sha256": "d71c869114f9550f19bcdf77f29fa5d61d84082274a016ddad8667ef4711146f",
+    "build_matches_workspace": true
+  },
+  {
+    "path": "app/src/test/kotlin/co/sanaa/agent/core/shorts/ShortsQueueTest.kt",
+    "sha256": "0809162db121b79034107d64f8ac4f4353845276b8ae1c4cdce094afc7428177",
+    "build_matches_workspace": true
+  },
+  {
+    "path": "app/src/test/kotlin/co/sanaa/agent/actions/YouTubeChannelIdentityTest.kt",
+    "sha256": "8f403e2d90cad20623bb3adab6cb0eea815ad455c1287ce26a86dac9d526b397",
+    "build_matches_workspace": true
+  },
+  {
+    "path": "flutter_ui/lib/screens/settings/settings_screen.dart",
+    "sha256": "c17fb05ba919188023df7948b75797568e7c854a785d582c2ad42c75c0e15a5c",
+    "build_matches_workspace": true
+  }
+]

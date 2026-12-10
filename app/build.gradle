@@ -11,12 +11,23 @@ android {
         applicationId "co.sanaa.agent"
         minSdk 24
         targetSdk 36
-        versionCode 90
-        versionName "0.10.77"
+        versionCode 250
+        versionName "0.10.232"
 
-        // The dedicated Oppo test device is ARM64. Keeping one ABI avoids a
-        // universal APK that bundles three copies of Flutter and JNI engines.
-        ndk { abiFilters "arm64-v8a" }
+        // Include only ABIs with a Flutter engine; x86 has native code but no
+        // libflutter.so in the current Flutter dependency.
+        ndk {
+            abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"
+            // Optional device-test packaging only; normal builds stay universal.
+            if (project.hasProperty("amaraDeviceAbi")) {
+                def requestedAbi = project.property("amaraDeviceAbi").toString()
+                if (!(requestedAbi in ["armeabi-v7a", "arm64-v8a", "x86_64"])) {
+                    throw new GradleException("Unsupported Amara device-test ABI")
+                }
+                abiFilters.clear()
+                abiFilters requestedAbi
+            }
+        }
 
         externalNativeBuild {
             cmake { cppFlags "-std=c++17" }

@@ -83,6 +83,17 @@ class TikTokSoundDeviceLayoutTest {
             openPicker = { error("Already attached") }, tapRow = { _, _ -> error("Already attached") },
             dismiss = { _, _ -> error("Already attached") }, pause = {}))
     }
+    @Test fun mismatchEvidencePreservesTheNativeComposerWithoutCreatingAnAction() {
+        val f=frame("47.0.3/attached")
+        val evidence=TikTokSoundEvidence.capture(f,"Different track")
+        assertFalse(evidence.getBoolean("confirmed"))
+        assertFalse(evidence.getBoolean("external_dispatch_started"))
+        assertEquals(f.nodes.size,evidence.getJSONArray("nodes").length())
+        val remove=(0 until evidence.getJSONArray("nodes").length()).map{evidence.getJSONArray("nodes").getJSONObject(it)}
+            .single{it.getString("id").endsWith(":id/e1d")}
+        assertEquals(f.nodes.single{it.id.endsWith(":id/e1d")}.description,remove.getString("description"))
+        assertThrows(IllegalArgumentException::class.java){TikTokSoundEvidence.capture(frame("picker"),"Track")}
+    }
     @Test fun detectedControlsScaleWithDeviceBounds() {
         for (scale in listOf(0.5, 1.5, 2.0)) {
             fun Bounds.scaled() = Bounds((left * scale).toInt(), (top * scale).toInt(),

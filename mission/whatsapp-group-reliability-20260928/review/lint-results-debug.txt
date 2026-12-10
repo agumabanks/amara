@@ -1,0 +1,1819 @@
+app/src/main/kotlin/co/sanaa/agent/core/BackendReadiness.kt:31: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+        prefs.edit().putString("state", state).putString("detail", detail).putLong("at", System.currentTimeMillis()).commit()
+                                                                                                                     ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/ManagerOrderMonitor.kt:28: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+            prefs.edit().putString("${shop.scope}:$id",state).commit()
+                                                              ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/ManagerOrderMonitor.kt:30: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+        prefs.edit().putBoolean("${shop.scope}:initialized",true).commit()
+                                                                  ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/RecoveryHealth.kt:17: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+                prefs.edit().putString(key,row.toString()).commit()
+                                                           ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/RecoveryHealth.kt:25: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+        prefs.edit().putString(key,row.toString()).commit()
+                                                   ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsPublisher.kt:111: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+            .putLong("next_at",System.currentTimeMillis()+settings.intervalMinutes*60_000L).commit()
+                                                                                            ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkBlockers.kt:71: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+        history.edit().putString(key,old.toString()).commit()
+                                                     ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkBlockers.kt:73: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+        if(retained.size>50) history.edit().apply { retained.drop(50).forEach { remove(it.key) } }.commit()
+                                                                                                   ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:1192: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+        context.getSharedPreferences("market_review_scope",Context.MODE_PRIVATE).edit().putString("scope",scope).putLong("at",System.currentTimeMillis()).commit()
+                                                                                                                                                          ~~~~~~~~
+
+   Explanation for issues of type "ApplySharedPref":
+   Consider using apply() instead of commit on shared preferences. Whereas
+   commit blocks and writes its data to persistent storage immediately, apply
+   will handle it in the background.
+
+app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt:586: Warning: This argument is a new instance so stopService will not remove anything [ImplicitSamInstance]
+            context.stopService(Intent(context, OverlayService::class.java))
+                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "ImplicitSamInstance":
+   Kotlin's support for SAM (single abstract method) interfaces lets you pass
+   a lambda to the interface. This will create a new instance on the fly even
+   though there is no explicit constructor call. If you pass one of these
+   lambdas or method references into a method which (for example) stores or
+   compares the object identity, unexpected results may happen.
+
+   In particular, passing a lambda variable in as a listener, and then later
+   attempting to remove the listener will not work because a different
+   instance is passed in.
+
+   https://kotlinlang.org/docs/fun-interfaces.html#sam-conversions
+
+app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt:1168: Warning: Field requires API level 26 (current min is 24): android.view.accessibility.AccessibilityNodeInfo#EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX [InlinedApi]
+                                        putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, start)
+                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt:1169: Warning: Field requires API level 26 (current min is 24): android.view.accessibility.AccessibilityNodeInfo#EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH [InlinedApi]
+                                        putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, 9)
+                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt:1172: Warning: Field requires API level 26 (current min is 24): android.view.accessibility.AccessibilityNodeInfo#EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY [InlinedApi]
+                                        val boxes = node.extras.getParcelableArray(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY)
+                                                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppInbound.kt:57: Warning: Field requires API level 28 (current min is 24): android.app.Notification#EXTRA_IS_GROUP_CONVERSATION [InlinedApi]
+            extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) else conversationTitle.isNotBlank() || title.contains(" @ ")
+                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "InlinedApi":
+   This check scans through all the Android API field references in the
+   application and flags certain constants, such as static final integers and
+   Strings, which were introduced in later versions. These will actually be
+   copied into the class files rather than being referenced, which means that
+   the value is available even when running on older devices. In some cases
+   that's fine, and in other cases it can result in a runtime crash or
+   incorrect behavior. It depends on the context, so consider the code
+   carefully and decide whether it's safe and can be suppressed or whether the
+   code needs to be guarded.
+
+   If you really want to use this API and don't need to support older devices
+   just set the minSdkVersion in your build.gradle or AndroidManifest.xml
+   files.
+
+   If your code is deliberately accessing newer APIs, and you have ensured
+   (e.g. with conditional execution) that this code will only ever be called
+   on a supported platform, then you can annotate your class or method with
+   the @TargetApi annotation specifying the local minimum SDK to apply, such
+   as @TargetApi(11), such that this check considers 11 rather than your
+   manifest file's minimum SDK as the required API level.
+
+app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt:1073: Error: Call requires API level 26 (current min is 24): android.view.accessibility.AccessibilityNodeInfo#getHintText [NewApi]
+                         it.hintText?.toString().orEmpty().contains("caption", true) ||
+                            ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt:1171: Error: Call requires API level 26 (current min is 24): android.view.accessibility.AccessibilityNodeInfo#refreshWithExtraData [NewApi]
+                                    if (node.refreshWithExtraData(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, request)) {
+                                             ~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:66: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#now [NewApi]
+                .put("occurred_at", Instant.now().toString()).put("monotonic_ms", android.os.SystemClock.elapsedRealtime())
+                                            ~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:112: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#now [NewApi]
+                .put("occurred_at", Instant.now().toString()).put("monotonic_ms", android.os.SystemClock.elapsedRealtime())
+                                            ~~~
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:200: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+                    val localTime = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+                                                                          ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:200: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+                    val localTime = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+                                                      ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:200: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalTime [NewApi]
+                    val localTime = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+                                                                                       ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:203: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+                            java.time.Instant.ofEpochMilli(it.updatedAt).atZone(zone).toLocalDate() ==
+                                                                         ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:203: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+                            java.time.Instant.ofEpochMilli(it.updatedAt).atZone(zone).toLocalDate() ==
+                                              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:203: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+                            java.time.Instant.ofEpochMilli(it.updatedAt).atZone(zone).toLocalDate() ==
+                                                                                      ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:204: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+                            java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                                  ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:204: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+                            java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:204: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+                            java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                                               ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/services/AgentService.kt:41: Error: Call requires API level 26 (current min is 24): android.app.NotificationChannel() [NewApi]
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Agent status", NotificationManager.IMPORTANCE_LOW).apply {
+                                          ~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/services/AgentService.kt:41: Error: Call requires API level 26 (current min is 24): android.app.NotificationManager#createNotificationChannel [NewApi]
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Agent status", NotificationManager.IMPORTANCE_LOW).apply {
+                ~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/services/AgentService.kt:42: Error: Call requires API level 26 (current min is 24): android.app.NotificationChannel#setDescription [NewApi]
+            description = "Keeps Amara available for scheduled business work"
+            ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/services/AgentService.kt:42: Error: Call requires API level 26 (current min is 24): android.app.NotificationChannel#setDescription [NewApi]
+            description = "Keeps Amara available for scheduled business work"
+                        ~
+app/src/main/kotlin/co/sanaa/agent/services/AgentService.kt:43: Error: Call requires API level 26 (current min is 24): android.app.NotificationChannel#setShowBadge [NewApi]
+            setShowBadge(false)
+            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:127: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#now [NewApi]
+        if (quiet?.contains(LocalTime.now()) == true) return Result.success()
+                                      ~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:225: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#of [NewApi]
+        val targetTime = runCatching { LocalTime.parse(value) }.getOrDefault(LocalTime.of(7, 0))
+                                                                                       ~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:225: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#parse [NewApi]
+        val targetTime = runCatching { LocalTime.parse(value) }.getOrDefault(LocalTime.of(7, 0))
+                                                 ~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:226: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atTime [NewApi]
+        val now = LocalDateTime.now(); var target = now.toLocalDate().atTime(targetTime)
+                                                                      ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:226: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#now [NewApi]
+        val now = LocalDateTime.now(); var target = now.toLocalDate().atTime(targetTime)
+                                ~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:226: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#toLocalDate [NewApi]
+        val now = LocalDateTime.now(); var target = now.toLocalDate().atTime(targetTime)
+                                                        ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:227: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#isAfter [NewApi]
+        if (!target.isAfter(now)) target = target.plusDays(1)
+                    ~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:227: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#plusDays [NewApi]
+        if (!target.isAfter(now)) target = target.plusDays(1)
+                                                  ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:227: Error: Implicit cast from LocalDateTime to ChronoLocalDateTime requires API level 26, or core library desugaring (current min is 24) [NewApi]
+        if (!target.isAfter(now)) target = target.plusDays(1)
+                            ~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:228: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Duration#between [NewApi]
+        return NativeBridge.nextScheduledDelay(System.currentTimeMillis(), System.currentTimeMillis() + Duration.between(now, target).toMillis())
+                                                                                                                 ~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:228: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Duration#toMillis [NewApi]
+        return NativeBridge.nextScheduledDelay(System.currentTimeMillis(), System.currentTimeMillis() + Duration.between(now, target).toMillis())
+                                                                                                                                      ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:228: Error: Implicit cast from LocalDateTime to Temporal requires API level 26, or core library desugaring (current min is 24) [NewApi]
+        return NativeBridge.nextScheduledDelay(System.currentTimeMillis(), System.currentTimeMillis() + Duration.between(now, target).toMillis())
+                                                                                                                         ~~~
+app/src/main/kotlin/co/sanaa/agent/workers/AgentWorkers.kt:228: Error: Implicit cast from LocalDateTime to Temporal requires API level 26, or core library desugaring (current min is 24) [NewApi]
+        return NativeBridge.nextScheduledDelay(System.currentTimeMillis(), System.currentTimeMillis() + Duration.between(now, target).toMillis())
+                                                                                                                              ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:277: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#now [NewApi]
+        val now = java.time.LocalTime.now()
+                                      ~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:278: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#getHour [NewApi]
+        val hour = now.hour
+                       ~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:279: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#of [NewApi]
+        val quietStart = runCatching { java.time.LocalTime.parse(quietHoursStart()) }.getOrDefault(java.time.LocalTime.of(22, 0))
+                                                                                                                       ~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:279: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#parse [NewApi]
+        val quietStart = runCatching { java.time.LocalTime.parse(quietHoursStart()) }.getOrDefault(java.time.LocalTime.of(22, 0))
+                                                           ~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:280: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#of [NewApi]
+        val quietEnd = runCatching { java.time.LocalTime.parse(quietHoursEnd()) }.getOrDefault(java.time.LocalTime.of(6, 0))
+                                                                                                                   ~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:280: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#parse [NewApi]
+        val quietEnd = runCatching { java.time.LocalTime.parse(quietHoursEnd()) }.getOrDefault(java.time.LocalTime.of(6, 0))
+                                                         ~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:281: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        val quietHours = if (quietStart <= quietEnd) now >= quietStart && now < quietEnd else now >= quietStart || now < quietEnd
+                                        ~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:281: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        val quietHours = if (quietStart <= quietEnd) now >= quietStart && now < quietEnd else now >= quietStart || now < quietEnd
+                                                         ~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:281: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        val quietHours = if (quietStart <= quietEnd) now >= quietStart && now < quietEnd else now >= quietStart || now < quietEnd
+                                                                              ~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:281: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        val quietHours = if (quietStart <= quietEnd) now >= quietStart && now < quietEnd else now >= quietStart || now < quietEnd
+                                                                                                  ~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AmaraWorkLoop.kt:281: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        val quietHours = if (quietStart <= quietEnd) now >= quietStart && now < quietEnd else now >= quietStart || now < quietEnd
+                                                                                                                       ~
+app/src/main/kotlin/co/sanaa/agent/core/AutonomyController.kt:293: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+            val answer = "Scheduled “${schedule.taskText}” ${schedule.rule()}. I’ll run the first occurrence at ${java.time.Instant.ofEpochMilli(nextRunAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()} and record each result exactly once."
+                                                                                                                                                            ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AutonomyController.kt:293: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+            val answer = "Scheduled “${schedule.taskText}” ${schedule.rule()}. I’ll run the first occurrence at ${java.time.Instant.ofEpochMilli(nextRunAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()} and record each result exactly once."
+                                                                                                                                    ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AutonomyController.kt:293: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+            val answer = "Scheduled “${schedule.taskText}” ${schedule.rule()}. I’ll run the first occurrence at ${java.time.Instant.ofEpochMilli(nextRunAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()} and record each result exactly once."
+                                                                                                                                                                                    ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/AutonomyController.kt:293: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDateTime [NewApi]
+            val answer = "Scheduled “${schedule.taskText}” ${schedule.rule()}. I’ll run the first occurrence at ${java.time.Instant.ofEpochMilli(nextRunAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()} and record each result exactly once."
+                                                                                                                                                                                                     ~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:48: Error: Field requires API level 26, or core library desugaring (current min is 24): java.time.DayOfWeek#FRIDAY [NewApi]
+                DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY,
+                                                                                              ~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:48: Error: Field requires API level 26, or core library desugaring (current min is 24): java.time.DayOfWeek#MONDAY [NewApi]
+                DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY,
+                ~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:48: Error: Field requires API level 26, or core library desugaring (current min is 24): java.time.DayOfWeek#THURSDAY [NewApi]
+                DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY,
+                                                                          ~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:48: Error: Field requires API level 26, or core library desugaring (current min is 24): java.time.DayOfWeek#TUESDAY [NewApi]
+                DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY,
+                                  ~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:48: Error: Field requires API level 26, or core library desugaring (current min is 24): java.time.DayOfWeek#WEDNESDAY [NewApi]
+                DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY,
+                                                     ~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:50: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#of [NewApi]
+            return ParsedSchedule(cleanTask(command, match.range), kind, localTime = LocalTime.of(hour, minute), days = days)
+                                                                                               ~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:66: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+    fun nextRun(schedule: ParsedSchedule, afterEpochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+                                                                                        ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:67: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val after = java.time.Instant.ofEpochMilli(afterEpochMillis).atZone(zone).toLocalDateTime()
+                                                                     ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:67: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val after = java.time.Instant.ofEpochMilli(afterEpochMillis).atZone(zone).toLocalDateTime()
+                                      ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:67: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDateTime [NewApi]
+        val after = java.time.Instant.ofEpochMilli(afterEpochMillis).atZone(zone).toLocalDateTime()
+                                                                                  ~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:69: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#plusMinutes [NewApi]
+            RecurrenceKind.INTERVAL -> after.plusMinutes(schedule.intervalMinutes ?: 15)
+                                             ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:70: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#of [NewApi]
+            RecurrenceKind.DAILY -> nextTimed(after, schedule.localTime ?: LocalTime.of(7, 0), emptySet())
+                                                                                     ~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:71: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#of [NewApi]
+            RecurrenceKind.WEEKDAYS -> nextTimed(after, schedule.localTime ?: LocalTime.of(7, 0), schedule.days)
+                                                                                        ~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:73: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+        return next.atZone(zone).toInstant().toEpochMilli()
+                                             ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:73: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#atZone [NewApi]
+        return next.atZone(zone).toInstant().toEpochMilli()
+                    ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:73: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+        return next.atZone(zone).toInstant().toEpochMilli()
+                                 ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:77: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atTime [NewApi]
+        var candidate = after.toLocalDate().atTime(time)
+                                            ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:77: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#toLocalDate [NewApi]
+        var candidate = after.toLocalDate().atTime(time)
+                              ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:78: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#isAfter [NewApi]
+        if (!candidate.isAfter(after)) candidate = candidate.plusDays(1)
+                       ~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:78: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#plusDays [NewApi]
+        if (!candidate.isAfter(after)) candidate = candidate.plusDays(1)
+                                                             ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:78: Error: Implicit cast from LocalDateTime to ChronoLocalDateTime requires API level 26, or core library desugaring (current min is 24) [NewApi]
+        if (!candidate.isAfter(after)) candidate = candidate.plusDays(1)
+                               ~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:79: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#getDayOfWeek [NewApi]
+        while (days.isNotEmpty() && candidate.dayOfWeek !in days) candidate = candidate.plusDays(1)
+                                              ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:79: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#plusDays [NewApi]
+        while (days.isNotEmpty() && candidate.dayOfWeek !in days) candidate = candidate.plusDays(1)
+                                                                                        ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:84: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Duration#ofMillis [NewApi]
+        Duration.ofMillis((nextEpochMillis - nowEpochMillis).coerceAtLeast(0)).toMillis()
+                 ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:84: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Duration#toMillis [NewApi]
+        Duration.ofMillis((nextEpochMillis - nowEpochMillis).coerceAtLeast(0)).toMillis()
+                                                                               ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommandScheduleParser.kt:101: Error: Method reference requires API level 26, or core library desugaring (current min is 24): LocalTime::parse [NewApi]
+            localTime = value.optString("localTime").takeIf(String::isNotBlank)?.let(LocalTime::parse),
+                                                                                     ~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/CommercialCycleWorker.kt:23: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#of [NewApi]
+        private val MORNING_START: LocalTime = LocalTime.of(6, 0)
+                                                         ~~
+app/src/main/kotlin/co/sanaa/agent/workers/CommercialCycleWorker.kt:24: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#of [NewApi]
+        private val MORNING_END_EXCLUSIVE: LocalTime = LocalTime.of(11, 0)
+                                                                 ~~
+app/src/main/kotlin/co/sanaa/agent/workers/CommercialCycleWorker.kt:25: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#of [NewApi]
+        private val END_OF_DAY_START: LocalTime = LocalTime.of(18, 0)
+                                                            ~~
+app/src/main/kotlin/co/sanaa/agent/workers/CommercialCycleWorker.kt:28: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#isBefore [NewApi]
+            !time.isBefore(MORNING_START) && time.isBefore(MORNING_END_EXCLUSIVE) -> CommercialPhase.MORNING
+                  ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/CommercialCycleWorker.kt:28: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#isBefore [NewApi]
+            !time.isBefore(MORNING_START) && time.isBefore(MORNING_END_EXCLUSIVE) -> CommercialPhase.MORNING
+                                                  ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/CommercialCycleWorker.kt:29: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#isBefore [NewApi]
+            !time.isBefore(END_OF_DAY_START) -> CommercialPhase.END_OF_DAY
+                  ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/CommercialCycleWorker.kt:65: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val local = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone)
+                                                                     ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/CommercialCycleWorker.kt:65: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val local = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone)
+                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/workers/CommercialCycleWorker.kt:67: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalTime [NewApi]
+        return when (CommercialCycleWorker.phaseAt(local.toLocalTime())) {
+                                                         ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/CommercialPolicy.kt:106: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+                    if (zone.isNotBlank()) java.time.ZoneId.of(zone).id else ""
+                                                                     ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/CommercialPolicy.kt:106: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+                    if (zone.isNotBlank()) java.time.ZoneId.of(zone).id else ""
+                                                            ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/CommercialPolicy.kt:128: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+        runCatching { java.time.ZoneId.of(ownerTimeZoneId) }.getOrDefault(java.time.ZoneId.systemDefault())
+                                       ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/CommercialPolicy.kt:128: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+        runCatching { java.time.ZoneId.of(ownerTimeZoneId) }.getOrDefault(java.time.ZoneId.systemDefault())
+                                                                                           ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:291: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val local = Instant.ofEpochMilli(messageTime).atZone(zone)
+                                                      ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:291: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val local = Instant.ofEpochMilli(messageTime).atZone(zone)
+                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:298: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atTime [NewApi]
+            local.toLocalDate().atTime(adjusted, minute)
+                                ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:298: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+            local.toLocalDate().atTime(adjusted, minute)
+                  ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:301: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#plusDays [NewApi]
+            "tomorrow" in value -> atTime.plusDays(1)
+                                          ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:303: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#plusDays [NewApi]
+            "next week" in value -> atTime.plusDays(7)
+                                           ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:308: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+        return day.atZone(zone).toInstant().toEpochMilli()
+                                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:308: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#atZone [NewApi]
+        return day.atZone(zone).toInstant().toEpochMilli()
+                   ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:308: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+        return day.atZone(zone).toInstant().toEpochMilli()
+                                ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:78: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val day = Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalDate()
+                                                  ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:78: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val day = Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalDate()
+                          ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:78: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        val day = Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalDate()
+                                                               ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:92: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val localTime = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+                                                    ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:92: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val localTime = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+                                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:92: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalTime [NewApi]
+        val localTime = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+                                                                 ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:98: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+                dayKey = dayKey(zone), zoneId = zone.id, health = health,
+                                                     ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:126: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+                dayKey = dayKey(zone), zoneId = zone.id, health = health,
+                                                     ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:179: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+            dayKey = dayKey(zone), zoneId = zone.id, health = health,
+                                                 ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:239: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val localTime = Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalTime()
+                                                        ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:239: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val localTime = Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalTime()
+                                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:239: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalTime [NewApi]
+        val localTime = Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalTime()
+                                                                     ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:280: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate() == Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalDate()
+                                   ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:280: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate() == Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalDate()
+                                                                                                 ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:280: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate() == Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalDate()
+                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:280: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate() == Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalDate()
+                                                                         ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:280: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate() == Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalDate()
+                                                ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:280: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate() == Instant.ofEpochMilli(clockMs()).atZone(zone).toLocalDate()
+                                                                                                              ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:294: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val dayStart = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                   ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:294: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val dayStart = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                               ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:294: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        val dayStart = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                                ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:295: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+                                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:295: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+             ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialCycle.kt:295: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+                                ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:249: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val dayStart = Instant.ofEpochMilli(nowMs).atZone(zone)
+                                                   ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:249: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val dayStart = Instant.ofEpochMilli(nowMs).atZone(zone)
+                               ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:250: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+            .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                                                          ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:250: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+            .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                           ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:250: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+            .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+             ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:250: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+            .toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                                              ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:257: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+        return DailyStatus(dayStart, inquiries, advances, met, "computed from the canonical revenue ledger in ${zone.id}")
+                                                                                                                     ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:264: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val weekStart = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                    ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:264: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val weekStart = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:264: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        val weekStart = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                                 ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:265: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+            .minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+                                                         ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:265: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+            .minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+                          ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:265: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#minusDays [NewApi]
+            .minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+             ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:265: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+            .minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+                                             ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:273: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+        ?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+                                     ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/DailyCommercialLoop.kt:274: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+        ?: ZoneId.of("UTC")
+                  ~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:121: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val hour = java.time.Instant.ofEpochMilli(atMs).atZone(java.time.ZoneId.systemDefault()).hour
+                                                        ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:121: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val hour = java.time.Instant.ofEpochMilli(atMs).atZone(java.time.ZoneId.systemDefault()).hour
+                                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:121: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+        val hour = java.time.Instant.ofEpochMilli(atMs).atZone(java.time.ZoneId.systemDefault()).hour
+                                                                                ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:121: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#getHour [NewApi]
+        val hour = java.time.Instant.ofEpochMilli(atMs).atZone(java.time.ZoneId.systemDefault()).hour
+                                                                                                 ~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:127: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+            if (java.time.Instant.ofEpochMilli(c.getLong(0)).atZone(java.time.ZoneId.systemDefault()).hour == hour)
+                                                             ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:127: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+            if (java.time.Instant.ofEpochMilli(c.getLong(0)).atZone(java.time.ZoneId.systemDefault()).hour == hour)
+                                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:127: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+            if (java.time.Instant.ofEpochMilli(c.getLong(0)).atZone(java.time.ZoneId.systemDefault()).hour == hour)
+                                                                                     ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:127: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#getHour [NewApi]
+            if (java.time.Instant.ofEpochMilli(c.getLong(0)).atZone(java.time.ZoneId.systemDefault()).hour == hour)
+                                                                                                      ~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:298: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+        val zone = java.time.ZoneId.systemDefault()
+                                    ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:300: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+            val hour = java.time.Instant.ofEpochMilli(sample.at).atZone(zone).hour
+                                                                 ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:300: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+            val hour = java.time.Instant.ofEpochMilli(sample.at).atZone(zone).hour
+                                         ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:300: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#getHour [NewApi]
+            val hour = java.time.Instant.ofEpochMilli(sample.at).atZone(zone).hour
+                                                                              ~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:304: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+                java.time.Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate()
+                                                      ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:304: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+                java.time.Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate()
+                                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:304: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+                java.time.Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate()
+                                                                   ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:428: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+                        val zone = java.time.ZoneId.of(timezone)
+                                                    ~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:430: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#parse [NewApi]
+                        val local = java.time.LocalDateTime.parse(call.argument<String>("localDateTime").orEmpty())
+                                                            ~~~~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:431: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getRules [NewApi]
+                        require(zone.rules.getValidOffsets(local).size == 1) { "This local time is ambiguous in the chosen timezone" }
+                                     ~~~~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:431: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.zone.ZoneRules#getValidOffsets [NewApi]
+                        require(zone.rules.getValidOffsets(local).size == 1) { "This local time is ambiguous in the chosen timezone" }
+                                           ~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:432: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+                        val agreedAt = local.atZone(zone).toInstant().toEpochMilli()
+                                                                      ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:432: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDateTime#atZone [NewApi]
+                        val agreedAt = local.atZone(zone).toInstant().toEpochMilli()
+                                             ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:432: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+                        val agreedAt = local.atZone(zone).toInstant().toEpochMilli()
+                                                          ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:436: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+                        require(zone.id == timezone) { "Use an explicit IANA timezone" }
+                                     ~~
+app/src/main/kotlin/co/sanaa/agent/core/memory/MemorySnapshotCodec.kt:20: Error: Call requires API level 26, or core library desugaring (current min is 24): java.util.Base64#getEncoder [NewApi]
+            .put("data", Base64.getEncoder().encodeToString(compressed))
+                                ~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/memory/MemorySnapshotCodec.kt:20: Error: Call requires API level 26, or core library desugaring (current min is 24): java.util.Base64.Encoder#encodeToString [NewApi]
+            .put("data", Base64.getEncoder().encodeToString(compressed))
+                                             ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/memory/MemorySnapshotCodec.kt:30: Error: Call requires API level 26, or core library desugaring (current min is 24): java.util.Base64#getDecoder [NewApi]
+        val bytes = Base64.getDecoder().decode(snapshot.getString("data"))
+                           ~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/memory/MemorySnapshotCodec.kt:30: Error: Call requires API level 26, or core library desugaring (current min is 24): java.util.Base64.Decoder#decode [NewApi]
+        val bytes = Base64.getDecoder().decode(snapshot.getString("data"))
+                                        ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/MorningBroadcastModule.kt:68: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+        val today = LocalDate.now()
+                              ~~~
+app/src/main/kotlin/co/sanaa/agent/modules/MorningBroadcastModule.kt:74: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.DayOfWeek#getDisplayName [NewApi]
+            |Today is ${today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}, $today.
+                                        ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/MorningBroadcastModule.kt:74: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#getDayOfWeek [NewApi]
+            |Today is ${today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}, $today.
+                              ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/MorningBroadcastModule.kt:74: Error: Field requires API level 26, or core library desugaring (current min is 24): java.time.format.TextStyle#FULL [NewApi]
+            |Today is ${today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}, $today.
+                                                       ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/MorningBroadcastModule.kt:264: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+                taskId = NAME, runId = LocalDate.now().toString(), stepId = "run", capability = NAME,
+                                                 ~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:32: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+            val local = Instant.ofEpochMilli(now).atZone(zone)
+                                                  ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:32: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+            val local = Instant.ofEpochMilli(now).atZone(zone)
+                                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:33: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalTime [NewApi]
+            if (!quiet.contains(local.toLocalTime())) return null
+                                      ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:34: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#minusDays [NewApi]
+            val date = if (quiet.start > quiet.end && local.toLocalTime() < quiet.end) local.toLocalDate().minusDays(1) else local.toLocalDate()
+                                                                                                           ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:34: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+            val date = if (quiet.start > quiet.end && local.toLocalTime() < quiet.end) local.toLocalDate().minusDays(1) else local.toLocalDate()
+                                       ~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:34: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+            val date = if (quiet.start > quiet.end && local.toLocalTime() < quiet.end) local.toLocalDate().minusDays(1) else local.toLocalDate()
+                                                                          ~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:34: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+            val date = if (quiet.start > quiet.end && local.toLocalTime() < quiet.end) local.toLocalDate().minusDays(1) else local.toLocalDate()
+                                                                                             ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:34: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+            val date = if (quiet.start > quiet.end && local.toLocalTime() < quiet.end) local.toLocalDate().minusDays(1) else local.toLocalDate()
+                                                                                                                                   ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:34: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalTime [NewApi]
+            val date = if (quiet.start > quiet.end && local.toLocalTime() < quiet.end) local.toLocalDate().minusDays(1) else local.toLocalDate()
+                                                            ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:60: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+        val zone = runCatching { ZoneId.of(runtime.commercialPolicy()?.ownerTimeZoneId.orEmpty()) }.getOrNull()
+                                        ~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:78: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+        val report = org.json.JSONObject().put("session_day",day).put("timezone",zone.id)
+                                                                                      ~~
+app/src/main/kotlin/co/sanaa/agent/notifications/NotificationReporter.kt:21: Error: Call requires API level 26 (current min is 24): android.app.NotificationChannel() [NewApi]
+        Priority.entries.forEach { manager.createNotificationChannel(NotificationChannel(it.channel, it.name.replace('_', ' '), it.importance)) }
+                                                                     ~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/notifications/NotificationReporter.kt:21: Error: Call requires API level 26 (current min is 24): android.app.NotificationManager#createNotificationChannel [NewApi]
+        Priority.entries.forEach { manager.createNotificationChannel(NotificationChannel(it.channel, it.name.replace('_', ' '), it.importance)) }
+                                           ~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:64: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#getHour [NewApi]
+        val hour = java.time.LocalTime.now().hour
+                                             ~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:64: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#now [NewApi]
+        val hour = java.time.LocalTime.now().hour
+                                       ~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:67: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Duration#between [NewApi]
+            if (lastActive != null && Duration.between(
+                                               ~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:68: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+                    java.time.Instant.ofEpochMilli(lastActive).atZone(java.time.ZoneId.systemDefault()).toLocalTime(),
+                                                               ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:68: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+                    java.time.Instant.ofEpochMilli(lastActive).atZone(java.time.ZoneId.systemDefault()).toLocalTime(),
+                                      ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:68: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+                    java.time.Instant.ofEpochMilli(lastActive).atZone(java.time.ZoneId.systemDefault()).toLocalTime(),
+                                                                                       ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:68: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalTime [NewApi]
+                    java.time.Instant.ofEpochMilli(lastActive).atZone(java.time.ZoneId.systemDefault()).toLocalTime(),
+                                                                                                        ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:69: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+                    java.time.Instant.ofEpochMilli(System.currentTimeMillis()).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                                                                               ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:69: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+                    java.time.Instant.ofEpochMilli(System.currentTimeMillis()).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                                      ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:69: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+                    java.time.Instant.ofEpochMilli(System.currentTimeMillis()).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                                                                                                       ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:69: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalTime [NewApi]
+                    java.time.Instant.ofEpochMilli(System.currentTimeMillis()).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                                                                                                                        ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/PhoneTimeBudgeter.kt:70: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Duration#toMinutes [NewApi]
+                ).toMinutes() > 45
+                  ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/receivers/ProofOfConceptReceiver.kt:379: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+                            dedupeKey = "owner-social-discovery-check:${java.time.LocalDate.now()}",
+                                                                                            ~~~
+app/src/main/kotlin/co/sanaa/agent/receivers/ProofOfConceptReceiver.kt:403: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+                        dedupeKey = "owner-photo-group-check-v5:${java.time.LocalDate.now()}:$target",
+                                                                                      ~~~
+app/src/main/kotlin/co/sanaa/agent/core/QuietHoursPolicy.kt:8: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        start < end -> time >= start && time < end
+              ~
+app/src/main/kotlin/co/sanaa/agent/core/QuietHoursPolicy.kt:8: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        start < end -> time >= start && time < end
+                            ~~
+app/src/main/kotlin/co/sanaa/agent/core/QuietHoursPolicy.kt:8: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        start < end -> time >= start && time < end
+                                             ~
+app/src/main/kotlin/co/sanaa/agent/core/QuietHoursPolicy.kt:9: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        else -> time >= start || time < end
+                     ~~
+app/src/main/kotlin/co/sanaa/agent/core/QuietHoursPolicy.kt:9: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#compareTo [NewApi]
+        else -> time >= start || time < end
+                                      ~
+app/src/main/kotlin/co/sanaa/agent/core/QuietHoursPolicy.kt:14: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#parse [NewApi]
+            QuietHoursPolicy(LocalTime.parse(start), LocalTime.parse(end))
+                                       ~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/QuietHoursPolicy.kt:14: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#parse [NewApi]
+            QuietHoursPolicy(LocalTime.parse(start), LocalTime.parse(end))
+                                                               ~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:28: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+            ?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+                                         ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:29: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+        val zone = configuredZone ?: ZoneId.of("UTC")
+                                            ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:30: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val dayStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                                                 ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:30: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val dayStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                               ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:30: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+        val dayStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                                                                                                           ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:30: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+        val dayStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                                                                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:30: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        val dayStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                                                              ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:30: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+        val dayStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                                                                                               ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:31: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val weekStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(6)
+                                                  ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:31: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val weekStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(6)
+                                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:31: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#minusDays [NewApi]
+        val weekStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(6)
+                                                                             ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:31: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        val weekStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(6)
+                                                               ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:32: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+                                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:32: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+             ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:32: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+                                ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:33: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val monthStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().withDayOfMonth(1)
+                                                   ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:33: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val monthStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().withDayOfMonth(1)
+                                 ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:33: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#withDayOfMonth [NewApi]
+        val monthStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().withDayOfMonth(1)
+                                                                              ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:33: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        val monthStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().withDayOfMonth(1)
+                                                                ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:34: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+                                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:34: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+             ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:34: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+                                ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueDashboard.kt:64: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+            "reportingZone" to zone.id,
+                                    ~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueModel.kt:744: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val dayStart = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                             ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueModel.kt:744: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val dayStart = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                         ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueModel.kt:744: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        val dayStart = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                                          ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueModel.kt:745: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+                                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueModel.kt:745: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+             ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueModel.kt:745: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+                                ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:37: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+                        zone: ZoneId = ZoneId.systemDefault()): Int {
+                                              ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:38: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                                            ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:38: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                          ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:38: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+        val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                                                         ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:39: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                                                       ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:39: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                        ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:39: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                                           ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:40: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                                                                 ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:40: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:40: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#plusDays [NewApi]
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                      ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsCadence.kt:40: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                                                     ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsSettings.kt:11: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+    val zone get() = runCatching { java.time.ZoneId.of(prefs.getString("timezone", null).orEmpty()) }
+                                                    ~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsSettings.kt:12: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+        .getOrDefault(java.time.ZoneId.systemDefault())
+                                       ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsSettings.kt:18: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+        "youtubeTimezone" to zone.id,
+                                  ~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsSettings.kt:36: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+                val zone = runCatching { java.time.ZoneId.of(id) }.getOrNull() ?: return false
+                                                          ~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsSettings.kt:37: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#getId [NewApi]
+                edit.putString("timezone", zone.id)
+                                                ~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt:20: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+            settings.status("Next YouTube opportunity after ${java.time.Instant.ofEpochMilli(nextAt).atZone(settings.zone)}")
+                                                                                                     ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsWorkSource.kt:20: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+            settings.status("Next YouTube opportunity after ${java.time.Instant.ofEpochMilli(nextAt).atZone(settings.zone)}")
+                                                                                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/api/SokoRateLimited.kt:12: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+                runCatching { ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - now }.getOrNull()
+                                                                                                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/api/SokoRateLimited.kt:12: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#parse [NewApi]
+                runCatching { ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - now }.getOrNull()
+                                            ~~~~~
+app/src/main/kotlin/co/sanaa/agent/api/SokoRateLimited.kt:12: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+                runCatching { ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - now }.getOrNull()
+                                                                                                ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/api/SokoRateLimited.kt:12: Error: Field requires API level 26, or core library desugaring (current min is 24): java.time.format.DateTimeFormatter#RFC_1123_DATE_TIME [NewApi]
+                runCatching { ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - now }.getOrNull()
+                                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SystemPromptBuilder.kt:37: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+        - Today's date: ${LocalDate.now()}
+                                    ~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppConversationRoutes.kt:18: Error: Call requires API level 26 (current min is 24): android.app.Notification#getShortcutId [NewApi]
+        val id=identity(sbn.notification.shortcutId,sbn.key,isGroup)
+                                         ~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/sources/WhatsAppGroupSource.kt:24: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+    private val dayKey: () -> String = { java.time.LocalDate.now().toString() },
+                                                             ~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/sources/WhatsAppGroupSource.kt:24: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+    private val dayKey: () -> String = { java.time.LocalDate.now().toString() },
+                                                             ~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkBlockers.kt:150: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+            group.verifiedAt,"A later group promotion was verified at ${java.time.Instant.ofEpochMilli(group.verifiedAt)}")
+                                                                                          ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:233: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#of [NewApi]
+            val zone = runCatching { ZoneId.of(commitment.timezone) }.getOrNull()
+                                            ~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:243: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.format.DateTimeFormatter#ofPattern [NewApi]
+            val time = DateTimeFormatter.ofPattern("HH:mm z").withZone(zone)
+                                         ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:243: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.format.DateTimeFormatter#withZone [NewApi]
+            val time = DateTimeFormatter.ofPattern("HH:mm z").withZone(zone)
+                                                              ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:244: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+                .format(Instant.ofEpochMilli(commitment.agreedAt))
+                                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:244: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.format.DateTimeFormatter#format [NewApi]
+                .format(Instant.ofEpochMilli(commitment.agreedAt))
+                 ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:391: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+        val localTime = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+                                                              ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:391: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+        val localTime = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+                                          ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:391: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalTime [NewApi]
+        val localTime = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalTime()
+                                                                           ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:394: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+                java.time.Instant.ofEpochMilli(it.updatedAt).atZone(zone).toLocalDate() ==
+                                                             ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:394: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+                java.time.Instant.ofEpochMilli(it.updatedAt).atZone(zone).toLocalDate() ==
+                                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:394: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+                java.time.Instant.ofEpochMilli(it.updatedAt).atZone(zone).toLocalDate() ==
+                                                                          ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:395: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#atZone [NewApi]
+                java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                      ~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:395: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#ofEpochMilli [NewApi]
+                java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:395: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZonedDateTime#toLocalDate [NewApi]
+                java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+                                                                   ~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:917: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+        val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                                                                              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:917: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+        val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                   ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:917: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+        val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                             ~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:917: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+        val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                                                 ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:917: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+        val todayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                                                                  ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:1075: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.Instant#toEpochMilli [NewApi]
+        val day = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                                                                       ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:1075: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#atStartOfDay [NewApi]
+        val day = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:1075: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+        val day = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                      ~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:1075: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.ZoneId#systemDefault [NewApi]
+        val day = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                                          ~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:1075: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.chrono.ChronoZonedDateTime#toInstant [NewApi]
+        val day = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                                                                           ~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/sources/WorkSources.kt:201: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#getHour [NewApi]
+        val broadcastHour = runCatching { java.time.LocalTime.parse(broadcastTime()).hour }.getOrDefault(7)
+                                                                                     ~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/sources/WorkSources.kt:201: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalTime#parse [NewApi]
+        val broadcastHour = runCatching { java.time.LocalTime.parse(broadcastTime()).hour }.getOrDefault(7)
+                                                              ~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/sources/WorkSources.kt:204: Error: Call requires API level 26, or core library desugaring (current min is 24): java.time.LocalDate#now [NewApi]
+                dedupeKey = "morning-broadcast-${java.time.LocalDate.now()}",
+                                                                     ~~~
+
+   Explanation for issues of type "NewApi":
+   This check scans through all the Android API calls in the application and
+   warns about any calls that are not available on all versions targeted by
+   this application (according to its minimum SDK attribute in the manifest).
+
+   If you really want to use this API and don't need to support older devices
+   just set the minSdkVersion in your build.gradle or AndroidManifest.xml
+   files.
+
+   If your code is deliberately accessing newer APIs, and you have ensured
+   (e.g. with conditional execution) that this code will only ever be called
+   on a supported platform, then you can annotate your class or method with
+   the @TargetApi annotation specifying the local minimum SDK to apply, such
+   as @TargetApi(11), such that this check considers 11 rather than your
+   manifest file's minimum SDK as the required API level.
+
+   If you are deliberately setting android: attributes in style definitions,
+   make sure you place this in a values-vNN folder in order to avoid running
+   into runtime conflicts on certain devices where manufacturers have added
+   custom attributes whose ids conflict with the new ones on later platforms.
+
+   Similarly, you can use tools:targetApi="11" in an XML file to indicate that
+   the element will only be inflated in an adequate context.
+
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/DeviceSelfKnowledge.kt:126: Warning: To get local formatting use getDateInstance(), getDateTimeInstance(), or getTimeInstance(), or use new SimpleDateFormat(String template, Locale locale) with for example Locale.US for ASCII dates. [SimpleDateFormat]
+            appendLine("Auto-generated by Amara. Updated: ${java.text.SimpleDateFormat("MMM dd, HH:mm").format(java.util.Date())}")
+                                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/market/MarketAnalyzer.kt:285: Warning: To get local formatting use getDateInstance(), getDateTimeInstance(), or getTimeInstance(), or use new SimpleDateFormat(String template, Locale locale) with for example Locale.US for ASCII dates. [SimpleDateFormat]
+        sb.appendLine("Generated: ${java.text.SimpleDateFormat("MMM dd, HH:mm").format(java.util.Date())}")
+                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SimpleDateFormat":
+   Almost all callers should use getDateInstance(), getDateTimeInstance(), or
+   getTimeInstance() to get a ready-made instance of SimpleDateFormat suitable
+   for the user's locale. The main reason you'd create an instance this class
+   directly is because you need to format/parse a specific machine-readable
+   format, in which case you almost certainly want to explicitly ask for US to
+   ensure that you get ASCII digits (rather than, say, Arabic digits).
+
+   Therefore, you should either use the form of the SimpleDateFormat
+   constructor where you pass in an explicit locale, such as Locale.US, or use
+   one of the get instance methods, or suppress this error if really know what
+   you are doing.
+
+   https://developer.android.com/reference/java/text/SimpleDateFormat.html
+
+app/src/main/res/xml/accessibility_service_config.xml:8: Warning: Attribute canTakeScreenshot is only used in API level 30 and higher (current min is 24) [UnusedAttribute]
+    android:canTakeScreenshot="true"
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "UnusedAttribute":
+   This check finds attributes set in XML files that were introduced in a
+   version newer than the oldest version targeted by your application (with
+   the minSdkVersion attribute).
+
+   This is not an error; the application will simply ignore the attribute.
+   However, if the attribute is important to the appearance or functionality
+   of your application, you should consider finding an alternative way to
+   achieve the same result with only available attributes, and then you can
+   optionally create a copy of the layout in a layout-vNN folder which will be
+   used on API NN or higher where you can take advantage of the newer
+   attribute.
+
+   Note: This check does not only apply to attributes. For example, some tags
+   can be unused too, such as the new <tag> element in layouts introduced in
+   API 21.
+
+app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt:98: Error: Must be one of: LineBreaker.BREAK_STRATEGY_SIMPLE, LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, LineBreaker.BREAK_STRATEGY_BALANCED [WrongConstant]
+                .setIncludePad(false).setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE).build()
+                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:1545: Error: Must be one or more of: Intent.FLAG_GRANT_READ_URI_PERMISSION, Intent.FLAG_GRANT_WRITE_URI_PERMISSION [WrongConstant]
+                contentResolver.takePersistableUriPermission(uri, data.flags and
+                                                                  ~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsAudioNormalizer.kt:114: Error: Must be one or more of: MediaCodec.BUFFER_FLAG_SYNC_FRAME, MediaCodec.BUFFER_FLAG_KEY_FRAME, MediaCodec.BUFFER_FLAG_CODEC_CONFIG, MediaCodec.BUFFER_FLAG_END_OF_STREAM, MediaCodec.BUFFER_FLAG_PARTIAL_FRAME, MediaCodec.BUFFER_FLAG_DECODE_ONLY, but could be MediaExtractor.SAMPLE_FLAG_SYNC, MediaExtractor.SAMPLE_FLAG_ENCRYPTED, MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME [WrongConstant]
+                info.set(0,size,extractor.sampleTime,extractor.sampleFlags);writer.writeSampleData(videoTrack,videoBuffer,info);extractor.advance()
+                                                     ~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "WrongConstant":
+   Ensures that when parameter in a method only allows a specific set of
+   constants, calls obey those rules.
+
+app/src/main/kotlin/co/sanaa/agent/permissions/PermissionManager.kt:32: Warning: Use of REQUEST_IGNORE_BATTERY_OPTIMIZATIONS violates the Play Store Content Policy regarding acceptable use cases, as described in https://developer.android.com/training/monitoring-device-state/doze-standby.html [BatteryLife]
+            open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${activity.packageName}")))
+                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "BatteryLife":
+   This issue flags code that either
+   * negatively affects battery life, or
+   * uses APIs that have recently changed behavior to prevent background tasks
+   from consuming memory and battery excessively.
+
+   Generally, you should be using WorkManager instead.
+
+   For more details on how to update your code, please see
+   https://developer.android.com/topic/performance/background-optimization
+
+
+app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt:196: Warning: Avoid passing null as the view root (needed to resolve layout parameters on the inflated layout's root element) [InflateParams]
+        val view = inflater.inflate(R.layout.overlay_premium, null)
+                                                              ~~~~
+
+   Explanation for issues of type "InflateParams":
+   When inflating a layout, avoid passing in null as the parent view, since
+   otherwise any layout parameters on the root of the inflated layout will be
+   ignored.
+
+   https://www.bignerdranch.com/blog/understanding-androids-layoutinflater-inflate/
+
+app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt:275: Warning: As of Android 11, this method no longer returns information about all apps; see https://g.co/dev/packagevisibility for details [QueryPermissionsNeeded]
+        else -> context.packageManager.getInstalledApplications(0)
+                                       ~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/DeviceSelfKnowledge.kt:159: Warning: As of Android 11, this method no longer returns information about all apps; see https://g.co/dev/packagevisibility for details [QueryPermissionsNeeded]
+        val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                      ~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "QueryPermissionsNeeded":
+   Apps that target Android 11 cannot query or interact with other installed
+   apps by default. If you need to query or interact with other installed
+   apps, you may need to add a <queries> declaration in your manifest.
+
+   As a corollary, the methods PackageManager#getInstalledPackages and
+   PackageManager#getInstalledApplications will no longer return information
+   about all installed apps. To query specific apps or types of apps, you can
+   use methods like PackageManager#getPackageInfo or
+   PackageManager#queryIntentActivities.
+
+   https://g.co/dev/packagevisibility
+
+app/src/main/AndroidManifest.xml:28: Warning: Your app is currently not handling Selected Photos Access introduced in Android 14+ [SelectedPhotoAccess]
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/AndroidManifest.xml:29: Warning: Your app is currently not handling Selected Photos Access introduced in Android 14+ [SelectedPhotoAccess]
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SelectedPhotoAccess":
+   Selected Photo Access is a new ability for users to share partial access to
+   their photo library when apps request access to their device storage on
+   Android 14+.
+
+   Instead of letting the system manage the selection lifecycle, we recommend
+   you adapt your app to handle partial access to the photo library.
+
+   https://developer.android.com/about/versions/14/changes/partial-photo-video-access
+
+app/build.gradle:81: Warning: A newer version of androidx.core:core-ktx than 1.16.0 is available: 1.19.1 [GradleDependency]
+    implementation "androidx.core:core-ktx:1.16.0"
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/build.gradle:82: Warning: A newer version of androidx.activity:activity-ktx than 1.10.1 is available: 1.13.0 [GradleDependency]
+    implementation "androidx.activity:activity-ktx:1.10.1"
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/build.gradle:83: Warning: A newer version of androidx.security:security-crypto than 1.1.0-alpha06 is available: 1.1.0 [GradleDependency]
+    implementation "androidx.security:security-crypto:1.1.0-alpha06"
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/build.gradle:84: Warning: A newer version of androidx.work:work-runtime-ktx than 2.10.1 is available: 2.12.0 [GradleDependency]
+    implementation "androidx.work:work-runtime-ktx:2.10.1"
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/build.gradle:91: Warning: A newer version of androidx.test:core than 1.6.1 is available: 1.7.0 [GradleDependency]
+    testImplementation "androidx.test:core:1.6.1"
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "GradleDependency":
+   This detector looks for usages of libraries where the version you are using
+   is not the current stable release. Using older versions is fine, and there
+   are cases where you deliberately want to stick with an older version.
+   However, you may simply not be aware that a more recent version is
+   available, and that is what this lint check helps find.
+
+app/build.gradle:80: Warning: Avoid using absolute paths in .gradle files [GradlePath]
+    implementation files("/root/.gradle/caches/modules-2/files-2.1/io.flutter/flutter_embedding_debug/1.0.0-a8bfdfc394deaed5c57bd45a64ac4294dc976a72/b74ba19185d813c69bf92dc4668ad6994d27a9c6/flutter_embedding_debug-1.0.0-a8bfdfc394deaed5c57bd45a64ac4294dc976a72.jar")
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "GradlePath":
+   Gradle build scripts are meant to be cross platform, so file paths use
+   Unix-style path separators (a forward slash) rather than Windows path
+   separators (a backslash). Similarly, to keep projects portable and
+   repeatable, avoid using absolute paths on the system; keep files within the
+   project instead. To share code between projects, consider creating an
+   android-library and an AAR dependency
+
+app/build.gradle:19: Warning: Missing x86_64 ABI support for ChromeOS [ChromeOsAbiSupport]
+        ndk { abiFilters "arm64-v8a" }
+                         ~~~~~~~~~~~
+
+   Explanation for issues of type "ChromeOsAbiSupport":
+   To properly support ChromeOS, your Android application should have an x86
+   and/or x86_64 binary as part of the build configuration. To fix the issue,
+   ensure your files are properly optimized for ARM; the binary translator
+   will then ensure compatibility with x86. Alternatively, add an abiSplit for
+   x86 within your build.gradle file and create the required x86
+   dependencies.
+
+   https://developer.android.com/ndk/guides/abis
+
+app/src/main/kotlin/co/sanaa/agent/api/BackendSync.kt:194: Warning: Using getString to get device identifiers is not recommended [HardwareIds]
+        if (config.deviceId.isBlank()) config.deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: java.util.UUID.randomUUID().toString()
+                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "HardwareIds":
+   Using these device identifiers is not recommended other than for high value
+   fraud prevention and advanced telephony use-cases. For advertising
+   use-cases, use AdvertisingIdClient$Info#getId and for analytics, use
+   InstanceId#getId.
+
+   https://developer.android.com/training/articles/user-data-ids.html
+
+app/src/main/AndroidManifest.xml:36: Warning: The attribute android:allowBackup is deprecated from Android 12 and higher and may be removed in future versions. Consider adding the attribute android:dataExtractionRules specifying an @xml resource which configures cloud backups and device transfers on Android 12 and higher. [DataExtractionRules]
+        android:allowBackup="false"
+                             ~~~~~
+
+   Explanation for issues of type "DataExtractionRules":
+   Before Android 12, the attributes android:allowBackup and
+   android:fullBackupContent were used to configure all forms of backup,
+   including cloud backups, device-to-device transfers and adb backup.
+
+   In Android 12 and higher, these attributes have been deprecated and will
+   only apply to cloud backups. You should instead use the attribute
+   android:dataExtractionRules, specifying an @xml resource that configures
+   which files to back up, for cloud backups and for device-to-device
+   transfers, separately. If your minSdkVersion supports older versions,
+   you'll still want to specify an android:fullBackupContent resource if the
+   default behavior is not right for your app.
+
+   https://developer.android.com/about/versions/12/backup-restore#xml-changes
+   https://goo.gle/DataExtractionRules
+
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:140: Warning: Unnecessary; SDK_INT is always >= 24 [ObsoleteSdkInt]
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:157: Warning: Unnecessary; SDK_INT is always >= 24 [ObsoleteSdkInt]
+        val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "ObsoleteSdkInt":
+   This check flags version checks that are not necessary, because the
+   minSdkVersion (or surrounding known API level) is already at least as high
+   as the version checked for.
+
+   Similarly, it also looks for resources in -vNN folders, such as values-v14
+   where the version qualifier is less than or equal to the minSdkVersion,
+   where the contents should be merged into the best folder.
+
+app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt:749: Warning: Do not place Android context classes in static fields (static reference to AgentRuntime which has field context pointing to Context); this is a memory leak [StaticFieldLeak]
+        @Volatile private var instance: AgentRuntime? = null
+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "StaticFieldLeak":
+   A static field will leak contexts.
+
+   Non-static inner classes have an implicit reference to their outer class.
+   If that outer class is for example a Fragment or Activity, then this
+   reference means that the long-running handler/loader/task will hold a
+   reference to the activity which prevents it from getting garbage
+   collected.
+
+   Similarly, direct field references to activities and fragments from these
+   longer running instances can cause leaks.
+
+   ViewModel classes should never point to Views or non-application Contexts.
+
+app/src/main/res/layout/overlay_premium.xml:85: Warning: This tag and its children can be replaced by one <TextView/> and a compound drawable [UseCompoundDrawables]
+        <LinearLayout
+         ~~~~~~~~~~~~
+
+   Explanation for issues of type "UseCompoundDrawables":
+   A LinearLayout which contains an ImageView and a TextView can be more
+   efficiently handled as a compound drawable (a single TextView, using the
+   drawableTop, drawableLeft, drawableRight and/or drawableBottom attributes
+   to draw one or more images adjacent to the text).
+
+   If the two widgets are offset from each other with margins, this can be
+   replaced with a drawablePadding attribute.
+
+   There's a lint quickfix to perform this conversion in the Eclipse plugin.
+
+app/src/main/res/drawable/ic_overlay_thinking.xml:1: Warning: The resource R.drawable.ic_overlay_thinking appears to be unused [UnusedResources]
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+^
+app/src/main/res/drawable/overlay_bg_active.xml:2: Warning: The resource R.drawable.overlay_bg_active appears to be unused [UnusedResources]
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+^
+app/src/main/res/layout/overlay_status.xml:2: Warning: The resource R.layout.overlay_status appears to be unused [UnusedResources]
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+^
+app/src/main/res/values/strings.xml:2: Warning: The resource R.string.app_name appears to be unused [UnusedResources]
+    <string name="app_name">Sanaa Agent</string>
+            ~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "UnusedResources":
+   Unused resources make applications larger and slow down builds.
+
+
+   The unused resource check can ignore tests. If you want to include
+   resources that are only referenced from tests, consider packaging them in a
+   test source set instead.
+
+   You can include test sources in the unused resource check by setting the
+   system property lint.unused-resources.include-tests =true, and to exclude
+   them (usually for performance reasons), use
+   lint.unused-resources.exclude-tests =true.
+   ,
+
+app/src/main/res/layout/overlay_premium.xml:65: Warning: Avoid using sizes smaller than 11sp: 9.5sp [SmallSp]
+                android:textSize="9.5sp"
+                ~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/res/layout/overlay_premium.xml:131: Warning: Avoid using sizes smaller than 11sp: 9sp [SmallSp]
+            android:textSize="9sp"
+            ~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/res/layout/overlay_status.xml:43: Warning: Avoid using sizes smaller than 11sp: 10sp [SmallSp]
+            android:textSize="10sp"
+            ~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SmallSp":
+   Avoid using sizes smaller than 11sp.
+
+app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt:127: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$normalized?text=${Uri.encode(message)}")).apply {
+                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt:729: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        context.getSharedPreferences("verified_whatsapp_phones", android.content.Context.MODE_PRIVATE)
+        ^
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:28: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(binding.edit().putString("scope", scope).putLong("revision", revision).commit())
+              ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:41: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            check(binding.edit().putString("installation_id", it).commit())
+                  ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:45: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            check(binding.edit().putString("id_salt", it).commit())
+                  ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:61: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:98: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            check(binding.edit().putString("installation_id", it).commit())
+                  ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:101: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            check(binding.edit().putString("id_salt", it).commit())
+                  ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:107: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt:150: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/AgentHealthMonitor.kt:156: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            healthPrefs.edit().putLong("last_recovery_at", now).apply()
+            ~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/AgentHealthMonitor.kt:200: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+                healthPrefs.edit().putLong("last_heartbeat_at", System.currentTimeMillis()).apply()
+                ~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/AgentHealthMonitor.kt:208: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        if (currentBlockers.isEmpty()) healthPrefs.edit().remove("alert_signature").apply()
+                                       ~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/AgentHealthMonitor.kt:235: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        healthPrefs.edit().putLong(conditionKey, now).putLong("alert_at", now).apply()
+        ~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AmaraAdRenderer.kt:14: Warning: Use the KTX function createBitmap instead? [UseKtx]
+        val output = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt:59: Warning: Use the KTX extension function Canvas.withTranslation instead? [UseKtx]
+            c.save();c.translate(dx,0f)
+            ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt:79: Warning: Use the KTX extension function Canvas.withTranslation instead? [UseKtx]
+        c.save();c.translate(0f,(1-swap)*12f)
+        ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt:105: Warning: Use the KTX extension function Canvas.withTranslation instead? [UseKtx]
+        c.save();c.translate(54f,166f);lines.draw(c);c.restore()
+        ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt:112: Warning: Use the KTX extension function Canvas.withTranslation instead? [UseKtx]
+        c.save();c.translate(326f,560f);c.rotate(-12f*(1-e));c.scale(.65f+.35f*e,.65f+.35f*e)
+        ~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/AmaraVideoEncoder.kt:15: Warning: Use the KTX function createBitmap instead? [UseKtx]
+        val frame=Bitmap.createBitmap(AmaraMotionScene.WIDTH,AmaraMotionScene.HEIGHT,Bitmap.Config.ARGB_8888)
+                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/BackendReadiness.kt:31: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        prefs.edit().putString("state", state).putString("detail", detail).putLong("at", System.currentTimeMillis()).commit()
+        ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/BatteryWorkHold.kt:13: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        if (held != wasHeld) check(prefs.edit().putBoolean("held", held).commit())
+                                   ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/actions/BoundMediaCleanupPolicy.kt:102: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+            db.beginTransaction()
+            ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ChatStore.kt:134: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ChatStore.kt:395: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ChatStore.kt:493: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CommitmentStore.kt:197: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ContactDirectoryStore.kt:49: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        writableDatabase.beginTransactionNonExclusive()
+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ContactDirectoryStore.kt:208: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        writableDatabase.beginTransactionNonExclusive()
+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/CredentialVault.kt:338: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        return if (prefs.edit().putString(metaKey(id), json.toString()).commit()) json else null
+                   ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/EvaluationJournal.kt:18: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putLong("start", now).putLong("end", end).putString("file", file.name).putBoolean("capacity_reached", false).putBoolean("rolling_release", false).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/EvaluationJournal.kt:31: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            check(prefs.edit().putLong("release_install", installedAt).putBoolean("rolling_release", true).commit())
+                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/EvaluationJournal.kt:55: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+                    check(prefs.edit().putBoolean("rolling_release", true).commit())
+                          ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/EvaluationJournal.kt:73: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+                    check(prefs.edit().putBoolean("capacity_reached", true).commit())
+                          ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/GroupEffectReconciliation.kt:184: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            check(prefs.edit().putString(record.reconciliationId, record.toJson().toString()).commit())
+                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/HealthAlertDelivery.kt:12: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().apply { reasons.forEach { putBoolean(key(it), true) } }.commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/HealthAlertDelivery.kt:16: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().apply { prefs.all.keys.filterNot { it in keys }.forEach(::remove) }.commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/HealthIssueHistory.kt:12: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        val editor = prefs.edit()
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/knowledge/LearningLoop.kt:188: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        writable.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/MainActivity.kt:291: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+                    getSharedPreferences("agent_ui", MODE_PRIVATE).edit().putBoolean("setup_complete", true).apply()
+                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ManagerCommandThread.kt:35: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(storageKey, rows.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ManagerConsultations.kt:12: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        if (!prefs.contains(ref)) check(prefs.edit().putString(ref, JSONObject()
+                                        ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ManagerConsultations.kt:28: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(ref, row.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ManagerConsultations.kt:34: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(ref, row.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/ManagerOrderMonitor.kt:28: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            prefs.edit().putString("${shop.scope}:$id",state).commit()
+            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/ManagerOrderMonitor.kt:30: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        prefs.edit().putBoolean("${shop.scope}:initialized",true).commit()
+        ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/ManagerReportOutbox.kt:11: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        if(!prefs.contains(item.dedupeKey)) check(prefs.edit().putString(item.dedupeKey,item.payload.toString()).commit())
+                                                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/ManagerReportOutbox.kt:25: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().remove(key).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/market/MarketAnalyzer.kt:43: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        writable.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ModuleActivityStore.kt:185: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        writableDatabase.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ModuleStateStore.kt:7: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+    fun success(module: String) { prefs.edit().putLong("${module}_success", System.currentTimeMillis()).putInt("${module}_errors", 0).apply() }
+                                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ModuleStateStore.kt:8: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+    fun failure(module: String, error: String) { prefs.edit().putLong("${module}_failure", System.currentTimeMillis()).putInt("${module}_errors", errors(module) + 1).putString("${module}_error", error.take(2_000)).apply() }
+                                                 ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ModuleStateStore.kt:12: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+    fun putString(key: String, value: String) { prefs.edit().putString(key, value).apply() }
+                                                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/ModuleStateStore.kt:14: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+    fun putBool(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
+                                               ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:52: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putLong("last_check_at", now).putString("last_check_reason", reason).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/NightlyDoctorCleanup.kt:82: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString("report:$day",report.toString()).putString("last_run_day", day).putLong("last_run_at", now).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt:113: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        prefs.edit().putBoolean(PREF_STOP_REQUESTED, false).apply()
+        ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt:574: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            ^
+app/src/main/kotlin/co/sanaa/agent/core/OwnerPower.kt:10: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putBoolean("on", value).commit()) { "Could not persist owner power state" }
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/PermissionManager.kt:32: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+            open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${activity.packageName}")))
+                                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/PermissionManager.kt:36: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+    fun openOverlaySettings() = open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${activity.packageName}")))
+                                                                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/receivers/ProofOfConceptReceiver.kt:725: Warning: Use the KTX function createBitmap instead? [UseKtx]
+                val bitmap = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888)
+                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/RecoveryExperience.kt:16: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            check(prefs.edit().putString(key, row.toString()).commit())
+                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/RecoveryHealth.kt:17: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+                prefs.edit().putString(key,row.toString()).commit()
+                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/RecoveryHealth.kt:25: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        prefs.edit().putString(key,row.toString()).commit()
+        ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/commerce/RevenueModel.kt:269: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:55: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("nightly_doctor_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:58: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putInt("max_retry_cooldown_minutes", value.coerceIn(0, 1440)).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:62: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("proactive_read_only_audits", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:70: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("telemetry_opt_in", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:75: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("operational_reporting_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:84: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("config_sync_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:89: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("artifact_upload_opt_in", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:94: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("vision_consent", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:102: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("tiktok_test_mode", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:110: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putLong("tiktok_post_interval_minutes", value.coerceIn(10L, 480L)).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:118: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putInt("tiktok_daily_cap", value.coerceIn(1, 144)).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:122: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("tiktok_stories_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:126: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("tiktok_always_on", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:130: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("tiktok_notification_replies_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:134: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("tiktok_social_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:138: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("tiktok_comments_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:146: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("whatsapp_automation_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:150: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("whatsapp_inbound_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:154: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("whatsapp_followups_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:158: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("whatsapp_groups_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:163: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("whatsapp_always_on", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:168: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("memory_backup_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:172: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("memory_auto_restore_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:176: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putLong("last_memory_backup_at", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:184: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putInt("whatsapp_follow_up_days", value.coerceIn(1, 30)).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:192: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("soko_auto_sync", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:200: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("jiji_scraping_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:208: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putInt("jiji_scrape_interval_hours", value.coerceIn(1, 24)).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:213: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("jumia_intelligence_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:221: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("morning_broadcast_enabled", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:230: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("retain_unmonitored_contact_events", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:235: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putInt("retention_days", value.coerceIn(7, 730)).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:243: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putInt("max_agent_screen_minutes_per_day", value.coerceIn(10, 1440)).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:247: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putLong("order_threshold_ugx", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:285: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putLong("remote_command_revision", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:289: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("remote_work_paused", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:293: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putBoolean("system_lockout", value).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:297: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        set(value) { prefs.edit().putString("system_lockout_reason", value.take(240)).apply() }
+                     ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SecureConfig.kt:307: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            prefs.edit().putString(key, value).apply()
+            ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:124: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        prefs().edit().putLong(KEY_LAST_ALIVE_AT, System.currentTimeMillis()).apply()
+        ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:130: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        prefs().edit().remove(KEY_LAST_ALIVE_AT).apply()
+        ~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:142: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                data = Uri.parse("package:${context.packageName}")
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:142: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                data = Uri.parse("package:${context.packageName}")
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:217: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                data = Uri.parse("package:${context.packageName}")
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:217: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                data = Uri.parse("package:${context.packageName}")
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:235: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                data = Uri.parse("package:${context.packageName}")
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:235: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                data = Uri.parse("package:${context.packageName}")
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:249: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                data = Uri.parse("package:${context.packageName}")
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:249: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                data = Uri.parse("package:${context.packageName}")
+                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:265: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                        data = Uri.parse("package:${context.packageName}")
+                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/permissions/SelfHealingPermissionManager.kt:265: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                        data = Uri.parse("package:${context.packageName}")
+                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsPublisher.kt:110: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        if(verified || possibleDispatch) context.getSharedPreferences("youtube_shorts",Context.MODE_PRIVATE).edit()
+                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsSettings.kt:22: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+    fun status(value: String) { prefs.edit().putString("status", value.take(500)).apply() }
+                                ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/shorts/ShortsSettings.kt:24: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        val edit = prefs.edit()
+                   ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/skills/SkillLoader.kt:148: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        prefs.edit()
+        ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/skills/SkillLoader.kt:173: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        prefs.edit().putStringSet("recent_failures", current).apply()
+        ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SokoSharedFolder.kt:12: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString("tree", uri.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SokoSharedFolder.kt:22: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+        val tree = Uri.parse(prefs.getString("tree", null)!!)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/SokoTerminalBridge.kt:15: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+            context.contentResolver.query(Uri.parse("content://$PACKAGE.amara/context"),
+                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/TerminalShopIdentity.kt:24: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+            val response = context.contentResolver.call(Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara"),
+                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/TerminalShopIdentity.kt:41: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+                if (changed) check(prefs.edit().putString("scope", identity.scope)
+                                   ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/TerminalShopIdentity.kt:57: Warning: Use the KTX extension function String.toUri instead? [UseKtx]
+                Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara/identity"), arrayOf("assertion"), null, null, null
+                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/TikTokCadence.kt:15: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putLong("interval", intervalMinutes).putLong("due", next).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/TikTokCadence.kt:27: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putLong("interval", intervalMinutes)
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/TikTokCadence.kt:41: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putLong("interval", intervalMinutes)
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/TikTokCommentNotifications.kt:70: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/social/TikTokSocialStore.kt:57: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt:89: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(id,data.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt:95: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(entry.id, data.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt:101: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(entry.id,data.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt:108: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(id,data.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt:142: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(entry.id,data.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt:155: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(entry.id,data.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt:169: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            check(prefs.edit().putString(entry.id, data.toString()).commit())
+                  ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt:181: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(entry.id,data.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkBlockers.kt:60: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().putString(key, row.toString()).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkBlockers.kt:74: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(prefs.edit().remove(key).commit())
+              ~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:477: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        check(receipts.edit().putString(key,result.status).commit())
+              ~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt:1192: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        context.getSharedPreferences("market_review_scope",Context.MODE_PRIVATE).edit().putString("scope",scope).putLong("at",System.currentTimeMillis()).commit()
+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkQueue.kt:53: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+app/src/main/kotlin/co/sanaa/agent/core/work/WorkQueue.kt:240: Warning: Use the KTX extension function SQLiteDatabase.transaction instead? [UseKtx]
+        db.beginTransaction()
+        ~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "UseKtx":
+   The Android KTX libraries decorates the Android platform SDK as well as
+   various libraries with more convenient extension functions available from
+   Kotlin, allowing you to use default parameters, named parameters, and
+   more.
+
+   Available options:
+
+   **remove-defaults** (default is true):
+   Whether to skip arguments that match the defaults provided by the extension.
+
+   Extensions often provide default values for some of the parameters. For example:
+   ```kotlin
+   fun Path.readLines(charset: Charset = Charsets.UTF_8): List<String> { return Files.readAllLines(this, charset) }
+   ```
+   This lint check will by default automatically omit parameters that match the default, so if your code was calling ```kotlin
+   Files.readAllLines(file, Charset.UTF_8)
+   ```
+   lint would replace this with
+   ```kotlin
+   file.readLines()
+   ```
+   rather than
+   ```kotlin
+   file.readLines(Charset.UTF_8
+   ```
+   You can turn this behavior off using this option.
+
+   To configure this option, use a `lint.xml` file with an <option> like this:
+
+   ```xml
+   <lint>
+       <issue id="UseKtx">
+           <option name="remove-defaults" value="true" />
+       </issue>
+   </lint>
+   ```
+
+   **require-present** (default is true):
+   Whether to only offer extensions already available.
+
+   This option lets you only have lint suggest extension replacements if those extensions are already available on the class path (in other words, you're already depending on the library containing the extension method.)
+
+   To configure this option, use a `lint.xml` file with an <option> like this:
+
+   ```xml
+   <lint>
+       <issue id="UseKtx">
+           <option name="require-present" value="true" />
+       </issue>
+   </lint>
+   ```
+
+app/src/main/kotlin/co/sanaa/agent/overlay/OverlayService.kt:261: Warning: onTouch lambda should call View#performClick when a click is detected [ClickableViewAccessibility]
+        view.setOnTouchListener { _, event ->
+                                ^
+
+   Explanation for issues of type "ClickableViewAccessibility":
+   If a View that overrides onTouchEvent or uses an OnTouchListener does not
+   also implement performClick and call it when clicks are detected, the View
+   may not handle accessibility actions properly. Logic handling the click
+   actions should ideally be placed in View#performClick as some accessibility
+   services invoke performClick when a click action should occur.
+
+app/src/main/res/layout/overlay_premium.xml:92: Warning: Missing contentDescription attribute on image [ContentDescription]
+            <ImageView
+             ~~~~~~~~~
+
+   Explanation for issues of type "ContentDescription":
+   Non-textual widgets like ImageViews and ImageButtons should use the
+   contentDescription attribute to specify a textual description of the widget
+   such that screen readers and other accessibility tools can adequately
+   describe the user interface.
+
+   Note that elements in application screens that are purely decorative and do
+   not provide any content or enable a user action should not have
+   accessibility content descriptions. In this case, set their descriptions to
+   @null. If your app's minSdkVersion is 16 or higher, you can instead set
+   these graphical elements' android:importantForAccessibility attributes to
+   no.
+
+   Note that for text fields, you should not set both the hint and the
+   contentDescription attributes since the hint will never be shown. Just set
+   the hint.
+
+   https://developer.android.com/guide/topics/ui/accessibility/apps#special-cases
+
+app/src/main/res/layout/overlay_premium.xml:31: Warning: Hardcoded string "Amara status", should use @string resource [HardcodedText]
+                android:contentDescription="Amara status" />
+                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/res/layout/overlay_premium.xml:51: Warning: Hardcoded string "Ready", should use @string resource [HardcodedText]
+                android:text="Ready"
+                ~~~~~~~~~~~~~~~~~~~~
+app/src/main/res/layout/overlay_premium.xml:63: Warning: Hardcoded string "Watching the business", should use @string resource [HardcodedText]
+                android:text="Watching the business"
+                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/res/layout/overlay_premium.xml:102: Warning: Hardcoded string "Ready", should use @string resource [HardcodedText]
+                android:text="Ready"
+                ~~~~~~~~~~~~~~~~~~~~
+app/src/main/res/layout/overlay_premium.xml:113: Warning: Hardcoded string "Watching the business", should use @string resource [HardcodedText]
+            android:text="Watching the business"
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/res/layout/overlay_premium.xml:129: Warning: Hardcoded string "SANAA AGENT", should use @string resource [HardcodedText]
+            android:text="SANAA AGENT"
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~
+app/src/main/res/layout/overlay_status.xml:30: Warning: Hardcoded string "Ready", should use @string resource [HardcodedText]
+            android:text="Ready"
+            ~~~~~~~~~~~~~~~~~~~~
+app/src/main/res/layout/overlay_status.xml:41: Warning: Hardcoded string "Watching the business", should use @string resource [HardcodedText]
+            android:text="Watching the business"
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "HardcodedText":
+   Hardcoding text attributes directly in layout files is bad for several
+   reasons:
+
+   * When creating configuration variations (for example for landscape or
+   portrait) you have to repeat the actual text (and keep it up to date when
+   making changes)
+
+   * The application cannot be translated to other languages by just adding
+   new translations for existing string resources.
+
+   There are quickfixes to automatically extract this hardcoded string into a
+   resource lookup.
+
+286 errors, 200 warnings

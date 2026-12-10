@@ -72,6 +72,11 @@ object RuntimeStatusBus {
 
     fun snapshot(): List<WorkStatus> = statuses.values.sortedBy { worker -> worker.workerId }
 
+    fun queueActivity(label: String, phase: RuntimePhase = RuntimePhase.ACT) {
+        val current = statuses[QUEUE_WORKER_ID] ?: return
+        report(current.copy(taskLabel = label, phase = phase, updatedAtMillis = System.currentTimeMillis()))
+    }
+
     fun activeCount(): Int = statuses.size
 
     /**
@@ -112,7 +117,14 @@ object RuntimeStatusBus {
             it.phase == RuntimePhase.BLOCKED || it.phase == RuntimePhase.FAILED ||
                 nowMillis - it.updatedAtMillis <= staleAfterMillis
         }
-        val dominant = fresh.maxByOrNull { severity(it.phase) }
+        // A queued task that is actually executing is the current foreground
+        // activity. Historical owner-task attention remains in the bus and
+        // resurfaces when this bounded run ends. Phone-control loss is global.
+        val phoneControlHold = fresh.firstOrNull { it.workerId == "permission-accessibility" &&
+            it.phase in setOf(RuntimePhase.BLOCKED, RuntimePhase.FAILED) }
+        val runningQueue = fresh.firstOrNull { it.workerId == QUEUE_WORKER_ID &&
+            it.phase in setOf(RuntimePhase.ACT, RuntimePhase.OBSERVE, RuntimePhase.THINK, RuntimePhase.VERIFY, RuntimePhase.RETRY) }
+        val dominant = phoneControlHold ?: runningQueue ?: fresh.maxByOrNull { severity(it.phase) }
         val acting = isActing()
         val working = dominant != null && dominant.phase != RuntimePhase.IDLE
         val effectiveWorking = working || acting
@@ -156,5 +168,6 @@ object RuntimeStatusBus {
     }
 
     /** Entries older than this are treated as debris from an interrupted process. */
+    const val QUEUE_WORKER_ID = "autonomous-work-loop"
     const val STALE_AFTER_MS: Long = 10 * 60_000L
 }

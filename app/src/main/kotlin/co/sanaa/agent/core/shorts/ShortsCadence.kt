@@ -40,4 +40,10 @@ internal object ShortsCadence {
         val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         return dispatched(receipts, channel).count { it.createdAt >= start && it.createdAt < end }
     }
+
+    fun variedInterval(receipts:List<SideEffectTransaction>,channel:String,baseMinutes:Int):Int {
+        val anchor=dispatched(receipts,channel).maxOfOrNull { it.updatedAt } ?: System.currentTimeMillis()
+        val offset=Math.floorMod("${channel.lowercase()}:$anchor".hashCode(),41)-20
+        return (baseMinutes.coerceIn(10,1440)*(100+offset)/100.0).toInt().coerceIn(10,1440)
+    }
 }

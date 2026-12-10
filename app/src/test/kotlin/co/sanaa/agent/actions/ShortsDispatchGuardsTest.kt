@@ -114,11 +114,22 @@ class ShortsDispatchGuardsTest {
             ShortsDispatchGuards.WINDOW_NOT_READY, ShortsDispatchGuards.UPLOAD_CONTROL)))
     }
 
-    @Test fun newestOwnChannelVideoRequiresTitleChannelAndVisibilityTogether() {
+    @Test fun ownChannelMetadataRequiresTitleChannelAndVisibilityTogether() {
         val labels = listOf("Go to channel @sanaasanaa1774", "@sanaasanaa1774", "Self-Inking Stamp", "Public")
-        assertTrue(ShortsDispatchGuards.publicationVisible(labels,"Self-Inking Stamp","@sanaasanaa1774","Public"))
-        assertFalse(ShortsDispatchGuards.publicationVisible(labels,"Photo Booth","@sanaasanaa1774","Public"))
-        assertFalse(ShortsDispatchGuards.publicationVisible(labels,"Self-Inking Stamp","@other","Public"))
-        assertFalse(ShortsDispatchGuards.publicationVisible(labels,"Self-Inking Stamp","@sanaasanaa1774","Private"))
+        assertTrue(ShortsDispatchGuards.publicationMetadataVisible(labels,"Self-Inking Stamp","@sanaasanaa1774","Public"))
+        assertFalse(ShortsDispatchGuards.publicationMetadataVisible(labels,"Photo Booth","@sanaasanaa1774","Public"))
+        assertFalse(ShortsDispatchGuards.publicationMetadataVisible(labels,"Self-Inking Stamp","@other","Public"))
+        assertFalse(ShortsDispatchGuards.publicationMetadataVisible(labels,"Self-Inking Stamp","@sanaasanaa1774","Private"))
+    }
+    @Test fun narrowDescriptionPreviewOnlyChoosesAReadbackControl() {
+        val saved="A comfortable everyday fit with a full verified catalogue description"
+        val preview="A comfortable everyday…"
+        assertEquals(preview,ShortsDispatchGuards.descriptionControl(listOf("Add details",preview),saved))
+        assertFalse(ShortsDispatchGuards.descriptionVisible(listOf("Add details",preview),saved))
+        assertEquals("Description",ShortsDispatchGuards.descriptionControl(listOf("Add details","Description"),saved))
+        assertNull(ShortsDispatchGuards.descriptionControl(listOf(preview),saved))
+        assertNull(ShortsDispatchGuards.descriptionControl(listOf("Add details",preview,preview+" other"),saved))
+        assertFalse(ShortsDispatchGuards.singleFieldEquals(listOf(preview),saved))
+        assertTrue(ShortsDispatchGuards.singleFieldEquals(listOf(saved),saved))
     }
 }

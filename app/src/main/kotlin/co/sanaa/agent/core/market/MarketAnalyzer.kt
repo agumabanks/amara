@@ -19,17 +19,12 @@ class MarketAnalyzer(
         offerings: List<co.sanaa.agent.api.SokoListing>,
         since: Long = System.currentTimeMillis() - 7L * 86_400_000L,
     ): Set<String> {
-        val counts = mutableMapOf<String, Int>()
-        db.readableDatabase.rawQuery(
-            "SELECT title FROM jiji_listings WHERE last_seen>=? AND source IN ('JIJI','JUMIA')",
-            arrayOf(since.toString()),
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                titleTokens(cursor.getString(0)).forEach { token -> counts[token] = (counts[token] ?: 0) + 1 }
-            }
-        }
-        val repeated = counts.filterValues { it >= 3 }.keys
-        return offerings.filter { titleTokens(it.title).any(repeated::contains) }.mapTo(mutableSetOf()) { it.id }
+        val observed = db.readableDatabase.rawQuery(
+            "SELECT listing_key,title FROM jiji_listings WHERE last_seen>=? AND last_seen<=? AND source IN ('JIJI','JUMIA')",
+            arrayOf(since.toString(), System.currentTimeMillis().toString()),
+        ).use { c -> buildList { while(c.moveToNext()) add(c.getString(0) to c.getString(1)) } }.distinctBy { it.first }
+        return offerings.filter { offering -> observed.count { MarketEvidence.comparable(offering.title, it.second) } >= 3 }
+            .mapTo(mutableSetOf()) { it.id }
     }
 
     private fun titleTokens(value: String): Set<String> = value.lowercase()
@@ -64,14 +59,17 @@ class MarketAnalyzer(
     fun dashboard(sokoProducts: List<String> = emptyList()): Map<String, Any> {
         val sources = listOf("JIJI", "JUMIA").map { source ->
             val cursor = db.readableDatabase.rawQuery(
-                "SELECT COUNT(*), COALESCE(AVG(price_ugx),0), COALESCE(MAX(last_seen),0) FROM jiji_listings WHERE source = ?",
-                arrayOf(source),
+                "SELECT COUNT(*), COALESCE(AVG(CASE WHEN last_seen BETWEEN ? AND ? AND price_ugx>0 THEN price_ugx END),0), COALESCE(MAX(last_seen),0), SUM(CASE WHEN last_seen BETWEEN ? AND ? THEN 1 ELSE 0 END) FROM jiji_listings WHERE source = ?",
+                arrayOf((System.currentTimeMillis()-7*86_400_000L).toString(),System.currentTimeMillis().toString(),
+                    (System.currentTimeMillis()-7*86_400_000L).toString(),System.currentTimeMillis().toString(),source),
             )
             val row = if (cursor.moveToFirst()) mapOf(
                 "source" to source,
                 "listings" to cursor.getInt(0),
                 "averagePriceUgx" to cursor.getDouble(1).toInt(),
                 "lastObservedAt" to cursor.getLong(2),
+                "recentListings" to cursor.getInt(3),
+                "staleListings" to (cursor.getInt(0)-cursor.getInt(3)),
             ) else mapOf("source" to source, "listings" to 0, "averagePriceUgx" to 0, "lastObservedAt" to 0L)
             cursor.close()
             row
@@ -101,7 +99,8 @@ class MarketAnalyzer(
                 "seller" to cursor.getString(4).orEmpty(), "observedAt" to cursor.getLong(5),
             )
         }
-        val comparisons = sokoProducts.mapNotNull(::parseSokoProduct).take(12).map { (title, price) ->
+        val parsedProducts = sokoProducts.mapNotNull(::parseSokoProduct).distinct().take(200)
+        val comparisons = parsedProducts.map { (title, price) ->
             val position = compareOurProduct(title, price)
             mapOf(
                 "product" to title, "ourPriceUgx" to price, "marketAverageUgx" to position.marketAvgUgx,
@@ -111,6 +110,15 @@ class MarketAnalyzer(
         }
         return mapOf(
             "generatedAt" to System.currentTimeMillis(),
+            "evidenceStatus" to if(sources.sumOf { (it["recentListings"] as? Number)?.toInt() ?: 0 } == 0) "NO_RECENT_EVIDENCE" else "RECENT_SAMPLE",
+            "coverage" to mapOf("catalogueOfferings" to sokoProducts.size,"comparedOfferings" to comparisons.size,
+                "sufficientComparisons" to comparisons.count { (it["competitors"] as Number).toInt() >= 3 },
+                "insufficientComparisons" to comparisons.count { (it["competitors"] as Number).toInt() < 3 }),
+            "researchNextSteps" to comparisons.filter { (it["competitors"] as Number).toInt() < 3 }.take(12).map {
+                mapOf("offering" to it["product"],"query" to it["product"].toString().take(120),
+                    "recentComparableOffers" to it["competitors"],
+                    "action" to "Research this exact offering; confirm matching model, condition or service scope and unit. At least three recent comparable asking prices are needed.")
+            },
             "sources" to sources,
             "categories" to categories,
             "opportunities" to findOpportunities().take(8).map {
@@ -123,10 +131,11 @@ class MarketAnalyzer(
         )
     }
 
-    private fun parseSokoProduct(raw: String): Pair<String, Int>? {
-        val match = Regex("^(.*) \\(UGX ([0-9,]+)\\)$").find(raw.trim()) ?: return null
-        val price = match.groupValues[2].replace(",", "").toIntOrNull() ?: return null
-        return match.groupValues[1].trim() to price
+    internal fun parseSokoProduct(raw: String): Pair<String, Int>? {
+        val match = Regex("^(.*?) (?:— UGX ([0-9,]+)|\\(UGX ([0-9,]+)\\))$").find(raw.trim()) ?: return null
+        val price = (match.groupValues[2].ifBlank { match.groupValues[3] }).replace(",", "").toIntOrNull()
+            ?.takeIf { it > 0 } ?: return null
+        return match.groupValues[1].trim().takeIf { it.isNotBlank() }?.let { it to price }
     }
 
     data class CategoryAnalysis(
@@ -308,8 +317,8 @@ class MarketAnalyzer(
 
     private fun getListings(category: String): List<JijiScraper.ScrapedListing> {
         val cursor = db.readableDatabase.rawQuery(
-            "SELECT listing_key, title, price_ugx, description, seller_name, seller_rating, location, category, image_count, is_featured FROM jiji_listings WHERE category = ? AND last_seen >= ?",
-            arrayOf(category, (System.currentTimeMillis() - 7 * 86_400_000L).toString())
+            "SELECT listing_key, title, price_ugx, description, seller_name, seller_rating, location, category, image_count, is_featured FROM jiji_listings WHERE category = ? AND last_seen >= ? AND last_seen <= ? AND source IN ('JIJI','JUMIA')",
+            arrayOf(category, (System.currentTimeMillis() - 7 * 86_400_000L).toString(), System.currentTimeMillis().toString())
         )
 
         val listings = mutableListOf<JijiScraper.ScrapedListing>()

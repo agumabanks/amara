@@ -1,0 +1,118 @@
+{
+  "base_commit": "60636b4b1a9399db008316277cc5da2993dd7e00",
+  "note": "Combined pre-existing WhatsApp agent work and review corrections; not an attribution of every change to this review. Avatar sources omitted.",
+  "files": [
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt",
+      "sha256": "142309238b58cfd58ee4bd71f00db30c6569b02db9e6cdace04f2fa25952b1dc"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppGroupNavigation.kt",
+      "sha256": "92c017c963e66eb5460562ab504819525526294dfbdd4aa3efd130fe3722e44d"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppNavigationOutcome.kt",
+      "sha256": "1a4f717466f09331c8065752f5cd8044da3076a23e75e206824912834e0ec2f7"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/core/AgentRuntime.kt",
+      "sha256": "797626a7f41c903199ce4b90b93283d60edb3dcec3603f125eb560bc31f55fbc"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/core/AmaraMemory.kt",
+      "sha256": "5aadd769a59569b34ef89ef5924c806980f08191f5844c9b1beca15c5e8af05a"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/core/GroupDiagnosticExport.kt",
+      "sha256": "34b3f68a6fac025605ca5499433fcfdb61f922380d303f0fefbc7b5bcf9bf6b4"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/core/GroupEffectReconciliation.kt",
+      "sha256": "b3d1b3244d2d159560acaef01cfd1e9181fe31de6afe88d23344029fa3215c5e"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/core/RuntimeStatusSnapshot.kt",
+      "sha256": "1e8cebcbb77a84b696666de3ef05e95726ca559c9e4b8d5d9741049e77daadfe"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/core/work/WorkBlockers.kt",
+      "sha256": "fe92e34b68b487a1472ffdf4b2b90c72c7a59cef8ba5f87f8c30a683d8998665"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt",
+      "sha256": "b413999701a795518a0e2b1a2c6d3708492abd9c40a4dc6ea20922b29cdfcbcf"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/core/work/sources/WhatsAppGroupSource.kt",
+      "sha256": "21d71a96f8e666878eea669e383d08ef3264a0e1a3f98d58c8083b8f5f05f20f"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/modules/GroupRecoveryPolicy.kt",
+      "sha256": "73d6ec4e18dfb50ee4707914aff3d716eb7fec6e5b6e7ec642f80209114c8a34"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/modules/GroupRecoveryState.kt",
+      "sha256": "ac3f547c891ca05968d30f6e22632f46666455ea2abe903f52d464f394021427"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/modules/MorningBroadcastModule.kt",
+      "sha256": "d3abfdcf1c02187d66466f8b9eed513f3f0863a5c761606e5e5ac9fa69652c3b"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppConversationRoutes.kt",
+      "sha256": "d96d72d24c7b3953730273bc6d7f2d99863c287bd3ee47e8ecaae4e00e8fd334"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettings.kt",
+      "sha256": "f3357fd8a0043c21bb6231c231f7da01f98637cceebac9a078300ba5c965e5a6"
+    },
+    {
+      "path": "app/src/main/kotlin/co/sanaa/agent/receivers/ProofOfConceptReceiver.kt",
+      "sha256": "4abc693bef9628b8fc47f8ae128f9c9383d68f1542ef244c6c28461650b13c5c"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppNavigationOutcomeTest.kt",
+      "sha256": "8e88fcf3838501d7b459147ff428dc529235c0976602fff8877a3a67bfd1fcf7"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/core/GroupDiagnosticExportTest.kt",
+      "sha256": "d56f209919c4b1dd7425e69e4dc3159ccec0703f98f2daf1844e348a20217f19"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/core/GroupEffectReconciliationTest.kt",
+      "sha256": "7832b67f4d80673972c33dc539fd703931fd3c9a8360f1c6e3c859fea1f67d8a"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/core/work/AutonomousWorkIntegrationTest.kt",
+      "sha256": "2c226a918bf40a273bcfc597b2a13a5a1ef012e5d9dac2fa405369701fc6634b"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/core/work/WorkBlockersCategoryTest.kt",
+      "sha256": "dc8ab9d727632a85a2e3a788db662446b9a691b1919f6eb469ecf756108433dd"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/core/work/WorkBlockersTest.kt",
+      "sha256": "1859c7ebcbd683473358312f6836b21714fa854df4f0bb72712b41d62ef897f2"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/modules/GroupRecoveryPolicyTest.kt",
+      "sha256": "cbbf0cb9c5ee55e6bd38f25f81914bf12d71ff6294463d188668d9e747281403"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/modules/GroupRecoveryStateTest.kt",
+      "sha256": "b2279d53abf8843bce3ce49f6ebe354193064116b7121074915658fa98dc5c74"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/modules/MorningBroadcastTruthTest.kt",
+      "sha256": "e6ab6373d688fe6739afb2eb460aa3e03979ce9dddbd5f78e6070efc8cae427d"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/modules/WhatsAppGroupSettingsBackoffTest.kt",
+      "sha256": "f19c4522ab66ddb7eb00b9891ceb663ea9415074277356433a6ae464ae9eb148"
+    },
+    {
+      "path": "app/src/test/kotlin/co/sanaa/agent/workflows/FakeDeviceSurface.kt",
+      "sha256": "4b839449c42c964c1e3cdb427ecd97f036026b629521b1b55e7308a93e7e1b91"
+    }
+  ]
+}

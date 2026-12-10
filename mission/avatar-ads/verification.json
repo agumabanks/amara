@@ -1,0 +1,13 @@
+{
+  "scope": "Source inspection and prompt handoff only",
+  "local_document_links": "PASS",
+  "application_code_changed": false,
+  "fresh_build_run": false,
+  "user_reported_post_count": 459,
+  "post_count_independently_verified": false,
+  "files": {
+    "README.md": "1d330b870a33d66d19af9e13d66dbb1366e9014f9d2f21613ca1c0c13c9ceef1",
+    "AGENT-PROMPT.md": "ea87722e42a0ca3f79452c46c9473dc730bd2c85f04e9310304887c620cc0aa4",
+    "IMPLEMENTATION-REVIEW.md": "fa7dce1099b1a78c9575ad1c9c5b96ad758a49e46f4a24055fcd934e66cfd6a7"
+  }
+}

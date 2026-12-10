@@ -1,0 +1,119 @@
+package co.sanaa.agent.actions
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.w3c.dom.Element
+import javax.xml.parsers.DocumentBuilderFactory
+
+class TikTokSearchNavigationTest {
+    @Test fun queryEntryRequiresThePublicSubmitHeaderAndAllowsAnEmptySearchBox() {
+        val landing=frame()
+        assertTrue(TikTokSearchNavigation.queryInput(landing,listOf(field(landing))) != null)
+        val empty=landing.copy(nodes=landing.nodes.map { if(it.editable) it.copy(text="") else it })
+        assertTrue(TikTokSearchNavigation.queryInput(empty,listOf(field(empty))) != null)
+        val results=frame("public-search-results.xml")
+        assertTrue(TikTokSearchNavigation.queryInput(results,listOf(field(results))) == null)
+        val n=landing.nodes.single { it.editable }
+        val draft=landing.copy(nodes=landing.nodes+n.copy(path="draft",id="caption",text="Unsent caption"))
+        assertTrue(TikTokSearchNavigation.queryInput(draft,listOf(field(landing))) == null)
+        assertTrue(TikTokSearchNavigation.queryInput(landing,listOf(field(landing).copy(windowId=-1))) == null)
+    }
+    private fun frame(name: String="public-search-landing.xml"): TikTokSoundSelection.Frame {
+        val doc=javaClass.getResourceAsStream("/tiktok/46.9.3/$name")!!.use {
+            DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
+        }
+        val window=doc.documentElement.getAttribute("window_id").toInt()
+        val rows=doc.getElementsByTagName("node")
+        val nodes=(0 until rows.length).map { index ->
+            val e=rows.item(index) as Element
+            val b=e.getAttribute("bounds").split(',').map(String::toInt)
+            TikTokSoundSelection.Node(e.getAttribute("path"),e.getAttribute("parent"),e.getAttribute("package"),window,
+                e.getAttribute("id"),e.getAttribute("class"),e.getAttribute("text"),e.getAttribute("description"),
+                TikTokSoundSelection.Bounds(b[0],b[1],b[2],b[3]),clickable=e.getAttribute("clickable")=="true",
+                editable=e.getAttribute("editable")=="true")
+        }
+        return TikTokSoundSelection.Frame(TikTokSoundSelection.PACKAGE,window,TikTokSoundSelection.Bounds(0,0,720,1600),nodes)
+    }
+    private fun field(f: TikTokSoundSelection.Frame):TikTokSearchNavigation.Field {
+        val n=f.nodes.single { it.editable }
+        return TikTokSearchNavigation.Field(n.id,n.text,n.description,false,n.packageName,n.windowId,n.bounds)
+    }
+    @Test fun capturedLandingWithQueryCanReturnWithoutSubmitting() {
+        val f=frame();assertTrue(TikTokSearchNavigation.canLeave(f,listOf(field(f))))
+    }
+    @Test fun capturedResultsKeepQueryAndCanReturnWithAllResultTabs() {
+        val f=frame("public-search-results.xml")
+        assertTrue(TikTokSearchNavigation.canLeave(f,listOf(field(f))))
+        for(tab in listOf("Top","Videos","Users"))
+            assertFalse(TikTokSearchNavigation.canLeave(f.copy(nodes=f.nodes.filterNot { it.text==tab }),listOf(field(f))))
+    }
+    @Test fun focusOnPublicQueryDoesNotTurnItIntoAPublicationDraft() {
+        val f=frame();assertTrue(TikTokSearchNavigation.canLeave(f,listOf(field(f).copy(focused=true))))
+    }
+    @Test fun blankStaleOrForeignQueryCannotPass() {
+        val f=frame();val q=field(f)
+        for(changed in listOf(q.copy(text=""),q.copy(text="stale query"),q.copy(description="caption"),
+            q.copy(windowId=q.windowId+1),q.copy(packageName="other.app")))
+            assertFalse(TikTokSearchNavigation.canLeave(f,listOf(changed)))
+    }
+    @Test fun multipleInputsAndDuplicateSearchHeadersCannotPass() {
+        val f=frame();val q=field(f);val n=f.nodes.single { it.editable }
+        assertFalse(TikTokSearchNavigation.canLeave(f,listOf(q,q)))
+        assertFalse(TikTokSearchNavigation.canLeave(f.copy(nodes=f.nodes+n.copy(path="second",id="caption")),listOf(q)))
+        assertFalse(TikTokSearchNavigation.canLeave(f.copy(nodes=f.nodes+n.copy(path="duplicate")),listOf(q)))
+    }
+    @Test fun publicationControlsStayHeldEvenWithFocusedSearch() {
+        val f=frame();val q=field(f).copy(focused=true);val n=f.nodes.single { it.editable }
+        for(label in listOf("Post","Next","Your Story","Save draft","Discard","Send"))
+            assertFalse(TikTokSearchNavigation.canLeave(f.copy(nodes=f.nodes+n.copy(path="draft",id="",editable=false,text=label)),listOf(q)))
+    }
+    @Test fun missingHiddenDisabledOrForeignHeaderControlCannotPass() {
+        val f=frame();val q=field(f)
+        for(id in listOf("/bs5","/tv_search_textview")) {
+            assertFalse(TikTokSearchNavigation.canLeave(f.copy(nodes=f.nodes.filterNot { it.id.endsWith(id) }),listOf(q)))
+            for(change in listOf<(TikTokSoundSelection.Node)->TikTokSoundSelection.Node>(
+                { it.copy(visible=false) },{ it.copy(enabled=false) },{ it.copy(windowId=0) }))
+                assertFalse(TikTokSearchNavigation.canLeave(f.copy(nodes=f.nodes.map { if(it.id.endsWith(id)) change(it) else it }),listOf(q)))
+        }
+    }
+    @Test fun sameIdsAtComposerGeometryCannotPass() {
+        val f=frame();val q=field(f)
+        val moved=TikTokSoundSelection.Bounds(112,1000,538,1081)
+        assertFalse(TikTokSearchNavigation.canLeave(f.copy(nodes=f.nodes.map { if(it.editable) it.copy(bounds=moved) else it }),listOf(q.copy(bounds=moved))))
+        assertFalse(TikTokSearchNavigation.canLeave(f.copy(packageName="other.app"),listOf(q)))
+    }
+    @Test fun onlyTheCapturedHeaderBackCanLeavePublicSearch() {
+        for(name in listOf("public-search-landing.xml","public-search-results.xml")) {
+            val f=frame(name);val back=TikTokSearchNavigation.back(f,listOf(field(f)))!!
+            assertTrue(back.id.endsWith("/bs5"))
+            assertTrue(back.bounds.right<=field(f).bounds.left)
+            assertTrue(back.clickable)
+            assertTrue(TikTokSearchNavigation.back(f,listOf(field(f).copy(text="changed")))==null)
+        }
+    }
+    @Test fun unavailableOrAmbiguousBackCannotBeReplacedWithSearchOrDraftControls() {
+        val f=frame();val back=TikTokSearchNavigation.back(f,listOf(field(f)))!!
+        assertTrue(TikTokSearchNavigation.back(f.copy(nodes=f.nodes+back.copy(path="duplicate")),listOf(field(f)))==null)
+        for(change in listOf<(TikTokSoundSelection.Node)->TikTokSoundSelection.Node>(
+            { it.copy(enabled=false) },{ it.copy(windowId=it.windowId+1) },{ it.copy(visible=false) },
+            { it.copy(bounds=field(f).bounds) }))
+            assertTrue(TikTokSearchNavigation.back(f.copy(nodes=f.nodes.map { if(it.path==back.path) change(it) else it }),listOf(field(f)))==null)
+    }
+    @Test fun nestedResultsReturnCanProgressToFreshLandingWithoutCallingItProfileReady() {
+        val before=frame("public-search-results.xml")
+        val landing=frame().copy(nodes=frame().nodes.map { if(it.editable) it.copy(text="Another retained public query") else it })
+        assertTrue(TikTokSearchNavigation.changedPublicQuery(listOf(field(before)),landing,listOf(field(landing))))
+        assertFalse(TikTokSearchNavigation.changedPublicQuery(listOf(field(landing)),landing,listOf(field(landing))))
+        val draft=landing.copy(nodes=landing.nodes+landing.nodes.single { it.editable }.copy(path="draft",id="caption",text="Unsent post"))
+        assertFalse(TikTokSearchNavigation.changedPublicQuery(listOf(field(before)),draft,listOf(field(landing))))
+    }
+    @Test fun emptyObservedSearchCanReturnThroughItsHeaderButNeverSubmitOrLeaveAnExtraEditor() {
+        val landing=frame().copy(nodes=frame().nodes.map { if(it.editable) it.copy(text="") else it })
+        assertTrue(TikTokSearchNavigation.back(landing,listOf(field(landing)),allowEmptyQuery=true)!=null)
+        assertFalse(TikTokSearchNavigation.canLeave(landing,listOf(field(landing))))
+        val extra=landing.copy(nodes=landing.nodes+landing.nodes.single { it.editable }.copy(path="draft",id="caption"))
+        assertTrue(TikTokSearchNavigation.back(extra,listOf(field(landing)),allowEmptyQuery=true)==null)
+    }
+
+}

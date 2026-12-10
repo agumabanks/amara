@@ -32,4 +32,14 @@ class WhatsAppCommerceAssistantTest {
     @Test fun paymentComplaintGoesToConversationRatherThanPaymentInstructions() = runBlocking {
         assertNull(assistant().composeReply("I paid using momo but you haven't received it", ""))
     }
+    @Test fun supplierPackageListDoesNotTriggerCustomerDeliveryOrPaymentLookup() = runBlocking {
+        var reads = 0
+        val service = WhatsAppCommerceAssistant({ reads++; JSONObject() }, { reads++; emptyList() })
+        val list = "PACKAGE A (70000 ugx)\nMedium branded cakes\n\nPACKAGE B (120000 ugx)\nLarge branded cake\nDelivery\n\nPACKAGE C (10000 ugx for a pack of 4)\nIndividual cupcakes"
+        assertNull(service.composeReply(list, "We are offering corporate cakes. May I share our packages?"))
+        assertEquals(0, reads)
+        assertTrue(assistant().composeReply("$list\nWhat is the delivery fee?", "")!!.contains("Google Maps pin"))
+        assertTrue(assistant().composeReply("$list\nI want package B, please deliver to Ntinda", "")!!.contains("Google Maps pin"))
+    }
+
 }

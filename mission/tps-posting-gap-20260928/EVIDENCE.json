@@ -1,0 +1,47 @@
+{
+  "device": "TPS450M",
+  "build": "0.10.77 / 90",
+  "coverage_start_utc": "2026-09-27T10:14:52.374000+00:00",
+  "coverage_end_utc": "2026-09-28T13:15:16.908000+00:00",
+  "last_verified_post_in_coverage_utc": "2026-09-27T10:59:51.788000+00:00",
+  "outcomes": [
+    {
+      "status": "ESCALATED",
+      "reason": "No acceptable headline among the checked offerings; nothing dispatched. Review the selected title or model service.",
+      "count": 27
+    },
+    {
+      "status": "DONE",
+      "reason": "",
+      "count": 1
+    },
+    {
+      "status": "ESCALATED",
+      "reason": "TikTok media evidence store full; review retained publications",
+      "count": 66
+    },
+    {
+      "status": "FAILED",
+      "reason": "Terminal session recovery could not open the installed app; no business action attempted",
+      "count": 4
+    },
+    {
+      "status": "FAILED",
+      "reason": "Unable to resolve host \"cards.sanaa.ug\": No address associated with hostname",
+      "count": 1
+    }
+  ],
+  "reclaim_events": 0,
+  "accessibility": "Fresh direct dump: enabled, bound, not crashed (supersedes earlier disabled observation)",
+  "files": [
+    {
+      "file": "evaluation-1790504092374.jsonl",
+      "sha256": "64499427e775736d4be5af4ecf6f6f36b835f4be1dfc820825b6246ebed2a372"
+    },
+    {
+      "file": "evaluation-1790590495905.jsonl",
+      "sha256": "e7ae961d4659d97e0c0e64315ef5effda3477240d36c5e1feb52ce6b4f397739"
+    }
+  ],
+  "note": "Outcome counts are not unique publication counts. Cache vs bound-store attribution is not proven from the generic error alone."
+}

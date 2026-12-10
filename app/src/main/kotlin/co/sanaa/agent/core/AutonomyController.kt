@@ -25,6 +25,7 @@ class AutonomyController(private val context: Context) {
 
     suspend fun execute(command: String, selectedContact: String, selectedPhone: String, deviceLeaseHeld: Boolean = false, conversationContext: String = ""): CommandResult {
         if (!OwnerPower(context).isOn()) return CommandResult(false, "needs_owner", "Amara is off. Turn me on in Settings to resume work.")
+        runtime.config.remoteWorkBlocker()?.let { return CommandResult(false, "needs_owner", it) }
         RuntimeStatusBus.clear(RUNTIME_WORKER_ID)
         return try {
             val result = executeInternal(command, selectedContact, selectedPhone, deviceLeaseHeld, conversationContext)
@@ -89,6 +90,10 @@ class AutonomyController(private val context: Context) {
                 }
                 selected == null -> {
                     answer = "I have ${pending.size} changes waiting. Name the listing or say first, second, and so on; I won’t guess which change you mean."
+                    success = false
+                }
+                decision.approve && decision.execute && co.sanaa.agent.modules.SokoEditProposal.executionBlocker(selected)!=null -> {
+                    answer = co.sanaa.agent.modules.SokoEditProposal.executionBlocker(selected)!!
                     success = false
                 }
                 !runtime.memory.decideApproval(selected.id, decision.approve) -> {
@@ -823,7 +828,10 @@ class AutonomyController(private val context: Context) {
                         runtime.memory.recentTikTokProductTargets(historyWindow.sinceMillis, historyWindow.limit),
                         runtime.marketAnalyzer.groundedTrendListingIds(products))
                 } else products.singleOrNull { it.id == requested || it.title.equals(requested, true) }
-                val content = product?.let { co.sanaa.agent.modules.TikTokProductContent.from(it, runtime.config.publicAdWhatsApp, runtime.config.businessName) }
+                val content = product?.let {
+                    val headline=co.sanaa.agent.modules.AdHeadlinePlanner.choose(it,runtime.groq,"$keyScope:ad-headline")
+                    co.sanaa.agent.modules.TikTokProductContent.from(it, runtime.config.publicAdWhatsApp, runtime.config.businessName,headline)
+                }
                 if (content == null) {
                     StepOutcome(step, false, "No exact Soko product with a photo and shopping link was resolved. Nothing posted; specify the product title or ID.")
                 } else {

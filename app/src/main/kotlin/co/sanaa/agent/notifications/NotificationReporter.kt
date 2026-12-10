@@ -37,15 +37,21 @@ class NotificationReporter(private val context: Context, private val vault: co.s
 
     fun report(title: String, message: String, priority: Priority = Priority.INFO,
                notificationId: Int = (System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
-               ongoing: Boolean = false) {
+               ongoing: Boolean = false, actionIntent: Intent? = null, actionLabel: String? = null) {
         val safeTitle = safe(title)
         val safeMessage = safe(message)
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val notification = NotificationCompat.Builder(context, priority.channel)
+        val builder = NotificationCompat.Builder(context, priority.channel)
             .setSmallIcon(R.drawable.ic_agent).setContentTitle(safeTitle).setContentText(safeMessage)
             .setStyle(NotificationCompat.BigTextStyle().bigText(safeMessage)).setContentIntent(open)
             .setAutoCancel(!ongoing).setOngoing(ongoing)
-            .setPriority(if (priority == Priority.INFO) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH).build()
-        context.getSystemService(NotificationManager::class.java).notify(notificationId, notification)
+            .setOnlyAlertOnce(ongoing)
+            .setPriority(if (priority == Priority.INFO) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
+        if (actionIntent != null && !actionLabel.isNullOrBlank()) {
+            val action = PendingIntent.getActivity(context, notificationId, actionIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            builder.addAction(R.drawable.ic_agent, safe(actionLabel), action)
+        }
+        context.getSystemService(NotificationManager::class.java).notify(notificationId, builder.build())
     }
 }

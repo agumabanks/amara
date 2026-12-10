@@ -1,0 +1,370 @@
+--- 190/app/build.gradle
++++ 191/app/build.gradle
+@@ -11,8 +11,8 @@
+         applicationId "co.sanaa.agent"
+         minSdk 24
+         targetSdk 36
+-        versionCode 190
+-        versionName "0.10.177"
++        versionCode 191
++        versionName "0.10.178"
+ 
+         // Include only ABIs with a Flutter engine; x86 has native code but no
+         // libflutter.so in the current Flutter dependency.
+--- 190/app/src/main/kotlin/co/sanaa/agent/actions/AmaraConversionScene.kt
++++ 191/app/src/main/kotlin/co/sanaa/agent/actions/AmaraConversionScene.kt
+@@ -6,69 +6,76 @@
+ import kotlin.math.min
+ import kotlin.math.sin
+ 
+-/** A complete offer on every frame. Catalogue service covers are labelled, never client proof. */
++/** September-inspired offer hierarchy: full headline, hero image, price and direct destination. */
+ internal class AmaraConversionScene(
+     private val ad: AmaraAdSpec, private val photos: List<Bitmap>, private val square: Boolean = false,
+ ) {
+-    private val ink = Color.rgb(12, 28, 31)
+-    private val green = Color.rgb(130, 232, 198)
+-    private val paper = Color.rgb(247, 249, 246)
+-    private val dark = ad.template == "poster"
+-    private val foreground = if(dark) paper else ink
++    private val ink = Color.rgb(12,28,31)
++    private val paper = Color.rgb(246,248,242)
++    private val green = Color.rgb(65,178,151)
++    private val mint = Color.rgb(218,239,228)
++    private val theme = Math.floorMod(ad.background,3)
++    private val dark = theme==1
++    private val fg = if(dark) paper else ink
+     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+-    private val left = 46f
+-    // Portrait right edge avoids the native feed action rail.
+-    private val right = if (square) 674f else 604f
++    private val left = 48f
++    private val right = if(square) 672f else 602f
+     private val width = (right-left).toInt()
+-    private val title = AdTextLayout.headline(ad.headline, width, if(square) 150 else 200,
+-        if(square) 58f else 70f, 32f, foreground)
+-    private val detail = ad.motion?.takeIf { !square && it.detailSource=="description" }?.detail?.let {
+-        AdTextLayout.headline(it,width,58,23f,19f,foreground)
++    private val title = AdTextLayout.headline(ad.headline,width,if(square) 142 else 190,
++        if(square) 57f else 70f,32f,fg)
++    private val route = AdTextLayout.headline("soko24.co → ${ad.brand}",width-32,if(square) 70 else 76,27f,20f,
++        if(dark) ink else paper)
++    private val crops=photos.map(CataloguePhotoBounds::content)
++    private val imageAllowed=!CatalogueVisualReview.conflict(ad.headline,ad.gallery) && ad.motion?.direction!="kinetic"
++    private fun line(c:Canvas,value:String,y:Float,size:Float,color:Int,bold:Boolean=false) {
++        p.color=color;p.alpha=255;p.style=Paint.Style.FILL;p.shader=null
++        p.typeface=Typeface.create("sans-serif",if(bold)Typeface.BOLD else Typeface.NORMAL)
++        p.textSize=size
++        while(p.measureText(value)>width && p.textSize>19f)p.textSize-=1
++        require(p.measureText(value)<=width){"Offer detail exceeds readable area"}
++        c.drawText(value,left,y,p)
+     }
+-    private val shop = AdTextLayout.headline(ad.brand, width-32, if(square) 54 else 62, 24f, 18f, ink)
+-    private val crops = photos.map(CataloguePhotoBounds::content)
+-    private val imageAllowed = !CatalogueVisualReview.conflict(ad.headline, ad.gallery) && ad.motion?.direction != "kinetic"
+-    private fun line(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false) {
+-        p.color=color; p.alpha=255; p.style=Paint.Style.FILL; p.shader=null
+-        p.typeface=Typeface.create("sans-serif",if(bold) Typeface.BOLD else Typeface.NORMAL)
+-        p.textSize=size
+-        while(p.measureText(value)>width-32 && p.textSize>19f) p.textSize-=1f
+-        require(p.measureText(value)<=width-32) { "Offer detail exceeds readable area" }
+-        c.drawText(value,x,y,p)
+-    }
+-    fun draw(c: Canvas, seconds: Float) {
++    fun draw(c:Canvas,seconds:Float) {
+         require(photos.isNotEmpty())
+-        c.drawColor(if(dark) ink else paper)
+-        val top=if(square) 30f else 130f
+-        line(c,if(ad.offeringType=="SERVICE") "SERVICES · SOKO24" else "SHOP · SOKO24",left,top+20,22f,foreground,true)
+-        p.color=green;c.drawRoundRect(RectF(left,top+34,right,top+40),3f,3f,p)
+-        AdTextLayout.draw(c,title,left,top+56)
+-        val imageTop=top+56+title.height+18
+-        val imageBottom=if(square) 488f else if(detail!=null) 720f else 766f
++        c.drawColor(when(theme){1->ink;2->mint;else->paper})
++        p.color=when(theme){1->Color.rgb(20,52,49);2->Color.rgb(185,224,207);else->mint}
++        when(ad.template) {
++            "showcase"->c.drawRoundRect(RectF(right-125,-80f,820f,if(square)240f else 380f),130f,130f,p)
++            "poster"->{c.drawCircle(685f,80f,if(square)235f else 290f,p);c.drawCircle(-80f,if(square)490f else 760f,230f,p)}
++            else->c.drawCircle(715f,70f,if(square)230f else 300f,p)
++        }
++        val top=if(square)30f else 124f
++        line(c,ad.brand,top+19f,21f,if(dark)green else fg)
++        val titleY=top+40f
++        AdTextLayout.draw(c,title,left,titleY)
++        val imageTop=titleY+title.height+if(square)18f else 30f
++        val imageBottom=if(square)506f else 840f
+         val box=RectF(left,imageTop,right,imageBottom)
+-        p.color=Color.WHITE;c.drawRoundRect(box,16f,16f,p)
+         if(imageAllowed) {
+-            val index=if(photos.size==1)0 else (seconds.coerceIn(0f,11.99f)/ (12f/photos.size)).toInt().coerceAtMost(photos.lastIndex)
+-            val crop=crops[index]
+-            val area=RectF(box).apply { inset(14f,if(ad.offeringType=="SERVICE") 24f else 12f) }
+-            val motion=if(square || ad.format=="photo") 1f else .97f+.015f*sin(seconds*.7f)
++            val i=if(photos.size==1)0 else (seconds.coerceIn(0f,11.99f)/(12f/photos.size)).toInt().coerceAtMost(photos.lastIndex)
++            val crop=crops[i]
++            val area=RectF(box).apply{inset(10f,10f)}
++            val motion=if(square || ad.format=="photo")1f else .99f+.008f*sin(seconds*.55f)
+             val scale=min(area.width()/crop.width(),area.height()/crop.height())*motion
+             val w=crop.width()*scale;val h=crop.height()*scale
+-            c.drawBitmap(photos[index],crop,RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2),p)
+-            if(ad.offeringType=="SERVICE") line(c,"Service catalogue image",left+16,imageBottom-7,19f,ink)
++            val dest=RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2)
++            // Size the backing to the image itself, avoiding a small item inside a vast white box.
++            val card=RectF(dest).apply{inset(-10f,-10f)}
++            p.color=if(dark)Color.argb(40,0,0,0) else Color.argb(20,12,28,31)
++            c.drawRoundRect(RectF(card).apply{offset(0f,6f)},18f,18f,p)
++            p.color=Color.WHITE;c.drawRoundRect(card,18f,18f,p)
++            c.drawBitmap(photos[i],crop,dest,p)
+         } else {
+-            line(c,"Ask for matching examples",left+16,box.centerY(),25f,ink,true)
++            line(c,"Ask for matching examples",box.centerY(),25f,fg,true)
+         }
+-        detail?.let { AdTextLayout.draw(c,it,left,736f) }
+-        val priceY=if(square) 530f else 820f
+-        line(c,ad.price,left,priceY,if(square) 38f else 43f,foreground,true)
+-        val ctaTop=if(square) 550f else 850f
+-        val ctaBottom=if(square) 698f else 1002f
+-        p.color=green;c.drawRoundRect(RectF(left,ctaTop,right,ctaBottom),16f,16f,p)
+-        line(c,ad.whatsapp?.let { "WhatsApp  $it" } ?: if(ad.offeringType=="SERVICE") "Enquire on Soko24" else "Shop on Soko24",
+-            left+16,ctaTop+36,29f,ink,true)
+-        line(c,"soko24.co  →  Find this shop",left+16,ctaTop+72,23f,ink)
+-        AdTextLayout.draw(c,shop,left+16,ctaTop+86)
+-        // The seller and route survive the closing frame; no generic brand-only outro.
++        val priceY=if(square)551f else 897f
++        line(c,ad.price,priceY,if(square)39f else 45f,fg,true)
++        val phoneY=if(square)591f else 942f
++        ad.whatsapp?.let{line(c,"WhatsApp $it",phoneY,26f,fg)}
++        val routeTop=if(square)612f else 967f
++        p.color=if(dark)paper else ink
++        c.drawRoundRect(RectF(left,routeTop,right,routeTop+route.height+28f),15f,15f,p)
++        AdTextLayout.draw(c,route,left+16f,routeTop+14f)
++        // No generic category label, image disclaimer, filler paragraph or brand-only closing frame.
+     }
+ }
+--- 190/app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt
++++ 191/app/src/main/kotlin/co/sanaa/agent/actions/AmaraMotionScene.kt
+@@ -23,6 +23,7 @@
+         private fun ease(value: Float): Float { val t=value.coerceIn(0f,1f);return 1f-(1f-t).pow(3) }
+     }
+     private val conversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) AmaraConversionScene(ad,photos) else null
++    private val previousConversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION) AmaraConversionSceneV9(ad,photos) else null
+     private val legacy = if (ad.motion == null) AmaraStaticPortraitScene(ad, photos) else null
+     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+     private val crops = photos.map(CataloguePhotoBounds::content)
+@@ -84,6 +85,7 @@
+     }
+     fun draw(c: Canvas, seconds: Float) {
+         conversion?.let { it.draw(c, seconds); return }
++        previousConversion?.let { it.draw(c, seconds); return }
+         require(photos.isNotEmpty())
+         legacy?.let { it.draw(c, seconds); return }
+         editorial?.let { it.draw(c, seconds); return }
+--- 190/app/src/main/kotlin/co/sanaa/agent/modules/AmaraAdSpec.kt
++++ 191/app/src/main/kotlin/co/sanaa/agent/modules/AmaraAdSpec.kt
+@@ -10,7 +10,7 @@
+         .put("aspect", aspect).put("background", background).put("format", format).put("gallery", org.json.JSONArray(gallery)).put("template", template).put("price", price).put("whatsapp", whatsapp ?: "").put("brand", brand).also { if(stampWording.isNotBlank()) it.put("stamp_wording", stampWording); motion?.let { plan -> it.put("motion", plan.toJson()) } }
+ 
+     companion object {
+-        const val VERSION = "amara-creative-v10"
++        const val VERSION = "amara-creative-v11"
+         fun phone(raw: String): String? {
+             if (!raw.trim().matches(Regex("\\+?[0-9 ()-]+"))) return null
+             val digits = raw.filter(Char::isDigit)
+--- 190/app/src/main/kotlin/co/sanaa/agent/modules/AmaraCreativeDirector.kt
++++ 191/app/src/main/kotlin/co/sanaa/agent/modules/AmaraCreativeDirector.kt
+@@ -12,11 +12,12 @@
+             if(version in CAMPAIGN_VERSIONS) it.put("design",design).put("placement",placement).put("selection_reason",selectionReason)
+         }
+     companion object {
+-        const val CONVERSION_VERSION = "amara-motion-v9"
++        const val CONVERSION_VERSION = "amara-motion-v10"
++        const val PREVIOUS_CONVERSION_VERSION = "amara-motion-v9"
+         const val VERSION = "amara-motion-v8"
+         const val OFFERING_VERSION = "amara-motion-v7"
+         const val CAMPAIGN_VERSION = "amara-motion-v6"
+-        val CAMPAIGN_VERSIONS = setOf(CONVERSION_VERSION, VERSION, OFFERING_VERSION, CAMPAIGN_VERSION)
++        val CAMPAIGN_VERSIONS = setOf(CONVERSION_VERSION, PREVIOUS_CONVERSION_VERSION, VERSION, OFFERING_VERSION, CAMPAIGN_VERSION)
+         const val BRANDED_VERSION = "amara-motion-v5"
+         const val POLISHED_VERSION = "amara-motion-v4"
+         const val EDITORIAL_VERSION = "amara-motion-v3"
+@@ -24,7 +25,7 @@
+         const val LEGACY_VERSION = "amara-motion-v1"
+         val DIRECTIONS = setOf("kinetic", "photo-reveal", "editorial-cuts", "detail-focus")
+         fun fromJson(json: JSONObject): AmaraMotionPlan {
+-            require(json.getString("version") in setOf(CONVERSION_VERSION, VERSION, OFFERING_VERSION, CAMPAIGN_VERSION, BRANDED_VERSION, POLISHED_VERSION, EDITORIAL_VERSION, PREVIOUS_VERSION, LEGACY_VERSION)) { "Unsupported motion brief" }
++            require(json.getString("version") in setOf(CONVERSION_VERSION, PREVIOUS_CONVERSION_VERSION, VERSION, OFFERING_VERSION, CAMPAIGN_VERSION, BRANDED_VERSION, POLISHED_VERSION, EDITORIAL_VERSION, PREVIOUS_VERSION, LEGACY_VERSION)) { "Unsupported motion brief" }
+             fun text(key: String, limit: Int): String = json.getString(key).also {
+                 require(it.isNotBlank() && it.length <= limit && it.none(Char::isISOControl)) { "Invalid motion $key" }
+             }
+@@ -46,13 +47,13 @@
+         motionVersion: String = AmaraMotionPlan.CONVERSION_VERSION): AmaraAdSpec {
+         if (channel in setOf(Channel.WHATSAPP_GROUP, Channel.X_POST))
+             return ad.copy(format = "photo", aspect = "square", motion = null)
+-        require(motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.VERSION, AmaraMotionPlan.OFFERING_VERSION, AmaraMotionPlan.CAMPAIGN_VERSION, AmaraMotionPlan.BRANDED_VERSION, AmaraMotionPlan.POLISHED_VERSION, AmaraMotionPlan.EDITORIAL_VERSION, AmaraMotionPlan.PREVIOUS_VERSION, AmaraMotionPlan.LEGACY_VERSION))
++        require(motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION, AmaraMotionPlan.VERSION, AmaraMotionPlan.OFFERING_VERSION, AmaraMotionPlan.CAMPAIGN_VERSION, AmaraMotionPlan.BRANDED_VERSION, AmaraMotionPlan.POLISHED_VERSION, AmaraMotionPlan.EDITORIAL_VERSION, AmaraMotionPlan.PREVIOUS_VERSION, AmaraMotionPlan.LEGACY_VERSION))
+         val legacy = motionVersion == AmaraMotionPlan.LEGACY_VERSION
+-        val editorial = motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.VERSION, AmaraMotionPlan.OFFERING_VERSION, AmaraMotionPlan.CAMPAIGN_VERSION, AmaraMotionPlan.BRANDED_VERSION, AmaraMotionPlan.POLISHED_VERSION, AmaraMotionPlan.EDITORIAL_VERSION)
++        val editorial = motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION, AmaraMotionPlan.VERSION, AmaraMotionPlan.OFFERING_VERSION, AmaraMotionPlan.CAMPAIGN_VERSION, AmaraMotionPlan.BRANDED_VERSION, AmaraMotionPlan.POLISHED_VERSION, AmaraMotionPlan.EDITORIAL_VERSION)
+         val service = ad.offeringType == "SERVICE"
+         val directions = listOf("kinetic", "photo-reveal", "editorial-cuts", "detail-focus")
+-        val offeringAware=motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.VERSION,AmaraMotionPlan.OFFERING_VERSION)
+-        val direction = if(motionVersion == AmaraMotionPlan.CONVERSION_VERSION) {
++        val offeringAware=motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION, AmaraMotionPlan.VERSION,AmaraMotionPlan.OFFERING_VERSION)
++        val direction = if(motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION,AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION)) {
+             if(CatalogueVisualReview.conflict(listing.title,ad.gallery)) "kinetic"
+             else if(!service) OfferingVisualEvidence.choose(ad,listing).direction
+             else if(ad.gallery.size>1) "editorial-cuts" else "photo-reveal"
+@@ -75,7 +76,7 @@
+             if(motionVersion in AmaraMotionPlan.CAMPAIGN_VERSIONS)choice.design else "orbit",
+             if(motionVersion in AmaraMotionPlan.CAMPAIGN_VERSIONS)choice.placement else "tiktok",
+             if(offeringAware && CatalogueVisualReview.conflict(listing.title,ad.gallery)) "Words only: the reviewed catalogue photo shows black, while this offer specifies white."
+-            else if(motionVersion==AmaraMotionPlan.CONVERSION_VERSION && service && direction!="kinetic") "Labelled service catalogue image; no claim of completed client work."
++            else if(motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION,AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION) && service && direction!="kinetic") "Labelled service catalogue image; no claim of completed client work."
+             else if(offeringAware && service && direction!="kinetic") "Catalogue examples identify these custom goods; no claim of completed client work."
+             else if(motionVersion in AmaraMotionPlan.CAMPAIGN_VERSIONS)choice.reason else ""))
+     }
+--- 190/app/src/main/kotlin/co/sanaa/agent/modules/OfferingVisualEvidence.kt
++++ 191/app/src/main/kotlin/co/sanaa/agent/modules/OfferingVisualEvidence.kt
+@@ -11,8 +11,8 @@
+     // v8 additionally recognises explicit catalogue garment modifiers. v7 is immutable.
+     private val garmentV8=Regex(garment.pattern.replace("personalized)","personalized|basic|waist|bib)").replace("{0,2}","{0,4}"))
+     private val tangibleV8=Regex(tangible.pattern.replace("personalized)","personalized|basic|waist|bib)").replace("{0,2}","{0,4}"))
+-    private fun garments(version:String)=if(version in setOf(AmaraMotionPlan.VERSION,AmaraMotionPlan.CONVERSION_VERSION))garmentV8 else garment
+-    private fun goods(version:String)=if(version in setOf(AmaraMotionPlan.VERSION,AmaraMotionPlan.CONVERSION_VERSION))tangibleV8 else tangible
++    private fun garments(version:String)=if(version in setOf(AmaraMotionPlan.VERSION,AmaraMotionPlan.CONVERSION_VERSION,AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION))garmentV8 else garment
++    private fun goods(version:String)=if(version in setOf(AmaraMotionPlan.VERSION,AmaraMotionPlan.CONVERSION_VERSION,AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION))tangibleV8 else tangible
+     fun isGarment(title:String,version:String=AmaraMotionPlan.VERSION)=!abstract.containsMatchIn(title) && garments(version).containsMatchIn(title.trim())
+     fun choose(ad:AmaraAdSpec,listing:SokoListing,version:String=AmaraMotionPlan.VERSION):AmaraVisualTreatment.Choice {
+         if(ad.offeringType!="SERVICE")return AmaraVisualTreatment.choose(ad,listing)
+--- 190/app/src/test/kotlin/co/sanaa/agent/actions/AmaraAdRendererTest.kt
++++ 191/app/src/test/kotlin/co/sanaa/agent/actions/AmaraAdRendererTest.kt
+@@ -22,7 +22,9 @@
+         val output = BitmapFactory.decodeByteArray(rendered, 0, rendered.size)
+         assertEquals(1080, output.width); assertEquals(1920, output.height)
+         assertTrue(Color.red(output.getPixel(480, 750)) > 220)
+-        assertTrue(Color.green(output.getPixel(850, 1450)) > 160)
++        // The destination now uses the brand's dark ink panel, below the phone line.
++        val destination = output.getPixel(850, 1490)
++        assertTrue(Color.red(destination) < 40 && Color.green(destination) < 50)
+         val dir = java.io.File("build/reports/ad-preview").apply { mkdirs() }
+         java.io.File(dir, "amara-ad.jpg").writeBytes(rendered)
+         source.recycle(); output.recycle()
+--- 190/app/src/test/kotlin/co/sanaa/agent/actions/AmaraConversionSceneTest.kt
++++ 191/app/src/test/kotlin/co/sanaa/agent/actions/AmaraConversionSceneTest.kt
+@@ -26,17 +26,37 @@
+                 AmaraMotionScene(ad,listOf(red)).draw(Canvas(a),t)
+                 AmaraMotionScene(ad,listOf(blue)).draw(Canvas(b),t)
+                 assertFalse("Image must remain visible at $t for $type",a.sameAs(b))
+-                assertEquals("CTA field must remain visible",Color.rgb(130,232,198),a.getPixel(60,860))
++                assertEquals("Destination panel must remain visible",Color.rgb(12,28,31),a.getPixel(60,980))
+                 assertEquals(Color.RED,a.getPixel(325,570))
+                 a.recycle();b.recycle()
+             }
+         }
+         red.recycle();blue.recycle()
+     }
++    @Test fun brandTreatmentsKeepTheSamePhotoAndProduceDistinctCompleteAds() {
++        val bytes=javaClass.getResourceAsStream("/artwork-original-stamp.jpg")!!.readBytes()
++        val source=BitmapFactory.decodeByteArray(bytes,0,bytes.size)!!
++        val out=File("build/reports/creative191/brand").apply{mkdirs()}
++        for(square in listOf(true,false)) {
++            val frames=mutableListOf<Bitmap>()
++            for(theme in 0..2) {
++                val ad=AmaraAdSpec("Self-Inking Stamp","UGX 35,000","+256706272481","Sanaa Media",
++                    background=theme,template=listOf("editorial","poster","showcase")[theme],format="photo")
++                val b=Bitmap.createBitmap(720,if(square)720 else 1280,Bitmap.Config.ARGB_8888)
++                AmaraConversionScene(ad,listOf(source),square).draw(Canvas(b),0f)
++                File(out,"${if(square)"square" else "portrait"}-$theme.png").outputStream().use{b.compress(Bitmap.CompressFormat.PNG,100,it)}
++                frames+=b
++            }
++            for(i in frames.indices) for(j in i+1 until frames.size) assertFalse(frames[i].sameAs(frames[j]))
++            frames.forEach(Bitmap::recycle)
++        }
++        source.recycle()
++    }
++
+     @Test fun producesReviewableSquareAndPortraitFixturesWithoutClippingLongCopy() {
+         val bytes=javaClass.getResourceAsStream("/artwork-original-stamp.jpg")!!.readBytes()
+         val photo=BitmapFactory.decodeByteArray(bytes,0,bytes.size)!!
+-        val out=File("build/reports/creative190").apply{mkdirs()}
++        val out=File("build/reports/creative191").apply{mkdirs()}
+         for((name,title) in listOf("product" to "Rubber Stamp", "service" to "Annual Report Design", "long" to "Sanaa SACCO Management System Complete Multi-Branch Loan and Savings Solution")) {
+             for(square in listOf(false,true)) {
+                 val ad=AmaraAdSpec(title,"From UGX 200,000",if(name=="long")null else "+256700000000","Example Shop",
+--- 190/app/src/main/kotlin/co/sanaa/agent/actions/AmaraConversionSceneV9.kt
++++ 191/app/src/main/kotlin/co/sanaa/agent/actions/AmaraConversionSceneV9.kt
+@@ -0,0 +1,74 @@
++package co.sanaa.agent.actions
++
++import android.graphics.*
++import co.sanaa.agent.modules.AmaraAdSpec
++import co.sanaa.agent.modules.CatalogueVisualReview
++import kotlin.math.min
++import kotlin.math.sin
++
++/** A complete offer on every frame. Catalogue service covers are labelled, never client proof. */
++internal class AmaraConversionSceneV9(
++    private val ad: AmaraAdSpec, private val photos: List<Bitmap>, private val square: Boolean = false,
++) {
++    private val ink = Color.rgb(12, 28, 31)
++    private val green = Color.rgb(130, 232, 198)
++    private val paper = Color.rgb(247, 249, 246)
++    private val dark = ad.template == "poster"
++    private val foreground = if(dark) paper else ink
++    private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
++    private val left = 46f
++    // Portrait right edge avoids the native feed action rail.
++    private val right = if (square) 674f else 604f
++    private val width = (right-left).toInt()
++    private val title = AdTextLayout.headline(ad.headline, width, if(square) 150 else 200,
++        if(square) 58f else 70f, 32f, foreground)
++    private val detail = ad.motion?.takeIf { !square && it.detailSource=="description" }?.detail?.let {
++        AdTextLayout.headline(it,width,58,23f,19f,foreground)
++    }
++    private val shop = AdTextLayout.headline(ad.brand, width-32, if(square) 54 else 62, 24f, 18f, ink)
++    private val crops = photos.map(CataloguePhotoBounds::content)
++    private val imageAllowed = !CatalogueVisualReview.conflict(ad.headline, ad.gallery) && ad.motion?.direction != "kinetic"
++    private fun line(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false) {
++        p.color=color; p.alpha=255; p.style=Paint.Style.FILL; p.shader=null
++        p.typeface=Typeface.create("sans-serif",if(bold) Typeface.BOLD else Typeface.NORMAL)
++        p.textSize=size
++        while(p.measureText(value)>width-32 && p.textSize>19f) p.textSize-=1f
++        require(p.measureText(value)<=width-32) { "Offer detail exceeds readable area" }
++        c.drawText(value,x,y,p)
++    }
++    fun draw(c: Canvas, seconds: Float) {
++        require(photos.isNotEmpty())
++        c.drawColor(if(dark) ink else paper)
++        val top=if(square) 30f else 130f
++        line(c,if(ad.offeringType=="SERVICE") "SERVICES · SOKO24" else "SHOP · SOKO24",left,top+20,22f,foreground,true)
++        p.color=green;c.drawRoundRect(RectF(left,top+34,right,top+40),3f,3f,p)
++        AdTextLayout.draw(c,title,left,top+56)
++        val imageTop=top+56+title.height+18
++        val imageBottom=if(square) 488f else if(detail!=null) 720f else 766f
++        val box=RectF(left,imageTop,right,imageBottom)
++        p.color=Color.WHITE;c.drawRoundRect(box,16f,16f,p)
++        if(imageAllowed) {
++            val index=if(photos.size==1)0 else (seconds.coerceIn(0f,11.99f)/ (12f/photos.size)).toInt().coerceAtMost(photos.lastIndex)
++            val crop=crops[index]
++            val area=RectF(box).apply { inset(14f,if(ad.offeringType=="SERVICE") 24f else 12f) }
++            val motion=if(square || ad.format=="photo") 1f else .97f+.015f*sin(seconds*.7f)
++            val scale=min(area.width()/crop.width(),area.height()/crop.height())*motion
++            val w=crop.width()*scale;val h=crop.height()*scale
++            c.drawBitmap(photos[index],crop,RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2),p)
++            if(ad.offeringType=="SERVICE") line(c,"Service catalogue image",left+16,imageBottom-7,19f,ink)
++        } else {
++            line(c,"Ask for matching examples",left+16,box.centerY(),25f,ink,true)
++        }
++        detail?.let { AdTextLayout.draw(c,it,left,736f) }
++        val priceY=if(square) 530f else 820f
++        line(c,ad.price,left,priceY,if(square) 38f else 43f,foreground,true)
++        val ctaTop=if(square) 550f else 850f
++        val ctaBottom=if(square) 698f else 1002f
++        p.color=green;c.drawRoundRect(RectF(left,ctaTop,right,ctaBottom),16f,16f,p)
++        line(c,ad.whatsapp?.let { "WhatsApp  $it" } ?: if(ad.offeringType=="SERVICE") "Enquire on Soko24" else "Shop on Soko24",
++            left+16,ctaTop+36,29f,ink,true)
++        line(c,"soko24.co  →  Find this shop",left+16,ctaTop+72,23f,ink)
++        AdTextLayout.draw(c,shop,left+16,ctaTop+86)
++        // The seller and route survive the closing frame; no generic brand-only outro.
++    }
++}

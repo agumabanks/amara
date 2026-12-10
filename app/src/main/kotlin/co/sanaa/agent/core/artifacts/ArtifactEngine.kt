@@ -503,7 +503,8 @@ object PptxWriter {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             fun put(name: String, content: String) {
-                zip.putNextEntry(ZipEntry(name))
+                // Stable archive metadata keeps identical content byte-for-byte identical.
+                zip.putNextEntry(ZipEntry(name).apply { time = 0L })
                 zip.write(content.toByteArray(StandardCharsets.UTF_8))
                 zip.closeEntry()
             }

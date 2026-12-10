@@ -63,6 +63,8 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     }.getOrNull()
     val config = SecureConfig(context, useEncryptedPrefs = useEncryptedPrefs)
     val groupSettings=co.sanaa.agent.modules.WhatsAppGroupSettings(context)
+    val groupReconciliation = co.sanaa.agent.core.GroupEffectReconciliation(context)
+    val groupDiagnosticExport = co.sanaa.agent.core.GroupDiagnosticExport()
     val managerOutbox = co.sanaa.agent.core.work.ManagerReportOutbox(context)
     val workBlockers = co.sanaa.agent.core.work.WorkBlockers(context)
     val evaluation = EvaluationJournal(context)
@@ -71,8 +73,34 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     val backend = BackendSync(context, config, memory)
     val groq = GroqClient(config, memory)
     val soko = SokoApiClient(config) { TerminalShopIdentity.readFresh(context) }
-    fun currentShopScope(): String = TerminalShopIdentity.readFresh(context).scope
+    fun currentShopIdentity(): TerminalShopIdentity = TerminalShopIdentity.readFresh(context)
+    fun currentShopScope(): String = currentShopIdentity().scope
     val actions = AccessibilityActions(context, memory)
+    // Typed remote commands from Cards. Lifecycle effects reuse config flags as the
+    // single authority; unknown commands are declined, never executed as strings.
+    val fleetCommands = co.sanaa.agent.api.FleetCommandExecutor(context, config, actions,
+        object : co.sanaa.agent.api.FleetCommandExecutor.QueueActions {
+            override fun snapshot(): Map<String, Any> {
+                val pending = workQueue.allPending()
+                return mapOf(
+                    "pending" to pending.size,
+                    "byDomain" to pending.groupingBy { it.domain.name }.eachCount(),
+                    "topKinds" to pending.groupingBy { it.kind.name }.eachCount().toList()
+                        .sortedByDescending { it.second }.take(8).toMap(),
+                )
+            }
+            override fun cancelRoutine(): Int = workQueue.cancelPending(
+                setOf(
+                    co.sanaa.agent.core.work.WorkKind.SOKO_AUDIT,
+                    co.sanaa.agent.core.work.WorkKind.SOKO_INVENTORY_CHECK,
+                    co.sanaa.agent.core.work.WorkKind.TIKTOK_ANALYTICS_CHECK,
+                    co.sanaa.agent.core.work.WorkKind.MARKET_ANALYSIS,
+                    co.sanaa.agent.core.work.WorkKind.JIJI_SCRAPE,
+                )
+            )
+            override fun isHealthy(): Boolean = workLoopJob?.isActive == true
+        })
+    val remoteConsole = co.sanaa.agent.console.RemoteConsoleSession(context, config, actions)
     val state = ModuleStateStore(context)
     // The vault is constructed before the reporter so notification text can be
     // scrubbed of literal credentials before it reaches the lock screen.
@@ -80,10 +108,15 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     val reporter = NotificationReporter(context, vault)
     val verifier = ActionVerifier(actions, soko, backend)
     val queue = TaskQueue()
+    private val businessProgress = BusinessProgressMonitor(context)
     val sideEffects = SideEffectRunner(SideEffectLedger.from(memory)).apply {
         ownerAllowsWork = { OwnerPower(context).isOn() }
         businessScopeGuard = { capability, inputs ->
-            if (capability == CapabilityIds.NOTIFY_OWNER_WHATSAPP) {
+            val creativeHold = config.remoteWorkBlocker()
+                ?: CreativeQualityHold(context).blocker(capability)
+                ?: PublicationDeviceGate(context).blocker(capability)
+            if (creativeHold != null) creativeHold
+            else if (capability == CapabilityIds.NOTIFY_OWNER_WHATSAPP) {
                 BusinessChannelPolicy.managerBlocker(config.managerWhatsApp,inputs)
             } else runCatching {
                 BusinessChannelPolicy.shopBlocker(capability,inputs,TerminalShopIdentity.readFresh(context).scope)
@@ -93,6 +126,11 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             evaluation.record("external_effect", key, org.json.JSONObject().put("status", status).put("capability", capability))
         }
         receiptObserver = { status, capability, key, target, contentHash, workKey ->
+            if (BusinessProgressMonitor.verifiedBusinessReceipt(status, capability)) runCatching {
+                workQueue.readableDatabase.rawQuery("SELECT kind,payload FROM work_items WHERE dedupe_key=? ORDER BY id DESC LIMIT 1", arrayOf(workKey.ifBlank { key })).use { c ->
+                    if (c.moveToFirst()) businessProgress.verified(co.sanaa.agent.core.work.WorkKind.valueOf(c.getString(0)), org.json.JSONObject(c.getString(1)), workKey = workKey.ifBlank { key })
+                }
+            }
             // Canonical-ledger projection into owner-visible receipts; failures here
             // never affect dispatch. No message bodies or customer conversation content.
             runCatching {
@@ -160,7 +198,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     val revenueOps by lazy {
         RevenueOperatorRuntime.create(
             memory = memory,
-            uncertainSideEffects = { memory.allSideEffectTransactions().count { it.state == SideEffectState.UNCERTAIN } },
+            uncertainSideEffects = { memory.activeUncertainSideEffectCount() },
         )
     }
     val revenueStore: co.sanaa.agent.core.commerce.RevenueStore get() = revenueOps.store
@@ -265,17 +303,31 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     val sokoEdit = SokoEditModule(config, actions, memory, sideEffects, shopScope={TerminalShopIdentity.readFresh(context).scope})
     val visualListing = VisualListingIntelligence(groq, memory)
     val tiktok = TikTokSkill(config, actions, memory, groq, socialLearning = { tikTokSocialStore.recentLearning().toString() })
-    val health = AgentHealthMonitor(
+    val health: AgentHealthMonitor = AgentHealthMonitor(
         context, groq, backend, actions, state, reporter, memory = memory,
         retentionDays = { config.retentionDays },
-        selfHeal = { startWorkLoop(); workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("health_recovery", "")) },
+        selfHeal = { recoverWorkLoop() },
         managerReport = { source, body ->
             enqueueManagerReport(source,body)
         },
         loopDiagnostics = { workLoop.diagnostics() + ("jobActive" to (workLoopJob?.isActive == true)) },
+        businessProgress = { now -> businessProgressSnapshot(now) },
         pendingWorkCount = { workQueue.pendingCount() },
+        queueSummary = {
+            val pending = workQueue.allPending()
+            val byDomain = pending.groupingBy { it.domain.name }.eachCount()
+            val byKind = pending.groupingBy { it.kind.name }.eachCount().toList()
+                .sortedByDescending { it.second }.take(6).toMap()
+            mapOf(
+                "pending" to pending.size,
+                "byDomain" to byDomain,
+                "topKinds" to byKind,
+                "needsReview" to runCatching { workQueue.evaluationSnapshot().length() }.getOrDefault(0),
+            )
+        },
+        backgroundReport = { snapshot -> requestHealthSync(snapshot) },
         scheduleBlockers = {
-            contacts.listAll().filter { it.isGroup && it.canSend }.mapNotNull { entry ->
+            workQueue.sourceHealthBlockers() + dailyPosting.operationalBlockers() + contacts.listAll().filter { it.isGroup && it.canSend }.mapNotNull { entry ->
                 val row = groupSettings.row(entry)
                 if (row["promote"] == true && row["paused"] == true)
                     "Group schedule held: ${entry.displayName}. ${row["lastReason"]}"
@@ -297,8 +349,10 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     fun enqueueManagerReport(source:String, body:String, shopScope:String = ""):Boolean {
         val item=co.sanaa.agent.core.work.ManagerReportWork.from(config.managerWhatsApp,source,body)
         if(item==null) {
-            workBlockers.flag("manager:configuration","Manager updates","Manager WhatsApp number is missing; this update cannot be sent.",
-                ownerAction=true,action="Set the manager WhatsApp number in Settings and review the originating task.")
+            // An empty owner-configured destination means optional alerts are off.
+            // The originating task still keeps its own on-screen blocker.
+            if(config.managerWhatsApp.isBlank())
+                workBlockers.clear("manager:configuration","Owner WhatsApp alerts are disabled until the user sets a destination")
             return false
         }
         if (shopScope.isNotBlank()) item.payload.put("shop_scope", shopScope)
@@ -309,6 +363,11 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         return admitted
     }
     private fun flushManagerReports() {
+        if(config.managerWhatsApp.isBlank()) {
+            workBlockers.clear("manager:configuration","Owner WhatsApp alerts are disabled")
+            workBlockers.clear("manager:outbox","Saved owner messages remain held while alerts are disabled")
+            return
+        }
         managerOutbox.flush(workQueue::offer)
         if(managerOutbox.pendingCount()==0) workBlockers.clear("manager:outbox","Saved manager updates admitted to the work queue; delivery still requires verification")
     }
@@ -341,12 +400,18 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     // New modules — HumanConversationEngine, SokoCatalogModule
     val managerConsultations = ManagerConsultations(context)
     val humanConversation = HumanConversationEngine(config, groq, memory, chatStore, actions, sideEffects, reporter, co.sanaa.agent.modules.WhatsAppReplyStore(context), co.sanaa.agent.modules.ConversationKnowledge(context),
+        revenueIngestion = revenueIngestion,
         shopIdentity = { TerminalShopIdentity.readFresh(context) },
         catalogue = { soko.promotableOfferings().map { it.summary() } },
         commerceReply = { message, history -> co.sanaa.agent.modules.WhatsAppCommerceAssistant(soko).composeReply(message,history) },
         openConsultation = { source, scope, contactId, target, question -> managerConsultations.open(source, scope, contactId, target, question) },
-        managerReport = { source, body -> enqueueManagerReport(source,body) },
-        ownerContext = { config.businessBrief + "\n" + contextLoader.loadAll(listOf("business", "whatsapp")) },
+        managerReport = { source, scope, body ->
+            if (config.managerWhatsApp.isBlank()) false
+            else enqueueManagerReport(source, body, scope) || managerOutbox.pendingCount() > 0
+        },
+        // Unscoped context files can contain private material from a previous shop.
+        // Only explicitly saved, shop-bound owner guidance belongs in customer prompts.
+        ownerContext = { config.businessBriefForShop(TerminalShopIdentity.readFresh(context).scope) },
         groupContext = { groupSettings.context(it) },
         groupReplyAllowed = { id, message -> contacts.byId(id)?.let { groupSettings.allows(it, "reply") && groupSettings.acceptsReply(it, message) } == true })
     val sokoCatalog = SokoCatalogModule(actions, chatStore, pinProvider = { sokoPin() }, backend = soko)
@@ -360,11 +425,14 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         maxDailyScreenMinutes = { config.maxAgentScreenMinutesPerDay },
         maxRetryCooldownMinutes = { config.maxRetryCooldownMinutes },
         tikTokPostingMinutes = { tikTokPostingMinutes() },
+        publishingRetryMinutes = { if(activityCycle.enabled) businessCycleIntervalMinutes.toInt() else config.tikTokPostIntervalMinutes.toInt() },
     )
     private val ownerPresenceMonitor = OwnerPresenceMonitor(context) { actions.snapshot().packageName }
     private val phoneTimeBudgeter = PhoneTimeBudgeter(context,
         tikTokRemainingSeconds = { safetyGovernor.tikTokPostingSecondsRemaining() },
-        config = { config.maxAgentScreenMinutesPerDay })
+        publishingRemainingSeconds = { safetyGovernor.publishingSecondsRemaining(it) },
+        config = { config.maxAgentScreenMinutesPerDay },
+        screenControlAvailable = { co.sanaa.agent.services.AccessibilityAgentService.isBound() })
     private val workExecutor = WorkExecutor(
         context = context,
         sideEffects = sideEffects,
@@ -377,39 +445,149 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         },
     )
     val growthStore = co.sanaa.agent.core.growth.GrowthStore(context)
+    val promoteCampaigns = co.sanaa.agent.core.promote.PromoteCampaignStore(context)
     private val recoveryHealth = co.sanaa.agent.core.work.RecoveryHealth(context)
+    private var lastOperationalHealthReportAt=0L
     val tikTokCadence = co.sanaa.agent.core.work.TikTokCadence(context)
+    val dailyPosting = co.sanaa.agent.core.work.DailyPostingStore(context,workQueue,legacyDispatchTimes={ platform,handle ->
+        memory.legacyPostingDispatchTimes(
+            if (platform == "tiktok") CapabilityIds.POST_TIKTOK else CapabilityIds.POST_YOUTUBE_SHORT,
+            if (platform == "tiktok") null else handle,
+        )
+        // Legacy TikTok receipts lack account handles. Conservatively count this
+        // phone's recent TikTok dispatches instead of guessing they were another account.
+    }).also { store ->
+        store.intervalPolicy = { config.tikTokPostIntervalMinutes to config.tikTokDailyCap }
+        store.intervalDispatchTimes = { platform,handle,key -> memory.legacyPostingDispatchTimes(
+            if(platform == "tiktok") CapabilityIds.POST_TIKTOK else CapabilityIds.POST_YOUTUBE_SHORT,
+            if(platform == "tiktok") null else handle, excludingKey = key) }
+    }
+    val businessCycleIntervalMinutes get()=tikTokCadence.effectiveIntervalMinutes(config.tikTokPostIntervalMinutes)
+    val activityCycle=co.sanaa.agent.core.work.BusinessActivityCycle(context) { businessCycleIntervalMinutes }
     private val workSources: List<WorkSource> = listOf(
+        object : WorkSource {
+            override val domain=co.sanaa.agent.core.work.Domain.INTERNAL
+            override suspend fun propose(snapshot: co.sanaa.agent.core.work.WorldSnapshot): List<co.sanaa.agent.core.work.WorkItem> {
+                val now=System.currentTimeMillis()
+                if(now-lastOperationalHealthReportAt>=5*60_000L) {
+                    lastOperationalHealthReportAt=now
+                    // Source remains cheap and local; health/network I/O never stalls proposals.
+                    initScope.launch { requestHealthSync(health.snapshot()) }
+                }
+                if(activityCycle.enabled) activityCycle.observePlan(buildSet {
+                    if(config.tikTokTestMode) add("tiktok")
+                    if(co.sanaa.agent.core.shorts.ShortsSettings(context).enabled) add("youtube")
+                    if(config.whatsAppAutomationEnabled && config.whatsAppStatusEnabled) add("wa_status")
+                    if(config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled) add("wa_groups")
+                    if(config.tikTokSocialEnabled && config.tikTokCommentsEnabled) add("community")
+                    if(config.tikTokStoriesEnabled) add("tiktok_story")
+                    if(config.sokoAutoSync) add("market")
+                })
+                dailyPosting.ensureActivePlans { platform ->
+                    if(platform=="tiktok") config.tikTokTestMode else co.sanaa.agent.core.shorts.ShortsSettings(context).enabled
+                }
+                dailyPosting.pendingPauseNotifications().forEach { (plan,message) ->
+                    reporter.report("Posting paused",message,co.sanaa.agent.notifications.NotificationReporter.Priority.ACTION_NEEDED)
+                    dailyPosting.acknowledgePauseNotification(plan)
+                }
+                return if(snapshot.canSendExternal) dailyPosting.recoveryTasks(enabled={ platform ->
+                    if(platform=="tiktok") config.tikTokTestMode
+                    else co.sanaa.agent.core.shorts.ShortsSettings(context).let {
+                        it.enabled && it.audioCleared && co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(it.channel)
+                    }
+                }) else emptyList()
+            }
+        },
         co.sanaa.agent.core.shorts.ShortsWorkSource(context),
+        co.sanaa.agent.core.work.sources.WhatsAppStatusSource(
+            enabled = { config.whatsAppAutomationEnabled && config.whatsAppStatusEnabled },
+            intervalMinutes = { if(activityCycle.enabled) businessCycleIntervalMinutes.toInt() else config.whatsAppStatusIntervalMinutes },
+            latestAttemptAt = { memory.latestSideEffectAttemptAt(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS) },
+            hasUnresolvedEffect = { memory.unresolvedSideEffectTransactions(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).isNotEmpty() },
+            hasPending = { workQueue.allPending().any { it.kind == co.sanaa.agent.core.work.WorkKind.WA_BROADCAST && it.payload.optBoolean("status_media") } },
+        ),
         co.sanaa.agent.core.work.sources.MeetingReminderSource(context) {
             config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled
         },
+        co.sanaa.agent.core.work.sources.PromoteCampaignSource(
+            store = promoteCampaigns,
+            deviceId = { backend.pairingDeviceId() },
+            enabled = { config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled && config.ownerAllowsWork() },
+            groups = { contacts.listAll().filter { it.isGroup }.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) } },
+            eligibleGroup = { destination -> contacts.byId(destination.id)?.let { entry ->
+                val row = groupSettings.row(entry)
+                entry.isGroup && entry.displayName == destination.name && entry.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE &&
+                    row["promotionsReady"] == true && row["paused"] != true && groupSettings.allows(entry, "promote") &&
+                    groupSettings.due(entry) <= System.currentTimeMillis()
+            } == true },
+        ),
         co.sanaa.agent.core.work.sources.WhatsAppGroupSource(
             { config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled },
-            { contacts.listAll().filter { it.isGroup && groupSettings.allows(it,"promote") }
+            { val heldByPromote = promoteCampaigns.campaigns().asSequence()
+                    .filter { it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE }
+                    .flatMap { it.targets.asSequence() }
+                    .filter { it.destination == co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS && it.deviceId == backend.pairingDeviceId() }
+                    .map { it.targetId }.toSet()
+                contacts.listAll().filter { entry -> entry.isGroup && entry.id !in heldByPromote && groupSettings.allows(entry,"promote") }
                 .map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) } },
             intervalFor = { group -> contacts.byId(group.id)?.takeIf { it.isGroup && it.displayName == group.name }
                 ?.let(groupSettings::interval) ?: 1440 },
             nextDue = { group -> contacts.byId(group.id)?.takeIf { it.isGroup && it.displayName == group.name }
                 ?.let(groupSettings::due) ?: Long.MAX_VALUE },
+            isPaused = { group -> contacts.byId(group.id)?.let { groupSettings.row(it)["paused"] == true } ?: true },
         ),
         WhatsAppFollowUpSource(chatStore, { config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled }, { config.whatsAppFollowUpDays }),
-        SokoWorkSource { config.sokoAutoSync || config.proactiveReadOnlyAudits },
+        SokoWorkSource(enabled={ config.sokoAutoSync || config.proactiveReadOnlyAudits },
+            managerAvailable={ config.managerWhatsApp.isNotBlank() }),
         TikTokWorkSource(
             { config.tikTokTestMode }, { config.tikTokPostIntervalMinutes },
             { config.tikTokAlwaysOn }, { config.tikTokCommentsEnabled },
             { tikTokCadence.dueAt(config.tikTokPostIntervalMinutes) },
-            { key -> workQueue.isOwnerClosed(key) },
+            { key -> workQueue.isSettledTikTokOpportunity(key) },
             { key, interval ->
                 tikTokCadence.skipOwnerClosedOpportunity(key, interval)
-                evaluation.record("tiktok_cadence_owner_closed", key, org.json.JSONObject()
+                evaluation.record("tiktok_cadence_settled_recovery", key, org.json.JSONObject()
                     .put("interval_minutes", interval))
             },
+            communityIntervalMinutes = { if(activityCycle.enabled) businessCycleIntervalMinutes else 30L },
+            fixedPayload = {
+                val hint=co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context)
+                val account = if(activityCycle.enabled && hint!=null) dailyPosting.followObservedShop("tiktok",dailyPosting.tikTokHandle(),hint)
+                    else dailyPosting.storedSettingsAccount("tiktok", dailyPosting.tikTokHandle())
+                org.json.JSONObject().also { payload -> if (account != null) payload
+                    .put("posting_platform", "tiktok").put("posting_account", account.handle)
+                    .put("posting_shop", account.shop) }
+            },
+            dailyMode = { dailyPosting.mode("tiktok") == "daily" },
+            dailyPost = {
+                val handle=dailyPosting.tikTokHandle()
+                if(handle.isBlank()) {
+                    evaluation.record("daily_posting_blocked",fields=org.json.JSONObject().put("reason","Set the TikTok account handle before daily scheduling"))
+                    null
+                } else {
+                    // A proposal is an owner-bound scheduling hint, never permission to
+                    // post. Fresh Terminal/account checks stay in the SCREEN executor
+                    // and irreversible dispatch guard. No provider/network I/O here.
+                    val account=dailyPosting.boundProposalAccount("tiktok",handle)
+                    account?.let { dailyPosting.claim(it) }?.let { slot ->
+                        co.sanaa.agent.core.work.WorkItem(slot.id,co.sanaa.agent.core.work.Domain.TIKTOK,
+                            co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH,slot.bind(org.json.JSONObject()),
+                            baseValueKes=co.sanaa.agent.core.work.WorkScorer.defaultBaseValue(co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH),
+                            deadline=slot.at+120_000,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=180,
+                            requires=setOf(co.sanaa.agent.core.work.Capability.SCREEN,co.sanaa.agent.core.work.Capability.NETWORK,co.sanaa.agent.core.work.Capability.GROQ,co.sanaa.agent.core.work.Capability.CONSENT_TIER_2),
+                            riskTier=co.sanaa.agent.core.work.RiskTier.MEDIUM)
+                    }
+                }
+            },
         ),
+        co.sanaa.agent.core.instagram.InstagramWorkSource(context),
         JijiWorkSource(
             jijiScraper, marketAnalyzer, jumiaScraper,
             { config.jijiScrapingEnabled }, { config.jumiaIntelligenceEnabled }, { groq.visionConfigurationBlocker() == null },
             { config.jijiScrapeIntervalHours },
+            reviewEnabled = { config.sokoAutoSync },
+            shopScopeHint = { co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context) },
+            reviewIntervalMinutes = { if(activityCycle.enabled) businessCycleIntervalMinutes else 1440L },
         ),
         InternalSource(
             { config.morningBroadcastEnabled },
@@ -420,14 +598,84 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     )
     val workLoop = AmaraWorkLoop(
         queue = workQueue,
+        inspectionHold = co.sanaa.agent.core.work.InspectionHold(context),
         sources = workSources,
         budgeter = phoneTimeBudgeter,
         governor = safetyGovernor,
         ownerMonitor = ownerPresenceMonitor,
         executor = workExecutor,
         executionBoundary = { block -> queue.withExclusiveDeviceAction { block() } },
-        onChosen = { item, hour -> learningLoop.appliedDecision(item.dedupeKey,item.kind.name,hour) },
+        // Brain trace: records privacy-safe work steps into the same durable
+        // outbox the events sync already uploads (consent + dedupe + redaction).
+        trace = { kind, traceKind, step, parent ->
+            co.sanaa.agent.core.work.BrainTrace.record(
+                outbox = backend.eventOutbox,
+                kind = traceKind,
+                step = step,
+                traceParent = parent,
+                channel = when {
+                    kind.name.startsWith("WA_") -> "whatsapp"
+                    kind.name.startsWith("TIKTOK_") -> "tiktok"
+                    kind.name.startsWith("YOUTUBE_") -> "youtube"
+                    kind.name.startsWith("SOKO_") -> "soko"
+                    else -> "local"
+                },
+            )
+        },
+        onChosen = { item, hour ->
+            businessProgress.demand(item.kind, item.payload, workKey = item.dedupeKey)
+            learningLoop.appliedDecision(item.dedupeKey,item.kind.name,hour)
+        },
+        refreshInboundAdmission = {
+            if (config.whatsAppAutomationEnabled && config.whatsAppInboundEnabled) {
+                workQueue.admitDeferredWhatsApp()
+                val admission = co.sanaa.agent.core.work.InboundAdmissionBacklog.summary(workQueue.readableDatabase)
+                if (admission["waiting"] == 0)
+                    workBlockers.clear("inbound:admission_waiting", "Retained input was admitted or held for age/data review; delivery is not implied")
+                if ((admission["needsReview"] ?: 0) > 0)
+                    workBlockers.flag("inbound:admission_review", "Older WhatsApp messages",
+                        "${admission["needsReview"]} retained messages need review; no automatic reply is queued.", true,
+                        "Open My work and check the originating conversation before treating an old request as current.")
+                else workBlockers.clear("inbound:admission_review", "No overflow input requires age/data review")
+            }
+        },
+        scheduledPostImminent = {
+            // Stored owner binding is only a read-only scheduling hint. Every
+            // proposed post and dispatch still require the fresh signed identity.
+            val tikTokAvailable = !safetyGovernor.isKindBreakerOpen(co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH)
+            val youtubeAvailable = !safetyGovernor.isKindBreakerOpen(co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH)
+            val tikTok = tikTokAvailable && config.tikTokTestMode && dailyPosting.storedSettingsAccount("tiktok", dailyPosting.tikTokHandle())
+                ?.let { dailyPosting.postImminent(it) } == true
+            val shorts = co.sanaa.agent.core.shorts.ShortsSettings(context)
+            !CreativeQualityHold(context).active && (tikTok || co.sanaa.agent.modules.CommunityTopics.fixedImminent(tikTokAvailable && config.tikTokTestMode,
+                dailyPosting.mode("tiktok"), tikTokCadence.dueAt(config.tikTokPostIntervalMinutes), System.currentTimeMillis()) ||
+                (youtubeAvailable && shorts.enabled && dailyPosting.storedSettingsAccount("youtube", shorts.channel)
+                ?.let { dailyPosting.postImminent(it) } == true))
+        },
         onOutcome = { result ->
+            // Settle durable cadence before any fallible reporting or learning.
+            if (result.item.kind == co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH) {
+                if (workQueue.isSettledTikTokOpportunity(result.item.dedupeKey))
+                    tikTokCadence.finishOpportunity(result.item.dedupeKey, config.tikTokPostIntervalMinutes,
+                        verified = result.status == co.sanaa.agent.core.work.WorkStatus.DONE,
+                        recoveryNeeded = dailyPosting.fixedProgress("tiktok",dailyPosting.tikTokHandle()).second,
+                        remainingTarget = (config.tikTokDailyCap-dailyPosting.fixedProgress("tiktok",dailyPosting.tikTokHandle()).first).coerceAtLeast(0))
+            }
+            if(result.item.kind in setOf(co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH,co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH) &&
+                result.item.payload.optString("daily_plan").isBlank()) {
+                val payload=workQueue.boundPayload(result.item.dedupeKey) ?: result.item.payload
+                val handle=if(result.item.kind==co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH) payload.optString("youtube_channel")
+                    else tikTokSocialStore.summary().optJSONObject("latest_profile")?.takeIf { it.optString("shop_scope")==payload.optString("shop_scope") }?.optString("handle").orEmpty()
+                dailyPosting.recordLegacyOutcome(result.item.copy(payload=payload),result.status,handle)
+            }
+            if(result.item.payload.optString("daily_plan").isNotBlank()) {
+                val payload=workQueue.boundPayload(result.item.dedupeKey) ?: result.item.payload
+                dailyPosting.outcome(result.item.copy(payload=payload),result.status,
+                    result.failure?.summary ?: result.status.name)?.let { message ->
+                    reporter.report("Posting paused",message,co.sanaa.agent.notifications.NotificationReporter.Priority.ACTION_NEEDED)
+                    dailyPosting.acknowledgePauseNotification(result.item.payload.optString("daily_plan"))
+                }
+            }
             if (config.telemetryOptIn && config.configSyncEnabled) {
                 runCatching { backend.eventOutbox.enqueueOutcome(result) }.onFailure {
                     evaluation.record("event_outbox_enqueue_failed", result.item.dedupeKey,
@@ -435,7 +683,9 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 }
             }
             flushManagerReports()
+            if(result.item.payload.optString("posting_recovery_plan").isNotBlank()) requestHealthSync(health.snapshot())
             recoveryHealth.observe(result)?.let { alert ->
+                requestHealthSync(health.snapshot())
                 reporter.report("Amara needs recovery",alert,co.sanaa.agent.notifications.NotificationReporter.Priority.ACTION_NEEDED)
                 if(!result.item.payload.optBoolean("manager_report"))
                     enqueueManagerReport("recovery:${result.item.kind}:${System.currentTimeMillis()/(6*3_600_000L)}",alert)
@@ -452,13 +702,6 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 growthStore.recordReply(result.item.dedupeKey, result.item.payload.optLong("inbound_observed_at"), result.status.name)
             }
 
-            if (result.item.kind == co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH) {
-                if (result.status == co.sanaa.agent.core.work.WorkStatus.DONE ||
-                    result.status == co.sanaa.agent.core.work.WorkStatus.ESCALATED ||
-                    workExecutor.decideRecovery(result.item,result,result.item.attempt+1) !is co.sanaa.agent.core.work.RecoveryDecision.Requeue)
-                    tikTokCadence.finishOpportunity(result.item.dedupeKey, config.tikTokPostIntervalMinutes,
-                        verified = result.status == co.sanaa.agent.core.work.WorkStatus.DONE)
-            }
             val learningExecution=co.sanaa.agent.core.work.LearningOutcomePolicy.countsAsExecution(result)
             learningLoop.recordAction(
                 actionType = result.item.kind.name + if(learningExecution) "" else "_OBSERVATION",
@@ -503,6 +746,79 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     private val initScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
     )
+    private val backgroundSync = BackgroundSyncRunner(initScope)
+    private val healthSync = BackgroundSyncRunner(initScope)
+
+    private fun requestHealthSync(snapshot: Map<String, Any>) {
+        // Persist before starting a job; even a busy uploader cannot lose this sample.
+        recoveryHealth.observeHealth(snapshot)
+        val reported=snapshot + ("operationalAlerts" to recoveryHealth.operationalAlerts())
+        backend.queueHeartbeat(reported)
+        requestBackgroundSync()
+        healthSync.request {
+            if (!config.ownerAllowsWork() || !config.configSyncEnabled) return@request
+            val prefs = context.getSharedPreferences("operational_health", Context.MODE_PRIVATE)
+            if (config.operationalReportingEnabled &&
+                System.currentTimeMillis() - prefs.getLong("last_heartbeat_at", 0L) >= 5 * 60_000L) {
+                try {
+                    val acknowledged = if (backend.supportsHealthHistory()) backend.syncHeartbeats() > 0
+                        else backend.heartbeat(reported)
+                    if (acknowledged) prefs.edit().putLong("last_heartbeat_at", System.currentTimeMillis()).apply()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { /* Next health sweep retries; no upload is claimed. */ }
+            }
+            BackendReadiness(context).check(config.backendUrl)
+        }
+    }
+
+    fun requestBackgroundSync(): Boolean = backgroundSync.request(
+        onFailure = { android.util.Log.w("AgentRuntime", "Cloud sync deferred; local work remains available") },
+    ) {
+        suspend fun attempt(block: suspend () -> Unit) {
+            try { block() }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { android.util.Log.w("AgentRuntime", "Cloud operation deferred for the next sync") }
+        }
+        if (!config.ownerAllowsWork()) return@request
+        if (config.configSyncEnabled) attempt { backend.registerAndSync() }
+        // Poll the typed fleet command channel on the same cadence as config sync.
+        // Commands are acknowledged then executed; no raw string is ever evaluated.
+        attempt { drainFleetCommands() }
+        // Console lease is authoritative from the backend and checked every poll,
+        // so an admin release stops the screen stream within one poll.
+        attempt {
+            val state = backend.consoleState()
+            if (state.length() > 0) remoteConsole.applyLease(state)
+            else if (!config.consoleOptIn) remoteConsole.stop("console consent off")
+        }
+        if (config.memoryBackupEnabled && config.memoryAutoRestoreEnabled && chatStore.summaryCount() == 0)
+            attempt { memoryBackup.restoreLatest() }
+        if (config.memoryBackupEnabled && System.currentTimeMillis() - config.lastMemoryBackupAt >= 12 * 60 * 60 * 1000L)
+            attempt { memoryBackup.backupNow() }
+        attempt { backend.syncEvents() }
+        attempt { backend.syncHeartbeats() }
+    }
+
+    /**
+     * Drain the backend's typed fleet command queue. A command is acknowledged on
+     * receipt and its terminal outcome reported separately; a failed report leaves
+     * the target `acked` so the backend can still see it arrived. Nothing here runs
+     * a string from the wire and nothing bypasses the owner/config authorities.
+     */
+    suspend fun drainFleetCommands() {
+        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return
+        val commands = backend.pendingFleetCommands()
+        for (command in commands) {
+            val id = command.optString("id")
+            if (id.isBlank()) continue
+            val name = command.optString("command")
+            val payload = command.optJSONObject("payload") ?: org.json.JSONObject()
+            val outcome = fleetCommands.execute(name, payload)
+            backend.acknowledgeFleetCommand(id, outcome.ackState, outcome.reasonCode)
+            outcome.reportState?.let { backend.reportFleetCommand(id, it, outcome.reasonCode, outcome.detail) }
+            android.util.Log.i("AgentRuntime", "Fleet command $name/$id acknowledged=${outcome.ackState} report=${outcome.reportState}")
+        }
+    }
 
     /**
      * Performs the heavy one-time initialisation (DB open + migrations + secret scrubs)
@@ -513,7 +829,9 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     private fun runHeavyInit() {
         initScope.launch {
             try {
-                if (!co.sanaa.agent.BuildConfig.DEBUG) evaluation.startReleaseObservation()
+                // Device-continuity builds also need unattended diagnostics. A manual
+                // evaluation deadline must not silence subsequent operational evidence.
+                evaluation.startReleaseObservation()
                 memory.markInterruptedTasks()
                 memory.markOrphanedTransactionsUncertain()
                 runCatching { memory.scrubSecrets(vault) }
@@ -526,17 +844,19 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 scheduleProactiveWorkers()
                 // Initialize new modules (creates databases)
                 initializeNewModules()
-                if (config.memoryBackupEnabled && config.memoryAutoRestoreEnabled && chatStore.summaryCount() == 0) {
-                    runCatching { memoryBackup.restoreLatest() }
-                        .onFailure { android.util.Log.w("AgentRuntime", "Memory restore deferred: ${it.message}") }
-                }
                 if (config.whatsAppAutomationEnabled && config.whatsAppInboundEnabled) {
                     co.sanaa.agent.core.work.ManagerReportWork.from(config.managerWhatsApp,"core-repair-0.10.7",
                         "Amara update: the WhatsApp reliability update is installed. I now check your actual phone number before sending alerts. Customer and campaign deliveries still need their own verification. You can reply here with a task; I will verify this manager number before treating it as a command, and report the result or blocker.")
                         ?.let { workQueue.offer(it) }
                 }
+                runCatching { workQueue.recoverSessionLimitGroupDeferrals(evaluation.sessionLimitDeferrals(),
+                    hasReceipt = { memory.findSideEffectTransaction(it) != null }) }
+                    .onFailure { android.util.Log.w("AgentRuntime", "Session deferral recovery retained existing delay") }
                 startWorkLoop()
                 readyDeferred.complete(this@AgentRuntime)
+                // Cloud restore merges into local memory. A slow or unreachable
+                // backup server must never hold phone readiness or the work loop.
+                requestBackgroundSync()
             } catch (t: Throwable) {
                 readyDeferred.completeExceptionally(t)
             }
@@ -666,6 +986,78 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     }
     @Volatile private var workLoopJob: kotlinx.coroutines.Job? = null
 
+    private fun businessProgressSnapshot(now: Long): List<Map<String, Any>> {
+        val ownerOn = OwnerPower(context).isOn()
+        if (ownerOn) workQueue.readableDatabase.rawQuery(
+            "SELECT kind,payload,dedupe_key FROM work_items WHERE status='PENDING' AND not_before<=? AND (deadline IS NULL OR deadline>?)",
+            arrayOf(now.toString(), now.toString())).use { c ->
+            while (c.moveToNext()) businessProgress.demand(co.sanaa.agent.core.work.WorkKind.valueOf(c.getString(0)), org.json.JSONObject(c.getString(1)), now, workKey = c.getString(2))
+        }
+        return businessProgress.snapshot(now) { kind, label, shop, account ->
+            val currentShop = TerminalShopIdentity.observedScopeHint(context)
+            val scopeMatches = shop.isBlank() || currentShop == null || currentShop == shop
+            val accountMatches = account.isBlank() || when (kind) {
+                co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH, co.sanaa.agent.core.work.WorkKind.TIKTOK_STORY_PUBLISH -> account.equals(dailyPosting.tikTokHandle(), true)
+                co.sanaa.agent.core.work.WorkKind.INSTAGRAM_PUBLISH -> account.equals(co.sanaa.agent.core.instagram.InstagramSettings(context).account,true)
+                co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH -> account.equals(co.sanaa.agent.core.shorts.ShortsSettings(context).channel, true)
+                else -> true
+            }
+            val enabled = ownerOn && scopeMatches && accountMatches && when (kind) {
+                co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH -> config.tikTokTestMode || dailyPosting.mode("tiktok") == "daily"
+                co.sanaa.agent.core.work.WorkKind.TIKTOK_STORY_PUBLISH -> config.tikTokStoriesEnabled
+                co.sanaa.agent.core.work.WorkKind.TIKTOK_COMMENT_REPLY -> config.tikTokCommentsEnabled
+                co.sanaa.agent.core.work.WorkKind.INSTAGRAM_PUBLISH -> co.sanaa.agent.core.instagram.InstagramSettings(context).enabled
+                co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH -> co.sanaa.agent.core.shorts.ShortsSettings(context).enabled
+                co.sanaa.agent.core.work.WorkKind.WA_BROADCAST -> config.whatsAppAutomationEnabled && if (label == "WhatsApp Status") config.whatsAppStatusEnabled else config.whatsAppGroupsEnabled
+                co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND -> config.whatsAppAutomationEnabled && config.whatsAppInboundEnabled
+                else -> config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled
+            }
+            val alwaysOn = BusinessProgressMonitor.channelAlwaysOn(kind, config.tikTokAlwaysOn, config.whatsAppAlwaysOn)
+            BusinessProgressMonitor.Policy(enabled, alwaysOn, config.quietHoursStart, config.quietHoursEnd, OwnerPower(context).lastOffAt(), OwnerPower(context).lastOnAt())
+        }.also { rows ->
+            rows.forEach { row ->
+                val key = "device:business_progress:" + row["scope"]
+                if (row["status"] in setOf("STALLED", "NEEDS_OWNER", "CLOCK_CHANGED")) workBlockers.flag(key,
+                    row["channel"].toString(), "Expected work has no verified result for ${row["eligibleMinutesWithoutResult"]} eligible minutes.",
+                    ownerAction = row["status"] != "STALLED",
+                    action = "Open Amara Doctor and the affected app. Safe recovery keeps uncertain publications held; no delivery or income is claimed.", now = now)
+                else workBlockers.clear(key, "Progress check: ${row["status"]}; no successful business outcome is inferred from a restart")
+            }
+        }
+    }
+
+    @Volatile private var recoveryJob: kotlinx.coroutines.Job? = null
+    @Synchronized private fun recoverWorkLoop() {
+        if (!OwnerPower(context).isOn() || config.systemLockout || config.remoteWorkPaused || safetyGovernor.getState() == SafetyGovernor.GovernorState.HALTED || recoveryJob?.isActive == true) return
+        workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("health_recovery", ""))
+        val diagnostics = workLoop.diagnostics()
+        val lastCycle = maxOf((diagnostics["lastCycleAt"] as? Long) ?: 0L, (diagnostics["startedAt"] as? Long) ?: 0L)
+        val stale = workLoopJob?.isActive != true || lastCycle > 0 && System.currentTimeMillis() - lastCycle > 45 * 60_000L
+        if (!stale) { workBlockers.clear("device:loop_recovery", "The work loop is cycling again; external results still require verification"); return } // A business stall is a nudge, never a replay or forced cancellation.
+        recoveryJob = initScope.launch {
+          val boundarySettled = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+           queue.withExclusiveDeviceAction {
+            if (workQueue.activeClaimCount(System.currentTimeMillis()) > 0 || memory.activeSideEffectTransactions().any {
+                    it.state in setOf(SideEffectState.CLAIMED, SideEffectState.ACTING, SideEffectState.VERIFICATION_PENDING) }) {
+                workBlockers.flag("device:loop_recovery", "Work recovery", "Loop restart is waiting for active work to settle; no publication will be repeated.", ownerAction = true)
+                return@withExclusiveDeviceAction
+            }
+            val old = workLoopJob
+            old?.cancel()
+            // Never overlap the old executor if cancellation does not finish.
+            val settled = kotlinx.coroutines.withTimeoutOrNull(30_000L) { old?.join(); true } == true
+            if (settled && OwnerPower(context).isOn()) {
+                startWorkLoop()
+                workBlockers.clear("device:loop_recovery", "Old work loop stopped; a fresh loop was requested. Business results still need verification.")
+            } else workBlockers.flag("device:loop_recovery", "Work recovery", "The old work loop has not stopped; owner attention is required.", ownerAction = true)
+           }
+           true
+          } == true
+          if (!boundarySettled) workBlockers.flag("device:loop_recovery", "Work recovery",
+              "Recovery could not acquire an idle device boundary; active work is preserved. Owner attention is required.", ownerAction = true)
+        }
+    }
+
     @Synchronized
     private fun startWorkLoop() {
         if (workLoopJob?.isActive == true) return
@@ -687,15 +1079,10 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
      * code on a coroutine should use; the synchronous [get] is reserved for the
      * composition-root + tests.
      */
-    suspend fun awaitReady(): AgentRuntime = if (readyDeferred.isCompleted) {
-        this
-    } else {
-        readyDeferred.await()
-        this
-    }
+    suspend fun awaitReady(): AgentRuntime = readyDeferred.await()
 
-    /** Non-blocking readiness check; safe to call from the main thread. */
-    fun isReady(): Boolean = readyDeferred.isCompleted
+    /** A completed failure/cancellation is terminal, but never ready for work. */
+    fun isReady(): Boolean = readyDeferred.isCompleted && !readyDeferred.isCancelled
 
     companion object {
         const val SOKO_PIN_ID = "soko_staff_pin"
@@ -769,7 +1156,11 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
 
         /** Test seam: clear the cached singleton so a fresh init runs. */
         internal fun resetForTest() {
-            synchronized(this) { instance = null }
+            synchronized(this) {
+                instance?.initScope?.coroutineContext?.get(kotlinx.coroutines.Job)?.cancel()
+                instance?.workLoopJob?.cancel()
+                instance = null
+            }
         }
 
         @androidx.annotation.VisibleForTesting

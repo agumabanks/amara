@@ -1,0 +1,10 @@
+{
+  "tests": "1",
+  "failures": [
+    {
+      "test": "overlappingPreflightsWithOneDurableKeyDispatchOnlyOnce",
+      "message": "java.lang.AssertionError: Two overlapping preflights must not dispatch the same reply twice expected:<1> but was:<2>"
+    }
+  ],
+  "before_fix": true
+}

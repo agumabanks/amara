@@ -1,0 +1,34 @@
+{
+  "uncertain_receipts": {
+    "before": 342,
+    "preserved": 342,
+    "missing_or_changed": 0
+  },
+  "contact_permissions": {
+    "before": 427,
+    "preserved": 427,
+    "missing_or_changed": 0
+  },
+  "posting_configs": {
+    "before": 2,
+    "preserved": 2,
+    "missing_or_changed": 0
+  },
+  "posting_slot_times": {
+    "before": 275,
+    "preserved": 275,
+    "missing_or_changed": 0
+  },
+  "amara_memory.db_integrity": "ok",
+  "amara_work_queue.db_integrity": "ok",
+  "contact_directory.db_integrity": "ok",
+  "owner_power_unchanged": true,
+  "creative_quality_hold_unchanged": true,
+  "posting_schedule_unchanged": true,
+  "group_settings_preferences_unchanged": false,
+  "owner_group_configurations": {
+    "before": 32,
+    "preserved": 32
+  },
+  "group_settings_note": "Runtime metadata changed after normal work resumed; owner-controlled fields compared separately."
+}

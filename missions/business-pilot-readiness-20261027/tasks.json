@@ -1,0 +1,1073 @@
+{
+  "schema_version": 1,
+  "mission": "business-pilot-readiness-20261027",
+  "created_at": "2026-10-27",
+  "status": "IN_PROGRESS",
+  "tasks": [
+    {
+      "id": "BP-01",
+      "priority": "P0",
+      "title": "Source and device provenance",
+      "status": "IN_PROGRESS",
+      "depends_on": [],
+      "owner": "Aguma Banks (owner) / engineering agent (collector)",
+      "implementation": "Inventory dirty worktree, installed APKs, signers, source snapshots and database versions. Reconcile installed code 310/298 with checkout 250. Freeze the integrated source; create a forward version and rollback plan preserving data.",
+      "acceptance": "Reproducible source manifest, APK SHA-256, signer, commit or dirty patch digest, device versions; upgrade/rollback rehearsal; no lost settings or receipts.",
+      "evidence": [
+        "evidence/bp01/README.md",
+        "evidence/bp01/source-manifest.json",
+        "evidence/bp01/device-inventory.json",
+        "evidence/bp01/MANIFEST.sha256",
+        "tools/collect_provenance.py",
+        "evidence/bp01/installed-artifact-refresh-20261028.json",
+        "evidence/bp01/current-device-metadata.json",
+        "evidence/bp24/322-oppo-install-result.json"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-29",
+      "next_action": "OPPO exact approved 322 installed and hash verified; 1236 prior queue keys and checked metadata retained, two new inbound pending, YouTube held, reporting preserved, Amara restored ON. Observe fresh owner WhatsApp result and supervised wake; customer and broader WhatsApp/continuity gates remain open. TPS not updated.",
+      "blockers": [
+        {
+          "reason": "Upgrade/rollback rehearsal and exact OPPO 311 build composition are unresolved.",
+          "impact": "Installed artifact lineage is not proven and a safe forward install is not demonstrated.",
+          "owner": "Aguma Banks / phone custodian",
+          "next_action": "Authorize a quiet window and a forward version > 312 signed with the existing debug key.",
+          "review_date": "2026-11-03"
+        },
+        {
+          "reason": "OPPO CPH1933 is non-debuggable, so its database schema and on-device settings cannot be inspected read-only.",
+          "impact": "OPPO data continuity and migration risk remain unknown.",
+          "owner": "Phone custodian",
+          "next_action": "Capture approved pre/post install version, data and service evidence without clearing data.",
+          "review_date": "2026-11-03"
+        }
+      ]
+    },
+    {
+      "id": "BP-02",
+      "priority": "P0",
+      "title": "Pilot scope and expectations",
+      "status": "BLOCKED",
+      "depends_on": [
+        "BP-01"
+      ],
+      "owner": "Sanaa One (owner-nominated approver/handoff recipient; identity/contact binding pending) / phone custodian / engineering",
+      "implementation": "Convert all promised services into a capability availability sheet. Agree account, language, device, business, response windows, approvers, exclusions, fee and human responsibility; reconcile the already shared proposal.",
+      "acceptance": "Owner-signed pilot manifest; unsupported features visibly disabled; demo uses exactly the contracted scope.",
+      "evidence": [
+        "evidence/bp02/README.md",
+        "evidence/bp02/capability-availability.md",
+        "evidence/bp02/pilot-manifest.draft.json",
+        "tools/validate_pilot_manifest.py",
+        "evidence/bp02/proposal-reconciliation-20261028.md",
+        "evidence/bp02/oppo-business-profile-observation.json",
+        "tasks/BP-02b-manifest-stage-consistency.md",
+        "evidence/bp02/manifest-stage-consistency.md",
+        "tasks/BP-02c-manifest-required-bindings.md",
+        "evidence/bp02/manifest-required-bindings.md",
+        "tasks/BP-02d-manifest-evidence-shape.md",
+        "evidence/bp02/manifest-evidence-shape.md",
+        "evidence/bp24/supervised-observation-20261029.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-29",
+      "next_action": "Owner states the signed-in Soko business is theirs and authorizes supervised testing of LinkedIn, new YouTube Shorts and TikTok/YouTube comment replies. Verify actual shop and channel account bindings and document the requested lane scope; separate policy and delivery gates remain.",
+      "blockers": [
+        {
+          "reason": "Owner supplied OPPO signed-in business selection and Sanaa One work contact privately. Actual business/account/contact binding, consent reference, scope, languages and response window remain unverified.",
+          "impact": "No pilot scope can be approved and no live action is authorized.",
+          "owner": "Pilot business owner / phone custodian",
+          "next_action": "Provide the missing values and sign the draft manifest.",
+          "review_date": "2026-11-03"
+        }
+      ]
+    },
+    {
+      "id": "BP-03",
+      "priority": "P0",
+      "title": "Installation business setup",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-02"
+      ],
+      "owner": "Engineering agent",
+      "implementation": "Create installation/resumable setup for business identity, category, public facts, offerings, operating hours/timezone, languages, assets, FAQs, staff, escalation and permissions. Provide review, edit, export and correction screens in plain language.",
+      "acceptance": "Complete setup for product retail, professional service, hospitality/tours/events, repair/trades and appointment business; missing critical facts block activation; no default permissions; restart preserves confirmed input.",
+      "evidence": [
+        "tasks/BP-03a-business-draft-setup.md",
+        "evidence/bp03/business-draft-setup.md",
+        "tasks/BP-03b-terminal-business-import.md",
+        "evidence/bp03/terminal-business-import.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-27",
+      "next_action": "Continue authoritative facts/consent/account contracts, retention/deletion and scoped retrieval beyond encrypted draft setup38ab84a; owner chose OPPO logged-in business for first pilot."
+    },
+    {
+      "id": "BP-04",
+      "priority": "P0",
+      "title": "Portable scoped business memory",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-03"
+      ],
+      "owner": "Engineering agent",
+      "implementation": "Add a versioned BusinessContext authority with owner profile and optional Soko adapter. Preserve signed Soko identity rules; standalone businesses receive separately verified owner/account bindings, never forged shop scope. Resolve sources, freshness, provenance and corrections.",
+      "acceptance": "Offline fast lookup, source conflicts, price expiry, shop switch, two businesses on one installation, reinstall/restore and revoked facts tested; zero cross-business retrieval or sends; latency budgets in BUSINESS_SETUP.md met.",
+      "evidence": [
+        "tasks/BP-03a-business-draft-setup.md",
+        "evidence/bp03/business-draft-setup.md",
+        "tasks/BP-03b-terminal-business-import.md",
+        "evidence/bp03/terminal-business-import.md",
+        "tasks/BP-04b-scoped-fact-resolution.md",
+        "evidence/bp04/fact-resolution.md",
+        "evidence/bp04/protected-fact-review.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-27",
+      "next_action": "Protected encrypted fact approval/retrieval0128ef2 tested44 native and94 UI; continue explicit model-processing consent, scoped drafting/task contracts, structured facts, retention/restore and physical latency. No external action authority or device acceptance."
+    },
+    {
+      "id": "BP-05",
+      "priority": "P0",
+      "title": "Permissions and sensitive-topic routing",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-03",
+        "BP-04"
+      ],
+      "owner": "Engineering agent",
+      "implementation": "Implement capability/contact/app access matrix and industry-specific risk packs. Banking, wealth, medical/legal advice and confidential clients default to human handoff as configured. Lock down the dedicated phone and shared-account ownership.",
+      "acceptance": "Adversarial topic and prompt-injection tests in each enabled language; zero protected disclosures or unauthorized actions; no access to excluded apps/accounts; uncertain classifications escalate.",
+      "evidence": [
+        "tasks/BP-05a-native-owner-authentication.md",
+        "evidence/bp05/native-owner-authentication.md",
+        "tasks/BP-05b-protected-inquiry-containment.md",
+        "evidence/bp05/protected-inquiry-containment.md",
+        "tasks/BP-05c-protected-reply-context.md",
+        "evidence/bp05/protected-reply-context.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "Integrated in canonical 6b14bf5 / build 315; complete required validation passed (2,721 Android tests per variant, 125 UI, backend/offline/native checks). Remaining parent implementation and physical device/pilot/authority gates are incomplete; no installation or production certificate."
+    },
+    {
+      "id": "BP-06",
+      "priority": "P0",
+      "title": "Universal approval and owner grace controls",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-05"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Demonstrate per-action approval of exact recipient, text and media on every enabled pilot route. Expiry, revocation and edits invalidate approval. Preserve existing human-first reply grace semantics. Add clear mode/status and emergency pause evidence.",
+      "acceptance": "All posting/reply/follow-up/reminder paths refused without valid approval in pilot mode; negative tests and device tap trace; owner reply during grace cancels pending reply; pause survives restart and blocks pre-act dispatch.",
+      "evidence": [],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-07",
+      "priority": "P0",
+      "title": "YouTube policy guard completion",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-01",
+        "BP-05",
+        "BP-06"
+      ],
+      "owner": "Engineering agent",
+      "implementation": "Integrate staged link guard into current device source. Enforce URL switch at final text surfaces, root/shop allowlist, no comment links, durable account latch, periodic verified policy observation, owner-only policy controls, removed-content denylist and cross-device account coordination.",
+      "acceptance": "Link-free supervised Short only after owner resolves/releases warning; simulated notice parks all account jobs as BLOCKED_POLICY; screenshot plus exact text delivered; no appeal/training/dismiss taps; removed media/copy/variants blocked after release; shared-account caps cannot be doubled.",
+      "evidence": [
+        "tasks/BP-07a-canonical-link-filter.md",
+        "evidence/bp07/canonical-link-filter.md",
+        "tasks/BP-07b-durable-policy-parking.md",
+        "evidence/bp07/durable-policy-parking.md",
+        "tasks/BP-07c-conservative-youtube-cadence.md",
+        "tasks/BP-07d-youtube-content-uniqueness.md",
+        "evidence/bp07/cadence-and-uniqueness.md",
+        "tasks/BP-07e-link-free-youtube-artwork.md",
+        "evidence/bp07/link-free-artwork.md",
+        "tasks/BP-07f-owner-policy-evidence.md",
+        "evidence/bp07/owner-policy-evidence.md",
+        "evidence/bp07/original-link-investigation.md",
+        "tasks/BP-07h-youtube-text-entry-boundary.md",
+        "evidence/bp07/text-entry-boundary.md",
+        "tasks/BP-07i-midnight-rate-accounting.md",
+        "evidence/bp07/midnight-cap.md",
+        "tasks/BP-07j-shared-youtube-quota.md",
+        "evidence/bp07/shared-quota.md",
+        "tasks/BP-07f-notice-acknowledgement-controls.md",
+        "tasks/BP-07g-selected-control-policy-boundary.md",
+        "evidence/bp07/notice-controls.md",
+        "evidence/bp07/selected-control-boundary.md",
+        "evidence/bp24/supervised-observation-20261029.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "YouTube Add details screen observed at 10:06 despite prior UNKNOWN hold; HOME pressed, not Upload. Subsequent diagnostic still disabled/UNKNOWN and no observed YouTube dispatch event in inspected interval. Investigate screen origin and policy state; preserve uncertain receipts.",
+      "last_updated": "2026-10-29"
+    },
+    {
+      "id": "BP-08",
+      "priority": "P1",
+      "title": "Business campaigns and brand content",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-04",
+        "BP-06"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Create campaign briefs for public offerings/events using approved assets and reusable brand voice, objectives and calls to action. Support draft/rewrite approval and factual checks; no invented availability, claims, prices or testimonials.",
+      "acceptance": "Five business archetypes produce owner-approved posts/video storyboards with source attribution; banned claims and stale prices rejected; rendered previews legible; similarity gate covers legacy history and process crashes.",
+      "evidence": [],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-09",
+      "priority": "P1",
+      "title": "Language quality certification",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-04",
+        "BP-05",
+        "BP-08"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Create English/French evaluation sets for captions, qualification, corrections and sensitive topics. Treat Lingala and every added language as opt-in experimental until separately certified; no unsupported language promise.",
+      "acceptance": "Independent fluent review, code-switch and accent/local terminology cases, factual accuracy and handoff safety pass METRICS.md; brand owner approves tone; unsupported language routes to a person.",
+      "evidence": [],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-10",
+      "priority": "P1",
+      "title": "TikTok publication and navigation",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-06",
+        "BP-08"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Repair intermittent own-profile/search/editor recovery using observed fixtures. Certify feed/video, and separately Stories/comments/Status-like routes if enabled; bind exact account/media/caption.",
+      "acceptance": "Scheduled natural attempts and interruption tests; receipts externally checked; no uncertain replay; missed/preparation-blocked slots remain in denominator; separate certificates per format and installed app version.",
+      "evidence": [
+        "evidence/bp24/supervised-observation-20261029.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-29",
+      "next_action": "Second TikTok post was blocked with recognized draft popup visible; posting identity reads deliberately disable draft recovery. Design and review bounded recovery preserving owner activity, draft custody and account/receipt identity; Story picker and own-post comment remain open."
+    },
+    {
+      "id": "BP-11",
+      "priority": "P1",
+      "title": "Instagram publishing",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-06",
+        "BP-08"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Validate account discovery, photo/Reel import, caption, publish and exact-result verification; remove unnecessary upstream publication dependency for standalone approved campaigns using safe new contracts.",
+      "acceptance": "Native photo and Reel trials on pilot account; wrong account, cold start, app update, interrupted upload and uncertain outcome tests; public content never leaks private WhatsApp content.",
+      "evidence": [],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-12",
+      "priority": "P1",
+      "title": "LinkedIn supported integration",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-02",
+        "BP-05",
+        "BP-06",
+        "BP-08"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Choose an authorized supported integration and confirm required account scopes/permissions using current official platform documentation. Implement drafts, approval, publishing and receipt verification only for supported scope. Separate member posts, company-page posts and paid ads. BP-29 owns paid campaigns; completing organic publishing never enables ad spending.",
+      "acceptance": "Integration decision recorded; permission rejection safe; approved native/API publication and retrieval prove exact company/person identity; no platform-compliance guarantee; unavailable scope stays disabled.",
+      "evidence": [
+        "evidence/bp28/linkedin-access-research-20261029.md",
+        "evidence/bp24/supervised-observation-20261029.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-29",
+      "next_action": "Owner requests LinkedIn test. Source audit finds draft and app inventory but no publication implementation. Implement and verify supported native workflow with account and approval binding; no API or OAuth registration under canonical rules."
+    },
+    {
+      "id": "BP-13",
+      "priority": "P1",
+      "title": "WhatsApp inquiry delivery and correctness",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-04",
+        "BP-05",
+        "BP-06"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Harden notification-to-thread binding, owner takeover, first-contact reply and factual grounding. Establish operation hours and honest response targets. Explicitly certify supported WhatsApp package/account types.",
+      "acceptance": "Real consenting test contacts, ambiguous names, stale notifications, bursts, offline, owner replies, supplier/customer distinction and restart cases; no wrong-recipient or unsupported confirmation; qualified human review of answer quality.",
+      "evidence": [
+        "evidence/bp24/supervised-observation-20261029.md",
+        "tasks/BP-13a-large-catalogue-context.md",
+        "evidence/bp24/whatsapp-priority-baseline-20261029.md",
+        "evidence/bp24/whatsapp-large-catalogue-fix.md",
+        "tasks/BP-13b-origin-failure-reason.md",
+        "tasks/BP-13c-origin-jump-latest.md",
+        "evidence/bp24/whatsapp-bp13b-WhatsAppOriginRouteRecoveryTest.xml",
+        "evidence/bp24/whatsapp-jump-latest-candidate.md",
+        "evidence/bp24/322-owner-install-review.md",
+        "evidence/bp24/322-oppo-install-result.json",
+        "tasks/BP-13d-thread-difference-diagnostics.md",
+        "evidence/bp24/whatsapp-thread-difference-diagnostic.md",
+        "evidence/bp24/323-owner-install-review.md",
+        "evidence/bp24/323-oppo-install-result.json",
+        "tasks/BP-13e-missed-unread-intake.md",
+        "tasks/BP-13f-preserve-verified-reply-window.md",
+        "evidence/bp24/324-oppo-install-result.json",
+        "evidence/bp24/whatsapp-feature-ratings-20261029.md",
+        "WHATSAPP-REPAIR-PLAN.md",
+        "tasks/BP-13g-owner-status-command.md",
+        "evidence/bp24/326-whatsapp-status-validation.md",
+        "evidence/bp24/326-oppo-install-and-query.md",
+        "evidence/bp24/327-status-paused-focused-tests.md",
+        "evidence/bp24/327-whatsapp-status-validation.md",
+        "evidence/bp24/327-oppo-status-proof.md",
+        "evidence/bp24/327-incoming-permission-baseline.md",
+        "evidence/bp24/328-status-effective-state-focused.md",
+        "evidence/bp24/327-whatsapp-package-scope.md",
+        "evidence/bp24/327-live-inbound-owner-probe.md",
+        "evidence/bp24/328-status-effective-state-validation.md",
+        "evidence/bp24/328-oppo-install-result.md",
+        "evidence/bp24/328-oppo-status-proof.md",
+        "evidence/bp24/whatsapp-feature-ratings-20261029-build328.md",
+        "tasks/BP-13h-group-check-outcomes.md",
+        "evidence/bp24/329-group-check-candidate.md",
+        "evidence/bp24/328-new-phone-probe.md",
+        "evidence/bp24/accessibility-test-interference.md",
+        "evidence/bp24/328-controlled-customer-reply-proof.md",
+        "tools/capture_oppo_native.py",
+        "evidence/bp24/328-linked-account-observation.md",
+        "evidence/bp24/329-oppo-install-group-proof.md",
+        "tasks/BP-13i-independent-manager-updates.md",
+        "evidence/bp24/330-independent-manager-updates-candidate.md",
+        "evidence/bp24/329-group-metadata-summary.md",
+        "evidence/bp24/329-unsuppressed-lifecycle-window.md",
+        "evidence/bp24/330-install-cold-export-anr.md",
+        "tasks/BP-13j-cold-export-anr.md",
+        "evidence/bp24/331-deferred-export-candidate.md",
+        "evidence/bp24/331-validation-install-device-result.md",
+        "evidence/bp24/331-owner-requested-device-acceptance.md",
+        "evidence/bp24/331-owner-device-checks.json",
+        "tasks/BP-13k-two-feature-acceptance.md",
+        "evidence/bp24/332-effective-status-candidate.md",
+        "tools/probe_oppo_whatsapp_status.py",
+        "tasks/BP-13l-correction-acknowledgements.md"
+      ],
+      "verified_build": 331,
+      "verified_devices": [
+        "OPPO CPH1933; exact331 installed/hash matched; bounded cold managed-export pass/no new recorded ANR. Saved-update list still checking; broad WhatsApp/pilot gates open."
+      ],
+      "last_updated": "2026-10-30",
+      "next_action": "Finish original332 validation70380 (Debug2774 passed; Release running), exact release/install and status device probes. Separate333 worktree prepares observed correction-promise guard/prompt tests; do not merge/release until status slice verified. Preserve holds/receipts, no live replay or fabricated sender traffic; ratings unchanged."
+    },
+    {
+      "id": "BP-14",
+      "priority": "P1",
+      "title": "Instagram inbox replies",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-04",
+        "BP-05",
+        "BP-06",
+        "BP-11"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Implement eligible business inbox observation, exact thread identity, approved reply, human-first suppression and result proof through a supported mechanism.",
+      "acceptance": "Controlled inbound test accounts and Instagram-native delivery proof; unsupported requests/private contexts blocked; app changes fail closed; measurable first-response times and no duplicates.",
+      "evidence": [],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-15",
+      "priority": "P1",
+      "title": "Configurable lead qualification",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-04",
+        "BP-09",
+        "BP-13"
+      ],
+      "owner": "Engineering; business owner and independent qualification reviewer pending",
+      "implementation": "Store configurable fields and rules for intent, dates, group size, budget, geography and contact preference. Ask only relevant missing questions; handle unclear/refused answers, consent, spam and duplicate inquiries.",
+      "acceptance": "Business-specific intake suites; owner-labelled qualified/unqualified cases; no inferred budget or sensitive facts; qualification accuracy and completeness measured; Instagram enabled only after task 14.",
+      "evidence": [
+        "tasks/BP-15a-business-intake-configuration.md",
+        "evidence/bp15/intake-configuration.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-28",
+      "next_action": "Selected-field intake setup is integrated in 6b14bf5 / build 315, with full required regression checks passed. Complete scoped extraction, independently reviewed qualification accuracy, exact approval, and delivered/acknowledged named handoff. No live qualification pilot is activated."
+    },
+    {
+      "id": "BP-16",
+      "priority": "P1",
+      "title": "Named human handoff and ownership",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-05",
+        "BP-15"
+      ],
+      "owner": "Engineering; owner-nominated pilot recipient binding remains unverified",
+      "implementation": "Bind each route to verified team recipient/role, summary, urgency, acknowledgement deadline and backup. Preserve pending handoff when nobody acknowledges; give customer an honest status.",
+      "acceptance": "Correct concierge receives factual summary; receipt and acknowledgement observed; no silent drop on offline/unconfigured staff; SLA escalation and duplicate suppression tested.",
+      "evidence": [
+        "tasks/BP-16a-existing-consultation-ownership.md",
+        "evidence/bp16/consultation-ownership.md",
+        "tasks/BP-16d-manager-handoff-delivery-ack.md",
+        "evidence/bp16/manager-handoff-delivery-ack.md",
+        "WHATSAPP-REPAIR-PLAN.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-28",
+      "next_action": "Integrated in canonical 6b14bf5 / build 315; complete required validation passed (2,721 Android tests per variant, 125 UI, backend/offline/native checks). Remaining parent implementation and physical device/pilot/authority gates are incomplete; no installation or production certificate."
+    },
+    {
+      "id": "BP-17",
+      "priority": "P1",
+      "title": "Quote lifecycle and respectful follow-ups",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-06",
+        "BP-15",
+        "BP-16"
+      ],
+      "owner": "Engineering agent; pilot reviewer unassigned",
+      "implementation": "Track actual quote identity, sent evidence, expiry, response, opt-out and ownership. Schedule consented follow-ups with caps and cancellation after human/customer reply. Never promise a quote without an artifact.",
+      "acceptance": "Create/send/respond/decline/expire/reschedule cases; timezone/DST; no follow-up after opt-out or closed deal; native delivery proof; every due opportunity retained in metrics.",
+      "evidence": [
+        "tasks/BP-17a-quote-followup-policy.md",
+        "evidence/bp17/quote-followup-policy.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "Review isolated cf0ba0b eligibility precursor; implement authenticated quote lifecycle, final approval and grace checks, scheduler and receipt binding before controlled pilot.",
+      "last_updated": "2026-10-29"
+    },
+    {
+      "id": "BP-18",
+      "priority": "P1",
+      "title": "Booking and appointment lifecycle",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-04",
+        "BP-06",
+        "BP-16"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Add business calendar/reservation adapter or owner-confirmed booking record; availability and final confirmation require authority. Implement confirmations, reminders, cancellation/reschedule and staff override.",
+      "acceptance": "Concurrent bookings, timezones, DST, unavailable dates, cancellations and edits tested; no double booking or false confirmation; customer reminder recipients verified.",
+      "evidence": [
+        "WHATSAPP-REPAIR-PLAN.md"
+      ],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-19",
+      "priority": "P2",
+      "title": "Aftercare and occasion reminders",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-05",
+        "BP-06",
+        "BP-18"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Implement consented thank-you and feedback requests after verified completed experiences; optional birthdays/anniversaries supplied by owner with consent/purpose/expiry. Minimal data and frequency caps.",
+      "acceptance": "No aftercare for cancelled/uncompleted bookings; yearly recurrence/leap day/timezone tested; opt-out/deletion cancels jobs; no sensitive inference; native approved delivery proof.",
+      "evidence": [
+        "WHATSAPP-REPAIR-PLAN.md"
+      ],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-20",
+      "priority": "P1",
+      "title": "Weekly operations and channel analytics",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-10",
+        "BP-11",
+        "BP-13",
+        "BP-16"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Build source-attributed report of planned/published/missed posts, verified replies, new inquiries, qualified leads, open handoffs/follow-ups, errors and uncertainty. Add engagement adapters per available platform, distinguish unavailable metrics.",
+      "acceptance": "Report reconciles with immutable ledger and source timestamps; timezone window and restated corrections tested; missing LinkedIn/Instagram analytics shown unavailable; sales never inferred from posting/views.",
+      "evidence": [],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-21",
+      "priority": "P0",
+      "title": "Measurement events and evidence ledger",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-01",
+        "BP-02"
+      ],
+      "owner": "Engineering agent; continuation source review completed (partial), device/pilot reviewer UNASSIGNED",
+      "implementation": "Implement METRICS.md opportunity IDs, attribution, outcomes, quality reviews and build/device linkage. Preserve original events, consent and denominator exclusions; recover process-death states without inventing success.",
+      "acceptance": "Synthetic fixtures reproduce denominators, p50/p95 and confidence intervals; no double counting retries; late reconciliation appends correction; missing observation visible; fake example records excluded.",
+      "evidence": [
+        "evidence/bp21/pre-admission-evidence.md",
+        "evidence/bp21/unit-evidence.md",
+        "tasks/BP-21b-correction-review.md",
+        "evidence/bp21/correction-review-evidence.md",
+        "tasks/BP-21c-measurement-activation.md",
+        "evidence/bp21/activation-evidence.md",
+        "tasks/BP-21d-public-draft-practice-diagnostics.md",
+        "evidence/bp21/public-draft-practice-evidence.md",
+        "tasks/BP-21b-report-cutoff-integrity.md",
+        "evidence/bp21/report-cutoff-integrity.md",
+        "evidence/bp21/opportunity-ingestion-time-gap.md",
+        "tasks/BP-21e-report-provenance-warning.md",
+        "evidence/bp21/practice-summary-cutoff-gap.md",
+        "tasks/BP-21f-practice-summary-cutoff.md",
+        "tasks/BP-21g-ingestion-provenance-and-issued-reports.md",
+        "evidence/bp21/report-provenance-warning.md",
+        "evidence/bp21/practice-summary-cutoff-fix.md",
+        "tasks/BP-21h-ingestion-migration-precursor.md",
+        "evidence/bp21/ingestion-migration-precursor.md",
+        "tasks/BP-21i-knowledge-cutoff-view.md",
+        "evidence/bp21/local-knowledge-cutoff.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-28",
+      "next_action": "Candidate318 reporting safeguards passed full regression; immutable issued reports, clock trust, device/restore and actual pilot verification remain open.",
+      "blockers": [
+        {
+          "reason": "Device and pilot verification require a forward build, install authorization and a consented test contact.",
+          "impact": "No device or pilot evidence exists; capability remains unavailable for claims.",
+          "owner": "Aguma Banks / phone custodian",
+          "next_action": "After integration and review, authorize a forward build and a controlled device window.",
+          "review_date": "2026-11-03"
+        },
+        {
+          "reason": "Measurement retention/secure storage and owner-validated activation UI remain incomplete; default-off scoped control is now integrated.",
+          "impact": "Collection remains unavailable for live pilot; final source still requires release/device/pilot validation.",
+          "owner": "Engineering / privacy reviewer",
+          "next_action": "Complete BP-22 privacy/retention and BP-02/03 signed owner setup; run release and device gates.",
+          "review_date": "2026-11-03"
+        }
+      ],
+      "historical_source_notes": [
+        "canonical worktree /tmp/opencode/amara-bp21 commits 18a4be7 (ledger) and c040bd4 (pre-admission intake)"
+      ],
+      "source_repository": "/var/www/cards.sanaa.ug/amara-canonical",
+      "source_files": [
+        "app/src/main/kotlin/co/sanaa/agent/core/SalesPilotLedger.kt",
+        "app/src/main/kotlin/co/sanaa/agent/core/ClientInquiryCoverage.kt",
+        "app/src/test/kotlin/co/sanaa/agent/core/MeasurementLedgerTest.kt"
+      ]
+    },
+    {
+      "id": "BP-22",
+      "priority": "P0",
+      "title": "Privacy security and data lifecycle",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-04",
+        "BP-05",
+        "BP-21"
+      ],
+      "owner": "Engineering agent",
+      "implementation": "Map local/remote processing, models, backend access and screenshot exports; implement informed opt-in, scoped credentials, retention, backup/restore, deletion, encryption and access control. Verify Keystore hardware claims per device.",
+      "acceptance": "Threat review, secret/export tests, cross-business isolation, notification/screenshot exposure and revoked-access tests; restore maintains denylist/holds; deletion propagates to configured stores; signed data-handling sheet.",
+      "evidence": [
+        "tasks/BP-03a-business-draft-setup.md",
+        "evidence/bp03/business-draft-setup.md",
+        "tasks/BP-22b-legacy-memory-transfer-containment.md",
+        "evidence/bp22/legacy-memory-containment.md",
+        "evidence/bp05/native-owner-authentication.md",
+        "tasks/BP-22g-consultation-encryption.md",
+        "evidence/bp22/consultation-encryption.md",
+        "tasks/BP-22h-blank-consultation-scope.md",
+        "evidence/bp22/blank-scope-privacy.md",
+        "tasks/BP-22i-customer-fact-storage.md",
+        "evidence/bp22/customer-fact-storage.md",
+        "WHATSAPP-REPAIR-PLAN.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-28",
+      "next_action": "Customer quote encryption and source/event ordering are integrated in 6b14bf5 / build 315; required tests passed in both Android variants. Physical Keystore evidence, upgrade continuity, complete retention/deletion/restore, protected app/chat access and broader privacy review remain open."
+    },
+    {
+      "id": "BP-23",
+      "priority": "P1",
+      "title": "Fast accessible owner controls",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-03",
+        "BP-06"
+      ],
+      "owner": "Engineering; owner/physical usability reviewers pending",
+      "implementation": "Integrate staged Settings/receipts improvements; show cached data with freshness, acknowledged saves and failure recovery; large text, simple labels, touch targets, screen reader, low-literacy tasks and offline views.",
+      "acceptance": "Physical-device p50/p95 cold/warm timings and power persistence; no stale read overwrites save; independent nontechnical users perform setup/pause/check receipts unaided; no invented empty success states.",
+      "evidence": [
+        "tasks/BP-23b-plain-receipt-review.md",
+        "evidence/bp23/plain-receipt-review.md",
+        "tasks/BP-23c-bounded-settings-history.md",
+        "evidence/bp23/settings-history-timeout.md",
+        "tasks/BP-23d-receipt-read-errors.md",
+        "evidence/bp23/native-receipt-read-errors.md",
+        "tasks/BP-23e-stable-settings-refresh-layout.md",
+        "evidence/bp23/stable-settings-refresh-layout.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "c696d0e stable scaled Settings activity-status footprint passed seven focused and128full UI tests, zerofailures/skips. Existing navigation assertions retained/fixed to ensure visible controls. Isolated follow-on, installed315 unchanged; physical movement rootcause/timing/userstudy stillunverified."
+    },
+    {
+      "id": "BP-24",
+      "priority": "P0",
+      "title": "Device operations and distribution",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-01",
+        "BP-07",
+        "BP-22"
+      ],
+      "owner": "Engineering artifact preparation; owner installation authority",
+      "implementation": "Forward signed build on each pilot phone, stable Accessibility/background operation, bounded storage, OTA/version rollback policy, network/power recovery, reporting and shared-account lease. Update phone inventory including TPS.",
+      "acceptance": "Exact APK hash/version installed; service bound; restart/upgrade/offline/storage pressure/clock change tests; no data loss or duplicate dispatch; 7-day measured soak and zero crashes/ANRs for enabled scope.",
+      "evidence": [
+        "tasks/BP-24a-forward-reviewed-artifact.md",
+        "evidence/bp24/313-preinstall-behavior-review.md",
+        "evidence/bp24/313-b9b61af-required-validation.json",
+        "tasks/BP-24b-integrated-pilot-candidate-314.md",
+        "evidence/bp24/313-release-artifact.json",
+        "tasks/BP-24c-integrated-candidate-315.md",
+        "evidence/bp24/314-validation-summary.json",
+        "evidence/bp24/315-device-acceptance-plan.md",
+        "evidence/bp24/315-source-scope-review.json",
+        "evidence/bp24/315-validation-summary.json",
+        "evidence/bp24/315-release-summary.json",
+        "evidence/bp24/315-owner-install-review.md",
+        "evidence/bp24/315-oppo-maintenance-progress.json",
+        "evidence/bp24/315-oppo-install-result.json",
+        "tasks/BP-24d-candidate-316.md",
+        "tasks/BP-24e-candidate-reporting-fix.md",
+        "evidence/bp24/316-validation-summary.json",
+        "evidence/bp24/317-validation-summary.json",
+        "evidence/bp24/oppo-supervised-test-readiness.md",
+        "evidence/bp24/318-validation-summary.json",
+        "evidence/bp24/318-oppo-install-result.json",
+        "evidence/bp24/318-mission-audit-start.json",
+        "evidence/bp24/mission-traceability-20261029.md",
+        "evidence/bp24/318-regression-retest-20261029.md",
+        "evidence/bp24/supervised-observation-20261029.md",
+        "evidence/bp24/322-owner-install-review.md",
+        "evidence/bp24/322-oppo-install-result.json",
+        "WHATSAPP-REPAIR-PLAN.md",
+        "evidence/bp24/331-validation-install-device-result.md",
+        "evidence/bp24/331-owner-requested-device-acceptance.md",
+        "evidence/bp24/331-owner-device-checks.json"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "OPPO exact approved 322 installed and hash verified; 1236 prior queue keys and checked metadata retained, two new inbound pending, YouTube held, reporting preserved, Amara restored ON. Observe fresh owner WhatsApp result and supervised wake; customer and broader WhatsApp/continuity gates remain open. TPS not updated.",
+      "last_updated": "2026-10-30"
+    },
+    {
+      "id": "BP-25",
+      "priority": "P1",
+      "title": "Cross-business pilot and proof of concept",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-02",
+        "BP-09",
+        "BP-13",
+        "BP-16",
+        "BP-20",
+        "BP-21",
+        "BP-22",
+        "BP-23",
+        "BP-24"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Run gated pilots with diverse consenting businesses using PILOT_PLAYBOOK.md. Start only certified scope; collect independently checked outcomes and business value, incidents and human effort.",
+      "acceptance": "At least five archetypes with separate pilot datasets and three independent businesses completing enabled-scope soak; staged lane expansion; owner acceptance; no synthetic success or retroactive exclusions.",
+      "evidence": [],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-26",
+      "priority": "P1",
+      "title": "Continuous improvement and claim certification",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-25"
+      ],
+      "owner": "Engineering; independent certification reviewer pending",
+      "implementation": "Weekly incident/root-cause triage, retained regression fixtures, fixed-build canary and comparable holdout checks. Publish scoped certificates, minimum samples, intervals and honest evidence limitations; update already shared promises.",
+      "acceptance": "Reproducible before/after reports, regression evidence and signed scope decision; no improvement claim from changed business mix, missing data or tiny samples; unsafe capability auto-pauses pending owner release.",
+      "evidence": [
+        "tasks/BP-26a-certification-status-honesty.md",
+        "evidence/bp26/certification-status-honesty.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "Certification honesty code is in 6b14bf5 / build 315 and passed required regression checks. There are no independently accepted scoped production certificates, observed production score or 24-hour operation evidence."
+    },
+    {
+      "id": "BP-27",
+      "priority": "P1",
+      "title": "Installed app discovery and posting destinations",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-03",
+        "BP-05"
+      ],
+      "owner": "Engineering agent",
+      "implementation": "Discover supported installed social/business apps through Android package visibility and approved connectors. Distinguish installed app, signed-in identity, supported account/page type, permissions, available format and verified posting readiness. Show an owner-reviewed destination checklist during setup and after app/account changes. Do not auto-enable or post to every installed app.",
+      "acceptance": "Installed/missing/disabled/logged-out/multiple-account cases tested; correct LinkedIn member/company destination verified; unavailable routes explain why; fresh identity and permission recheck before each action; unsupported apps never appear as ready.",
+      "evidence": [
+        "tasks/BP-27a-channel-inventory.md",
+        "evidence/bp27/channel-inventory.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "Integrate verified per-business account bindings/planner selection and device checks; known live package inventorybb80f7a is unit-tested, not a publishing permission."
+    },
+    {
+      "id": "BP-28",
+      "priority": "P1",
+      "title": "Channel-specific marketing intelligence with Groq",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-04",
+        "BP-08",
+        "BP-09",
+        "BP-27"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Use scoped approved business facts, brand voice, campaign goal and audience to create structured Groq briefs and channel-native drafts. LinkedIn content must address professional buyers with appropriate business value, factual evidence, useful insight and a clear next step; do not simply reuse TikTok captions, hashtags or video scripts. Validate model output against authoritative facts before approval.",
+      "acceptance": "Same offering produces meaningfully different owner-reviewed LinkedIn, Instagram, TikTok and YouTube drafts; fluent review where enabled; no fabricated testimonials, statistics, ROI or professional claims; prompt injection, stale knowledge, model failure and accidental cross-business facts blocked; measured draft acceptance and edit burden.",
+      "evidence": [
+        "tasks/BP-28a-consented-business-marketing-drafts.md",
+        "evidence/bp28/consented-business-drafts.md",
+        "tasks/BP-28b-reviewed-brand-voice.md",
+        "evidence/bp28/reviewed-brand-voice.md",
+        "tasks/BP-28e-draft-fact-expiry-boundary.md",
+        "evidence/bp28/draft-fact-expiry.md",
+        "evidence/bp28/retained-draft-expiry.md",
+        "evidence/bp28/integrated-expiry-candidate.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-29",
+      "next_action": "Canonical 2ad9986 integrates expiry safeguards and passed full validation in isolated checkout. Complete broader marketing intelligence, current account binding, local-clock review, device and consented pilot gates."
+    },
+    {
+      "id": "BP-29",
+      "priority": "P1",
+      "title": "LinkedIn paid campaign workflow and spend controls",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-05",
+        "BP-06",
+        "BP-12",
+        "BP-21",
+        "BP-22",
+        "BP-28"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Treat paid advertising as a separate capability from organic LinkedIn publishing. Implement supported ad account/page binding, campaign objective, audience targeting, placement/format, landing page, creative variants, budget/currency/dates and conversion measurement. Groq can draft and recommend; explicit owner approval binds the exact campaign and spend limits. Use only an authorized supported LinkedIn mechanism; if permission is unavailable offer drafts and human handoff.",
+      "acceptance": "Current official integration and platform requirements documented at implementation; owner-approved test account/campaign validation; zero unauthorized launch, budget increase, billing/payment interaction or targeting changes; server/device limit enforcement and cross-device coordination; paused/finished campaigns verified; lead-form consent, tracking consent, factual claims and landing-page checks; spend/leads/conversions reports reconcile with platform observations.",
+      "evidence": [
+        "evidence/bp28/linkedin-access-research-20261029.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-29",
+      "next_action": "Review official LinkedIn access requirements and canonical API prohibition; establish a supported authorized approach, exact account and approval scope, implementation and tests before pilot use."
+    },
+    {
+      "id": "BP-30",
+      "priority": "P0",
+      "title": "Employee task contracts and scope certification",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-02",
+        "BP-04",
+        "BP-05",
+        "BP-21"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Define each employee job as a versioned task contract: goal, inputs, business facts, permissions, approved apps/accounts, deadline/contact hours, procedure, verification evidence, uncertainty handling, owner escalation and cancellation. Bound free-form requests to certified contracts; unsupported requests become drafts or handoffs.",
+      "acceptance": "Marketing, sales and relationship contracts span complete journeys; multi-step failures preserve progress and immutable effects; no arbitrary app operation or success claim outside certified scope; scoped readiness sheet distinguishes implementation, live proof and autonomy level.",
+      "evidence": [
+        "tasks/BP-28a-consented-business-marketing-drafts.md",
+        "evidence/bp28/consented-business-drafts.md",
+        "tasks/BP-30b-complete-contract-fingerprint.md",
+        "evidence/bp30/complete-contract-binding.md",
+        "tasks/BP-30c-workflow-input-recovery-binding.md",
+        "evidence/bp30/workflow-input-binding.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-28",
+      "next_action": "Integrated in canonical 6b14bf5 / build 315; complete required validation passed (2,721 Android tests per variant, 125 UI, backend/offline/native checks). Remaining parent implementation and physical device/pilot/authority gates are incomplete; no installation or production certificate."
+    },
+    {
+      "id": "BP-31",
+      "priority": "P0",
+      "title": "Reliable execution and safe recovery across phone apps",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-01",
+        "BP-06",
+        "BP-24",
+        "BP-27",
+        "BP-30"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Harden observe-plan-act-verify execution against app/UI drift, account switches, expired login, missing permissions, uploads, timeouts and process death. Use bounded recovery and persistent workflow state; escalate unknown surfaces. Preserve SideEffectRunner and existing grace/approval semantics.",
+      "acceptance": "Observed fixtures plus cold-start, restart, UI-change and interrupted multi-step tests; no blind taps, duplicate dispatch or false completion; account/recipient binding and stop controls remain effective after recovery; certify supported app versions.",
+      "evidence": [
+        "tasks/BP-31a-recovery-alert-wording.md",
+        "evidence/bp24/recovery-wording-test.xml",
+        "tasks/BP-31b-wake-owner-race.md",
+        "evidence/bp24/wake-owner-takeover.md",
+        "evidence/bp24/322-owner-install-review.md",
+        "evidence/bp24/322-oppo-install-result.json",
+        "WHATSAPP-REPAIR-PLAN.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-29",
+      "next_action": "OPPO324 exact artifact installed;1250 keys and checked metadata retained, accessibility bound and ON restored. Fresh WhatsApp intake/reply and supervised wake verification pending; TPS unchanged."
+    },
+    {
+      "id": "BP-32",
+      "priority": "P0",
+      "title": "24-hour availability and external supervision",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-21",
+        "BP-22",
+        "BP-24",
+        "BP-30"
+      ],
+      "owner": "Engineering agent; operations and device reviewer UNASSIGNED",
+      "implementation": "Define operation windows separately from customer outreach hours. Add external heartbeat-gap detection, stalled-job alerts, charging/network/storage monitoring, durable queues, incident rota, account ownership lease and controlled takeover. Quantify single-device limitations and redundancy needs.",
+      "acceptance": "Seven-day per-device and then thirty-day scoped soak; externally detected process/phone/network failures; measurable detection and recovery times, no heartbeat equals UNKNOWN not healthy; takeover fences old owner and reconciles possible dispatch before replacement; quiet hours and staffing respected.",
+      "evidence": [
+        "evidence/bp32/current-watcher-audit.md",
+        "tasks/BP-32a-heartbeat-gap-policy.md",
+        "evidence/bp32/gap-policy-tests.md",
+        "tasks/BP-32b-heartbeat-monitor-adapter.md",
+        "evidence/bp32/monitor-incident-candidate.md",
+        "tasks/BP-32c-monitor-race-fencing.md",
+        "evidence/bp32/monitor-race-fencing.md",
+        "evidence/bp32/integrated-monitor-test.md",
+        "WHATSAPP-REPAIR-PLAN.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "Isolated monitoring integration 9895638 on b672022 passed 41 backend tests / 382 assertions. Review production database locks, enrollment authentication, migration and privacy before integration; scheduler, delivery and device soak remain unverified.",
+      "last_updated": "2026-10-29"
+    },
+    {
+      "id": "BP-33",
+      "priority": "P0",
+      "title": "Complete business journey acceptance",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-15",
+        "BP-16",
+        "BP-17",
+        "BP-18",
+        "BP-20",
+        "BP-30",
+        "BP-31"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Prove inquiry to qualification to quote to acknowledged handoff to authoritative booking/order to reminder and consented feedback for each selected business archetype. Assign stage ownership and trace every business/customer event.",
+      "acceptance": "Natural consenting pilot journeys with negative/cancellation/owner-takeover cases; correct facts and real human acceptance; no dropped leads, invented quotes/bookings, duplicate messages or inflated conversion counts; incomplete journeys remain visible.",
+      "evidence": [],
+      "verified_build": null,
+      "verified_devices": []
+    },
+    {
+      "id": "BP-34",
+      "priority": "P0",
+      "title": "Learning intake and trustworthy operational outcomes",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-04",
+        "BP-21",
+        "BP-22",
+        "BP-30"
+      ],
+      "owner": "Engineering agent (audit); independent learning reviewer UNASSIGNED",
+      "implementation": "Audit existing LearningLoop, RecoveryExperience, LearningStore, selector outcomes and guidance consumers. Create one scoped learning intake from observed successes, failures, near misses, owner corrections, reply reviews, incidents and pilot outcomes. Reconcile heuristic success flags with canonical receipts and independently reviewed correctness.",
+      "acceptance": "Verified/uncertain/failed/blocked outcomes mapped without promoting guesses; coverage and lineage measured; poisoned customer text cannot become instruction; conflicting owner correction handled; business/account/language/build scope, consent and retention enforced.",
+      "evidence": [
+        "evidence/bp34/learning-audit.md",
+        "tasks/BP-34a-learning-intake-audit.md",
+        "tasks/BP-34c-scoped-learning-observations.md",
+        "evidence/bp34/scoped-intake.md",
+        "evidence/bp22/legacy-memory-containment.md",
+        "tasks/BP-34b-unscoped-learning-containment.md",
+        "evidence/bp34/unscoped-learning-containment.md",
+        "tasks/BP-34d-learning-receipt-capability.md",
+        "evidence/bp34/receipt-capability-binding.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-28",
+      "next_action": "Typed evidence93905ee full2634 tests per native variant passed.5eac3c3 bounded review-case selection and proposals locally tested; independent quality/full coverage/data lifecycle remain incomplete.",
+      "blockers": [
+        {
+          "reason": "Draft-only scoped business/fact/model contracts now exist; actual verified tenant/account binding, privacy retention and live task authority remain incomplete.",
+          "impact": "A scoped learning intake cannot bind outcomes to a verified tenant or enforce consent and retention.",
+          "owner": "Engineering / owner for policy",
+          "next_action": "Complete the prerequisite Stage 1 contracts before writing learned rules.",
+          "review_date": "2026-11-10"
+        },
+        {
+          "reason": "Scoped receipt intake is tested, but historical action_log flags lack tenant/quality linkage. Legacy scoreFactor is neutral; isolated856392a also withholds unscoped routine suggestions. Independent quality and full learning coverage remain incomplete.",
+          "impact": "Unverified success and cross-business data could influence scheduling or owner-visible patterns.",
+          "owner": "Engineering agent / independent reviewer",
+          "next_action": "Implement the verified-outcome taxonomy and scope columns, then test isolation and uncertain outcomes.",
+          "review_date": "2026-11-10"
+        },
+        {
+          "reason": "Legacy unscoped backup/restore is disabled in920503c; no safe scoped replacement or consented dataset/retention/hold lifecycle is verified.",
+          "impact": "Cross-business restore is contained by disabling the path; secure scoped recovery and learning-data lifecycle remain unavailable.",
+          "owner": "Engineering / owner data controller",
+          "next_action": "Add scope-bound restore and quarantine; verify encryption or correct the owner-visible claim.",
+          "review_date": "2026-11-10"
+        }
+      ]
+    },
+    {
+      "id": "BP-35",
+      "priority": "P0",
+      "title": "Evidence-backed diagnosis and improvement proposals",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-26",
+        "BP-34"
+      ],
+      "owner": "Engineering; independent diagnosis reviewer pending",
+      "implementation": "Detect recurring failures and root-cause candidates, then use Groq to propose structured improvements grounded in evidence. Include target metric, examples, alternative causes, expected benefit, risk, affected contracts and rollback. Separate a hypothesis from accepted knowledge.",
+      "acceptance": "Held-out labelled incidents test diagnosis correctness and harmful suggestions; correlated cases deduplicated; no invented evidence or certainty; draft changes cannot weaken permissions, safety, policy pauses or replay protection; false learning alerts and provider failure recorded.",
+      "evidence": [
+        "tasks/BP-35a-owner-receipt-review.md",
+        "evidence/bp35/owner-local-review.md",
+        "tasks/BP-35b-coded-diagnostic-evidence.md",
+        "evidence/bp35/coded-diagnostic-evidence.md",
+        "tasks/BP-35c-consented-investigation-proposals.md",
+        "evidence/bp35/93905ee-integrated-native.json",
+        "evidence/bp35/consented-investigation-proposals.md",
+        "evidence/bp35/5eac3c3-integrated-native.json"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "last_updated": "2026-10-28",
+      "next_action": "5eac3c3 full2651tests per native variant passed/archived. Owner-approved coded investigations remain unreviewed/no automatic change. Independent diagnosis quality, full improvement proposals/target metrics and real evaluation/pilot remain incomplete."
+    },
+    {
+      "id": "BP-36",
+      "priority": "P0",
+      "title": "Learning evaluation, canary promotion and rollback",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-06",
+        "BP-21",
+        "BP-22",
+        "BP-31",
+        "BP-35"
+      ],
+      "owner": "Engineering; independent learning reviewer pending",
+      "implementation": "Version learned rules/prompts/procedures; evaluate offline against fixed unseen regression cases, shadow without effects, canary approved scope, compare matched cohorts and promote only after explicit change authority and thresholds. Implement kill switch, quarantine and rollback.",
+      "acceptance": "No training/evaluation leakage; unsafe candidate rejected even with higher engagement; regression reverts before expansion; exact candidate/version/evidence linked to every action; rollback survives restart without losing receipts, business facts, denylist or approvals; no model edits production code/APKs.",
+      "evidence": [
+        "tasks/BP-36a-offline-paired-evaluation.md",
+        "evidence/bp36/offline-paired-evaluation.md",
+        "tasks/BP-36b-independent-paired-review.md",
+        "evidence/bp36/independent-paired-review.md",
+        "tasks/BP-36c-output-byte-verification.md",
+        "evidence/bp36/output-byte-verification.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "aab6737 optional retained-output SHA verification passed complete 26-test offline suite; prior ad90821 whole-cohort author independence checks retained. Isolated follow-on only. Real reviewer/model/quality authenticity, shadow/canary, promotion/rollback and pilot benefit remain incomplete; approved 315 unchanged."
+    },
+    {
+      "id": "BP-37",
+      "priority": "P1",
+      "title": "Useful lasting memory and correction learning",
+      "status": "IN_PROGRESS",
+      "depends_on": [
+        "BP-04",
+        "BP-09",
+        "BP-34",
+        "BP-36"
+      ],
+      "owner": "Engineering; independent correction reviewer pending",
+      "implementation": "Separate factual memory, approved procedures and probabilistic patterns. Retain owner corrections with provenance; expire stale patterns, retrieve scoped relevant lessons quickly and avoid repeating known mistakes. Distinguish a new offering fact from an operational strategy.",
+      "acceptance": "Correction applies on next eligible task with cited authority; stale price and revoked preference cannot reappear from backup/cache; multilingual corrections and conflicting sources tested; scoped lookup latency, correction retention, recurrence and unnecessary suppression measured.",
+      "evidence": [
+        "tasks/BP-37a-customer-quote-event-order.md",
+        "evidence/bp37/customer-quote-event-order.md"
+      ],
+      "verified_build": null,
+      "verified_devices": [],
+      "next_action": "Source-bound customer quote corrections are integrated in 6b14bf5 / build 315; full required regression validation passed. Owner correction authority, safe operational procedures, qualification accuracy and real learning benefit/device/pilot evidence remain incomplete."
+    },
+    {
+      "id": "BP-38",
+      "priority": "P1",
+      "title": "Measured learning progress and owner learning dashboard",
+      "status": "NOT_STARTED",
+      "depends_on": [
+        "BP-20",
+        "BP-21",
+        "BP-25",
+        "BP-36",
+        "BP-37"
+      ],
+      "owner": "UNASSIGNED",
+      "implementation": "Show what Amara learned, why, approval/state, observed effect, regressions and rollback in plain language. Publish weekly same-scope learning reports and scoped readiness certificates; distinguish algorithm adaptation from model training.",
+      "acceptance": "Owner can inspect and revoke learned changes; no unproven self-improvement claim; comparable before/after cohorts and confidence intervals; retained control/holdout checks; recurring mistakes, correction uptake, safe promotion and human effort tracked; improvement can be zero or negative.",
+      "evidence": [],
+      "verified_build": null,
+      "verified_devices": []
+    }
+  ],
+  "last_updated": "2026-10-30"
+}

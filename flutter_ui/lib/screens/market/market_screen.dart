@@ -15,12 +15,13 @@ class MarketScreen extends StatefulWidget {
 
 class _MarketScreenState extends State<MarketScreen>
     with WidgetsBindingObserver {
-  Map<String, dynamic> _data = const {};
-  bool _loading = true;
+  Map<String, dynamic> _data = AgentChannel.cachedSnapshot('marketDashboard');
+  bool _loading = AgentChannel.cachedSnapshot('marketDashboard').isEmpty;
   String? _error;
   String? _researchResult;
   bool _requesting = false;
   String _query = "";
+  final _queryController = TextEditingController();
   bool _refreshing = false;
   Timer? _refreshTimer;
   @override
@@ -42,13 +43,18 @@ class _MarketScreenState extends State<MarketScreen>
   @override
   void didUpdateWidget(covariant MarketScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _refresh();
+    if (widget.active && !oldWidget.active) {
+      _data = AgentChannel.cachedSnapshot('marketDashboard');
+      if (_data.isNotEmpty) _loading = false;
+      _refresh();
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
+    _queryController.dispose();
     super.dispose();
   }
 
@@ -117,6 +123,52 @@ class _MarketScreenState extends State<MarketScreen>
                 padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
                 children: [
                   if (_error != null) _empty(_error!),
+                  if (_data['evidenceStatus'] == 'NO_RECENT_EVIDENCE')
+                    _empty(
+                      'No competitor offers observed in the last seven days. Saved observations are historical; current price recommendations need fresh research.',
+                    ),
+                  ..._maps(_data['researchAvailability'])
+                      .where(
+                        (row) =>
+                            row['enabled'] != true || row['installed'] != true,
+                      )
+                      .map(
+                        (row) => _empty(
+                          '${row['source']} research is ${row['installed'] != true ? 'unavailable because its app is missing' : 'turned off'}. Turn automatic research on in Settings, or run a one-off research below.',
+                        ),
+                      ),
+                  if ((_data['coverage'] as Map?) != null)
+                    _empty(
+                      '${(_data['coverage'] as Map)['comparedOfferings']} catalogue offerings reviewed; ${(_data['coverage'] as Map)['sufficientComparisons']} have enough recent comparable offers. Asking prices do not prove sales or demand.',
+                    ),
+                  if (_maps(_data['researchNextSteps']).isNotEmpty) ...[
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12, bottom: 8),
+                      child: Text(
+                        'Research gaps',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    ..._maps(_data['researchNextSteps'])
+                        .take(6)
+                        .map(
+                          (row) => Card(
+                            child: ListTile(
+                              title: Text(row['offering']?.toString() ?? ''),
+                              subtitle: Text(
+                                '${row['recentComparableOffers']} recent comparable offers. ${row['action']}',
+                              ),
+                              trailing: TextButton(
+                                onPressed: () => setState(() {
+                                  _query = row['query']?.toString() ?? '';
+                                  _queryController.text = _query;
+                                }),
+                                child: const Text('Use query'),
+                              ),
+                            ),
+                          ),
+                        ),
+                  ],
                   if ((_data['catalogueBlocker']?.toString() ?? '').isNotEmpty)
                     _empty(
                       'Shop comparison unavailable: ${_data['catalogueBlocker']}',
@@ -150,6 +202,7 @@ class _MarketScreenState extends State<MarketScreen>
                         ),
                         const SizedBox(height: 14),
                         TextField(
+                          controller: _queryController,
                           maxLength: 120,
                           onChanged: (value) => _query = value,
                           decoration: const InputDecoration(

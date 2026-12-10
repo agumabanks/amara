@@ -15,13 +15,30 @@ internal object WhatsAppTargetMatching {
 
     fun isTruncated(value: String): Boolean = value.trimEnd().let { it.endsWith("…") || it.endsWith("...") }
 
+    /** Only an explicit group icon label establishes a discovered group identity. */
+    fun fullGroupName(description: String): String? = description
+        .takeIf { it.endsWith(", group profile icon") }
+        ?.removeSuffix(", group profile icon")?.trim()
+        ?.takeIf { it.isNotBlank() && !isTruncated(it) }
+
     /** A full accessibility icon label locates its row; the opened chat must still be verified. */
     fun groupIconMatches(description: String, requested: String): Boolean =
         description.endsWith(", group profile icon") &&
             matches(description.removeSuffix(", group profile icon"), requested)
 
+    /** A thumbnail is only a search locator, never evidence that a contact is a group. */
+    fun searchThumbnailMatches(description: String, requested: String): Boolean =
+        groupIconMatches(description, requested) ||
+            (description.endsWith(" picture") && matches(description.removeSuffix(" picture"), requested))
+
     /** Search text is only a locator. Never use this prefix as delivery identity. */
     fun searchQuery(value: String): String = value.trim().replace(Regex("(?:\\.\\.\\.|…)\\s*$"), "").trimEnd()
+
+    fun searchQueries(value: String): List<String> {
+        val full = searchQuery(value)
+        val words = Regex("[\\p{L}\\p{N}]+").findAll(full).map { it.value }.filter { it.length >= 2 }.take(3).toList()
+        return listOf(full, words.joinToString(" ")).filter { it.isNotBlank() }.distinct()
+    }
 
     fun matches(observed: String, requested: String): Boolean {
         fun normalize(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)

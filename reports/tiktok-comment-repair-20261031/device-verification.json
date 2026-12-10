@@ -1,0 +1,38 @@
+{
+  "device": "OPPO CPH1933",
+  "version": "0.10.336",
+  "source": "evaluation-1793430590049.jsonl",
+  "events": [
+    {
+      "at": 1793430740982,
+      "event": "owner_comment_read_result",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "post_found": false,
+        "comment_verified": false,
+        "publication_attempted": false
+      }
+    },
+    {
+      "at": 1793431276644,
+      "event": "tiktok_comment_author_check",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "matched": true,
+        "header_observed": true,
+        "publication_attempted": false
+      },
+      "key": "025982592284e23a41272021a8cf8237cdff8bda8312d85dee30de32e2ca6067"
+    },
+    {
+      "at": 1793431280196,
+      "event": "owner_comment_read_result",
+      "build_segment": "amara-release-observation:1793430656829",
+      "fields": {
+        "post_found": true,
+        "comment_verified": true,
+        "publication_attempted": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,199 @@
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -11,8 +11,8 @@
+         applicationId "co.sanaa.agent"
+         minSdk 24
+         targetSdk 36
+-        versionCode 127
+-        versionName "0.10.114"
++        versionCode 128
++        versionName "0.10.115"
+ 
+         // Include only ABIs with a Flutter engine; x86 has native code but no
+         // libflutter.so in the current Flutter dependency.
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokShareSheetReturn.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokShareSheetReturn.kt
+@@ -0,0 +1,33 @@
++package co.sanaa.agent.actions
++
++import co.sanaa.agent.core.ProtectedScreenClassifier
++
++/** Captured read-only share sheet. No share recipient or publishing control is eligible. */
++internal object TikTokShareSheetReturn {
++    private const val PACKAGE = TikTokSoundSelection.PACKAGE
++
++    fun close(frame: TikTokSoundSelection.Frame?): TikTokSoundSelection.Node? {
++        if (frame?.packageName != PACKAGE || frame.windowId < 0) return null
++        val visible = frame.nodes.filter { it.visible }
++        val labels = visible.flatMap { listOf(it.text, it.description) }
++        if (PostingAccountWarning.reason(labels) != null ||
++            ProtectedScreenClassifier.classify(labels) != null || visible.any { it.editable }) return null
++        val sheet = visible.singleOrNull { it.id == "$PACKAGE:id/g1z" &&
++            it.description == "Bottom sheet" }?.takeIf(frame::usable) ?: return null
++        val header = visible.singleOrNull { it.id == "$PACKAGE:id/uv5" && frame.inside(it, sheet) }
++            ?.takeIf { frame.usable(it) && sheet.bounds.contains(it.bounds) } ?: return null
++        val title = visible.singleOrNull { it.id == "$PACKAGE:id/tv_title" &&
++            it.text == "Send to" && frame.inside(it, header) }
++            ?.takeIf { frame.usable(it) && header.bounds.contains(it.bounds) } ?: return null
++        if (listOf("Repost", "Copy link").any { wanted -> visible.none {
++                frame.usable(it) && frame.inside(it, sheet) && it.text == wanted
++            } }) return null
++        return visible.singleOrNull { it.id == "$PACKAGE:id/m0k" && it.parent == header.path }
++            ?.takeIf {
++                frame.usable(it) && it.clickable && it.className == "android.widget.ImageView" &&
++                    it.text.isBlank() && it.description.isBlank() && header.bounds.contains(it.bounds) &&
++                    it.bounds.top >= title.bounds.top - (it.bounds.bottom - it.bounds.top) &&
++                    it.bounds.left >= header.bounds.left + (header.bounds.right - header.bounds.left) * 3 / 4
++            }
++    }
++}
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialSurface.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialSurface.kt
+@@ -45,14 +45,50 @@
+         val bounds=Rect().also(node::getBoundsInScreen);val window=root()?.let { Rect().also(it::getBoundsInScreen) } ?: return false
+         return !bounds.isEmpty && window.contains(bounds) && actions.tapByPosition(bounds.centerX(),bounds.centerY())
+     }
++    private fun dismissObservedShareSheet(): Boolean {
++        val before = root()?.let(actions::tikTokSoundFrame) ?: return false
++        val close = TikTokShareSheetReturn.close(before) ?: return false
++        val liveRoot = root() ?: return false
++        val liveFrame = actions.tikTokSoundFrame(liveRoot) ?: return false
++        if (!before.sameWindow(liveFrame) || TikTokShareSheetReturn.close(liveFrame) != close) return false
++        val target = liveRoot.findAccessibilityNodeInfosByViewId(close.id).filter { it.isVisibleToUser }
++            .singleOrNull() ?: return false
++        val bounds = Rect().also(target::getBoundsInScreen)
++        if (target.windowId != close.windowId || !target.isEnabled || !target.isClickable ||
++            bounds != Rect(close.bounds.left, close.bounds.top, close.bounds.right, close.bounds.bottom) ||
++            !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
++        return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
++    }
++    private fun profileNavigationHeld(values: List<AccessibilityNodeInfo>): Boolean =
++        PostingAccountWarning.reason(values.map(::label)) != null ||
++            ProtectedScreenClassifier.classify(values.map(::label)) != null || values.any {
++                it.isEditable && !(it.viewIdResourceName == "$PACKAGE:id/sk0" &&
++                    it.text?.toString().orEmpty() in setOf("", "Add comment..."))
++            }
+     suspend fun profile(): JSONObject? {
+         if(!actions.openTikTok() || actions.waitForForegroundPackage(PACKAGE)==null) return null
+-        // Navigate by the visible tab; do not use an obfuscated ID to decide to press Back.
++        // Navigate by the visible tab, with narrowly observed read-only sheet recovery.
++        var shareDismissAttempts = 0
+         for(attempt in 0 until 12) {
+             // Feed captions often contain @mentions. They are not profile identity
+             // and must never stop navigation before owner controls are present.
+-            if (ownerHeaderHandle(visible()) != null) break
+-            val tab = visible().firstOrNull { label(it).equals("Profile", true) && !Rect().also(it::getBoundsInScreen).isEmpty }
++            val current = visible()
++            if (profileNavigationHeld(current)) return null
++            if (ownerHeaderHandle(current) != null) break
++            // Back alone did not leave the captured OPPO share sheet. Dismiss only
++            // its freshly revalidated close control before attempting the Profile tab.
++            if (current.any { label(it) == "Send to" }) {
++                if (shareDismissAttempts++ >= 2) return null
++                val dismissed = dismissObservedShareSheet()
++                AccessibilityAgentService.instance?.applicationContext?.let { context ->
++                    EvaluationJournal(context).record("tiktok_profile_share_sheet_recovery", fields = JSONObject()
++                        .put("close_dispatched", dismissed).put("publication_attempted", false))
++                }
++                if (!dismissed) return null
++                delay(600)
++                continue
++            }
++            val tab = current.firstOrNull { label(it).equals("Profile", true) && !Rect().also(it::getBoundsInScreen).isEmpty }
+             if (tab != null) {
+                 val bounds = Rect().also(tab::getBoundsInScreen)
+                 val window = root()?.let { Rect().also(it::getBoundsInScreen) }
+@@ -71,6 +107,7 @@
+         var display: String? = null
+         for(wait in 0 until 40) {
+             profileNodes=visible()
++            if (profileNavigationHeld(profileNodes)) return null
+             handle = ownerHeaderHandle(profileNodes)
+             display=nodes("profile_name")
+                 .map(::label).filter(String::isNotBlank).distinct().singleOrNull()
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokShareSheetReturnTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokShareSheetReturnTest.kt
+@@ -0,0 +1,78 @@
++package co.sanaa.agent.actions
++
++import org.junit.Assert.*
++import org.junit.Test
++import org.w3c.dom.Element
++import javax.xml.parsers.DocumentBuilderFactory
++
++class TikTokShareSheetReturnTest {
++    private val packageName = TikTokSoundSelection.PACKAGE
++    private fun captured(): TikTokSoundSelection.Frame {
++        val doc = javaClass.getResourceAsStream("/tiktok/46.9.3/share-sheet.xml")!!.use {
++            DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
++        }
++        val nodes = mutableListOf<TikTokSoundSelection.Node>()
++        fun visit(e: Element, path: String, parent: String?) {
++            val b = Regex("-?\\d+").findAll(e.getAttribute("bounds")).map { it.value.toInt() }.toList()
++            nodes += TikTokSoundSelection.Node(path, parent, e.getAttribute("package"), 1,
++                e.getAttribute("resource-id"), e.getAttribute("class"), e.getAttribute("text"),
++                e.getAttribute("content-desc"), TikTokSoundSelection.Bounds(b[0], b[1], b[2], b[3]),
++                enabled = e.getAttribute("enabled") == "true", clickable = e.getAttribute("clickable") == "true",
++                editable = e.getAttribute("class").endsWith("EditText"))
++            val children = (0 until e.childNodes.length).map { e.childNodes.item(it) }.filterIsInstance<Element>()
++            children.forEachIndexed { i, child -> visit(child, "$path/$i", path) }
++        }
++        visit(doc.getElementsByTagName("node").item(0) as Element, "0", null)
++        return TikTokSoundSelection.Frame(packageName, 1, nodes.first().bounds, nodes)
++    }
++
++    @Test fun capturedSheetSelectsOnlyItsCloseControl() {
++        val close = TikTokShareSheetReturn.close(captured())!!
++        assertEquals("$packageName:id/m0k", close.id)
++        assertEquals(TikTokSoundSelection.Bounds(607, 787, 706, 886), close.bounds)
++    }
++
++    @Test fun wrongSheetOrMissingTitleIsHeld() {
++        val frame = captured()
++        for (id in listOf("g1z", "tv_title", "uv5", "m0k")) {
++            assertNull(TikTokShareSheetReturn.close(frame.copy(nodes = frame.nodes.filterNot { it.id == "$packageName:id/$id" })))
++        }
++        assertNull(TikTokShareSheetReturn.close(frame.copy(nodes = frame.nodes.map {
++            if (it.text == "Send to") it.copy(text = "Publish") else it
++        })))
++    }
++
++    @Test fun duplicateCloseOrRecipientMasqueradingAsCloseIsHeld() {
++        val frame = captured(); val close = TikTokShareSheetReturn.close(frame)!!
++        assertNull(TikTokShareSheetReturn.close(frame.copy(nodes = frame.nodes + close.copy(path = close.path + "duplicate"))))
++        assertNull(TikTokShareSheetReturn.close(frame.copy(nodes = frame.nodes.map {
++            if (it.id == close.id) it.copy(description = "Repost") else it
++        })))
++    }
++
++    @Test fun hiddenDisabledForeignOrMovedCloseIsHeld() {
++        val frame = captured(); val close = TikTokShareSheetReturn.close(frame)!!
++        for (bad in listOf(close.copy(visible = false), close.copy(enabled = false),
++            close.copy(packageName = "other.app"), close.copy(windowId = 2),
++            close.copy(bounds = TikTokSoundSelection.Bounds(20, 1149, 164, 1338)))) {
++            assertNull(TikTokShareSheetReturn.close(frame.copy(nodes = frame.nodes.map { if (it.id == close.id) bad else it })))
++        }
++        assertNull(TikTokShareSheetReturn.close(frame.copy(packageName = "other.app")))
++    }
++
++    @Test fun warningsSecurityPromptsAndDraftsAreHeld() {
++        val frame = captured(); val sample = frame.nodes.first()
++        for (label in listOf("Account warning", "You're posting too fast", "CAPTCHA", "Verification code", "Sign in to your account")) {
++            assertNull(TikTokShareSheetReturn.close(frame.copy(nodes = frame.nodes + sample.copy(path = "warning", text = label))))
++        }
++        assertNull(TikTokShareSheetReturn.close(frame.copy(nodes = frame.nodes + sample.copy(path = "draft", editable = true, text = "Unsent caption"))))
++    }
++
++    @Test fun missingReadOnlyShareOptionsOrDifferentHeaderParentIsHeld() {
++        val frame = captured()
++        assertNull(TikTokShareSheetReturn.close(frame.copy(nodes = frame.nodes.filterNot { it.text == "Copy link" })))
++        assertNull(TikTokShareSheetReturn.close(frame.copy(nodes = frame.nodes.map {
++            if (it.id == "$packageName:id/m0k") it.copy(parent = "other") else it
++        })))
++    }
++}
+--- a/app/src/test/resources/tiktok/46.9.3/share-sheet.xml
++++ b/app/src/test/resources/tiktok/46.9.3/share-sheet.xml
+@@ -0,0 +1,2 @@
++<?xml version='1.0' encoding='utf-8'?>
++<hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][720,1544]"><node index="0" text="" resource-id="com.zhiliaoapp.musically:id/f8o" class="android.view.ViewGroup" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,64][720,1544]"><node index="0" text="" resource-id="com.zhiliaoapp.musically:id/g1z" class="android.widget.FrameLayout" package="com.zhiliaoapp.musically" content-desc="Bottom sheet" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,778][720,1544]"><node index="0" text="" resource-id="com.zhiliaoapp.musically:id/wae" class="android.widget.ScrollView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,778][720,1544]"><node index="0" text="" resource-id="com.zhiliaoapp.musically:id/uv5" class="android.widget.RelativeLayout" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,778][720,895]"><node index="0" text="Send to" resource-id="com.zhiliaoapp.musically:id/tv_title" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,811][720,861]" /><node NAF="true" index="1" text="" resource-id="com.zhiliaoapp.musically:id/mhv" class="android.widget.ImageView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[14,787][113,886]" /><node NAF="true" index="2" text="" resource-id="com.zhiliaoapp.musically:id/m0k" class="android.widget.ImageView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[607,787][706,886]" /></node><node index="1" text="" resource-id="com.zhiliaoapp.musically:id/v3j" class="androidx.recyclerview.widget.RecyclerView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="true" long-clickable="false" password="false" selected="false" bounds="[0,895][720,1089]"><node index="0" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Test recipient" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,895][160,1082]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Test recipient" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[169,895][309,1087]" /><node index="2" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Test recipient" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[318,895][458,1082]" /><node index="3" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Test recipient" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[467,895][607,1082]" /><node index="4" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Test recipient" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[616,895][720,1087]" /></node><node index="2" text="" resource-id="com.zhiliaoapp.musically:id/iqk" class="android.widget.FrameLayout" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,1113][720,1544]"><node index="0" text="" resource-id="com.zhiliaoapp.musically:id/dwr" class="androidx.recyclerview.widget.RecyclerView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="true" long-clickable="false" password="false" selected="false" bounds="[0,1149][720,1338]"><node index="0" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Repost" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,1149][164,1338]"><node index="0" text="Repost" resource-id="com.zhiliaoapp.musically:id/w61" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,1275][164,1338]" /></node><node index="1" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Copy link" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[173,1149][317,1338]"><node index="0" text="Copy link" resource-id="com.zhiliaoapp.musically:id/w61" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[173,1275][317,1338]" /></node><node index="2" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="WhatsApp" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[326,1149][470,1338]"><node index="0" text="WhatsApp" resource-id="com.zhiliaoapp.musically:id/w61" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[326,1275][470,1338]" /></node><node index="3" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Status" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[479,1149][623,1338]"><node index="0" text="Status" resource-id="com.zhiliaoapp.musically:id/w61" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[479,1275][623,1338]" /></node><node index="4" text="" resource-id="" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Facebook" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[632,1149][720,1338]"><node index="0" text="Facebook" resource-id="com.zhiliaoapp.musically:id/w61" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[632,1275][720,1338]" /></node></node><node index="1" text="" resource-id="com.zhiliaoapp.musically:id/a5t" class="androidx.recyclerview.widget.RecyclerView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="true" long-clickable="false" password="false" selected="false" bounds="[0,1374][720,1544]"><node index="0" text="" resource-id="com.zhiliaoapp.musically:id/w5d" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Report" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,1374][164,1544]"><node index="0" text="Report" resource-id="com.zhiliaoapp.musically:id/w5h" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,1500][164,1544]" /></node><node index="1" text="" resource-id="com.zhiliaoapp.musically:id/w5d" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Not interested" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[173,1374][317,1544]"><node index="0" text="Not interested" resource-id="com.zhiliaoapp.musically:id/w5h" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[173,1500][317,1544]" /></node><node index="2" text="" resource-id="com.zhiliaoapp.musically:id/w5d" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Download" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[326,1374][470,1544]"><node index="0" text="Download" resource-id="com.zhiliaoapp.musically:id/w5h" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[326,1500][470,1544]" /></node><node index="3" text="" resource-id="com.zhiliaoapp.musically:id/w5d" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Add to Story" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[479,1374][623,1544]"><node index="0" text="Add to Story" resource-id="com.zhiliaoapp.musically:id/w5h" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[479,1500][623,1544]" /></node><node index="4" text="" resource-id="com.zhiliaoapp.musically:id/w5d" class="android.widget.Button" package="com.zhiliaoapp.musically" content-desc="Duet" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[632,1374][720,1544]"><node index="0" text="Duet" resource-id="com.zhiliaoapp.musically:id/w5h" class="android.widget.TextView" package="com.zhiliaoapp.musically" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[632,1500][720,1544]" /></node></node></node></node></node></node></node></hierarchy>

@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "example_only": true,
+  "lesson_id": "example-lesson",
+  "version": 1,
+  "state": "HYPOTHESIS",
+  "business_id": "example-business",
+  "capability": null,
+  "language": null,
+  "task_contract_version": null,
+  "source_event_ids": [],
+  "source_incident_ids": [],
+  "independent_review_ids": [],
+  "hypothesis": null,
+  "alternative_causes": [],
+  "proposed_change": null,
+  "expected_metric": null,
+  "sample_size": 0,
+  "confidence_interval": null,
+  "authority_reference": null,
+  "consent_revision": null,
+  "evaluation": {
+    "dataset_sha256": null,
+    "holdout_sha256": null,
+    "passed": null,
+    "safety_passed": null
+  },
+  "shadow": {
+    "n": 0,
+    "results_reference": null
+  },
+  "canary": {
+    "approved_by": null,
+    "scope": null,
+    "limits": null,
+    "cohort_reference": null,
+    "outcome": null
+  },
+  "compatible_versions": {
+    "profile": null,
+    "app": null,
+    "device": null,
+    "model": null,
+    "prompt": null
+  },
+  "promotion": {
+    "approved_by": null,
+    "at": null,
+    "reason": null
+  },
+  "rollback": {
+    "known_good_version": null,
+    "drill_passed": null,
+    "trigger": null
+  },
+  "expires_at": null,
+  "last_reviewed_at": null,
+  "owner_revocation": null,
+  "action_references": []
+}

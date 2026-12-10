@@ -1,0 +1,58 @@
+package co.sanaa.agent.actions
+
+import co.sanaa.agent.core.ProtectedScreenClassifier
+
+/** The captured comments reader covers the Profile tab. Close it only with an empty editor. */
+internal object TikTokCommentSheetReturn {
+    private const val PACKAGE = TikTokSoundSelection.PACKAGE
+    val EDITOR_IDS=setOf("$PACKAGE:id/lf3","$PACKAGE:id/lho","$PACKAGE:id/ekm")
+    private data class Layout(val panel:String,val header:String,val creatorWrapper:String,val footer:String,
+        val caption:String,val count:String,val editor:String,val close:String)
+    private val layouts=listOf(Layout("zd6","zd3","n6m","zcs","ejj","zcw","lf3","zcr"),
+        Layout("zjl","zji","n98","zj8","ekf","zjb","lho","zj7"))
+    private fun creatorBelongs(frame: TikTokSoundSelection.Frame, node: TikTokSoundSelection.Node,
+        header: TikTokSoundSelection.Node, layout:Layout): Boolean {
+        if (node.parent == header.path) return true
+        val wrapper = frame.parent(node) ?: return false
+        return wrapper.id == "$PACKAGE:id/${layout.creatorWrapper}" && wrapper.parent == header.path &&
+            frame.usable(wrapper) && header.bounds.contains(wrapper.bounds) && wrapper.bounds.contains(node.bounds)
+    }
+    private fun editorBelongs(frame: TikTokSoundSelection.Frame, node: TikTokSoundSelection.Node,
+        panel: TikTokSoundSelection.Node, layout:Layout): Boolean {
+        if (node.parent == panel.path) return true
+        // The freshly captured long-caption reader uses exactly this footer.
+        val inner = frame.parent(node) ?: return false
+        val footer = frame.parent(inner) ?: return false
+        return inner.id.isBlank() && inner.className == "android.view.ViewGroup" &&
+            footer.id == "$PACKAGE:id/${layout.footer}" && footer.parent == panel.path &&
+            frame.usable(inner) && frame.usable(footer) && panel.bounds.contains(footer.bounds) &&
+            footer.bounds.contains(inner.bounds) && inner.bounds.contains(node.bounds)
+    }
+    fun close(frame: TikTokSoundSelection.Frame?, placeholderShown: Boolean): TikTokSoundSelection.Node? {
+        if (frame?.packageName != PACKAGE || frame.windowId < 0) return null
+        val visible = frame.nodes.filter { it.visible }
+        val labels = visible.flatMap { listOf(it.text, it.description) }
+        if (PostingAccountWarning.reason(labels) != null || ProtectedScreenClassifier.classify(labels) != null) return null
+        if(visible.any { it.id=="$PACKAGE:id/ekm" }) return TikTokCurrentCommentSheetReturn.close(frame,placeholderShown)
+        val layout=layouts.singleOrNull { candidate -> visible.count{it.id=="$PACKAGE:id/${candidate.panel}"}==1 } ?: return null
+        val panel = visible.singleOrNull { it.id == "$PACKAGE:id/${layout.panel}" }?.takeIf(frame::usable) ?: return null
+        val header = visible.singleOrNull { it.id == "$PACKAGE:id/${layout.header}" && it.parent == panel.path }
+            ?.takeIf { frame.usable(it) && panel.bounds.contains(it.bounds) } ?: return null
+        val creator = visible.singleOrNull { it.id == "$PACKAGE:id/user_name" && creatorBelongs(frame, it, header,layout) }
+            ?.takeIf { frame.usable(it) && header.bounds.contains(it.bounds) && it.text.isNotBlank() } ?: return null
+        if (visible.none { it.id == "$PACKAGE:id/${layout.caption}" && frame.inside(it, panel) && frame.usable(it) &&
+                panel.bounds.contains(it.bounds) && it.text.length >= 8 } ||
+            visible.none { it.id == "$PACKAGE:id/${layout.count}" && frame.inside(it, panel) && frame.usable(it) &&
+                panel.bounds.contains(it.bounds) && Regex("[0-9,]+ comments", RegexOption.IGNORE_CASE)
+                    .matches(it.text.replace(Regex("\\p{Cf}"), "").trim()) }) return null
+        val editor = visible.singleOrNull { it.editable }?.takeIf {
+            it.id == "$PACKAGE:id/${layout.editor}" && editorBelongs(frame, it, panel,layout) && frame.usable(it) && panel.bounds.contains(it.bounds) &&
+                (it.text.isBlank() || (it.text == "Add comment..." && placeholderShown))
+        } ?: return null
+        return visible.singleOrNull { it.id == "$PACKAGE:id/${layout.close}" && it.parent == panel.path }
+            ?.takeIf { frame.usable(it) && it.clickable && it.className == "android.widget.ImageView" &&
+                it.text.isBlank() && it.description.isBlank() && header.bounds.contains(it.bounds) &&
+                it.bounds.left >= panel.bounds.left + (panel.bounds.right - panel.bounds.left) * 3 / 4 &&
+                it.bounds.left > creator.bounds.right && editor.bounds.top > header.bounds.bottom }
+    }
+}
