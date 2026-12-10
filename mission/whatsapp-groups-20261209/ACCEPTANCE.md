@@ -354,6 +354,64 @@ attempt did not record marker bounds, so these later observations cannot disting
 clipping from a delayed acknowledgement at that earlier instant. No reconciliation,
 receipt rewrite, resend or permission change is performed by this refinement.
 
+## Build 467 release and installation, 10 December UTC
+
+The full clean release gate passed for source
+`dfcdb444a1a76212ad89a72379e2fb7c0a35bd72`, tree
+`ec668d797d6fb19db6f5e4c976b0149919087ec4`. Android Debug and Release each
+passed 3,217 tests with zero failures, errors or skips and exact baseline
+comparison. Flutter passed 233 tests; all five native sanitizer groups passed.
+Promote backend passed 12 tests / 155 assertions, publication 23 / 293 and
+learning 5 / 28. Required boundary, redaction, signing and artifact checks passed.
+Evidence: `/tmp/amara-validation-dfcdb444a1a7.yZv7BZ`.
+
+Before installation, a read-only OPPO probe reproduced the complete existing
+photo-caption row with an invisible Sent tick at `[632,1513][675,1475]`, below
+the list ending at y=1475. One acknowledged semantic forward scroll revealed
+the same row's visible Sent tick at `[632,748][675,771]`. Caption uniqueness,
+conversation identity and unchanged composer contents were checked. No
+publication was attempted. This demonstrates that scrolling the bound list
+can recover the clipped marker; it is separate from native verifier acceptance.
+Private evidence: `/tmp/group-ads467/marker-native-open-cycle.jsonl`.
+
+The exact tested APK, SHA-256
+`e22bcdc24bf490f2c1eb9ae3ce4699a014b60c6ca90b5e0c57cc9f9fe01dc412`, was
+installed and read back on TPS450M at 00:02:49 UTC and OPPO CPH1933 at
+00:04:42 UTC. Its 184,724,853 bytes were reconstructed from a hash-checked
+transfer delta without rebuilding or resigning. Installed hashes matched on
+both devices. TPS retained OwnerPower Off; OPPO retained OwnerPower On.
+Fresh passive health showed no inspection hold on either device, OPPO running
+with ad publishing unpaused and TPS not running. These are passive checks,
+not evidence of TPS interactive acceptance or universal distribution.
+
+The original five-request batch was read again after installation: one verified,
+three held, one failed before send, zero pending or in flight. Its 404 ms admission
+measurement is unchanged. The separate later normal-cadence uncertain attempt
+remains separate from these counts. No bulk confirmation, unsent retry, receipt
+reset or historical reconciliation was performed during this installation.
+
+Installed OPPO native receipt acceptance passed twice: the existing visible
+photo-caption row at 00:08:18 UTC, then the deliberately clipped row at
+00:09:17 UTC. The latter started with the same complete caption and hidden
+Sent tick at `[632,1499][675,1475]`. After the normal owner-activity grace,
+the actual 467 verifier emitted one `whatsapp_photo_marker_reveal` with
+`scroll_accepted=true` and `resend_attempted=false`, then a successful
+`bound_group_read`. That read identified the original attempt and caption,
+with `receipt_changed=false` and `dispatch_started=false`. This exercises
+the installed recovery branch, rather than only the auxiliary scrolling probe.
+Private evidence: `/tmp/group-ads467/native-precheck-clipped.jsonl`,
+`native-receipt-visible.json` and `native-receipt-clipped.json`.
+
+A separate read-only database comparison after the native tests confirmed the
+uncertain attempt's key, state, creation/update timestamps, evidence, content
+hash and receipt were exactly unchanged. Its state remains UNCERTAIN despite
+the later physical Sent observation. Final fresh health at 00:09:52 UTC on OPPO
+and 00:10:25 UTC on TPS showed no inspection hold. OPPO was running with publishing
+unpaused; TPS remained OwnerPower Off and not running. Evidence:
+`/tmp/group-ads467/post-native-receipt-preservation.json` and
+`/tmp/group-ads467/final-device-state.json`. Documentation updates do not alter
+the installed APK's source identity above.
+
 ## Discovery limits and remaining work
 
 TPS WhatsApp uses a two-pane tablet layout without a visible Groups filter; all
@@ -363,7 +421,8 @@ and previews cannot establish new group identity or grant permissions. The
 observed tablet names did not match its saved directory, so a zero-name partial
 result is possible. Add by name remains the supported path for such groups.
 
-Discovery completeness, the three unresolved OPPO deliveries, current-build TPS
-interactive acceptance, independent creation-time usability and broader
+Discovery completeness, the three older OPPO delivery holds plus the separate
+later uncertain attempt, current-build TPS interactive acceptance,
+independent creation-time usability and broader
 Promote/editor/distribution acceptance remain open. No sub-three-second
 creation or universal posting claim is supported by this evidence.
