@@ -9,6 +9,9 @@ import java.io.ByteArrayOutputStream
 
 /** The production scene at explicit timestamps; no sharing or publication path. */
 object AdStudioPreview {
+    fun times(ad:AmaraAdSpec):List<Float> = if(ad.format!="video") listOf(0f)
+        else if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) && ad.promotion==null) SanaaScene.previewTimes()
+        else listOf(0f,4f,10f)
     fun frames(ad:AmaraAdSpec,photos:List<ByteArray>, firstFrameOnly:Boolean=false, detailed:Boolean=false):List<ByteArray> {
         val bitmaps=photos.take(4).map {requireNotNull(BitmapFactory.decodeByteArray(it,0,it.size))}
         require(bitmaps.isNotEmpty())
@@ -16,7 +19,7 @@ object AdStudioPreview {
         val height=if(ad.aspect=="square") width else width*16/9
         val output=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
         try {
-            val times=if(ad.format=="video" && !firstFrameOnly)listOf(0f,4f,10f) else listOf(0f)
+            val times=if(firstFrameOnly)listOf(0f) else times(ad)
             val scene=AmaraConversionScene(ad,bitmaps,square=ad.aspect=="square")
             return times.map {seconds ->
                 val canvas=Canvas(output);canvas.scale(width/720f,width/720f);scene.draw(canvas,seconds)
@@ -37,7 +40,8 @@ object AdStudioPreview {
         val artwork = AdStudioPolicy.finishArtwork(
             ad.copy(promotion = terms, availability = if (offer) "Catalogue availability" else ""), channel,
         )
-        return frames(artwork, listOf(samplePhoto()), firstFrameOnly = true).first()
+        return frames(if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(template))artwork.copy(format="photo",motion=null) else artwork,
+            listOf(samplePhoto()), firstFrameOnly = true).first()
     }
     fun samplePhoto():ByteArray {
         val image=Bitmap.createBitmap(640,640,Bitmap.Config.ARGB_8888)

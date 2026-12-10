@@ -1,0 +1,376 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sanaa_agent_ui/screens/settings/ad_studio_screen.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const bridge = MethodChannel('com.sanaa.agent/core');
+  final pixel = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
+  );
+  final definitions = [
+    {
+      'id': 'square-calm',
+      'name': 'Calm',
+      'description': 'A quiet product poster.',
+      'collection': 'Original',
+      'isNew': false,
+    },
+    {
+      'id': 'square-framed',
+      'name': 'Framed',
+      'description': 'A frame around the product.',
+      'collection': 'Original',
+      'isNew': false,
+    },
+    {
+      'id': 'sanaa-discovery',
+      'name': 'Sanaa Discovery',
+      'description': 'A photographic reveal.',
+      'collection': 'Sanaa',
+      'isNew': true,
+    },
+    {
+      'id': 'sanaa-annotation',
+      'name': 'Sanaa Annotation',
+      'description': 'A purposeful drawn mark.',
+      'collection': 'Sanaa',
+      'isNew': true,
+    },
+    {
+      'id': 'sanaa-editorial',
+      'name': 'Sanaa Editorial',
+      'description': 'A quiet editorial portrait.',
+      'collection': 'Sanaa',
+      'isNew': true,
+    },
+    {
+      'id': 'future-template',
+      'name': 'Merchant Story',
+      'description': 'A future registered design.',
+      'collection': 'Merchant',
+      'isNew': true,
+    },
+  ];
+  late Map<String, dynamic> state;
+  late List<MethodCall> calls;
+  var video = false, changeOffer = false;
+  setUp(() {
+    video = false;
+    changeOffer = false;
+    state = {
+      'scope': '7:8',
+      'business': 'Example Shop',
+      'channels': [
+        {
+          'id': 'groups',
+          'label': 'WhatsApp groups',
+          'templates': definitions.map((d) => d['id']).toList(),
+          'templateDefinitions': definitions,
+        },
+      ],
+      'settings': {
+        'revision': 3,
+        'channels': {
+          'groups': {
+            'enabled': true,
+            'templates': ['square-calm', 'square-framed'],
+            'theme': 'automatic',
+            'mediaFormat': 'automatic',
+            'promotions': <String, dynamic>{},
+            for (final k in [
+              'showPrice',
+              'showPhone',
+              'showLink',
+              'showDescription',
+              'showHook',
+              'showLocation',
+              'showAvailability',
+              'showDelivery',
+            ])
+              k: true,
+          },
+        },
+      },
+      'library': [],
+    };
+    calls = [];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(bridge, (call) async {
+          calls.add(call);
+          switch (call.method) {
+            case 'adPublishingPaused':
+              return true;
+            case 'adStudio':
+              return jsonEncode(state);
+            case 'adStudioTemplates':
+              return jsonEncode(state['channels']);
+            case 'adStudioSample':
+              return pixel;
+            case 'adStudioCatalogue':
+              return jsonEncode([
+                {'id': '17', 'title': 'Office chair', 'price': '100,000/='},
+              ]);
+            case 'adStudioPreview':
+              return {
+                'template': (call.arguments as Map)['template'],
+                'frames': video ? [pixel, pixel, pixel] : [pixel],
+                'caption': 'Office chair\nExample Shop',
+                'format': video ? 'video' : 'photo',
+                'listing': 'Office chair',
+                'seconds': video ? [0, 2.8, 6] : [0],
+                'sendAttempted': false,
+                'offerFingerprint': changeOffer
+                    ? '${calls.where((c) => c.method == 'adStudioPreview').length}'
+                    : 'verified-offer',
+              };
+            case 'adStudioPlayPreview':
+              return true;
+            case 'saveAdStudio':
+              final args = call.arguments as Map;
+              state['settings'] = {'revision': 4, 'channels': args['channels']};
+              return jsonEncode(state['settings']);
+          }
+          fail(
+            'Studio must not publish, install or alter owner controls: ${call.method}',
+          );
+        });
+  });
+  tearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(bridge, null),
+  );
+
+  Future<void> open(WidgetTester tester) async {
+    await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> visible(WidgetTester tester, Finder target) async {
+    if (target.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(
+        target,
+        220,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('template-gallery')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+    } else {
+      await tester.ensureVisible(target);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'new and future registered templates appear without replacing saved choices',
+    (tester) async {
+      await open(tester);
+      expect(
+        find.text('2 of 6 templates selected · Square artwork'),
+        findsOneWidget,
+      );
+      await visible(tester, find.byKey(const ValueKey('collection-Sanaa')));
+      await tester.tap(find.byKey(const ValueKey('collection-Sanaa')));
+      await tester.pumpAndSettle();
+      await visible(tester, find.text('Sanaa Discovery'));
+      expect(find.text('Sanaa Discovery'), findsOneWidget);
+      expect(find.text('Calm'), findsNothing);
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.byKey(const ValueKey('use-sanaa-discovery')),
+            )
+            .value,
+        isFalse,
+      );
+      await visible(tester, find.byKey(const ValueKey('use-sanaa-discovery')));
+      await tester.tap(find.byKey(const ValueKey('use-sanaa-discovery')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save choices'));
+      await tester.pumpAndSettle();
+      final saved =
+          (calls.singleWhere((c) => c.method == 'saveAdStudio').arguments
+              as Map);
+      expect(saved['scope'], '7:8');
+      expect(saved['revision'], 3);
+      expect(((saved['channels'] as Map)['groups'] as Map)['templates'], [
+        'square-calm',
+        'square-framed',
+        'sanaa-discovery',
+      ]);
+      await tester.pumpWidget(const SizedBox());
+      await open(tester);
+      expect(
+        find.text('3 of 6 templates selected · Square artwork'),
+        findsOneWidget,
+      );
+      await visible(tester, find.byKey(const ValueKey('collection-Merchant')));
+      await tester.tap(find.byKey(const ValueKey('collection-Merchant')));
+      await tester.pumpAndSettle();
+      await visible(tester, find.text('Merchant Story'));
+      expect(find.text('Merchant Story'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'comparison uses the same offering and never saves unsaved options or enables designs',
+    (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Ad details'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(SwitchListTile, 'Price'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Templates').first);
+      await tester.pumpAndSettle();
+      for (final id in ['square-calm', 'sanaa-discovery']) {
+        final target = find.byKey(ValueKey('compare-$id'));
+        await visible(tester, target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+      final compare = find.byKey(const ValueKey('compare-selected'));
+      await tester.tap(compare);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generate comparison'));
+      await tester.pumpAndSettle();
+      final previews = calls
+          .where((c) => c.method == 'adStudioPreview')
+          .map((c) => c.arguments as Map)
+          .toList();
+      expect(previews.length, 2);
+      expect(previews.map((a) => a['template']), [
+        'square-calm',
+        'sanaa-discovery',
+      ]);
+      for (final a in previews) {
+        expect(a['scope'], '7:8');
+        expect(a['listingId'], '17');
+        expect(a['channel'], 'groups');
+        expect(a['revision'], 3);
+        expect((a['options'] as Map)['showPrice'], false);
+      }
+      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+      expect(
+        ((state['settings'] as Map)['channels'] as Map)['groups']['templates'],
+        ['square-calm', 'square-framed'],
+      );
+      await tester.drag(
+        find.text('Generate comparison'),
+        const Offset(0, -350),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Compare the artwork'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'search and collection filters leave template choices untouched',
+    (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('template-search')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'annotation');
+      await tester.pumpAndSettle();
+      await visible(tester, find.text('Sanaa Annotation'));
+      expect(find.text('Sanaa Annotation'), findsOneWidget);
+      expect(find.text('Sanaa Discovery'), findsNothing);
+      await tester.drag(
+        find.byKey(const ValueKey('template-gallery')),
+        const Offset(0, 2000),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'missing');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No matching templates.'), findsOneWidget);
+      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+      expect(find.text('Ad publishing paused'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'small phone and large text have no overflowing template controls',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.5)),
+            child: child!,
+          ),
+          home: const AdStudioScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await visible(tester, find.byKey(const ValueKey('collection-Sanaa')));
+      await tester.tap(find.byKey(const ValueKey('collection-Sanaa')));
+      await tester.pumpAndSettle();
+      await visible(tester, find.byKey(const ValueKey('use-sanaa-discovery')));
+      await tester.tap(find.byKey(const ValueKey('use-sanaa-discovery')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Save choices'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'a changed offer stops the comparison without saving or showing mixed results',
+    (tester) async {
+      changeOffer = true;
+      await open(tester);
+      for (final id in ['square-calm', 'sanaa-discovery']) {
+        final target = find.byKey(ValueKey('compare-$id'));
+        await visible(tester, target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('compare-selected')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generate comparison'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'This offering changed. Generate a fresh preview to compare the same offer.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Compare the artwork'), findsNothing);
+      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+    },
+  );
+
+  testWidgets('playable video is explicit and bound to the reviewed offering', (
+    tester,
+  ) async {
+    video = true;
+    await open(tester);
+    await tester.tap(find.text('Preview').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Load business offerings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Generate preview'));
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'adStudioPlayPreview'), isEmpty);
+    await tester.drag(find.text('Generate preview'), const Offset(0, -350));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Play video preview'));
+    await tester.pumpAndSettle();
+    final play =
+        calls.singleWhere((c) => c.method == 'adStudioPlayPreview').arguments
+            as Map;
+    expect(play['scope'], '7:8');
+    expect(play['listingId'], '17');
+    expect(play['offerFingerprint'], 'verified-offer');
+    expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+    expect(find.text('Ad publishing paused'), findsOneWidget);
+  });
+}

@@ -6,6 +6,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdStudioPolicyTest {
+    @Test fun sanaaCopyPreservesVerifiedSwimmingAndPrintIdentityAndDropsUnrelatedHooks() {
+        val options=AdStudioPolicy.defaults("groups").put("templates",org.json.JSONArray(listOf("sanaa-discovery")))
+        val goggles=listing().copy(title="Black Green Goggles",description="Swimming goggles with a green rim.")
+        val ad=AmaraAdSpec.from(goggles).copy(attentionHook="A new idea starts with a closer look.")
+        val prepared=AdStudioPolicy.apply(ad,goggles,"groups","7:8",1,options,"sanaa-discovery")
+        assertEquals("Black Green Swimming Goggles",SanaaPhotoEvidence.campaignHeadline(prepared))
+        assertEquals(goggles.title,prepared.catalogueTitle)
+        assertFalse(prepared.attentionHook.contains("new idea"))
+        val backpack=goggles.copy(title="Pugs Backpack",description="Pugs + Hugs print.")
+        val p=AdStudioPolicy.apply(AmaraAdSpec.from(backpack),backpack,"groups","7:8",1,options,"sanaa-discovery")
+        assertEquals("Pugs + Hugs.",SanaaPhotoEvidence.campaignHeadline(p))
+        val unknown=backpack.copy(description="Backpack.")
+        val u=AdStudioPolicy.apply(AmaraAdSpec.from(unknown),unknown,"groups","7:8",1,options,"sanaa-discovery")
+        assertEquals("Pugs Backpack",SanaaPhotoEvidence.campaignHeadline(u))
+    }
     private fun listing()=SokoListing("17","Office chair","Blue fabric. UGX 120,000 including the seat.",120000,
         "Furniture",1,0,2,"https://soko24.co/chair.jpg",JSONObject().put("slug","office-chair").put("shop_scope","7:8"))
     @Test fun hiddenPriceIsAbsentFromCaptionAndAllGeneratedBriefTextAfterPersistence() {

@@ -9,7 +9,7 @@ object AdStudioPolicy {
     internal const val PHOTO_STAGE = "photo_stage_v1"
     val channels=linkedMapOf("groups" to "WhatsApp groups","status" to "WhatsApp Status","tiktok" to "TikTok","youtube" to "YouTube Shorts")
     val portraitTemplates=listOf("editorial","showcase","poster","gallery","typography")
-    fun templates(channel:String)=if(channel=="groups")SquareAdRotation.DESIGNS+listOf("square-offer-ribbon","square-offer-spotlight") else portraitTemplates+listOf("offer-ribbon","offer-spotlight")
+    fun templates(channel:String)=AdTemplateRegistry.ids(channel)
     val optionalFields=listOf("showPrice","showPhone","showLink","showDescription","showHook","showLocation","showAvailability","showDelivery")
     fun defaults(channel:String)=JSONObject().put("enabled",true).put("templates",JSONArray(if(channel=="groups")SquareAdRotation.DESIGNS else portraitTemplates))
         .put("theme","automatic").put("mediaFormat","automatic").put("promotions",JSONObject())
@@ -85,13 +85,29 @@ object AdStudioPolicy {
             detailSource=if(!row.getBoolean("showPrice") && m.detailSource=="price")"description" else m.detailSource,
             design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}) }
         val metadata=JSONObject(row.toString()).put("scope",scope).put("channel",channel).put("revision",revision)
+        if (AdTemplateRegistry.isSanaa(template)) {
+            metadata.put("sanaa_art_revision", AdTemplateRegistry.SANAA_REVISION)
+            metadata.put("sanaa_fact", if (row.getBoolean("showDescription")) clean(OfferingEvidence.fact(listing, 90)) else "")
+            val body=AudienceAdCopy.catalogueBody(listing.description)
+            val name=when {
+                Regex("(?i)\\bgoggles\\b").containsMatchIn(listing.title) && !listing.title.contains("swim",true) &&
+                    body.contains("swim",true) -> listing.title.replace(Regex("(?i)\\bgoggles\\b"),"Swimming Goggles")
+                listing.title.contains("pugs",true) && Regex("(?i)pugs\\s*\\+\\s*hugs").containsMatchIn(body) -> "Pugs + Hugs."
+                else -> listing.title
+            }
+            metadata.put("sanaa_catalogue_headline",clean(name))
+        }
         // A bound creative carries only this product's terms, never the whole campaign.
         metadata.remove("promotions")
         val promotion=AdPromotion.configured(row,listing,now)
         val format=if(channel=="status" && row.getString("mediaFormat")!="automatic")row.getString("mediaFormat") else ad.format
         return ad.copy(headline=clean(ad.headline).ifBlank {clean(listing.title).take(80)},
             price=if(row.getBoolean("showPrice"))ad.price else "",whatsapp=phone,
-            attentionHook=if(row.getBoolean("showHook"))clean(ad.attentionHook) else "",
+            attentionHook=if(row.getBoolean("showHook")) {
+                if(AdTemplateRegistry.isSanaa(template)) SanaaPhotoEvidence.campaignHeadline(ad.copy(template=template,studio=metadata))
+                    .replace(Regex("\\s+")," ").let(::clean).takeIf {it.length<=60 && !it.equals(listing.title,true)}.orEmpty()
+                else clean(ad.attentionHook)
+            } else "",
             template=template,background=when(row.getString("theme")){"dark"->1;"light"->0;else->ad.background},
             motion=if(format=="photo")null else brief,format=format,studio=metadata,
             promotion=promotion,

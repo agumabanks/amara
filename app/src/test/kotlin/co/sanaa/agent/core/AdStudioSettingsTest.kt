@@ -62,7 +62,29 @@ class AdStudioSettingsTest {
         assertEquals(3L,upgraded.getLong("revision"));assertFalse(row.getBoolean("showPrice"));assertTrue(row.getBoolean("showDelivery"))
         assertEquals(0,row.getJSONObject("promotions").length())
         assertFalse(row.getJSONArray("templates").toString().contains("offer-"))
+        assertFalse(row.getJSONArray("templates").toString().contains("sanaa-"))
         assertEquals(4L,s.save("7:8",3,upgraded.getJSONObject("channels")).getLong("revision"))
+    }
+    @Test fun newTemplatesAreOptionalAndOnlySavedChoicesRotateWithoutRewritingBoundAds() {
+        val s=store();val initial=s.read("7:8")
+        assertTrue(AdStudioPolicy.templates("groups").contains("square-calm"))
+        assertTrue(AdStudioPolicy.templates("groups").contains("sanaa-annotation"))
+        assertFalse(initial.getJSONObject("channels").getJSONObject("groups").getJSONArray("templates").toString().contains("sanaa-"))
+        val channels=initial.getJSONObject("channels")
+        channels.getJSONObject("groups").put("templates",JSONArray(listOf("square-calm","sanaa-annotation")))
+        s.save("7:8",0,channels)
+        val ad=AmaraAdSpec.from(item(),businessName="Example Shop")
+        val first=s.prepare("7:8","groups","new-a",item(),ad,"caption").ad
+        val bound=first.toJson().toString()
+        val second=s.prepare("7:8","groups","new-b",item(),ad,"caption").ad
+        assertEquals(setOf("square-calm","sanaa-annotation"),setOf(first.template,second.template))
+        assertEquals(first.template,s.prepare("7:8","groups","new-a",item(),ad,"caption").ad.template)
+        channels.getJSONObject("groups").put("templates",JSONArray(listOf("sanaa-editorial")))
+        s.save("7:8",1,channels)
+        assertEquals(bound,first.toJson().toString())
+        assertEquals("sanaa-editorial",s.prepare("7:8","groups","new-c",item(),ad,"caption").ad.template)
+        assertEquals(AdTemplateRegistry.SANAA_REVISION,s.prepare("7:8","groups","new-c",item(),ad,"caption").ad.studio!!.getString("sanaa_art_revision"))
+        assertFalse(s.read("7:9").toString().contains("sanaa-"))
     }
     @Test fun expiredPromotionOrWrongBoundProductIsHeldWithoutChangingThePayload() {
         val s=store();val ad=AmaraAdSpec.from(item()).copy(promotion=AdPromotion("17",150000,120000,"2020-01-01","2020-01-02"))

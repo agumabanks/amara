@@ -9,16 +9,23 @@ object AmaraAdRenderer {
     const val WIDTH = 1080
     const val HEIGHT = 1920
     fun render(photo: ByteArray, ad: AmaraAdSpec): ByteArray {
-        val source=requireNotNull(BitmapFactory.decodeByteArray(photo,0,photo.size)) { "Ad photo cannot be decoded" }
+        return render(listOf(photo), ad)
+    }
+    fun render(photos: List<ByteArray>, ad: AmaraAdSpec): ByteArray {
+        require(photos.size in 1..4)
         require(ad.aspect in setOf("square","portrait")) { "Unsupported creative aspect" }
-        val output=Bitmap.createBitmap(WIDTH,if(ad.aspect=="square") WIDTH else HEIGHT,Bitmap.Config.ARGB_8888)
+        val sources=mutableListOf<Bitmap>()
+        var output:Bitmap?=null
         try {
-            val canvas=Canvas(output)
+            photos.forEach { photo -> sources+=requireNotNull(BitmapFactory.decodeByteArray(photo,0,photo.size)) { "Ad photo cannot be decoded" } }
+            val bitmap=Bitmap.createBitmap(WIDTH,if(ad.aspect=="square") WIDTH else HEIGHT,Bitmap.Config.ARGB_8888)
+            output=bitmap
+            val canvas=Canvas(bitmap)
             canvas.scale(1.5f,1.5f)
-            AmaraConversionScene(ad.copy(format="photo"),listOf(source),square=ad.aspect=="square").draw(canvas,0f)
+            AmaraConversionScene(ad.copy(format="photo"),sources,square=ad.aspect=="square").draw(canvas,0f)
             return ByteArrayOutputStream().use { stream ->
-                check(output.compress(Bitmap.CompressFormat.JPEG,94,stream));stream.toByteArray()
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG,94,stream));stream.toByteArray()
             }
-        } finally { source.recycle();output.recycle() }
+        } finally { sources.forEach(Bitmap::recycle);output?.recycle() }
     }
 }

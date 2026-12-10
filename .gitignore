@@ -12,6 +12,8 @@ flutter_ui/.android/
 flutter_ui/.ios/
 flutter_ui/.flutter-plugins
 flutter_ui/.flutter-plugins-dependencies
+flutter_ui/.config/flutter/
+flutter_ui/.flutter
 flutter_ui/build/
 flutter_ui/sanaa_agent_ui.iml
 flutter_ui/sanaa_agent_ui_android.iml

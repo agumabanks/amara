@@ -12,6 +12,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class) @Config(sdk=[35]) @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AdStudioPreviewTest {
+    @org.junit.Before fun fonts() { SanaaFonts.initialize(androidx.test.core.app.ApplicationProvider.getApplicationContext()) }
     @Test fun galleryExamplesShowDistinctSquareAndVerticalCampaigns() {
         val out=File("build/reports/ad-studio-gallery").apply {mkdirs()}
         for(channel in listOf("groups","tiktok")) {

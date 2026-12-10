@@ -8,7 +8,11 @@ String friendlyError(
   if (error is TimeoutException)
     return 'That took a little too long. Try again.';
   if (error is! PlatformException) return fallback;
+  if (error.code == 'STUDIO_OFFER_CHANGED')
+    return 'This offering changed. Generate a fresh preview to compare the same offer.';
   final message = (error.message ?? '').toLowerCase();
+  if (message.contains('offering changed'))
+    return 'This offering changed. Generate a fresh preview to compare the same offer.';
   if (message.contains('shop changed'))
     return 'Shop changed. Refresh before saving again.';
   if (message.contains('settings changed'))

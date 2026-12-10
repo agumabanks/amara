@@ -734,13 +734,17 @@ class AgentChannel {
     String scope,
     String channel,
     String template,
-    String listingId,
-  ) async => Map<String, dynamic>.from(
+    String listingId, {
+    Map<String, dynamic>? options,
+    int? revision,
+  }) async => Map<String, dynamic>.from(
     (await _channel.invokeMethod<Map>('adStudioPreview', {
       'scope': scope,
       'channel': channel,
       'template': template,
       'listingId': listingId,
+      if (options != null) 'options': options,
+      if (revision != null) 'revision': revision,
     }))!,
   );
   static Future<Uint8List> adStudioThumbnail(String scope, String id) async =>
@@ -754,6 +758,15 @@ class AgentChannel {
         'id': id,
       }) ??
       false;
+
+  static Future<bool> adStudioPlayPreview(String scope, String channel, String template, String listingId,
+      {Map<String, dynamic>? options, int? revision, String? offerFingerprint}) async =>
+      await _channel.invokeMethod<bool>('adStudioPlayPreview', {
+        'scope': scope, 'channel': channel, 'template': template, 'listingId': listingId,
+        if (options != null) 'options': options,
+        if (revision != null) 'revision': revision,
+        if (offerFingerprint != null) 'offerFingerprint': offerFingerprint,
+      }) ?? false;
 
   static Future<Map<String, dynamic>> whatsAppAiSettings() async =>
       Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('whatsAppAiSettings'))!) as Map);

@@ -1859,9 +1859,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "adStudioTemplates" -> result.success(co.sanaa.agent.core.AdStudioService.templateChannels().toString())
                 "adPublishingPaused" -> result.success(co.sanaa.agent.core.CreativeQualityHold(applicationContext).active)
-                "adStudio", "saveAdStudio", "adStudioCatalogue", "adStudioPreview", "adStudioSample", "adStudioThumbnail" -> CoroutineScope(Dispatchers.IO).launch {
+                "adStudio", "saveAdStudio", "adStudioCatalogue", "adStudioPreview", "adStudioPlayPreview", "adStudioSample", "adStudioThumbnail" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         if (call.method == "adStudioSample") {
+                            co.sanaa.agent.actions.SanaaFonts.initialize(applicationContext)
                             val sample = co.sanaa.agent.actions.AdStudioPreview.sample(
                                 call.argument<String>("channel").orEmpty(), call.argument<String>("template").orEmpty())
                             withContext(Dispatchers.Main) { result.success(sample) }
@@ -1869,13 +1870,27 @@ class MainActivity : FlutterActivity() {
                         }
                         val studio=co.sanaa.agent.core.AdStudioService(applicationContext,runtime.awaitReady())
                         val scope=call.argument<String>("scope").orEmpty()
+                        if(call.method=="adStudioPlayPreview") {
+                            val file=studio.videoPreview(scope,call.argument<String>("channel").orEmpty(),
+                                call.argument<String>("template").orEmpty(),call.argument<String>("listingId").orEmpty(),
+                                call.argument<Map<String,Any>>("options")?.let {org.json.JSONObject(it)},
+                                call.argument<Number>("revision")?.toLong(),call.argument<String>("offerFingerprint"))
+                            val uri=androidx.core.content.FileProvider.getUriForFile(applicationContext,"$packageName.files",file)
+                            withContext(Dispatchers.Main) {
+                                startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                result.success(true)
+                            }
+                            return@launch
+                        }
                         val value:Any=when(call.method) {
                             "adStudio"->studio.snapshot(call.argument<Boolean>("includeLibrary") ?: true).toString()
                             "saveAdStudio"->studio.save(scope,call.argument<Number>("revision")!!.toLong(),
                                 org.json.JSONObject(call.argument<Map<String,Any>>("channels") ?: emptyMap<String,Any>())).toString()
                             "adStudioCatalogue"->studio.catalogue(scope).toString()
                             "adStudioPreview"->studio.preview(scope,call.argument<String>("channel").orEmpty(),
-                                call.argument<String>("template").orEmpty(),call.argument<String>("listingId").orEmpty())
+                                call.argument<String>("template").orEmpty(),call.argument<String>("listingId").orEmpty(),
+                                call.argument<Map<String,Any>>("options")?.let { org.json.JSONObject(it) },
+                                call.argument<Number>("revision")?.toLong())
                             else->studio.thumbnail(scope,call.argument<String>("id").orEmpty())
                         }
                         withContext(Dispatchers.Main) { result.success(value) }

@@ -2863,7 +2863,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
     }
 
-    internal fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long = 45L): ByteArray {
+    internal fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long = 45L, expectedSha256: String? = null): ByteArray {
         val response = OkHttpClient.Builder().callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
             .build().newCall(Request.Builder().url(imageUrl).build()).execute()
         return response.use { download ->
@@ -2872,6 +2872,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             check(body.contentLength() <= 15L * 1024 * 1024) { "TikTok image too large" }
             check(!body.source().request(15L * 1024 * 1024 + 1)) { "TikTok image too large" }
             val encoded = body.bytes()
+            require(expectedSha256 == null || BoundTikTokMedia.sha256(encoded) == expectedSha256) {
+                "Catalogue photo changed; review its detail annotation before preparing this design"
+            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
             val sample = TikTokImageSizing.sampleSize(bounds.outWidth, bounds.outHeight)
@@ -3002,6 +3005,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     fun prepareBoundTikTokAd(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec, mediaStore: String? = null, ensureActive: () -> Unit = {}): File {
         ensureActive()
+        if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template)) SanaaFonts.initialize(context)
+        require(!co.sanaa.agent.modules.SanaaPhotoEvidence.doctorFront(ad) || imageUrl==ad.gallery.first()) {
+            "The annotated primary photo changed; review this creative before preparation"
+        }
         co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(ad)
         val video=ad.format!="photo"
         val extension=if(video) "mp4" else "jpg"
@@ -3017,7 +3024,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             ensureActive()
             val decodePhoto: (String) -> ByteArray = { url ->
                 ensureActive()
-                normalizedPhotoBytes(url).also { bytes ->
+                normalizedPhotoBytes(url, expectedSha256 = co.sanaa.agent.modules.SanaaPhotoEvidence.sourceHash(ad, url)).also { bytes ->
                     ensureActive()
                     if(ad.stampWording.isNotBlank()) {
                         val matches=LocalStampPhotoText.matches(bytes,ad.stampWording)
@@ -3040,7 +3047,16 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         .put("store",directory.name).put("needed_bytes",needed).put("freed_bytes",freed))
                     freed
                 }) {
-                if(!video) AmaraAdRenderer.render(TikTokPhotoSelection.decode(imageUrl,ad.gallery,1,decoder=decodePhoto).single(),ad)
+                if (co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template)) {
+                    // Detail coordinates require the exact primary image. Do not silently substitute another angle.
+                    val photos = (listOf(imageUrl) + ad.gallery).filter(String::isNotBlank).distinct().take(3).map(decodePhoto)
+                    if (!video) AmaraAdRenderer.render(photos, ad)
+                    else {
+                        val temp=File.createTempFile("sanaa-motion-", ".mp4", context.cacheDir)
+                        try { AmaraVideoEncoder.render(temp, ad, photos, ensureActive); temp.readBytes() } finally { temp.delete() }
+                    }
+                }
+                else if(!video) AmaraAdRenderer.render(TikTokPhotoSelection.decode(imageUrl,ad.gallery,1,decoder=decodePhoto).single(),ad)
                 else {
                     val available=(listOf(imageUrl)+ad.gallery).filter(String::isNotBlank).distinct().size
                     val minimum=if(ad.motion?.version==co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) minOf(3,available) else 1

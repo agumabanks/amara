@@ -13,7 +13,8 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
         const val FPS = 24
         const val SECONDS = 12
         const val CLOSE_AT = 9f
-        fun durationSeconds(ad: AmaraAdSpec) = if (ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) 15 else SECONDS
+        fun durationSeconds(ad: AmaraAdSpec) = if (co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) && ad.promotion==null) SanaaScene.SECONDS
+            else if (ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) 15 else SECONDS
         val INK = Color.rgb(12, 28, 31)
         val GREEN = Color.rgb(130, 232, 198)
         val PAPER = Color.WHITE

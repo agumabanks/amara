@@ -1,0 +1,18 @@
+# Adding a template without replacing the collection
+
+`AdTemplateRegistry` is the authoritative Studio catalogue. The bridge returns its IDs and metadata to Flutter; the gallery does not contain a second template list. Native validation, preview selection and owner settings consume the same IDs.
+
+1. Assign a permanent ID, human name, short purpose, collection and supported channels in `AdTemplateRegistry`. Keep all existing IDs. A square-only design can declare `channels = setOf("groups")`; do not advertise a placement that has not been composed.
+2. Implement the native scene and dispatch explicitly for the new ID. Compose square, portrait and motion deliberately. The existing Sanaa IDs are handled by `SanaaScene`; another family can use its own dispatcher branch. Do not silently route a new design through an unrelated old style.
+3. Use verified catalogue identity and public ordering routes. Fit complete prices, “from” qualifiers, units, names and contacts. Fail with editing/asset guidance rather than inventing a feature, dropping identifying words or clipping commercial text.
+4. Choose a sequence from the available material. Keep a single product sharp; use clean cuts for real angles. Abstract services can use scope/enquiry typography. A physical item with no usable identifying photograph needs review. A catalogue cover is not evidence of completed client work.
+5. Add samples through `AdStudioPreview`, using explicitly fictional sample content. Real previews go through `AdStudioService` with verified current shop scope. The native registry metadata makes a new template appear in collections/search automatically.
+6. Version artwork changes. `SANAA_REVISION` participates in new Sanaa metadata and reusable-cache keys, alongside the serialized offer and sources. Bump it for changed layout, lettering, crop, mark or motion. Preserve immutable publication media and old receipts. Never clear those bindings to refresh a preview.
+7. Leave defaults unchanged for existing users. New designs are optional until an owner selects and saves them. Do not migrate a business into a different style or turn a paused channel on.
+8. Test owner choice persistence, business/channel isolation, disabled-template exclusion, stable rotation and binding preservation. Render actual assets, long names, qualified prices, missing contacts, services and image conflicts. Inspect the exported art and muted normal-speed video before release.
+
+`SanaaPhotoEvidence` contains an intentionally small curated detail vocabulary. A contour or label must belong to an exact inspected source. Add the expected original SHA-256 and reviewed coordinates together, verify download bytes before normalising them, and retain the whole-item fallback for unrecognised photos. Keyword matches alone are insufficient to place a detail mark.
+
+For new motion designs, define preview timestamps and duration alongside the scene. Gallery examples should show a finished poster rather than an arbitrary opening transition. The local Play action uses the same scene through `AmaraVideoEncoder.renderPreview`; publication uses `render`. Only publication encoding reports queue progress. Temporary previews remain in `cache/ad-studio-previews`, separate from `BoundTikTokMedia` and `AmaraCreativeLibrary`.
+
+Source-changing tests and builds run on the VPS. Commit all required assets, licences, test fixtures and dependency locks before the release gate. Keep customer media, catalogue snapshots, raw device captures and generated review/build output outside Git. Follow the canonical `AGENTS.md` release and approval rules; this guide does not authorise installation or publishing.

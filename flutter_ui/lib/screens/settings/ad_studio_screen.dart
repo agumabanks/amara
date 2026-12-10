@@ -1,4 +1,5 @@
 import '../../widgets/friendly_error.dart';
+import 'ad_template_gallery.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +16,40 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   Map<String, dynamic> _settings = {};
   String _channel = 'groups';
   String _sampleChannel = 'groups';
+  final Set<String> _compareTemplates = {};
+  bool _comparisonMode = false;
+  List<Map<String, dynamic>> _comparisons = [];
+  String? _previewProgress;
+  List<Map<String, dynamic>> get _designs {
+    final row = _channels.singleWhere((c) => c['id'] == _channel);
+    final metadata = (row['templateDefinitions'] as List? ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    return _templates
+        .map(
+          (id) => metadata.firstWhere(
+            (d) => d['id'] == id,
+            orElse: () => {
+              'id': id,
+              'name': _name(id),
+              'collection': 'Original',
+              'description': 'Preview this design with your own offering.',
+              'isNew': false,
+            },
+          ),
+        )
+        .toList();
+  }
+
+  String _templateName(String id) => _data == null || !_templates.contains(id)
+      ? _name(id)
+      : _designs.singleWhere((d) => d['id'] == id)['name'] as String;
+  void _clearPreview() {
+    _preview = null;
+    _comparisons = [];
+    _previewProgress = null;
+  }
+
   late Future<List<Map<String, dynamic>>> _templateDefinitions;
   String? _error, _listing, _previewTemplate;
   bool? _publishingPaused;
@@ -76,7 +111,10 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   }
 
   Future<void> _setPublishingPaused(bool pause) async {
-    if (_savingPublishing || _publishingPaused == null || _publishingPaused == pause) return;
+    if (_savingPublishing ||
+        _publishingPaused == null ||
+        _publishingPaused == pause)
+      return;
     setState(() => _savingPublishing = true);
     try {
       if (!pause) {
@@ -107,11 +145,15 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       if (mounted) await _loadPublishingPause();
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(pause
-              ? 'Could not pause ads. Check the publishing status and try again.'
-              : 'Could not resume ads. Check the publishing status and try again.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              pause
+                  ? 'Could not pause ads. Check the publishing status and try again.'
+                  : 'Could not resume ads. Check the publishing status and try again.',
+            ),
+          ),
+        );
         await _loadPublishingPause();
       }
     } finally {
@@ -122,7 +164,9 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   Widget _publishingControl() {
     final paused = _publishingPaused;
     final status = paused == null
-        ? (_publishingReadFailed ? 'Publishing status unavailable' : 'Checking publishing status…')
+        ? (_publishingReadFailed
+              ? 'Publishing status unavailable'
+              : 'Checking publishing status…')
         : (paused ? 'Ad publishing paused' : 'Ad publishing enabled');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -137,26 +181,34 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
             Semantics(liveRegion: true, child: Text(status)),
             if (paused != null)
               FilledButton.tonalIcon(
-                onPressed: _savingPublishing ? null : () => _setPublishingPaused(!paused),
+                onPressed: _savingPublishing
+                    ? null
+                    : () => _setPublishingPaused(!paused),
                 icon: Icon(paused ? Icons.play_arrow : Icons.pause),
                 label: Text(paused ? 'Resume ads' : 'Pause ads'),
               )
             else if (_publishingReadFailed)
-              TextButton(onPressed: _loadPublishingPause, child: const Text('Retry status')),
+              TextButton(
+                onPressed: _loadPublishingPause,
+                child: const Text('Retry status'),
+              ),
           ],
         ),
       ),
     );
   }
 
-  String _message(Object e) => friendlyError(e, fallback: 'Ad Studio is unavailable. Try again.');
+  String _message(Object e) =>
+      friendlyError(e, fallback: 'Ad Studio is unavailable. Try again.');
   Future<void> _load() async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final data = await AgentChannel.adStudio(includeLibrary: false).timeout(const Duration(seconds: 12));
+      final data = await AgentChannel.adStudio(
+        includeLibrary: false,
+      ).timeout(const Duration(seconds: 12));
       if (!mounted) return;
       setState(() {
         _data = data;
@@ -166,22 +218,24 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         );
         _dirty = false;
         _catalogue = null;
-        _preview = null;
+        _clearPreview();
+        _compareTemplates.clear();
         _listing = null;
         _thumbnails.clear();
         _generation++;
       });
     } catch (e) {
-      if (mounted) setState(() {
-        _data = null;
-        _settings = {};
-        _catalogue = null;
-        _preview = null;
-        _libraryRequest = null;
-        _thumbnails.clear();
-        _generation++;
-        _error = _message(e);
-      });
+      if (mounted)
+        setState(() {
+          _data = null;
+          _settings = {};
+          _catalogue = null;
+          _preview = null;
+          _libraryRequest = null;
+          _thumbnails.clear();
+          _generation++;
+          _error = _message(e);
+        });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -190,12 +244,24 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   void _change(String key, dynamic value) => setState(() {
     _options[key] = value;
     _dirty = true;
-    _preview = null;
+    _clearPreview();
     _error = null;
     _generation++;
   });
   Future<bool> _save() async {
     if (_busy) return false;
+    final channels = Map<String, dynamic>.from(_settings['channels'] as Map);
+    for (final entry in channels.entries) {
+      final options = entry.value as Map;
+      if (options['enabled'] == true &&
+          (options['templates'] as List).isEmpty) {
+        setState(
+          () => _error =
+              'Choose at least one template for ${_channels.singleWhere((c) => c['id'] == entry.key)['label']}, or switch that channel off.',
+        );
+        return false;
+      }
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -249,25 +315,113 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
 
   Future<void> _generate() async {
     if (_listing == null || _busy) return;
-    if (_dirty && !await _save()) return;
-    if (!mounted) return;
     final generation = ++_generation;
     final channel = _channel;
-    final template = _previewTemplate ?? _templates.first;
+    final templateIds = _comparisonMode
+        ? _compareTemplates.toList()
+        : [_previewTemplate ?? _templates.first];
+    if (templateIds.isEmpty) return;
+    final options = Map<String, dynamic>.from(
+      jsonDecode(jsonEncode(_options)) as Map,
+    );
+    final listing = _listing!;
     setState(() {
       _busy = true;
       _error = null;
-      _preview = null;
+      _clearPreview();
     });
     try {
-      final result = await AgentChannel.adStudioPreview(
-        _scope,
-        channel,
-        template,
-        _listing!,
-      );
+      final results = <Map<String, dynamic>>[];
+      for (final template in templateIds) {
+        if (!mounted || generation != _generation) return;
+        setState(
+          () => _previewProgress =
+              'Preparing ${results.length + 1} of ${templateIds.length}…',
+        );
+        final result = await AgentChannel.adStudioPreview(
+          _scope,
+          channel,
+          template,
+          listing,
+          options: options,
+          revision: _settings['revision'] as int,
+        ).timeout(const Duration(seconds: 45));
+        if (results.isNotEmpty &&
+            result['offerFingerprint'] != null &&
+            results.first['offerFingerprint'] != result['offerFingerprint']) {
+          throw PlatformException(
+            code: 'STUDIO_OFFER_CHANGED',
+            message: 'Offering changed during comparison',
+          );
+        }
+        results.add(result);
+      }
       if (mounted && generation == _generation)
-        setState(() => _preview = result);
+        setState(() {
+          _preview = results.first;
+          _comparisons = _comparisonMode ? results : [];
+        });
+    } catch (e) {
+      if (mounted && generation == _generation)
+        setState(() => _error = _message(e));
+    } finally {
+      if (mounted)
+        setState(() {
+          _busy = false;
+          _previewProgress = null;
+        });
+    }
+  }
+
+  Future<void> _openPreview(
+    BuildContext tabContext, {
+    String? template,
+    bool compare = false,
+  }) async {
+    setState(() {
+      _previewTemplate = template ?? _previewTemplate;
+      _comparisonMode = compare;
+      _clearPreview();
+      _generation++;
+    });
+    DefaultTabController.of(tabContext).animateTo(2);
+    if (_catalogue == null) await _loadCatalogue();
+  }
+
+  void _toggleComparison(String template) {
+    if (_compareTemplates.length == 3 &&
+        !_compareTemplates.contains(template)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Compare up to three templates at a time.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      if (!_compareTemplates.remove(template)) _compareTemplates.add(template);
+      _clearPreview();
+      _generation++;
+    });
+  }
+
+  Future<void> _playPreview(Map<String, dynamic> preview) async {
+    if (_busy || _listing == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final opened = await AgentChannel.adStudioPlayPreview(
+        _scope,
+        _channel,
+        preview['template'] as String,
+        _listing!,
+        options: Map<String, dynamic>.from(_options),
+        revision: _settings['revision'] as int,
+        offerFingerprint: preview['offerFingerprint'] as String?,
+      ).timeout(const Duration(minutes: 3));
+      if (!opened) throw StateError('The video preview could not be opened.');
     } catch (e) {
       if (mounted) setState(() => _error = _message(e));
     } finally {
@@ -453,27 +607,33 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       .split('-')
       .map((v) => v.isEmpty ? v : '${v[0].toUpperCase()}${v.substring(1)}')
       .join(' ');
-  Widget _image(Future<Uint8List> future, {double? height, VoidCallback? retry}) =>
-      FutureBuilder<Uint8List>(
-        future: future,
-        builder: (_, snapshot) => snapshot.hasData
-            ? Image.memory(
-                snapshot.data!,
-                fit: BoxFit.contain,
-                height: height,
-                gaplessPlayback: true,
-              )
-            : SizedBox(
-                height: height ?? 150,
-                child: Center(
-                  child: snapshot.hasError
-                      ? (retry == null
-                          ? const Icon(Icons.broken_image_outlined)
-                          : TextButton(onPressed: retry, child: const Text('Retry image')))
-                      : const CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-      );
+  Widget _image(
+    Future<Uint8List> future, {
+    double? height,
+    VoidCallback? retry,
+  }) => FutureBuilder<Uint8List>(
+    future: future,
+    builder: (_, snapshot) => snapshot.hasData
+        ? Image.memory(
+            snapshot.data!,
+            fit: BoxFit.contain,
+            height: height,
+            gaplessPlayback: true,
+          )
+        : SizedBox(
+            height: height ?? 150,
+            child: Center(
+              child: snapshot.hasError
+                  ? (retry == null
+                        ? const Icon(Icons.broken_image_outlined)
+                        : TextButton(
+                            onPressed: retry,
+                            child: const Text('Retry image'),
+                          ))
+                  : const CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+  );
   Widget _note(String text, {IconData icon = Icons.info_outline}) => Card(
     child: Padding(
       padding: const EdgeInsets.all(14),
@@ -492,8 +652,10 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     return _image(
       _samples.putIfAbsent(
         key,
-        () => AgentChannel.adStudioSample(channel, template)
-            .timeout(const Duration(seconds: 12)),
+        () => AgentChannel.adStudioSample(
+          channel,
+          template,
+        ).timeout(const Duration(seconds: 12)),
       ),
       height: height,
       retry: () => setState(() {
@@ -523,21 +685,31 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           if (_busy) const LinearProgressIndicator(),
-          _note(_busy ? 'Checking your Soko Terminal business…'
-              : _error ?? 'Open Soko Terminal to verify your business.'),
+          _note(
+            _busy
+                ? 'Checking your Soko Terminal business…'
+                : _error ?? 'Open Soko Terminal to verify your business.',
+          ),
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton(
-              onPressed: _busy ? null : () {
-                _loadTemplateDefinitions();
-                _load();
-              },
+              onPressed: _busy
+                  ? null
+                  : () {
+                      _loadTemplateDefinitions();
+                      _load();
+                    },
               child: const Text('Retry'),
             ),
           ),
           const SizedBox(height: 18),
-          Text('Template samples', style: Theme.of(context).textTheme.titleLarge),
-          const Text('Browse sample artwork. Connect your shop to use your own products.'),
+          Text(
+            'Template samples',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const Text(
+            'Browse sample artwork. Connect your shop to use your own products.',
+          ),
           if (channels.length > 1)
             Wrap(
               spacing: 8,
@@ -546,102 +718,49 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                   ChoiceChip(
                     label: Text(row['label'] as String),
                     selected: row['id'] == channel,
-                    onSelected: (_) => setState(() => _sampleChannel = row['id'] as String),
+                    onSelected: (_) =>
+                        setState(() => _sampleChannel = row['id'] as String),
                   ),
               ],
             ),
-          for (final template in List<String>.from(selected['templates'] as List))
-            Card(child: Column(children: [
-              ListTile(title: Text(_name(template))),
-              _sampleImage(channel, template, height: 220),
-            ])),
+          for (final template in List<String>.from(
+            selected['templates'] as List,
+          ))
+            Card(
+              child: Column(
+                children: [
+                  ListTile(title: Text(_name(template))),
+                  _sampleImage(channel, template, height: 220),
+                ],
+              ),
+            ),
         ],
       );
     },
   );
 
-  Widget _templateGallery(BuildContext tabContext) => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Use this channel for new ads'),
-        subtitle: const Text(
-          'Channel permissions and posting schedules still apply.',
-        ),
-        value: _options['enabled'] == true,
-        onChanged: _busy ? null : (v) => _change('enabled', v),
-      ),
-      _note(
-        'Choose the layouts Amara can rotate. The headphones are a sample. Tap a design to preview it with your own product.',
-      ),
-      GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: MediaQuery.sizeOf(context).width > 650 ? 3 : 2,
-          childAspectRatio: _channel == 'groups' ? .72 : .48,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-        ),
-        itemCount: _templates.length,
-        itemBuilder: (_, index) {
-          final template = _templates[index];
-          void previewTemplate() {
-            setState(() { _previewTemplate = template; _preview = null; });
-            DefaultTabController.of(tabContext).animateTo(2);
-          }
-          final selected = _enabled.contains(template);
-          return Card(
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: selected
-                    ? Theme.of(context).colorScheme.primary
-                    : Colors.white12,
-                width: selected ? 2 : 1,
-              ),
-            ),
-            child: Column(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: _busy ? null : previewTemplate,
-                    child: _sampleImage(_channel, template),
-                  ),
-                ),
-                CheckboxListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  dense: true,
-                  title: Text(_name(template)),
-                  value: selected,
-                  onChanged: _busy
-                      ? null
-                      : (v) {
-                          final next = [..._enabled];
-                          if (v == true) {
-                            next.add(template);
-                          } else {
-                            next.remove(template);
-                          }
-                          _change('templates', next);
-                        },
-                ),
-                TextButton(
-                  onPressed: _busy ? null : previewTemplate,
-                  child: const Text('Preview offering'),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-      const SizedBox(height: 16),
-      const Text(
-        'Stories and Instagram reuse their verified source artwork. Ad Studio does not change an ad that has already been attempted.',
-      ),
-    ],
+  Widget _templateGallery(BuildContext tabContext) => AdTemplateGallery(
+    key: ValueKey('gallery-$_channel'),
+    channel: _channel,
+    templates: _designs,
+    enabled: _enabled,
+    comparing: _compareTemplates,
+    channelEnabled: _options['enabled'] == true,
+    busy: _busy,
+    image: (id) => _sampleImage(_channel, id),
+    onChannel: (v) => _change('enabled', v),
+    onUse: (id, use) {
+      final next = [..._enabled];
+      if (use) {
+        if (!next.contains(id)) next.add(id);
+      } else {
+        next.remove(id);
+      }
+      _change('templates', next);
+    },
+    onPreview: (id) => _openPreview(tabContext, template: id),
+    onCompare: _toggleComparison,
+    onOpenComparison: () => _openPreview(tabContext, compare: true),
   );
   Widget _details() => ListView(
     key: const ValueKey('ad-studio-details'),
@@ -781,7 +900,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     padding: const EdgeInsets.all(16),
     children: [
       _note(
-        'Preview uses the production artwork renderer and the saved options for this business. Generating a preview sends nothing.',
+        'Preview your offering with the current options. Comparing or previewing does not save choices or send an ad.',
       ),
       if (_catalogue == null)
         FilledButton.icon(
@@ -822,35 +941,53 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 }),
         ),
         const SizedBox(height: 16),
-        DropdownButtonFormField<String>(
-          key: ValueKey('$_channel:$_previewTemplate'),
-          initialValue: _previewTemplate ?? _templates.first,
-          decoration: const InputDecoration(labelText: 'Template'),
-          items: _templates
-              .map((t) => DropdownMenuItem(value: t, child: Text(_name(t))))
-              .toList(),
-          onChanged: _busy
-              ? null
-              : (v) => setState(() {
-                  _previewTemplate = v;
-                  _preview = null;
-                  _generation++;
-                }),
-        ),
+        if (!_comparisonMode)
+          DropdownButtonFormField<String>(
+            key: ValueKey('$_channel:$_previewTemplate'),
+            initialValue: _previewTemplate ?? _templates.first,
+            decoration: const InputDecoration(labelText: 'Template'),
+            items: _templates
+                .map(
+                  (t) =>
+                      DropdownMenuItem(value: t, child: Text(_templateName(t))),
+                )
+                .toList(),
+            onChanged: _busy
+                ? null
+                : (v) => setState(() {
+                    _previewTemplate = v;
+                    _preview = null;
+                    _generation++;
+                  }),
+          ),
         const SizedBox(height: 16),
         FilledButton.icon(
           onPressed: _busy ? null : _generate,
           icon: const Icon(Icons.visibility_outlined),
           label: Text(
             _busy
-                ? 'Preparing artwork…'
-                : _dirty
-                ? 'Save options and preview'
+                ? _previewProgress ?? 'Preparing artwork…'
+                : _comparisonMode
+                ? 'Generate comparison'
                 : 'Generate preview',
           ),
         ),
       ],
-      if (_preview != null) ...[
+      if (_comparisonMode) ...[
+        const SizedBox(height: 12),
+        Text(
+          'Same offering · ${_compareTemplates.length} designs · same options',
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final id in _compareTemplates)
+              Chip(label: Text(_templateName(id))),
+          ],
+        ),
+      ],
+      if (_comparisons.isNotEmpty) _comparisonResults(),
+      if (_preview != null && _comparisons.isEmpty) ...[
         const SizedBox(height: 18),
         if (_preview!['promotionState'] == 'scheduled')
           _note(
@@ -872,6 +1009,21 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text('Video frames · opening, offering and closing'),
+          ),
+        if (_preview!['portraitArtwork'] != null)
+          OutlinedButton.icon(
+            onPressed: () => _inspectArtwork({
+              ..._preview!,
+              'frames': [_preview!['portraitArtwork']],
+            }, 0),
+            icon: const Icon(Icons.crop_portrait),
+            label: const Text('Inspect portrait artwork'),
+          ),
+        if (_preview!['format'] == 'video')
+          OutlinedButton.icon(
+            onPressed: _busy ? null : () => _playPreview(_preview!),
+            icon: const Icon(Icons.play_circle_outline),
+            label: const Text('Play video preview'),
           ),
         SizedBox(
           height: _channel == 'groups' ? 330 : 390,
@@ -896,9 +1048,11 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                   TextButton.icon(
                     onPressed: () => _inspectFrame(i),
                     icon: const Icon(Icons.zoom_in),
-                    label: Text(_preview!['format'] == 'video'
-                        ? '${(_preview!['seconds'] as List)[i]}s · Enlarge'
-                        : 'Enlarge photo'),
+                    label: Text(
+                      _preview!['format'] == 'video'
+                          ? '${(_preview!['seconds'] as List)[i]}s · Enlarge'
+                          : 'Enlarge photo',
+                    ),
                   ),
                 ],
               ),
@@ -912,8 +1066,116 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       ],
     ],
   );
-  void _inspectFrame(int index) {
-    final preview = _preview!;
+  Widget _comparisonResults() => Padding(
+    padding: const EdgeInsets.only(top: 18),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Compare the artwork',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const Text(
+          'Each design uses the same offering, price and contact. Tap artwork to enlarge it.',
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: _channel == 'groups' ? 410 : 570,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _comparisons.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (_, index) {
+              final result = _comparisons[index];
+              final id = result['template'] as String;
+              return SizedBox(
+                width: _channel == 'groups' ? 300 : 250,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          _templateName(id),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text(result['listing'] as String, maxLines: 2),
+                        const SizedBox(height: 10),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => _inspectArtwork(
+                              result['portraitArtwork'] == null
+                                  ? result
+                                  : {
+                                      ...result,
+                                      'frames': [result['portraitArtwork']],
+                                    },
+                              0,
+                            ),
+                            child: Image.memory(
+                              result['portraitArtwork'] as Uint8List? ??
+                                  (result['frames'] as List).first as Uint8List,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => _inspectArtwork(
+                            result['portraitArtwork'] == null
+                                ? result
+                                : {
+                                    ...result,
+                                    'frames': [result['portraitArtwork']],
+                                  },
+                            0,
+                          ),
+                          child: const Text('Inspect artwork'),
+                        ),
+                        if (result['format'] == 'video')
+                          TextButton.icon(
+                            onPressed: _busy
+                                ? null
+                                : () => _playPreview(result),
+                            icon: const Icon(Icons.play_circle_outline),
+                            label: const Text('Play video'),
+                          ),
+                        if (result['format'] == 'video')
+                          Wrap(
+                            spacing: 4,
+                            children: [
+                              for (
+                                var frame = 0;
+                                frame < (result['frames'] as List).length;
+                                frame++
+                              )
+                                TextButton(
+                                  onPressed: () =>
+                                      _inspectArtwork(result, frame),
+                                  child: Text(
+                                    '${(result['seconds'] as List)[frame]}s',
+                                  ),
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Choose which designs to use in Templates, then save your choices.',
+        ),
+      ],
+    ),
+  );
+
+  void _inspectFrame(int index) => _inspectArtwork(_preview!, index);
+  void _inspectArtwork(Map<String, dynamic> preview, int index) {
     final bytes = (preview['frames'] as List)[index] as Uint8List;
     showDialog<void>(
       context: context,
@@ -925,8 +1187,14 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
           ),
           body: InteractiveViewer(
             maxScale: 5,
-            child: Center(child: Image.memory(bytes, fit: BoxFit.contain,
-                width: double.infinity, height: double.infinity)),
+            child: Center(
+              child: Image.memory(
+                bytes,
+                fit: BoxFit.contain,
+                width: double.infinity,
+                height: double.infinity,
+              ),
+            ),
           ),
         ),
       ),
@@ -938,10 +1206,17 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       return FutureBuilder<Map<String, dynamic>>(
         future: _libraryRequest ??= AgentChannel.adStudio(),
         builder: (context, snapshot) {
-          if (snapshot.hasError || (snapshot.hasData && snapshot.data!['scope'] != _scope)) {
-            return Center(child: TextButton(onPressed: _load, child: const Text('Reload artwork for the current business')));
+          if (snapshot.hasError ||
+              (snapshot.hasData && snapshot.data!['scope'] != _scope)) {
+            return Center(
+              child: TextButton(
+                onPressed: _load,
+                child: const Text('Reload artwork for the current business'),
+              ),
+            );
           }
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          if (!snapshot.hasData)
+            return const Center(child: CircularProgressIndicator());
           return _artworkRows(snapshot.data!['library'] as List);
         },
       );
@@ -1095,91 +1370,130 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 )
               else
                 IconButton(
-                  onPressed: _busy || _savingPublishing ? null : () {
-                    _load();
-                    _loadPublishingPause();
-                  },
+                  onPressed: _busy || _savingPublishing
+                      ? null
+                      : () {
+                          _load();
+                          _loadPublishingPause();
+                        },
                   icon: const Icon(Icons.refresh),
                   tooltip: 'Refresh studio',
                 ),
             ],
           ),
-          body: Column(children: [
-            _publishingControl(),
-            Expanded(child: _data == null
-              ? _sampleGallery()
-
-              : Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.storefront_outlined, size: 18),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(_data!['business'] as String)),
-                          if (_dirty) const Text('Unsaved'),
-                        ],
-                      ),
-                    ),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        children: _channels
-                            .map(
-                              (c) => Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                                child: ChoiceChip(
-                                  label: Text(c['label'] as String),
-                                  selected: _channel == c['id'],
-                                  onSelected: _busy
-                                      ? null
-                                      : (_) => setState(() {
-                                          _channel = c['id'] as String;
-                                          _preview = null;
-                                          _previewTemplate = null;
-                                          _generation++;
-                                        }),
-                                ),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                    ),
-                    if (_busy) const LinearProgressIndicator(),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(color: Colors.amber),
-                        ),
-                      ),
-                    const TabBar(
-                      isScrollable: true,
-                      tabs: [
-                        Tab(text: 'Templates'),
-                        Tab(text: 'Ad details'),
-                        Tab(text: 'Preview'),
-                        Tab(text: 'Artwork library'),
+          bottomNavigationBar: _dirty || _compareTemplates.length >= 2
+              ? SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        if (_compareTemplates.length >= 2)
+                          FilledButton.tonalIcon(
+                            key: const ValueKey('compare-selected'),
+                            onPressed: _busy
+                                ? null
+                                : () => _openPreview(context, compare: true),
+                            icon: const Icon(Icons.compare_outlined),
+                            label: Text(
+                              'Compare (${_compareTemplates.length})',
+                            ),
+                          ),
+                        if (_dirty)
+                          FilledButton(
+                            onPressed: _busy ? null : _save,
+                            child: const Text('Save choices'),
+                          ),
                       ],
                     ),
-                    Expanded(
-                      child: TabBarView(
+                  ),
+                )
+              : null,
+          body: Column(
+            children: [
+              _publishingControl(),
+              Expanded(
+                child: _data == null
+                    ? _sampleGallery()
+                    : Column(
                         children: [
-                          _templateGallery(context),
-                          _details(),
-                          _previewPanel(),
-                          Builder(builder: (_) => _library()),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.storefront_outlined, size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(_data!['business'] as String),
+                                ),
+                                if (_dirty) const Text('Unsaved'),
+                              ],
+                            ),
+                          ),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Row(
+                              children: _channels
+                                  .map(
+                                    (c) => Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      child: ChoiceChip(
+                                        label: Text(c['label'] as String),
+                                        selected: _channel == c['id'],
+                                        onSelected: _busy
+                                            ? null
+                                            : (_) => setState(() {
+                                                _channel = c['id'] as String;
+                                                _clearPreview();
+                                                _previewTemplate = null;
+                                                _compareTemplates.clear();
+                                                _comparisonMode = false;
+                                                _generation++;
+                                              }),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ),
+                          if (_busy) const LinearProgressIndicator(),
+                          if (_error != null)
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(
+                                _error!,
+                                style: const TextStyle(color: Colors.amber),
+                              ),
+                            ),
+                          const TabBar(
+                            isScrollable: true,
+                            tabs: [
+                              Tab(text: 'Templates'),
+                              Tab(text: 'Ad details'),
+                              Tab(text: 'Preview'),
+                              Tab(text: 'Artwork library'),
+                            ],
+                          ),
+                          Expanded(
+                            child: TabBarView(
+                              children: [
+                                _templateGallery(context),
+                                _details(),
+                                _previewPanel(),
+                                Builder(builder: (_) => _library()),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
-                    ),
-                  ],
-                )),
-          ]),
+              ),
+            ],
+          ),
         ),
       ),
     ),
