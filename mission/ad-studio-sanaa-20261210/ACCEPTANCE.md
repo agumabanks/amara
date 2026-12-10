@@ -1,6 +1,6 @@
-# Ad Studio 360 / candidate470 acceptance record
+# Ad Studio 360 / release and device acceptance
 
-Status: full source release validation passed. Owner review, installation and physical acceptance remain pending. Group posting remains unresolved; see `GROUP-POSTING-STATUS.md`.
+Current status: build473 passed full release validation and is installed on the OPPO CPH1933. The connected shop and updated Studio gallery were inspected on the phone. The candidate470 record below is historical; the build473 installation record follows it. See `GROUP-POSTING-STATUS.md` for the separate group-delivery investigation.
 
 ## Exact tested artifact
 
@@ -54,3 +54,32 @@ Read-only checks at13:49UTC verified both phones on467, Owner On, publication un
 All15 final MP4s (five verified offers × three Sanaa directions) decoded fully: H.264,720×1280,24fps,192frames,8seconds, no audio. Each played muted at1× in Chromium with13 timed samples. Timed playback sheets were inspected together for all15: genuine second views/context, the Doctor stethoscope loop, complete Swimming wording, preserved backpack print and a stable product/offer close. The final offer holds for four seconds; comparisons at4.25s and7.75s differ by less than0.007 mean pixel values out of255 after encoding.
 
 Fourteen browser playbacks reported zero dropped frames; goggles Discovery reported two on the VPS browser. All15 files decode successfully; this is not a hardware performance claim. Measured platform overlays, mixed-product crops and separate portrait covers remain simulations pending physical acceptance. Detailed timing/decode evidence and timed filmstrips are included in the review bundle. No sound rights are required for these silent exports.
+
+
+## Build473 / approved OPPO installation
+
+The owner explicitly requested installation on the connected OPPO on 10 December2026. Build **473 /0.10.452** updates its prior467 installation in place. The tested artifact was reconstructed through a bounded binary transfer, with its complete hash checked before installation and again against the installed package. The APK was neither rebuilt nor resigned for transfer.
+
+- Tested canonical source: `2ab1bff8238ad2d968f06b7f707fa735b2442e0e`; tree `7663f5af4fa9c14b8b0161f0b3baa27ec7491300`.
+- APK SHA-256: `d807abf6356a85887bd12b9fae4c352d1330d8e6380d2b583153274de563f884`.
+- Signing certificate SHA-256: `83a1760330649b8de634583dde0a3ec853751fcdddea41fbf2cf026315960729`, matching the retained467 APK and its independently verified installed hash.
+- Full gate: `/tmp/amara-validation-2ab1bff8238a.BycBdY`, exit0. Its manifest records tracked-source hashes, dependency-lock hash, DEX hashes and ABIs; the exact candidate remains there.
+- Installed on OPPO CPH1933 at `2026-12-10T21:59:11.646151+00:00`; installed version and complete APK hash match the tested artifact. The application UID was preserved.
+
+| Check | Result |
+| --- | --- |
+| Flutter analysis and complete suite | Analysis clean;244 passed. |
+| Android Debug |3,248 passed; zero failures, errors or skips. |
+| Android Release |3,248 passed; zero failures, errors or skips; exact known-failing set empty in both variants. |
+| Publication / learning / Promote backends |23 /5 /12 tests passed. |
+| Native sanitizers |Five address/undefined-sanitizer regression groups passed. |
+| Boundary and redaction checks |All required checks passed, including the negative fixture. |
+| Installed artifact and controls |Exact APK hash verified; Owner Power and ad-publishing control files retain their pre-installation hashes. |
+
+A bounded inspection hold allowed existing work to finish before the package update; the read-only queue check reported zero active claims and the existing owner interaction grace had elapsed. The temporary hold was released after the UI check. Owner Power remains On and ad publishing remains unpaused, matching the owner's prior settings. Only the OPPO was updated.
+
+The first installation attempt stopped on a read-only ADB connection closure before any package installation. Its temporary hold was released. The retry reused the already reconstructed, hash-verified artifact and completed the in-place update. Both attempt logs are retained outside Git.
+
+Physical acceptance confirmed the Settings footer shows build473, the installed Studio opens, and its Skoolies shop, channel picker, Sanaa collection filter, updated cards and product-preview action render on the phone. Opening the existing Terminal session and using Retry restored the fresh shop connection. Android's accessibility service was confirmed enabled and bound; no permission toggle was performed. No campaign activation, template-settings save, historical delivery replay or manual send was initiated by the installation. Normal autonomous work remains subject to the existing owner controls.
+
+Device screenshots, minimal control snapshots and installation records remain outside Git at `/tmp/amara-studio-install-473/`. Phone verification does not establish a timed first-user three-second result, hardware video-encoding acceptance, or a new live group delivery.
