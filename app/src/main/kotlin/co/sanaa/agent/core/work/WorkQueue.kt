@@ -614,7 +614,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                  $kindExclude
                  $keyExclude
                  $createdAfter
-               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 AND created_at>=? THEN 0 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')=0 AND instr(payload,'"manager_report":true')=0 THEN 1 WHEN kind='WA_BROADCAST' AND instr(payload,'"owner_group_batch":true')>0 AND instr(payload,'"owner_command":true')>0 THEN 2 WHEN kind='WA_BROADCAST' AND instr(payload,'"group_id":')>0 AND instr(payload,'"group_target":')>0 THEN 3 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"manager_report":true')=0 THEN 4 WHEN kind='WA_REPLY_INBOUND' THEN 5 WHEN kind IN ('TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 6 WHEN kind = 'WA_FOLLOWUP' THEN 7 ELSE 8 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
+               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 AND created_at>=? THEN 0 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')=0 AND instr(payload,'"manager_report":true')=0 THEN 1 WHEN kind='WA_BROADCAST' AND instr(payload,'"owner_group_batch":true')>0 AND instr(payload,'"owner_command":true')>0 THEN 2 WHEN kind='WA_BROADCAST' AND instr(payload,'"group_id":')>0 AND instr(payload,'"group_target":')>0 AND instr(payload,'"recovery_check":true')=0 AND instr(payload,'"read_only":true')=0 THEN 3 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"manager_report":true')=0 THEN 4 WHEN kind='WA_REPLY_INBOUND' THEN 5 WHEN kind IN ('TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','INSTAGRAM_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') AND instr(payload,'"recovery_check":true')=0 AND instr(payload,'"read_only":true')=0 THEN 6 WHEN kind='WA_BROADCAST' THEN 7 WHEN kind = 'WA_FOLLOWUP' THEN 8 ELSE 9 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
                LIMIT 50""",
             (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString(), now.toString()) + excludeKeys +
                 listOfNotNull(createdAfterAt?.toString()) + (now - INCOMING_PRIORITY_MILLIS).toString()).toTypedArray()
@@ -669,10 +669,18 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         items.filter { it.kind == WorkKind.WA_BROADCAST && it.payload.optBoolean("owner_group_batch") &&
             it.payload.optBoolean("owner_command") && it.payload.optString("group_id").isNotBlank() &&
             it.payload.optString("group_target").isNotBlank() }.minByOrNull { it.createdAt }?.let { return it }
-        // A due permitted group or its read-only original-delivery check must
-        // progress when only old intake backlog remains. This changes ordering,
-        // never consent, dispatch guards, retry times or unresolved receipts.
-        items.filter(IncomingReplyCheckpoint::group).minByOrNull { it.createdAt }?.let { return it }
+        fun recovery(item:WorkItem) = item.payload.optBoolean("recovery_check") || item.payload.optBoolean("read_only")
+        fun publication(item:WorkItem) = IncomingReplyCheckpoint.promotional(item)
+        // Real group promotions progress ahead of old intake backlog. Recovery
+        // checks can use a backlog turn only when no real publication is ready;
+        // they must never displace a ready ad in this or another channel.
+        if(replies.isNotEmpty()) {
+            items.filter {IncomingReplyCheckpoint.group(it) && !recovery(it)}
+                .minByOrNull { it.createdAt }?.let { return it }
+            if(items.none {publication(it) && !recovery(it)})
+                items.filter {IncomingReplyCheckpoint.group(it) && recovery(it)}
+                    .minByOrNull { it.createdAt }?.let { return it }
+        }
         firstReply(replies)?.let { return it }
         // Explicit owner proof requests run after customer replies and before routine promotions.
         items.filter { it.kind == WorkKind.TIKTOK_COMMENT_REPLY &&

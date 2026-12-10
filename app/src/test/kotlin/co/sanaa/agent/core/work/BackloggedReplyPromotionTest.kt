@@ -125,4 +125,36 @@ class BackloggedReplyPromotionTest {
         }
     }
 
+    @Test fun recoveryNeverDisplacesARealGroupPromotionOrOtherReadyPublication() {
+        WorkQueue(context).use {q->
+            val now=System.currentTimeMillis();val old=reply("old")
+            val recovery=group("recovery",true);val promotion=group("promotion")
+            val post=WorkItem("feed",Domain.TIKTOK,WorkKind.TIKTOK_POST_PUBLISH,
+                baseValueKes=250.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=120)
+            q.offer(old);age(q,old.dedupeKey,now-3_600_000L)
+            q.offer(recovery);q.offer(promotion);q.offer(post)
+            assertEquals(promotion.dedupeKey,q.peekBest(now)?.dedupeKey)
+            q.complete(promotion.dedupeKey)
+            // Other lanes retain their reply-first rule; a recovery check must
+            // not steal either the customer's turn or the following feed post.
+            assertEquals(old.dedupeKey,q.peekBest(now)?.dedupeKey)
+            q.complete(old.dedupeKey)
+            assertEquals(post.dedupeKey,q.peekBest(now)?.dedupeKey)
+            q.complete(post.dedupeKey)
+            assertEquals(recovery.dedupeKey,q.peekBest(now)?.dedupeKey)
+        }
+    }
+
+    @Test fun noReplyBacklogRetainsTheOriginalOldestPublicationOrder() {
+        WorkQueue(context).use {q->
+            val now=System.currentTimeMillis();val promotion=group("promotion")
+            val post=WorkItem("feed",Domain.TIKTOK,WorkKind.TIKTOK_POST_PUBLISH,
+                baseValueKes=250.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=120)
+            q.offer(post);age(q,post.dedupeKey,now-30_000L);q.offer(promotion)
+            assertEquals(post.dedupeKey,q.peekBest(now)?.dedupeKey)
+            q.complete(post.dedupeKey)
+            assertEquals(promotion.dedupeKey,q.peekBest(now)?.dedupeKey)
+        }
+    }
+
 }
