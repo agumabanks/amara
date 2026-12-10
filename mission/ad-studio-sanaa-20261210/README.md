@@ -1,49 +1,37 @@
-# Ad Studio 360: retain originals, add Sanaa
+# Ad Studio 360 / originals retained, Sanaa added
 
-This continues the Doctor’s Kit review in the canonical repository. The owner changed the direction gate: keep every existing template, add all three Sanaa directions, let each business choose which designs are used, and make Studio easier to use and extend. The optional custom-template-builder question was not required for this work; this change provides an extensible developer catalogue and owner selection, rather than an arbitrary canvas/code editor.
+Candidate **470 / 0.10.449** adds three optional Sanaa families to the canonical Android renderer and makes Studio easier to choose from and extend. This is a review candidate. Installation, physical acceptance and new publishing remain pending owner approval. Group posting remains unresolved; see `GROUP-POSTING-STATUS.md`.
 
-## Resulting behaviour
+## Owner controls
 
-- All seven existing Studio IDs per placement remain available: the five original square designs and two offer treatments; the five portrait/motion selections and two offer treatments.
-- Sanaa Discovery, Sanaa Annotation and Sanaa Editorial are added to each supported channel. There are ten choices per channel. Existing defaults and saved selections do not enable new designs automatically.
-- Selection is saved atomically per business and channel. Existing rotation and stable creative bindings remain in place. Disabling a template affects future preparation under the existing revision rules; it does not rewrite publication media, receipts or uncertain prior effects.
-- Studio has collections, search, sample labels, natural-height template cards, explicit “Use for new ads” checkboxes, selected counts, and persistent Save/Compare actions. Small screens and larger text use a single column when needed.
-- Owners can compare up to three designs with the same offering and current options. Previewing a disabled design or unsaved options does not save choices, enable it, enqueue work or publish. Comparison stops if offering fingerprints change between responses.
-- New motion previews include a separately composed portrait artwork view, timestamped frames and an explicit Play action. Play renders a local MP4, opens an existing viewer through a read-only FileProvider grant, and uses a separate bounded preview cache. It never writes publication bindings or changes publishing pause/owner power. Local encoding does not report queue activity.
-- Owner edits remain staged until Save. An enabled channel needs at least one selected template; turning the channel off permits no selection. Resume publishing retains its existing confirmation and separate setting.
+All seven existing IDs per channel remain: five original selections and two offer treatments. Discovery, Annotation and Editorial bring each channel to ten choices. Existing defaults and saved selections do not enable new styles automatically.
 
-## Native art direction
+Studio provides Original, Offers, Sanaa and Selected collections, search, sample labels, readable cards and explicit “Use for new ads” checkboxes. Save choices applies staged edits per business and channel. Previewing a disabled design or unsaved options does not save settings or schedule work. An enabled channel needs at least one choice; a channel can be switched off with none selected.
 
-All three new IDs enter `SanaaScene`; original IDs continue through the existing scenes. Confirmed promotions retain the existing promotion composer and its verified terms.
+Compare holds up to three designs against one current offering, price, contact and image fingerprint. It stops if those change. Motion previews include opening/context/closing frames, independent portrait-art inspection and an explicit Play action. Local MP4 previews use a separate bounded cache and read-only viewer grant, without publication bindings, queue progress or receipt writes. Existing pause/resume confirmation, library and uncertain-delivery controls are retained.
 
-| Family | Still | Motion |
-| --- | --- | --- |
-| Discovery | Oversized condensed lettering and a dominant, complete product. | The inspected Doctor’s Kit source begins at the toy stethoscope, then reveals the already-open case; a genuine second angle follows when available. |
-| Annotation | Heavy Barlow lettering, warm paper and a purposeful mark. | The inspected tool loop draws and settles. Unrecognised items get a restrained line identifying their catalogue name, without an invented detail callout. |
-| Editorial | Asymmetric portrait, deliberate negative space and a navy field in Automatic theme. | A restrained photographic reveal, a clean cut to another actual view and a product-led close. Abstract services use type and a relevant enquiry prompt. |
+## Art direction and asset choices
 
-Square and portrait stills are composed independently. New videos are eight seconds at the existing native 720 × 1280 / 24 fps contract, with a four-second steady close. Full-resolution static exports remain 1080 square or 1080 × 1920 portrait. Product identity, full local amount, qualifier/unit and full ordering route fit above the measured OPPO expanded-caption boundary. Long video names receive a measured multi-line area; the photo stage reserves that space instead of truncating the name.
+| Family | Idea in the Doctor’s Kit review |
+| --- | --- |
+| Discovery | “THE DOCTOR IS IN.” A recognisable photographed tool leads into the open case and another genuine view. |
+| Annotation | “Listen up, little doctor.” An original lime loop identifies the visible toy stethoscope, draws and settles, with the same final mark in the still. |
+| Editorial | “House calls. Small scale.” The case blue, an asymmetric contextual portrait and deliberate space establish a quieter treatment. |
 
-Barlow and Barlow Condensed are bundled offline with SIL OFL licences. The Sanaa signature combines related lettering, a full UGX amount, a clear WhatsApp row, a lime corner and a six-pixel-at-1080 annotation stroke. Editorial work can stay quiet. No audio or fabricated product photography is introduced. Outfit is an existing UI family; its licensed test fixture makes widget review captures readable offline.
+Square and portrait are independent compositions. Tall product photos receive a larger photo beside a type column; their videos keep the price and enquiry route in a separate column. Complete catalogue names are measured before line wrapping, and individual words stay intact. The backpack retains both its Pugs + Hugs print name and full catalogue identity.
 
-The Doctor’s Kit contour and stethoscope mark are tied to two inspected photo hashes. A third inspected hash supplies a crop around the complete Black Green Swimming Goggles; its full photograph returns during the context beat. This removes empty surface from the hero without inventing an angle or clipping the goggles. Original download bytes are checked before JPEG normalisation. A changed image, changed primary image, wrong offering identity or known conflicting catalogue photo must not receive the old crop or mark. Unrecognised physical photos retain their complete content. Abstract services do not use their cover image as evidence of client work; explicit custom physical goods such as branded pens remain photographic. Existing admission rules for catalogue eligibility are preserved.
+The Doctor’s Kit contour and tool mark, goggles crop, and Grey M&Y gym-bag view choice are tied to inspected original hashes. The gym bag leads and closes on the stronger front view, with the angled photo between them. The goggles context beat returns the full source content. Changed images must not inherit old detail coordinates. Unknown physical photographs retain their complete content; known catalogue-photo conflicts require review. Custom physical goods catalogued as services remain photographic. Abstract services use type and a relevant enquiry brief, without a provider cover presented as completed client work.
 
-New copy keeps full catalogue identity rather than the old short-headline limit. Swimming is restored only when the listing description supports it; Pugs + Hugs is used only when present in that listing. New Sanaa captions drop unrelated generic hooks. Original template copy is retained for comparison.
+Related Barlow lettering, complete local amount treatment such as **100,000/=**, a clear enquiry row, fine lime rules and a small lime corner give the additions a shared identity. Fonts are bundled offline with SIL OFL licences. New non-promotional videos are eight seconds with a four-second steady close; the item remains visible. Confirmed promotions keep the existing verified offer composer and terms. No soundtrack or synthetic product proof is introduced.
 
-## Verification and release status
+## Evidence and limits
 
-Build number reserved: **470 / 0.10.449**. This document does not authorise installation or publication. Installed build 467 is unchanged until the owner approves an exact validated artifact.
+The full release gate and exact APK identity are recorded in `ACCEPTANCE.md`. The review contains native Canvas/Skia exports for five real offers, fifteen playable MP4s, before/after and template contact sheets, timestamped frames, mixed-product profile crops and Studio widget previews. Raw merchant media, device journals and private chat captures remain outside Git and public bundles.
 
-Validation outputs live outside Git at `/tmp/sanaa-studio-20261210/`. The first native check passed 21 tests. The larger native review ran 42 tests with one failure: a long video name exceeded its readable box. The fix measures the full name and reserves space for it. Earlier incomplete/failed attempts are retained and are not release acceptance.
+Review MP4s encode native frames on the VPS with FFmpeg. They do not establish hardware MediaCodec acceptance on the OPPO. Widget captures run production Flutter widgets with a mock read-only bridge and decoded native artwork; their pause state is sample data. They are not screenshots of an installed470 app.
 
-The Studio UI suite passed 13 tests before the final artwork-inspection additions, and the readable-font widget review passed. The 468 gate passed all 241 Flutter and 3,231 Android tests per variant, but the subsequent real goggles export exposed a preparation failure: its four-word catalogue name was rejected before the new scene. Candidate 468 is superseded and must not be installed. New Sanaa preparation now explicitly carries the complete catalogue identity; legacy fallback also preserves the verified noun “Swimming Goggles.” The new regression exercises full identity before scene selection. Build 469 requires fresh complete validation. Final source validation and the release gate must be recorded in `ACCEPTANCE.md` before calling this a validated candidate.
+**The separate portrait JPEG is inspectable artwork; this candidate does not automatically apply it as TikTok’s posted cover.** Existing posting/cover-selection behaviour remains in place. The review shows both portrait-art crops and crops of actual video openings. Profile/search/action-rail/expanded-caption boards simulate the earlier measured OPPO geometry. Candidate controls, viewer intents, hardware encoding and actual platform overlays still need device acceptance after an approved installation.
 
-Review outputs are native Android Canvas/Skia renders. VPS review MP4s encode those exact frames using FFmpeg; they are not claims of hardware MediaCodec acceptance on the OPPO. Widget captures run production Flutter widgets with a mocked read-only bridge and native raster inputs. They are labelled widget previews, not screenshots of an installed new build. Physical acceptance of candidate Studio controls, viewer intents and hardware encoding follows installation approval.
+No owner switch, shop contact, group permission, receipt or publication request was changed by these edits or diagnostics. No APK was installed, no live publication was initiated and no client service was restarted. Both phones remained on467 during the read-only posting checks. The older `Sanaa-Agent` checkout’s unrelated work was preserved.
 
-The prior OPPO profile/search/action-rail/expanded-caption measurements are documented in the Doctor’s Kit review. New artwork must be checked against those measurements and the actual installed TikTok surface after installation. No claim is made that an independent cover uploader has been added; portrait artwork is an inspectable render, and existing posting/cover-selection behaviour remains in place.
-
-No device controls, shop contacts, campaigns, publication requests, receipts or client services were changed during this source work. No APK was installed and no live publication was attempted. Later read-only diagnostics on both phones recorded their current On/unpaused state and existing group-posting blockers; see `GROUP-POSTING-STATUS.md`. Diagnostic logging and read-only directory queries did not alter posting authority. The older `Sanaa-Agent` checkout and its unrelated local work were preserved; all application changes are in the canonical repository.
-
-See [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md) for extending the catalogue and [ACCEPTANCE.md](ACCEPTANCE.md) for final evidence.
-
-The complete 469 gate passed (241 Flutter, 3,233 Android each variant), and all nine MP4 review clips played muted at normal speed. Visual inspection rejected an internal word break in Editorial “Swimming.” Candidate 469 is superseded and must not be installed. Candidate 470 adds whole-word fitting, a larger separate composition for portrait product sources, and a hash-verified front view for the Grey M&Y gym bag so its close keeps the stronger view. These changes need actual-art preflight and a fresh complete release gate.
+See `TEMPLATE_GUIDE.md` for adding designs through the single native registry, `RENDERING-PATHS.md` for placement and asset routing, and `REVIEW-NOTES.md` for creative intentions, recommendations, first-render changes and exact replacement-shot requirements.
