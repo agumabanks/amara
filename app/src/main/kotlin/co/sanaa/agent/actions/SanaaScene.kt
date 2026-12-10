@@ -33,6 +33,7 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     private val annotation = ad.template == "sanaa-annotation"
     private val doctor = !service && SanaaPhotoEvidence.doctorFront(ad)
     private val goggles = !service && SanaaPhotoEvidence.gogglesFront(ad)
+    private val gym = !service && SanaaPhotoEvidence.gymViews(ad)
     private val dark = when(ad.studio?.optString("theme")) {
         "light" -> false
         "dark" -> true
@@ -51,9 +52,15 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     private val title = publicText(ad.catalogueTitle.ifBlank { ad.headline }).replace(Regex("\\s+"), " ").trim()
     private val campaign = publicText(SanaaPhotoEvidence.campaignHeadline(ad))
     private val fact = publicText(ad.studio?.optString("sanaa_fact").orEmpty()).takeIf {
-        AdStudioPolicy.visible(ad,"showDescription") && it.isNotBlank() && !it.equals(title,true) }.orEmpty()
+        AdStudioPolicy.visible(ad,"showDescription") && it.isNotBlank() && identityWords(it)!=identityWords(title) }.orEmpty()
     private val blockCache = mutableMapOf<String, StaticLayout>()
     private val bounds = photos.map(CataloguePhotoBounds::content)
+    private val primaryPhoto get() = if(gym && photos.size>1) 1 else 0
+    private val portraitPrimary get() = bounds.getOrNull(primaryPhoto)?.let {it.height()>it.width()*1.15f} == true
+    private val tallProduct get() = !service && !doctor && !goggles && portraitPrimary
+    private val heroPhoto get() = if(gym && photos.size>1) 1 else if(editorial && !portraitPrimary && photos.size>1) 1 else 0
+    private fun identityWords(value:String) = Regex("[\\p{L}\\p{N}]+").findAll(value.lowercase()).map {it.value}
+        .filter {it !in setOf("and","the","a")}.toList()
 
     private fun block(value: String, width: Float, height: Float, maximum: Float, minimum: Float,
                       color: Int = foreground, weight: String = "SemiBold", condensed: Boolean = false): StaticLayout {
@@ -69,8 +76,10 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
                     .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build()
             }
             var size=maximum;var result=at(size)
-            while(result.height>height && size>minimum) {size-=1;result=at(size)}
-            require(result.height<=height) { "This name needs more room; shorten the artwork copy in the catalogue before using this template" }
+            val words=value.split(Regex("\\s+")).filter(String::isNotBlank)
+            fun wordsFit() = words.all {paint.measureText(it)<=width+.01f}
+            while((result.height>height || !wordsFit()) && size>minimum) {size-=1;result=at(size)}
+            require(result.height<=height && wordsFit()) { "This name needs more room; shorten the artwork copy in the catalogue before using this template" }
             result
         }
     }
@@ -162,7 +171,20 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
         }
         text(c,route,38f,y,if(compact)550f else 642f,if(compact)42f else 48f,if(compact)24f else 29f,18f)
     }
-    private fun videoOffer(c:Canvas) {
+    private fun videoOffer(c:Canvas,column:Boolean=false) {
+        if(column) {
+            if(AdStudioPolicy.visible(ad,"showPrice") && ad.price.isNotBlank()) {
+                val m=Regex("^(.*?/=)(.*)$").find(ad.price)
+                text(c,m?.groupValues?.get(1) ?: ad.price,38f,410f,170f,55f,42f,24f)
+                text(c,m?.groupValues?.get(2)?.trim().orEmpty(),38f,465f,170f,24f,17f,15f)
+            }
+            if(ad.whatsapp!=null && AdStudioPolicy.visible(ad,"showPhone") && !ad.youtubeLinkFree) {
+                val local=phone(ad.whatsapp).takeIf {it.startsWith("+256 ")}
+                text(c,if(local!=null)"WhatsApp +256" else "WhatsApp",38f,492f,170f,23f,18f,16f)
+                text(c,local?.removePrefix("+256 ") ?: phone(ad.whatsapp),38f,519f,170f,31f,if(local!=null)26f else 19f,15f)
+            } else text(c,if(ad.youtubeLinkFree)"Search Soko24" else "Shop on soko24.co",38f,490f,170f,55f,22f,17f)
+            return
+        }
         if(AdStudioPolicy.visible(ad,"showPrice") && ad.price.isNotBlank()) {
             val m=Regex("^(.*?/=)(.*)$").find(ad.price)
             text(c,m?.groupValues?.get(1) ?: ad.price,38f,482f,350f,57f,50f,26f)
@@ -181,27 +203,37 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
         c.drawColor(background)
         brand(c,if(square)29f else 194f)
         if(square) {
-            if(editorial && !service) {
+            if(tallProduct) {
+                text(c,campaign,38f,86f,240f,450f,if(annotation)68f else if(editorial)58f else 82f,28f,foreground,
+                    if(annotation)"ExtraBold" else if(editorial)"Regular" else "SemiBold",!annotation && !editorial)
+                photo(c,heroPhoto,RectF(285f,88f,720f,560f))
+            } else if(editorial && !service) {
                 text(c,campaign,38f,94f,225f,286f,58f,28f,foreground,"Regular")
-                photo(c,if(photos.size>1)1 else 0,RectF(275f,170f,720f,518f))
+                photo(c,heroPhoto,RectF(275f,170f,720f,518f))
                 if(campaign!=title) text(c,title,39f,420f,225f,95f,21f,18f,foreground,"Regular")
             } else {
                 text(c,campaign,38f,86f,644f,145f,if(annotation)70f else 82f,28f,foreground,
                     if(annotation)"ExtraBold" else "SemiBold",!annotation)
                 if(!service) {
-                    val dst=photo(c,0,RectF(26f,241f,694f,560f));if(annotation)mark(c,dst,1f)
+                    val dst=photo(c,heroPhoto,RectF(26f,241f,694f,560f));if(annotation)mark(c,dst,1f)
                 } else if(fact.isNotBlank()) text(c,fact,40f,278f,600f,240f,48f,26f)
             }
             price(c,574f);line(c,38f,682f,650f);order(c,670f)
             publisher(c,518f,34f)
         } else {
-            text(c,campaign,38f,260f,644f,185f,if(annotation)80f else 90f,30f,foreground,
-                if(annotation)"ExtraBold" else if(editorial)"Regular" else "SemiBold",!annotation && !editorial)
-            if(!service) {
-                val area=if(editorial)RectF(170f,488f,720f,841f) else RectF(38f,476f,682f,836f)
-                val dst=photo(c,if(editorial && photos.size>1)1 else 0,area)
-                if(annotation)mark(c,dst,1f)
-            } else text(c,fact,40f,492f,600f,290f,48f,26f)
+            if(tallProduct) {
+                text(c,campaign,38f,260f,225f,535f,if(annotation)68f else if(editorial)58f else 82f,28f,foreground,
+                    if(annotation)"ExtraBold" else if(editorial)"Regular" else "SemiBold",!annotation && !editorial)
+                photo(c,heroPhoto,RectF(282f,250f,720f,836f))
+            } else {
+                text(c,campaign,38f,260f,644f,185f,if(annotation)80f else 90f,30f,foreground,
+                    if(annotation)"ExtraBold" else if(editorial)"Regular" else "SemiBold",!annotation && !editorial)
+                if(!service) {
+                    val area=if(editorial)RectF(170f,488f,720f,841f) else RectF(38f,476f,682f,836f)
+                    val dst=photo(c,heroPhoto,area)
+                    if(annotation)mark(c,dst,1f)
+                } else text(c,fact,40f,492f,600f,290f,48f,26f)
+            }
             if(campaign!=title)text(c,title,40f,852f,630f,44f,27f,20f)
             price(c,914f);order(c,1004f);publisher(c,39f,1194f)
         }
@@ -213,13 +245,14 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
         if(!dark) {p.color=paper;c.drawRect(0f,0f,720f,561f,p)}
         brand(c,126f)
         val close=seconds>=CLOSE_AT
-        val identity=block(title,550f,72f,29f,18f)
-        val identityY=minOf(437f,474f-identity.height)
+        val identity=block(title,if(tallProduct)170f else 550f,if(tallProduct)224f else 72f,29f,18f)
+        val identityY=if(tallProduct)176f else minOf(437f,474f-identity.height)
         val photoBottom=minOf(423f,identityY-12f)
         if(!service) {
             val second=photos.size>1 && seconds>=2.6f && seconds<CLOSE_AT
-            val index=if(editorial && !second && photos.size>1)1 else if(second && !editorial)1 else 0
-            val dst=photo(c,index,RectF(38f,158f,574f,photoBottom),
+            val index=if(second)photos.indices.firstOrNull {it!=heroPhoto} ?: heroPhoto else heroPhoto
+            val area=if(tallProduct)RectF(220f,158f,590f,658f) else RectF(38f,158f,574f,photoBottom)
+            val dst=photo(c,index,area,
                 reveal=if(editorial && !close) .72f+.28f*ease(seconds/1.6f) else 1f,
                 detailWindow=if(!annotation && !editorial && !close && seconds<1.6f) ((seconds-.35f)/1.25f).coerceIn(0f,1f) else null,
                 context=goggles && seconds>=2.6f && !close)
@@ -229,11 +262,13 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
                 else ad.motion?.question.orEmpty().ifBlank {"Tell us what you need."}
             text(c,if(!close && seconds>=2.6f) invitation else title,38f,176f,550f,identityY-188f,53f,28f)
         }
-        text(c,title,38f,identityY,550f,72f,29f,18f)
-        if(annotation && !doctor) line(c,38f,38f+320f*(if(close)1f else ease((seconds-.6f)/1.2f)),477f)
+        text(c,title,38f,identityY,if(tallProduct)170f else 550f,if(tallProduct)224f else 72f,29f,18f)
+        if(annotation && !doctor) line(c,38f,38f+(if(tallProduct)160f else 320f)*(if(close)1f else ease((seconds-.6f)/1.2f)),
+            if(tallProduct)minOf(397f,identityY+identity.height+12f) else 477f)
         if(close) {
-            videoOffer(c)
-        } else if(fact.isNotBlank()) text(c,fact,39f,490f,530f,62f,23f,18f)
+            videoOffer(c,tallProduct)
+        } else if(fact.isNotBlank()) text(c,fact,39f,if(tallProduct)410f else 490f,
+            if(tallProduct)170f else 530f,62f,if(tallProduct)21f else 23f,17f)
         text(c,campaign,38f,665f,568f,250f,if(annotation)80f else 90f,30f,WHITE,
             if(annotation)"ExtraBold" else if(editorial)"Regular" else "SemiBold",!annotation && !editorial)
         publisher(c,39f,972f,WHITE)

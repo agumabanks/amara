@@ -105,13 +105,25 @@ class SanaaSceneTest {
     }
     @Test fun productionReviewUsesExternalVerifiedAssetsAndNeverWritesCustomerMediaIntoGit() {
         val brief=System.getenv("SANAA_REVIEW_BRIEF")?.let { JSONObject(File(it).readText()) }
+        val out=System.getenv("SANAA_REVIEW_OUTPUT")?.let(::File)
+        val matrix=System.getenv("SANAA_REVIEW_MATRIX")?.let {org.json.JSONArray(File(it).readText())}
+        if(matrix!=null) {
+            val prefix=requireNotNull(out) {"A matrix review needs an external output prefix"}
+            for(n in 0 until matrix.length()) {
+                val row=matrix.getJSONObject(n);val id=row.getString("id")
+                require(id.matches(Regex("[a-z0-9-]+")))
+                renderProductionReview(JSONObject(File(row.getString("brief")).readText()),File(prefix.parentFile,"${prefix.name}-$id"))
+            }
+        } else renderProductionReview(brief,out)
+    }
+    private fun renderProductionReview(brief:JSONObject?,out:File?) {
         val assets=brief?.getJSONArray("assets")
         val photos=if(assets==null)listOf(AdStudioPreview.samplePhoto()) else (0 until assets.length()).map { n ->
             val row=assets.getJSONObject(n);File(row.getString("file")).readBytes().also {
                 assertEquals(row.getString("sha256"),BoundTikTokMedia.sha256(it))
             }
         }
-        val out=System.getenv("SANAA_REVIEW_OUTPUT")?.let {File(it).apply {mkdirs()}}
+        out?.mkdirs()
         out?.resolve("template-catalogue.json")?.writeText(co.sanaa.agent.core.AdStudioService.templateChannels().toString(2))
         val item=if(brief==null)null else {
             val rows=requireNotNull(assets)
@@ -137,7 +149,7 @@ class SanaaSceneTest {
             assertFalse(square.contentEquals(portrait))
             out?.resolve("$template-square.jpg")?.writeBytes(square)
             out?.resolve("$template-portrait.jpg")?.writeBytes(portrait)
-            if(template==AdTemplateRegistry.sanaa.first().id && out!=null) {
+            if(template==AdTemplateRegistry.sanaa.first().id && out!=null && (brief?.optBoolean("export_legacy",true) ?: true)) {
                 for(channel in listOf("groups","tiktok")) for(legacy in AdTemplateRegistry.legacy(channel)) {
                     val square=channel=="groups"
                     out.resolve("$legacy-${if(square)"square" else "portrait"}.jpg").writeBytes(
@@ -147,6 +159,60 @@ class SanaaSceneTest {
             AdStudioPreview.frames(base,photos,detailed=true).forEachIndexed {n,bytes -> out?.resolve("$template-frame-$n.jpg")?.writeBytes(bytes) }
             if(out!=null && System.getenv("SANAA_EXPORT_VIDEO")=="1") exportVideo(base,photos,out.resolve("$template.mp4"))
         }
+    }
+    @Test fun editorialNameNeverSplitsSwimmingInsideTheWord() {
+        val source=Bitmap.createBitmap(400,300,Bitmap.Config.ARGB_8888).apply {eraseColor(Color.BLUE)}
+        val output=Bitmap.createBitmap(720,720,Bitmap.Config.ARGB_8888)
+        try {
+            val title="Black Green Swimming Goggles"
+            val scene=SanaaScene(sample("sanaa-editorial",true).copy(catalogueTitle=title),listOf(source),true)
+            scene.draw(Canvas(output),0f)
+            val field=SanaaScene::class.java.getDeclaredField("blockCache").apply {isAccessible=true}
+            val layout=(field.get(scene) as Map<*,*>).values.filterIsInstance<android.text.StaticLayout>()
+                .single {it.text.toString()==title && it.width==225}
+            Regex("\\S+").findAll(title).forEach {word ->
+                assertEquals("Keep ${word.value} intact",layout.getLineForOffset(word.range.first),layout.getLineForOffset(word.range.last))
+            }
+        } finally {source.recycle();output.recycle()}
+    }
+    @Test fun portraitProductsReceiveMorePhotoAreaAndKeepTheirSteadyClose() {
+        val source=Bitmap.createBitmap(400,700,Bitmap.Config.ARGB_8888).apply {eraseColor(Color.BLUE)}
+        fun blue(bitmap:Bitmap):Int {
+            val pixels=IntArray(bitmap.width*bitmap.height);bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+            return pixels.count {Color.blue(it)>220 && Color.red(it)<30 && Color.green(it)<30}
+        }
+        try {
+            for((square,format,minimum) in listOf(Triple(true,"photo",90_000),Triple(false,"photo",160_000),Triple(false,"video",110_000))) {
+                val ad=sample("sanaa-discovery",square).copy(format=format,catalogueTitle="Pink patterned backpack")
+                val scene=SanaaScene(ad,listOf(source),square)
+                val output=Bitmap.createBitmap(720,if(square)720 else 1280,Bitmap.Config.ARGB_8888)
+                val closing=Bitmap.createBitmap(output.width,output.height,Bitmap.Config.ARGB_8888)
+                try {
+                    scene.draw(Canvas(output),4.05f);assertTrue("Portrait item needs a substantial photo stage",blue(output)>minimum)
+                    scene.draw(Canvas(closing),7.95f);assertTrue(output.sameAs(closing))
+                } finally {output.recycle();closing.recycle()}
+            }
+        } finally {source.recycle()}
+    }
+    @Test fun reviewedGymFrontLeadsAndReturnsAtTheCloseWithoutShrinking() {
+        val ad=sample("sanaa-discovery").copy(catalogueTitle="Grey M&Y GYM BAG",gallery=listOf(
+            "https://example.test/bag-${SanaaPhotoEvidence.GYM_ANGLE}.jpg",
+            "https://example.test/bag-${SanaaPhotoEvidence.GYM_FRONT}.jpg"))
+        assertTrue(SanaaPhotoEvidence.gymViews(ad))
+        assertFalse(SanaaPhotoEvidence.gymViews(ad.copy(catalogueTitle="Blue backpack")))
+        assertFalse(SanaaPhotoEvidence.gymViews(ad.copy(gallery=ad.gallery.reversed())))
+        val angle=Bitmap.createBitmap(720,674,Bitmap.Config.ARGB_8888).apply {eraseColor(Color.RED)}
+        val front=Bitmap.createBitmap(720,508,Bitmap.Config.ARGB_8888).apply {eraseColor(Color.BLUE)}
+        val first=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
+        val close=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
+        try {
+            val scene=SanaaScene(ad,listOf(angle,front),false)
+            scene.draw(Canvas(first),0f);scene.draw(Canvas(close),6f)
+            // Buying information changes; the complete product stage stays identical.
+            for(y in 158 until 423) for(x in 38 until 574) assertEquals(first.getPixel(x,y),close.getPixel(x,y))
+            assertEquals(Color.BLUE,first.getPixel(300,280))
+            scene.draw(Canvas(close),2.8f);assertEquals(Color.RED,close.getPixel(300,280))
+        } finally {angle.recycle();front.recycle();first.recycle();close.recycle()}
     }
     private fun exportVideo(ad:AmaraAdSpec,encoded:List<ByteArray>,file:File) {
         val photos=encoded.map {BitmapFactory.decodeByteArray(it,0,it.size)}

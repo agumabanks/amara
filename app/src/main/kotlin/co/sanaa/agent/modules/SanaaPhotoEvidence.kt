@@ -6,6 +6,9 @@ object SanaaPhotoEvidence {
     const val DOCTOR_FRONT = "d1da791b483191aed1aad07fd7584e296738a6ef4ef2468ee76bba57862f283d"
     const val DOCTOR_CONTEXT = "149432654fd87284821fc91e8d1be17a3a0580872cfa58f0861080b242abc775"
     const val GOGGLES_FRONT = "608ed76e3f646af0e6ebd82cd4f6df51873a702b5ad41eb86757b314ac3d35fd"
+    const val GYM_ANGLE = "99ba11af3d163f5cb5dfc2628294912d0d5a740ce6f8473af21af7815b777a54"
+    const val GYM_FRONT = "3e3f0b456b9397100404e3138ad7857aa94400fc09f97f727439c537e90ba520"
+    const val GYM_THIRD = "88ad5df5fdd8fd7d21a766195dede5e9c1806623fb2d7c36f00871b9bda83f59"
     private fun doctorTitle(ad: AmaraAdSpec) = ad.offeringType == "PRODUCT" &&
         Regex("(?i)doctor").containsMatchIn(ad.catalogueTitle) && Regex("(?i)kit").containsMatchIn(ad.catalogueTitle)
     fun sourceHash(ad: AmaraAdSpec, url: String): String? {
@@ -13,6 +16,8 @@ object SanaaPhotoEvidence {
         val sources=when {
             doctorTitle(ad) -> listOf(DOCTOR_FRONT,DOCTOR_CONTEXT)
             ad.offeringType=="PRODUCT" && ad.catalogueTitle.contains("goggles",true) -> listOf(GOGGLES_FRONT)
+            ad.offeringType=="PRODUCT" && Regex("(?i)\\bgr[ae]y\\b").containsMatchIn(ad.catalogueTitle) &&
+                ad.catalogueTitle.contains("gym",true) && ad.catalogueTitle.contains("bag",true) -> listOf(GYM_ANGLE,GYM_FRONT,GYM_THIRD)
             else -> emptyList()
         }
         return sources.firstOrNull { url.substringBefore('?').endsWith("-$it.jpg") }
@@ -20,7 +25,9 @@ object SanaaPhotoEvidence {
     fun doctorFront(ad: AmaraAdSpec) = sourceHash(ad, ad.gallery.firstOrNull().orEmpty()) == DOCTOR_FRONT
     fun doctorContext(ad: AmaraAdSpec) = sourceHash(ad, ad.gallery.getOrNull(1).orEmpty()) == DOCTOR_CONTEXT
     fun gogglesFront(ad:AmaraAdSpec) = sourceHash(ad,ad.gallery.firstOrNull().orEmpty())==GOGGLES_FRONT
-    fun reviewedPrimary(ad:AmaraAdSpec) = doctorFront(ad) || gogglesFront(ad)
+    fun gymViews(ad:AmaraAdSpec) = sourceHash(ad,ad.gallery.firstOrNull().orEmpty())==GYM_ANGLE &&
+        sourceHash(ad,ad.gallery.getOrNull(1).orEmpty())==GYM_FRONT
+    fun reviewedPrimary(ad:AmaraAdSpec) = doctorFront(ad) || gogglesFront(ad) || gymViews(ad)
     fun campaignHeadline(ad: AmaraAdSpec): String {
         val title = ad.catalogueTitle.ifBlank { ad.headline }.replace(Regex("\\s+"), " ").trim()
         if (doctorFront(ad)) return when (ad.template) {

@@ -32,7 +32,7 @@ New copy keeps full catalogue identity rather than the old short-headline limit.
 
 ## Verification and release status
 
-Build number reserved: **469 / 0.10.448**. This document does not authorise installation or publication. Installed build 467 is unchanged until the owner approves an exact validated artifact.
+Build number reserved: **470 / 0.10.449**. This document does not authorise installation or publication. Installed build 467 is unchanged until the owner approves an exact validated artifact.
 
 Validation outputs live outside Git at `/tmp/sanaa-studio-20261210/`. The first native check passed 21 tests. The larger native review ran 42 tests with one failure: a long video name exceeded its readable box. The fix measures the full name and reserves space for it. Earlier incomplete/failed attempts are retained and are not release acceptance.
 
@@ -45,3 +45,5 @@ The prior OPPO profile/search/action-rail/expanded-caption measurements are docu
 No device controls, shop contacts, campaigns, publication requests, receipts or client services were changed during this source work. No APK was installed and no live publication was attempted. Later read-only diagnostics on both phones recorded their current On/unpaused state and existing group-posting blockers; see `GROUP-POSTING-STATUS.md`. Diagnostic logging and read-only directory queries did not alter posting authority. The older `Sanaa-Agent` checkout and its unrelated local work were preserved; all application changes are in the canonical repository.
 
 See [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md) for extending the catalogue and [ACCEPTANCE.md](ACCEPTANCE.md) for final evidence.
+
+The complete 469 gate passed (241 Flutter, 3,233 Android each variant), and all nine MP4 review clips played muted at normal speed. Visual inspection rejected an internal word break in Editorial “Swimming.” Candidate 469 is superseded and must not be installed. Candidate 470 adds whole-word fitting, a larger separate composition for portrait product sources, and a hash-verified front view for the Grey M&Y gym bag so its close keeps the stronger view. These changes need actual-art preflight and a fresh complete release gate.
