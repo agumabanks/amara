@@ -268,6 +268,36 @@ void main() {
       }
 
       await capture('ui-originals-retained');
+      await tester.tap(find.text('Ad details'));
+      await tester.pumpAndSettle();
+      await capture('ui-ad-details');
+      await tester.tap(find.text('Templates').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('studio-channel-groups')));
+      await tester.pumpAndSettle();
+      await capture('ui-channel-picker');
+      await tester.tap(find.text('WhatsApp groups').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('preview-my-product')));
+      await tester.pumpAndSettle();
+      await capture('ui-product-picker');
+      await tester.tap(find.text('Templates').first);
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(320, 740);
+      await tester.pumpAndSettle();
+      await capture('ui-small-phone');
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      await capture('ui-large-text');
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      tester.view.physicalSize = const Size(1100, 900);
+      await tester.pumpAndSettle();
+      await capture('ui-gallery-wide');
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+
       await visible(find.byKey(const ValueKey('collection-Sanaa')));
       await tester.tap(find.byKey(const ValueKey('collection-Sanaa')));
       await tester.pumpAndSettle();

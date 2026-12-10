@@ -157,11 +157,11 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     }
     private fun price(c:Canvas,y:Float,wide:Boolean=false) {
         if(!AdStudioPolicy.visible(ad,"showPrice") || ad.price.isBlank()) return
-        val match=Regex("^(.*?/=)(.*)$").find(ad.price)
-        val amount=match?.groupValues?.get(1) ?: ad.price
-        val unit=match?.groupValues?.get(2)?.trim().orEmpty()
-        text(c,amount,38f,y,if(wide)570f else 475f,74f,if(wide)69f else 60f,28f)
-        if(unit.isNotBlank()) text(c,unit,if(wide)510f else 516f,y+33,156f,46f,20f,17f,foreground,"Regular")
+        val parts=AdPriceDisplay.parts(ad.price)
+        val prefix=if(parts.qualifier.isBlank())0f else 60f
+        if(prefix>0) text(c,parts.qualifier,38f,y+34,58f,28f,22f,18f,foreground,"Regular")
+        text(c,parts.amount,38f+prefix,y,(if(wide)570f else 475f)-prefix,74f,if(wide)69f else 60f,28f)
+        if(parts.unit.isNotBlank()) text(c,parts.unit,if(wide)610f else 528f,y+33,if(wide)72f else 154f,40f,20f,17f,foreground,"Regular")
         if(annotation && !doctor) line(c,40f,280f,y+73)
     }
     private fun order(c:Canvas,y:Float,compact:Boolean=false) {
@@ -176,9 +176,11 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     private fun videoOffer(c:Canvas,column:Boolean=false) {
         if(column) {
             if(AdStudioPolicy.visible(ad,"showPrice") && ad.price.isNotBlank()) {
-                val m=Regex("^(.*?/=)(.*)$").find(ad.price)
-                text(c,m?.groupValues?.get(1) ?: ad.price,38f,410f,170f,55f,42f,24f)
-                text(c,m?.groupValues?.get(2)?.trim().orEmpty(),38f,465f,170f,24f,17f,15f)
+                val parts=AdPriceDisplay.parts(ad.price)
+                val qualified=parts.qualifier.isNotBlank()
+                if(qualified) text(c,parts.qualifier,38f,406f,170f,22f,18f,16f,foreground,"Regular")
+                text(c,parts.amount,38f,if(qualified)432f else 410f,170f,if(qualified)39f else 55f,if(qualified)36f else 42f,24f)
+                text(c,parts.unit,38f,if(qualified)474f else 465f,170f,22f,17f,15f)
             }
             if(ad.whatsapp!=null && AdStudioPolicy.visible(ad,"showPhone") && !ad.youtubeLinkFree) {
                 val local=phone(ad.whatsapp).takeIf {it.startsWith("+256 ")}
@@ -188,9 +190,11 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
             return
         }
         if(AdStudioPolicy.visible(ad,"showPrice") && ad.price.isNotBlank()) {
-            val m=Regex("^(.*?/=)(.*)$").find(ad.price)
-            text(c,m?.groupValues?.get(1) ?: ad.price,38f,482f,350f,57f,50f,26f)
-            text(c,m?.groupValues?.get(2)?.trim().orEmpty(),305f,521f,82f,26f,17f,15f)
+            val parts=AdPriceDisplay.parts(ad.price)
+            val prefix=if(parts.qualifier.isBlank())0f else 52f
+            if(prefix>0) text(c,parts.qualifier,38f,503f,50f,24f,19f,17f,foreground,"Regular")
+            text(c,parts.amount,38f+prefix,482f,350f-prefix,47f,50f,26f)
+            text(c,parts.unit,38f,533f,350f,23f,17f,15f,foreground,"Regular")
         }
         if(ad.whatsapp!=null && AdStudioPolicy.visible(ad,"showPhone") && !ad.youtubeLinkFree) {
             text(c,"WhatsApp",397f,478f,190f,27f,19f,17f)
@@ -218,7 +222,10 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
                 text(c,campaign,38f,86f,644f,145f,if(annotation)70f else 82f,28f,foreground,
                     if(annotation)"ExtraBold" else "SemiBold",!annotation)
                 if(!service) {
-                    val dst=photo(c,heroPhoto,RectF(26f,241f,694f,560f));if(annotation)mark(c,dst,1f)
+                    val identity=if(campaign!=title)block(title,644f,48f,22f,18f,foreground,"Regular") else null
+                    val dst=photo(c,heroPhoto,RectF(26f,241f,694f,if(identity!=null)550f-identity.height else 560f))
+                    if(annotation)mark(c,dst,1f)
+                    if(identity!=null)text(c,title,38f,560f-identity.height,644f,48f,22f,18f,foreground,"Regular")
                 } else text(c,fact.ifBlank {serviceInvitation},40f,278f,600f,240f,48f,26f,foreground,"Regular")
             }
             price(c,574f);line(c,38f,682f,650f);order(c,670f)

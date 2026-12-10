@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,17 @@ import 'package:sanaa_agent_ui/screens/settings/ad_studio_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final font = FontLoader('Outfit')
+      ..addFont(
+        Future.value(
+          ByteData.sublistView(
+            File('test/fixtures/fonts/Outfit.ttf').readAsBytesSync(),
+          ),
+        ),
+      );
+    await font.load();
+  });
   const bridge = MethodChannel('com.sanaa.agent/core');
   final pixel = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
@@ -112,6 +124,7 @@ void main() {
             case 'adStudioCatalogue':
               return jsonEncode([
                 {'id': '17', 'title': 'Office chair', 'price': '100,000/='},
+                {'id': '18', 'title': 'Desk lamp', 'price': '50,000/='},
               ]);
             case 'adStudioPreview':
               return {
@@ -144,7 +157,12 @@ void main() {
   );
 
   Future<void> open(WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(fontFamily: 'Outfit'),
+        home: const AdStudioScreen(),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -167,13 +185,104 @@ void main() {
   }
 
   testWidgets(
+    'the first phone screen exposes a complete design and a product preview action',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await open(tester);
+      expect(find.text('Choose a look').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('collection-Sanaa')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('use-square-calm')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('preview-square-calm')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('Saved ads').hitTestable(), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('preview-my-product')));
+      await tester.pumpAndSettle();
+      expect(find.text('Office chair'), findsOneWidget);
+      expect(find.text('Generate preview').hitTestable(), findsOneWidget);
+      expect(calls.where((c) => c.method == 'adStudioPreview'), isEmpty);
+      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'changing product removes the previous comparison before generating another',
+    (tester) async {
+      await open(tester);
+      for (final id in ['square-calm', 'sanaa-discovery']) {
+        await visible(tester, find.byKey(ValueKey('compare-$id')));
+        await tester.tap(find.byKey(ValueKey('compare-$id')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('compare-selected')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generate comparison'));
+      await tester.pumpAndSettle();
+      expect(find.text('Compare the artwork'), findsOneWidget);
+      await tester.drag(find.text('Generate comparison'), const Offset(0, 800));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Office chair').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Desk lamp').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Compare the artwork'), findsNothing);
+      expect(calls.where((c) => c.method == 'adStudioPreview').length, 2);
+      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'channel selection resets collection filters and preserves both channels choices',
+    (tester) async {
+      state = Map<String, dynamic>.from(jsonDecode(jsonEncode(state)) as Map);
+      final other = Map<String, dynamic>.from(
+        (state['channels'] as List).first as Map,
+      );
+      other['id'] = 'status';
+      other['label'] = 'WhatsApp Status';
+      other['templates'] = ['square-calm'];
+      other['templateDefinitions'] = [definitions.first];
+      state['channels'] = [...state['channels'] as List, other];
+      ((state['settings'] as Map)['channels'] as Map)['status'] = {
+        ...((state['settings'] as Map)['channels'] as Map)['groups'] as Map,
+        'templates': ['square-calm'],
+      };
+      await open(tester);
+      await visible(tester, find.byKey(const ValueKey('collection-Sanaa')));
+      await tester.tap(find.byKey(const ValueKey('collection-Sanaa')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('studio-channel-groups')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('WhatsApp Status').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Calm'), findsOneWidget);
+      expect(
+        find.text('No matching templates. Try another collection or search.'),
+        findsNothing,
+      );
+      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+      expect(
+        ((state['settings'] as Map)['channels'] as Map)['groups']['templates'],
+        ['square-calm', 'square-framed'],
+      );
+    },
+  );
+
+  testWidgets(
     'new and future registered templates appear without replacing saved choices',
     (tester) async {
       await open(tester);
-      expect(
-        find.text('2 of 6 templates selected · Square artwork'),
-        findsOneWidget,
-      );
+      expect(find.text('2 selected · Square photos'), findsOneWidget);
       await visible(tester, find.byKey(const ValueKey('collection-Sanaa')));
       await tester.tap(find.byKey(const ValueKey('collection-Sanaa')));
       await tester.pumpAndSettle();
@@ -205,10 +314,7 @@ void main() {
       ]);
       await tester.pumpWidget(const SizedBox());
       await open(tester);
-      expect(
-        find.text('3 of 6 templates selected · Square artwork'),
-        findsOneWidget,
-      );
+      expect(find.text('3 selected · Square photos'), findsOneWidget);
       await visible(tester, find.byKey(const ValueKey('collection-Merchant')));
       await tester.tap(find.byKey(const ValueKey('collection-Merchant')));
       await tester.pumpAndSettle();
@@ -299,27 +405,33 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(
-        MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.5)),
-            child: child!,
+      for (final scale in [1.5, 2.0]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: const AdStudioScreen(),
           ),
-          home: const AdStudioScreen(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      await visible(tester, find.byKey(const ValueKey('collection-Sanaa')));
-      await tester.tap(find.byKey(const ValueKey('collection-Sanaa')));
-      await tester.pumpAndSettle();
-      await visible(tester, find.byKey(const ValueKey('use-sanaa-discovery')));
-      await tester.tap(find.byKey(const ValueKey('use-sanaa-discovery')));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(find.text('Save choices'), findsOneWidget);
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await visible(tester, find.byKey(const ValueKey('collection-Sanaa')));
+        await tester.tap(find.byKey(const ValueKey('collection-Sanaa')));
+        await tester.pumpAndSettle();
+        await visible(
+          tester,
+          find.byKey(const ValueKey('use-sanaa-discovery')),
+        );
+        await tester.tap(find.byKey(const ValueKey('use-sanaa-discovery')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Save choices'), findsOneWidget);
+      }
     },
   );
   testWidgets(

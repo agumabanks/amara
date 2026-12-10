@@ -34,10 +34,27 @@ class AdTemplateGallery extends StatefulWidget {
 class _AdTemplateGalleryState extends State<AdTemplateGallery> {
   String _collection = 'All', _query = '';
   bool _showSearch = false;
+
+  @override
+  void didUpdateWidget(covariant AdTemplateGallery oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.channel != widget.channel) {
+      _collection = 'All';
+      _query = '';
+      _showSearch = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final w = widget;
     final scheme = Theme.of(context).colorScheme;
+    final collections = {
+      ...w.templates
+          .where((d) => d['isNew'] == true)
+          .map((d) => d['collection'] as String),
+      ...w.templates.map((d) => d['collection'] as String),
+    };
     final designs = w.templates.where((d) {
       final selected = w.enabled.contains(d['id']);
       final matches =
@@ -48,230 +65,317 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
       return matches &&
           '${d['name']} ${d['description']}'.toLowerCase().contains(_query);
     }).toList();
-    return ListView(
-      key: const ValueKey('template-gallery'),
-      padding: const EdgeInsets.all(16),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Choose your ad designs',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            IconButton(
-              key: const ValueKey('template-search'),
-              tooltip: 'Find a template',
-              onPressed: () => setState(() {
-                _showSearch = !_showSearch;
-                if (!_showSearch) _query = '';
-              }),
-              icon: const Icon(Icons.search),
-            ),
-          ],
-        ),
-        Text(
-          '${w.enabled.length} of ${w.templates.length} templates selected · ${w.channel == 'groups' ? 'Square artwork' : 'Portrait artwork & motion'}',
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: const Text('Use this channel for new ads'),
-          value: w.channelEnabled,
-          onChanged: w.busy ? null : w.onChannel,
-        ),
-        if (_showSearch) ...[
-          TextField(
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Find a template',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-          ),
-          const SizedBox(height: 8),
-        ],
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final collection in [
-                'All',
-                'Selected',
-                ...w.templates.map((d) => d['collection'] as String).toSet(),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    key: ValueKey('collection-$collection'),
-                    label: Text(collection),
-                    selected: _collection == collection,
-                    onSelected: (_) => setState(() => _collection = collection),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (w.channelEnabled && w.enabled.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'Choose at least one template, or switch this channel off before saving.',
-            ),
-          ),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          children: [
-            const Text('Compare 2–3 designs'),
-            FilledButton.tonalIcon(
-              key: const ValueKey('compare-templates'),
-              onPressed: w.busy || w.comparing.length < 2
-                  ? null
-                  : w.onOpenComparison,
-              icon: const Icon(Icons.compare_outlined),
-              label: Text('Compare (${w.comparing.length})'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (designs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'No matching templates. Try another collection or search.',
-            ),
-          ),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 900
-                ? 3
-                : constraints.maxWidth >= 340 &&
-                      MediaQuery.textScalerOf(context).scale(16) <= 21
-                ? 2
-                : 1;
-            final width = (constraints.maxWidth - 12 * (columns - 1)) / columns;
-            return Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                for (final d in designs)
-                  SizedBox(
-                    width: width,
-                    child: Card(
-                      key: ValueKey('template-${d['id']}'),
-                      margin: EdgeInsets.zero,
-                      clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                        side: BorderSide(
-                          color: w.enabled.contains(d['id'])
-                              ? scheme.primary
-                              : scheme.outlineVariant,
-                          width: w.enabled.contains(d['id']) ? 2 : 1,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+        final columns = (constraints.maxWidth / (360 * scale)).floor().clamp(
+          1,
+          3,
+        );
+        final rows = (designs.length / columns).ceil();
+        return ListView.builder(
+          key: const ValueKey('template-gallery'),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          itemCount: rows + 2,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Choose a look',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
+                      IconButton(
+                        key: const ValueKey('template-search'),
+                        tooltip: _showSearch
+                            ? 'Close template search'
+                            : 'Find a template',
+                        onPressed: () => setState(() {
+                          _showSearch = !_showSearch;
+                          if (!_showSearch) _query = '';
+                        }),
+                        icon: Icon(_showSearch ? Icons.close : Icons.search),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Select designs. Preview your product. Save.',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${w.enabled.length} selected · ${w.channel == 'groups' ? 'Square photos' : 'Portrait photos & video'}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (!w.channelEnabled)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.pause_circle_outline),
+                      title: const Text('Designs off for this channel'),
+                      trailing: TextButton(
+                        onPressed: w.busy ? null : () => w.onChannel(true),
+                        child: const Text('Enable'),
+                      ),
+                    ),
+                  if (_showSearch) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Find a template',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (v) =>
+                          setState(() => _query = v.trim().toLowerCase()),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final collection in [
+                          'All',
+                          'Selected',
+                          ...collections,
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              key: ValueKey('collection-$collection'),
+                              label: Text(collection),
+                              selected: _collection == collection,
+                              onSelected: (_) =>
+                                  setState(() => _collection = collection),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (w.channelEnabled && w.enabled.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'Select at least one design for Amara to use.',
+                        style: TextStyle(color: scheme.error),
+                      ),
+                    ),
+                  if (w.comparing.isNotEmpty)
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text('${w.comparing.length} of 3 added to compare'),
+                        TextButton.icon(
+                          key: const ValueKey('compare-templates'),
+                          onPressed: w.busy || w.comparing.length < 2
+                              ? null
+                              : w.onOpenComparison,
+                          icon: const Icon(Icons.compare_outlined),
+                          label: const Text('Compare designs'),
+                        ),
+                      ],
+                    ),
+                  if (designs.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(12, 8, 12, 6),
-                            child: Text(
-                              'Sample artwork',
-                              style: TextStyle(fontSize: 11),
-                            ),
+                          const Text(
+                            'No matching templates. Try another collection or search.',
                           ),
-                          InkWell(
-                            onTap: w.busy
-                                ? null
-                                : () => w.onPreview(d['id'] as String),
-                            child: AspectRatio(
-                              aspectRatio: w.channel == 'groups' ? 1 : 9 / 16,
-                              child: w.image(d['id'] as String),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (d['isNew'] == true)
-                                  Text(
-                                    'NEW · ${d['collection']}',
-                                    style: TextStyle(
-                                      color: scheme.primary,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                Text(
-                                  d['name'] as String,
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  d['description'] as String,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                          CheckboxListTile(
-                            key: ValueKey('use-${d['id']}'),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                            ),
-                            dense: true,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            title: const Text('Use for new ads'),
-                            value: w.enabled.contains(d['id']),
-                            onChanged: w.busy
-                                ? null
-                                : (v) => w.onUse(d['id'] as String, v == true),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: TextButton(
-                                    onPressed: w.busy
-                                        ? null
-                                        : () => w.onPreview(d['id'] as String),
-                                    child: const Text('Preview design'),
-                                  ),
-                                ),
-                                IconButton(
-                                  key: ValueKey('compare-${d['id']}'),
-                                  tooltip: w.comparing.contains(d['id'])
-                                      ? 'Remove ${d['name']} from comparison'
-                                      : 'Compare ${d['name']}',
-                                  isSelected: w.comparing.contains(d['id']),
-                                  icon: const Icon(Icons.compare_outlined),
-                                  selectedIcon: const Icon(Icons.check_circle),
-                                  onPressed: w.busy
-                                      ? null
-                                      : () => w.onCompare(d['id'] as String),
-                                ),
-                              ],
-                            ),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _collection = 'All';
+                              _query = '';
+                              _showSearch = false;
+                            }),
+                            child: const Text('Show all designs'),
                           ),
                         ],
                       ),
                     ),
+                  const SizedBox(height: 8),
+                ],
+              );
+            }
+            if (index == rows + 1) {
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Amara rotates your selected designs for new ads. Preview each with your product before saving.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
                   ),
-              ],
+                ),
+              );
+            }
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var column = 0; column < columns; column++) ...[
+                    if (column > 0) const SizedBox(width: 12),
+                    Expanded(
+                      child: (index - 1) * columns + column < designs.length
+                          ? _card(
+                              context,
+                              designs[(index - 1) * columns + column],
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ],
+              ),
             );
           },
+        );
+      },
+    );
+  }
+
+  Widget _card(BuildContext context, Map<String, dynamic> d) {
+    final w = widget;
+    final id = d['id'] as String;
+    final selected = w.enabled.contains(id);
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      key: ValueKey('template-$id'),
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: selected ? scheme.primary : scheme.outlineVariant,
+          width: selected ? 1.5 : 1,
         ),
-        const SizedBox(height: 16),
-        const Text(
-          'Stories and Instagram reuse their verified source artwork. Ad Studio does not change an ad that has already been attempted.',
-        ),
-      ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final largeText =
+                    MediaQuery.textScalerOf(context).scale(16) > 22;
+                final image = Semantics(
+                  label:
+                      '${d['name']} sample artwork. Preview with your product.',
+                  button: true,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: w.busy ? null : () => w.onPreview(id),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: AspectRatio(
+                        aspectRatio: w.channel == 'groups' ? 1 : 9 / 16,
+                        child: w.image(id),
+                      ),
+                    ),
+                  ),
+                );
+                final description = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      d['collection'] as String,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      d['name'] as String,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      d['description'] as String,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Sample artwork',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                );
+                if (largeText) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: w.channel == 'groups' ? 180 : 240,
+                        child: Center(child: image),
+                      ),
+                      const SizedBox(height: 12),
+                      description,
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(width: constraints.maxWidth * .42, child: image),
+                    const SizedBox(width: 12),
+                    Expanded(child: description),
+                  ],
+                );
+              },
+            ),
+          ),
+          const Divider(height: 1),
+          CheckboxListTile(
+            key: ValueKey('use-$id'),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('Use for new ads'),
+            value: selected,
+            onChanged: w.busy ? null : (v) => w.onUse(id, v == true),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 4,
+              children: [
+                TextButton.icon(
+                  key: ValueKey('preview-$id'),
+                  onPressed: w.busy ? null : () => w.onPreview(id),
+                  icon: const Icon(Icons.visibility_outlined, size: 18),
+                  label: const Text('Preview design'),
+                ),
+                TextButton.icon(
+                  key: ValueKey('compare-$id'),
+                  onPressed: w.busy ? null : () => w.onCompare(id),
+                  icon: Icon(
+                    w.comparing.contains(id)
+                        ? Icons.check_circle
+                        : Icons.compare_outlined,
+                    size: 18,
+                  ),
+                  label: Text(w.comparing.contains(id) ? 'Added' : 'Compare'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

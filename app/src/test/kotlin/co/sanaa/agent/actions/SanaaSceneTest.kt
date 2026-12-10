@@ -23,6 +23,34 @@ class SanaaSceneTest {
         motion=if(square)null else AmaraMotionPlan("photo-reveal","Studio headphones","Over-ear headphones.","Ask about your order.","description"))
     private fun image(ad:AmaraAdSpec) = AdStudioPreview.frames(ad,listOf(AdStudioPreview.samplePhoto()),detailed=true)
 
+    @Test fun aCampaignHeadlineKeepsTheActualProductIdentityAboveThePrice() {
+        for(template in listOf("sanaa-discovery","sanaa-annotation")) {
+            val ad=sample(template,true).copy(catalogueTitle="Blue doctors kit",
+                gallery=listOf("https://example.test/kit-${SanaaPhotoEvidence.DOCTOR_FRONT}.jpg"))
+            val bytes=image(ad).single()
+            val first=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+            val changed=image(ad.copy(catalogueTitle="Portable blue doctors kit")).single()
+            val second=BitmapFactory.decodeByteArray(changed,0,changed.size)
+            try {
+                assertTrue("Actual product name changes the identity line beneath the photo",
+                    (530 until 560).any {y -> (38 until 682).any {x ->first.getPixel(x,y)!=second.getPixel(x,y)}})
+            } finally {first.recycle();second.recycle()}
+        }
+    }
+
+    @Test fun qualifiedPriceAndUnitFitBesideTheContactForWideAndTallProducts() {
+        val tall=Bitmap.createBitmap(200,600,Bitmap.Config.ARGB_8888).apply {eraseColor(Color.BLUE)}
+        val photo=java.io.ByteArrayOutputStream().use {s ->tall.compress(Bitmap.CompressFormat.PNG,100,s);s.toByteArray()}
+        tall.recycle()
+        val out=System.getenv("SANAA_PRICE_REVIEW_OUTPUT")?.let(::File)?.apply {mkdirs()}
+        for(template in AdTemplateRegistry.sanaa.map {it.id}) for(square in listOf(true,false)) for(portrait in listOf(true,false)) {
+            val ad=sample(template,square).copy(price="From UGX 100,000 per piece")
+            val frames=AdStudioPreview.frames(ad,listOf(if(portrait)photo else AdStudioPreview.samplePhoto()),detailed=true)
+            assertEquals(if(square)1 else 3,frames.size)
+            frames.forEachIndexed {n,bytes ->out?.resolve("$template-${if(square)"square" else "video"}-${if(portrait)"tall" else "wide"}-$n.jpg")?.writeBytes(bytes)}
+        }
+    }
+
     @Test fun everyOriginalIdRemainsAvailableAndEveryNewDefinitionIsExplicit() {
         for(channel in AdStudioPolicy.channels.keys) {
             val ids=AdStudioPolicy.templates(channel)

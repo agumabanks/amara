@@ -299,7 +299,7 @@ void main() {
         });
     await tester.pumpWidget(const MaterialApp(home: AdStudioScreen()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Artwork library'));
+    await tester.tap(find.text('Saved ads'));
     await tester.pumpAndSettle();
     expect(find.text('Delivery unknown · held'), findsOneWidget);
     expect(find.text('Verified publication'), findsNothing);

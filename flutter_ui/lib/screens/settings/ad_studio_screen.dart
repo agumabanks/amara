@@ -73,6 +73,8 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     _channels.singleWhere((e) => e['id'] == _channel)['templates'] as List,
   );
   List<String> get _enabled => List<String>.from(_options['templates'] as List);
+  String get _chosenPreviewTemplate =>
+      _previewTemplate ?? _enabled.firstOrNull ?? _templates.first;
 
   @override
   void initState() {
@@ -180,7 +182,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
           children: [
             Semantics(liveRegion: true, child: Text(status)),
             if (paused != null)
-              FilledButton.tonalIcon(
+              TextButton.icon(
                 onPressed: _savingPublishing
                     ? null
                     : () => _setPublishingPaused(!paused),
@@ -319,7 +321,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     final channel = _channel;
     final templateIds = _comparisonMode
         ? _compareTemplates.toList()
-        : [_previewTemplate ?? _templates.first];
+        : [_chosenPreviewTemplate];
     if (templateIds.isEmpty) return;
     final options = Map<String, dynamic>.from(
       jsonDecode(jsonEncode(_options)) as Map,
@@ -762,55 +764,80 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     onCompare: _toggleComparison,
     onOpenComparison: () => _openPreview(tabContext, compare: true),
   );
+  static const _detailLabels = {
+    'showPrice': (
+      'Price',
+      'Show catalogue prices in the artwork, caption and video text.',
+    ),
+    'showPhone': (
+      'Public WhatsApp number',
+      'Use the verified public catalogue or business number.',
+    ),
+    'showLink': (
+      'Shopping link',
+      'Keep this enabled if the offering has no public phone number.',
+    ),
+    'showDescription': (
+      'Supporting details',
+      'Include a short, grounded catalogue fact.',
+    ),
+    'showHook': (
+      'Attention opening',
+      'Start with a relevant question or attention line.',
+    ),
+    'showLocation': (
+      'Location hashtags',
+      'Include location tags from the business catalogue.',
+    ),
+    'showAvailability': (
+      'Availability',
+      'Use the catalogue stock count when known; otherwise ask the customer to confirm.',
+    ),
+    'showDelivery': (
+      'Delivery details',
+      'Include delivery coverage and conditions from this business’s Soko Terminal settings.',
+    ),
+  };
+
+  Widget _detailSwitch(MapEntry<String, (String, String)> entry) =>
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(entry.value.$1),
+        subtitle: Text(entry.value.$2),
+        value: _options[entry.key] == true,
+        onChanged: _busy ? null : (v) => _change(entry.key, v),
+      );
+
   Widget _details() => ListView(
     key: const ValueKey('ad-studio-details'),
     padding: const EdgeInsets.all(16),
     children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Use this channel for new ads'),
+        subtitle: const Text(
+          'Amara rotates the designs selected in Templates.',
+        ),
+        value: _options['enabled'] == true,
+        onChanged: _busy ? null : (v) => _change('enabled', v),
+      ),
       _note(
         'Always included: the business name, offering identity and a way for customers to respond.',
         icon: Icons.lock_outline,
       ),
-      for (final entry in const {
-        'showPrice': (
-          'Price',
-          'Show catalogue prices in the artwork, caption and video text.',
+      for (final entry in _detailLabels.entries.take(3)) _detailSwitch(entry),
+      ExpansionTile(
+        key: PageStorageKey('more-ad-details-$_channel'),
+        tilePadding: EdgeInsets.zero,
+        title: const Text('More ad details'),
+        subtitle: const Text(
+          'Opening line, product facts, availability & delivery',
         ),
-        'showPhone': (
-          'Public WhatsApp number',
-          'Use the verified public catalogue or business number.',
-        ),
-        'showLink': (
-          'Shopping link',
-          'Keep this enabled if the offering has no public phone number.',
-        ),
-        'showDescription': (
-          'Supporting details',
-          'Include a short, grounded catalogue fact.',
-        ),
-        'showHook': (
-          'Attention opening',
-          'Start with a relevant question or attention line.',
-        ),
-        'showLocation': (
-          'Location hashtags',
-          'Include location tags from the business catalogue.',
-        ),
-        'showAvailability': (
-          'Availability',
-          'Use the catalogue stock count when known; otherwise ask the customer to confirm.',
-        ),
-        'showDelivery': (
-          'Delivery details',
-          'Include delivery coverage and conditions from this business’s Soko Terminal settings.',
-        ),
-      }.entries)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(entry.value.$1),
-          subtitle: Text(entry.value.$2),
-          value: _options[entry.key] == true,
-          onChanged: _busy ? null : (v) => _change(entry.key, v),
-        ),
+        children: [
+          for (final entry in _detailLabels.entries.skip(3))
+            _detailSwitch(entry),
+        ],
+      ),
       const SizedBox(height: 12),
       _note(
         'Delivery areas and charges come from this business’s Soko Terminal delivery settings. Amara uses the configured coverage and asks for a location pin when the charge depends on the address.',
@@ -900,7 +927,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     padding: const EdgeInsets.all(16),
     children: [
       _note(
-        'Preview your offering with the current options. Comparing or previewing does not save choices or send an ad.',
+        'Preview your product with these options. Nothing is posted or saved.',
       ),
       if (_catalogue == null)
         FilledButton.icon(
@@ -920,7 +947,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         DropdownButtonFormField<String>(
           initialValue: _listing,
           isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Offering'),
+          decoration: const InputDecoration(labelText: 'Product or service'),
           items: _catalogue!
               .map(
                 (r) => DropdownMenuItem(
@@ -936,7 +963,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
               ? null
               : (v) => setState(() {
                   _listing = v;
-                  _preview = null;
+                  _clearPreview();
                   _generation++;
                 }),
         ),
@@ -944,7 +971,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         if (!_comparisonMode)
           DropdownButtonFormField<String>(
             key: ValueKey('$_channel:$_previewTemplate'),
-            initialValue: _previewTemplate ?? _templates.first,
+            initialValue: _chosenPreviewTemplate,
             decoration: const InputDecoration(labelText: 'Template'),
             items: _templates
                 .map(
@@ -956,7 +983,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 ? null
                 : (v) => setState(() {
                     _previewTemplate = v;
-                    _preview = null;
+                    _clearPreview();
                     _generation++;
                   }),
           ),
@@ -1361,7 +1388,20 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         },
         child: Scaffold(
           appBar: AppBar(
-            title: const Text('Ad Studio 360'),
+            toolbarHeight: 56 * MediaQuery.textScalerOf(context).scale(20) / 20,
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Ad Studio 360'),
+                if (_data != null)
+                  Text(
+                    _data!['business'] as String,
+                    style: Theme.of(context).textTheme.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
             actions: [
               if (_dirty)
                 TextButton(
@@ -1381,36 +1421,57 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 ),
             ],
           ),
-          bottomNavigationBar: _dirty || _compareTemplates.length >= 2
-              ? SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        if (_compareTemplates.length >= 2)
-                          FilledButton.tonalIcon(
-                            key: const ValueKey('compare-selected'),
-                            onPressed: _busy
-                                ? null
-                                : () => _openPreview(context, compare: true),
-                            icon: const Icon(Icons.compare_outlined),
-                            label: Text(
-                              'Compare (${_compareTemplates.length})',
+          bottomNavigationBar: AnimatedBuilder(
+            animation: DefaultTabController.of(context),
+            builder: (context, _) =>
+                _data != null &&
+                    (_dirty ||
+                        _compareTemplates.length >= 2 ||
+                        DefaultTabController.of(context).index == 0)
+                ? SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          if (_compareTemplates.length >= 2)
+                            FilledButton.tonalIcon(
+                              key: const ValueKey('compare-selected'),
+                              onPressed: _busy
+                                  ? null
+                                  : () => _openPreview(context, compare: true),
+                              icon: const Icon(Icons.compare_outlined),
+                              label: Text(
+                                'Compare (${_compareTemplates.length})',
+                              ),
                             ),
-                          ),
-                        if (_dirty)
-                          FilledButton(
-                            onPressed: _busy ? null : _save,
-                            child: const Text('Save choices'),
-                          ),
-                      ],
+                          if (!_dirty && _compareTemplates.length < 2)
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                key: const ValueKey('preview-my-product'),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _openPreview(context),
+                                icon: const Icon(Icons.visibility_outlined),
+                                label: const Text('Preview my product'),
+                              ),
+                            ),
+                          if (_dirty) const Text('Unsaved'),
+                          if (_dirty)
+                            FilledButton(
+                              onPressed: _busy ? null : _save,
+                              child: const Text('Save choices'),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                )
-              : null,
+                  )
+                : const SizedBox.shrink(),
+          ),
           body: Column(
             children: [
               _publishingControl(),
@@ -1420,45 +1481,37 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                     : Column(
                         children: [
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.storefront_outlined, size: 18),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(_data!['business'] as String),
-                                ),
-                                if (_dirty) const Text('Unsaved'),
-                              ],
-                            ),
-                          ),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Row(
-                              children: _channels
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('studio-channel-$_channel'),
+                              initialValue: _channel,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Ad channel',
+                                prefixIcon: Icon(Icons.campaign_outlined),
+                                isDense: true,
+                              ),
+                              items: _channels
                                   .map(
-                                    (c) => Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                      child: ChoiceChip(
-                                        label: Text(c['label'] as String),
-                                        selected: _channel == c['id'],
-                                        onSelected: _busy
-                                            ? null
-                                            : (_) => setState(() {
-                                                _channel = c['id'] as String;
-                                                _clearPreview();
-                                                _previewTemplate = null;
-                                                _compareTemplates.clear();
-                                                _comparisonMode = false;
-                                                _generation++;
-                                              }),
-                                      ),
+                                    (c) => DropdownMenuItem(
+                                      value: c['id'] as String,
+                                      child: Text(c['label'] as String),
                                     ),
                                   )
                                   .toList(),
+                              onChanged: _busy
+                                  ? null
+                                  : (id) {
+                                      if (id == null || id == _channel) return;
+                                      setState(() {
+                                        _channel = id;
+                                        _clearPreview();
+                                        _previewTemplate = null;
+                                        _compareTemplates.clear();
+                                        _comparisonMode = false;
+                                        _generation++;
+                                      });
+                                    },
                             ),
                           ),
                           if (_busy) const LinearProgressIndicator(),
@@ -1472,11 +1525,13 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                             ),
                           const TabBar(
                             isScrollable: true,
+                            tabAlignment: TabAlignment.start,
+                            labelPadding: EdgeInsets.symmetric(horizontal: 12),
                             tabs: [
                               Tab(text: 'Templates'),
                               Tab(text: 'Ad details'),
                               Tab(text: 'Preview'),
-                              Tab(text: 'Artwork library'),
+                              Tab(text: 'Saved ads'),
                             ],
                           ),
                           Expanded(
