@@ -50,7 +50,7 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         // A disabled design may be reviewed without enabling it or scheduling an ad.
         val draft=JSONObject(options.toString()).put("enabled",true).put("templates",JSONArray(listOf(template)))
         val delivery=AdStudioSettings(context).deliveryFor(scope,channel,runtime.soko)
-        val base=AmaraAdSpec.from(listing,runtime.config.publicAdWhatsApp,shop.name).let {ad ->
+        val base=AmaraAdSpec.from(listing,runtime.config.publicAdWhatsApp,shop.name,artworkTemplate=template).let {ad ->
             if(delivery==null)ad else ad.copy(deliveryAreas=delivery.areas,deliveryTerms=delivery.terms)
         }
         val art=AmaraCreativeDirector.forChannel(base,listing,if(channel=="groups")AmaraCreativeDirector.Channel.WHATSAPP_GROUP

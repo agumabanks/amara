@@ -40,9 +40,16 @@ data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: St
                 require(it.availability.length<=80 && it.deliveryAreas.length<=240 && it.deliveryTerms.length<=180 && listOf(it.availability,it.deliveryAreas,it.deliveryTerms).none {text -> text.any(Char::isISOControl)}) {"Invalid public delivery or stock text"}
                 require(it.motion == null || it.format == "video" && it.aspect == "portrait") { "Motion needs a portrait video" }
             }
-        fun from(listing: SokoListing, publicWhatsApp: String = "", businessName: String = "Sanaa Media", headline: String? = null, historicalReplay:Boolean=false): AmaraAdSpec {
+        fun from(listing: SokoListing, publicWhatsApp: String = "", businessName: String = "Sanaa Media", headline: String? = null, historicalReplay:Boolean=false, artworkTemplate:String?=null): AmaraAdSpec {
             val title = listing.title.replace(Regex("\\s+"), " ").trim()
-            val short = headline?.let { AdHeadline.validated(title, it) } ?: if(historicalReplay) AdHeadline.historicalFallback(title) else AdHeadline.fallback(title)
+            // Sanaa scenes measure complete catalogue identity. The legacy planning
+            // word-count constraint must not reject an offering before that scene.
+            val short = if(artworkTemplate?.let(AdTemplateRegistry::isSanaa)==true) {
+                require(!historicalReplay && title.length in 3..240 && title.none(Char::isISOControl)) {
+                    "Add a clear catalogue name before previewing this design"
+                }
+                title
+            } else headline?.let { AdHeadline.validated(title, it) } ?: if(historicalReplay) AdHeadline.historicalFallback(title) else AdHeadline.fallback(title)
             val contact = phone(publicWhatsApp) ?: phone(listing.raw.optString("whatsapp_number"))
             val images = buildList {
                 listing.imageUrl?.let(::add)

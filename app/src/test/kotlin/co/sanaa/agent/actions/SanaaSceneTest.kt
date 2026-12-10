@@ -125,7 +125,7 @@ class SanaaSceneTest {
         }
         fun prepared(template:String,channel:String):AmaraAdSpec {
             if(item==null)return sample(template,channel=="groups")
-            val basic=AmaraAdSpec.from(item,brief!!.optString("phone"),brief.getString("merchant"))
+            val basic=AmaraAdSpec.from(item,brief!!.optString("phone"),brief.getString("merchant"),artworkTemplate=template)
             val art=AmaraCreativeDirector.forChannel(basic,item,if(channel=="groups")AmaraCreativeDirector.Channel.WHATSAPP_GROUP else AmaraCreativeDirector.Channel.TIKTOK,0)
             val options=AdStudioPolicy.defaults(channel).put("templates",org.json.JSONArray(listOf(template)))
             return AdStudioPolicy.finishArtwork(AdStudioPolicy.apply(art,item,channel,"7:8",1,options,template),channel)

@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdHeadlineTest {
+    @Test fun swimmingGogglesKeepTheirCompleteOfferingNoun() {
+        val title="Black Green Swimming Goggles"
+        assertEquals("Swimming Goggles",AdHeadline.fallback(title))
+        assertNull(AdHeadline.validated(title,"Black Green Goggles"))
+        assertEquals("Green Swimming Goggles",AdHeadline.validated(title,"Green Swimming Goggles"))
+    }
     @Test fun selfInkingCatalogueStampDoesNotRequireModelAvailability() {
         val title = "Self-Inking Stamp - CONFIDENTIAL - Red Ink"
         val headline = AdHeadline.fallback(title)
