@@ -61,7 +61,12 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
             c.drawPath(band,p)
         }
         val crop=CataloguePhotoBounds.whatsAppContent(photo)
-        val tall=crop.height()>crop.width()*1.2f
+        // A narrow title must fit completely at readable type before it can sit beside a portrait.
+        // Longer offering names keep a full-width heading above the complete photograph.
+        val sideTitle=if(crop.height()>crop.width()*1.2f)try {
+            AdTextLayout.headline(ad.headline,180,240,43f,26f,foreground)
+        } catch (_:IllegalArgumentException) {null} else null
+        val tall=sideTitle!=null
         val brand=ad.brand.uppercase(Locale.ROOT)
         val hookValue=ad.attentionHook.takeIf { co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showHook") }.orEmpty()
         p.typeface=Typeface.create("sans-serif",Typeface.NORMAL);p.textSize=19f
@@ -91,9 +96,8 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
                 c.drawLine(right-48f,ruleY,right,ruleY,p)
             }
         }
-        val title=AdTextLayout.headline(ad.headline,if(tall)180 else width,
-            if(tall)240 else 128,if(tall)43f else 46f,if(tall)26f else 28f,foreground,
-            if(centered && !tall)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL)
+        val title=sideTitle ?: AdTextLayout.headline(ad.headline,width,128,46f,28f,foreground,
+            if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL)
         val showPrice=co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice") && displayedPrice.isNotBlank()
         val sidePrice=if(tall)tallPriceLayouts() else emptyList()
         val sidePriceHeight=sidePrice.sumOf {it.height}+(sidePrice.size-1).coerceAtLeast(0)*4

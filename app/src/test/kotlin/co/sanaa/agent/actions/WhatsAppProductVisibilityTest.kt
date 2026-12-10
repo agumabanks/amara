@@ -16,6 +16,28 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk=[35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WhatsAppProductVisibilityTest {
+    @Test fun longOfferingNamesUseAFullWidthHeadingAndKeepPortraitPhotosComplete() {
+        val photo=Bitmap.createBitmap(200,600,Bitmap.Config.ARGB_8888).apply {eraseColor(Color.BLUE)}
+        try {
+            for(design in SquareAdRotation.DESIGNS)for(theme in 0..1) {
+                val ad=AmaraAdSpec("Sanaa SACCO Management System Complete Multi-Branch Loan and Savings Solution",
+                    "From UGX 200,000",null,"Example shop",template=design,background=theme,format="photo",aspect="square",
+                    attentionHook="Keep your records together.")
+                val result=Bitmap.createBitmap(720,720,Bitmap.Config.ARGB_8888)
+                try {
+                    AmaraSquareScene(ad,photo).draw(Canvas(result))
+                    var left=720;var top=720;var right=-1;var bottom=-1
+                    for(y in 0 until 590)for(x in 0 until 720)if(result.getPixel(x,y)==Color.BLUE) {
+                        left=minOf(left,x);right=maxOf(right,x);top=minOf(top,y);bottom=maxOf(bottom,y)
+                    }
+                    assertTrue("Long copy leaves a useful complete photo in $design/$theme",bottom-top>=260)
+                    assertEquals(3f,(bottom-top+1).toFloat()/(right-left+1),.04f)
+                    assertTrue("Photo leaves the ordering panel clear",bottom<590)
+                } finally {result.recycle()}
+            }
+        } finally {photo.recycle()}
+    }
+
     @Test fun tallCardsKeepTheCompleteLocalAmountTogetherAndRetainItsQualifierAndUnit() {
         val photo=Bitmap.createBitmap(200,600,Bitmap.Config.ARGB_8888)
         try {

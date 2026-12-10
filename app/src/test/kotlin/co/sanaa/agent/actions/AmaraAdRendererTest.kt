@@ -61,10 +61,10 @@ class AmaraAdRendererTest {
             val pixel=output.getPixel(x,blueRows[blueRows.size/2])
             Color.blue(pixel)>220 && Color.red(pixel)<30 && Color.green(pixel)<30
         }
-        assertTrue(blueRows.size>250)
+        assertTrue("The tall product keeps at least 700 visible rows",blueRows.size>=700)
         assertTrue(kotlin.math.abs(blueRows.size.toDouble()/blueColumns.size-2.0)<0.03)
-        assertTrue(blueRows.first()>126 && blueRows.last()<842)
-        assertTrue(Color.red(output.getPixel(80,400))>220)
+        assertTrue("The enlarged photo stays below the brand and above the ordering panel",blueRows.first()>80 && blueRows.last()<895)
+        assertTrue("Copy and photo retain the outer page margin",Color.red(output.getPixel(30,400))>220)
         java.io.File("build/reports/ad-preview").apply { mkdirs() }.resolve("amara-group-square-tall.jpg").writeBytes(rendered)
         source.recycle();output.recycle()
     }
