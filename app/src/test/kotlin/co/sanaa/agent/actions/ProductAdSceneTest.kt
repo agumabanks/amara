@@ -125,6 +125,27 @@ class ProductAdSceneTest {
         listOf(tall, wide, product, service).forEach(Bitmap::recycle)
     }
 
+    @Test fun serviceCoverEdgesRemainVisibleDuringDetailShots() {
+        val logo = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.RED)
+            val brush = android.graphics.Paint().apply { color = Color.BLUE }
+            Canvas(this).drawRect(0f, 45f, 480f, 70f, brush)
+            Canvas(this).drawRect(0f, 570f, 480f, 595f, brush)
+        }
+        val screen = bitmap()
+        for (template in ProductAdTemplate.entries) {
+            val item = ad(template).copy(offeringType = "SERVICE", headline = "Logo design")
+            val scene = ProductAdScene(item, listOf(logo), template, false)
+            for (time in listOf(.18f, 4f, 8.7f, 11f)) {
+                scene.draw(Canvas(screen), time)
+                val stripes = (340..1090).filter { screen.getPixel(331, it) == Color.BLUE }
+                assertTrue("$template at $time", stripes.isNotEmpty() && stripes.last() - stripes.first() > 350)
+            }
+        }
+        screen.recycle()
+        logo.recycle()
+    }
+
     @Test fun singleImageReframesAndShortsKeepsTheSearchActionInTheCloser() {
         val image = Bitmap.createBitmap(430, 660, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val first = bitmap()

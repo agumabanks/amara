@@ -327,7 +327,7 @@ internal class ProductAdScene(
             ProductAdTemplate.FROSTED -> wave * 1.4f
             ProductAdTemplate.BRIGHT -> -2f + wave * 1.2f
         }
-        val zoom = 1f + .025f * wave + .24f * entering
+        val zoom = if (service) .93f + .03f * wave - .06f * entering else 1f + .025f * wave + .24f * entering
         val slide = when (template) {
             ProductAdTemplate.SPORT -> -154f
             ProductAdTemplate.MIDNIGHT -> 70f
@@ -339,7 +339,11 @@ internal class ProductAdScene(
             goggles(c, image, angle - 15f * entering, zoom * 1.07f)
             c.restore()
         } else {
-            photo(c, image, hero, slide, entering * 50f, angle + 9f * entering, zoom)
+            if (service) {
+                photo(c, image, hero, 0f, 7f * entering, wave * 1.2f, zoom)
+            } else {
+                photo(c, image, hero, slide, entering * 50f, angle + 9f * entering, zoom)
+            }
         }
         if (strip) {
             val others = images.indices.filter { it != index }
@@ -363,6 +367,11 @@ internal class ProductAdScene(
         val window = RectF(0f, stage.top + 10f, 720f, stage.bottom - 10f)
         val travel = .32f * easeOut(progress * 3f) + .68f * smooth(progress)
         val pan = if (reverse) 1f - travel else travel
+        // Service covers may contain logos or type. Keep every edge in view.
+        if (service) {
+            photo(c, image, hero, 0f, 0f, 0f, .84f + .15f * smooth(pan))
+            return
+        }
         if (isGogglesFront(image, 0)) {
             // Track opposite lenses on the two cuts, keeping the lime stage visible.
             val offset = if (reverse) -190f + 158f * travel else 204f - 236f * travel

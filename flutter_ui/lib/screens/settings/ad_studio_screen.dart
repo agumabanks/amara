@@ -1255,7 +1255,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                         )
                           ChoiceChip(
                             label: Text(
-                              '${['Opening', 'Product', 'Close'][i.clamp(0, 2)]} · ${(_preview!['seconds'] as List)[i]}s',
+                              '${['Opening', 'Product', 'Close'][i.clamp(0, 2)]} · ${((_preview!['seconds'] as List)[i] as num).toStringAsFixed(1)}s',
                             ),
                             selected: _previewFrame == i,
                             onSelected: (_) =>
