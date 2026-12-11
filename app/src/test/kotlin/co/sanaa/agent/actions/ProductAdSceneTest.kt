@@ -162,6 +162,30 @@ class ProductAdSceneTest {
         listOf(tall, wide, poster).forEach(Bitmap::recycle)
     }
 
+    @Test fun eachLandscapeAngleUsesTheScreenWidthWithBothEdgesInView() {
+        val poster = bitmap()
+        val portrait = Bitmap.createBitmap(320, 500, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val landscape = Bitmap.createBitmap(610, 310, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.BLUE)
+            val brush = android.graphics.Paint().apply { color = Color.GREEN }
+            Canvas(this).drawRect(0f, 0f, 12f, 310f, brush)
+            Canvas(this).drawRect(598f, 0f, 610f, 310f, brush)
+        }
+        for (template in ProductAdTemplate.entries) {
+            val item = ad(template).copy(headline = "Wide product")
+            val scene = ProductAdScene(item, listOf(landscape, portrait, landscape), template, false)
+            val row = if (template == ProductAdTemplate.SPORT) 792 else 650
+            for (time in listOf(0f, .18f, 6.7f, 10.7f)) {
+                scene.draw(Canvas(poster), time)
+                val stripes = (0..719).filter { poster.getPixel(it, row) == Color.GREEN }
+                assertTrue("$template at $time", stripes.isNotEmpty() && stripes.last() - stripes.first() > 595)
+            }
+            scene.draw(Canvas(poster), 4f)
+            assertEquals(Color.RED, poster.getPixel(320, row))
+        }
+        listOf(landscape, portrait, poster).forEach(Bitmap::recycle)
+    }
+
     @Test fun singleImageReframesAndShortsKeepsTheSearchActionInTheCloser() {
         val image = Bitmap.createBitmap(430, 660, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val first = bitmap()

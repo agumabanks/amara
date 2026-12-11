@@ -125,13 +125,15 @@ internal class ProductAdScene(
     } else offer.top - if (square) 17f else 24f
     private val stage = RectF(left, photoTop, right, photoBottom)
     private val strip = template == ProductAdTemplate.FROSTED && images.size > 1
-    private val brightDetail = template == ProductAdTemplate.BRIGHT && !square && images.size > 1 &&
-        images.first().bounds.width() > images.first().bounds.height() * 1.35f
+    // Decide per angle using the content bounds after removing verified empty margins.
+    // Avoid squeezing a landscape photo into the thumbnail rail or a portrait matte.
+    private val wideStage = RectF(28f, stage.top + 26f, 685f, stage.bottom - 26f)
+    private fun useWideStage(card: Card) = !square && !service &&
+        card.bounds.width() >= card.bounds.height() * 1.15f
     // Keep a full product view on the cover and after each detail shot.
     private val hero = RectF(stage).apply {
         if (square && strip) right -= 151f
         if (!square && strip) right -= 94f
-        if (brightDetail) bottom -= 151f
         when {
             sideTitle -> set(281f, 99f, 684f, 560f)
             glassSquare -> set(38f, titleTop + title.height + 23f, 682f, 563f)
@@ -324,7 +326,7 @@ internal class ProductAdScene(
     }
 
     private fun photo(c: Canvas, image: Card, area: RectF, x: Float, y: Float, angle: Float, scale: Float, thumbnail: Boolean = false) {
-        val radius = if (thumbnail) 15f else 30f
+        val radius = if (thumbnail || useWideStage(image)) 15f else 30f
         val usable = area
         val fit = min(usable.width() / image.bounds.width(), usable.height() / image.bounds.height()) * scale
         val halfWidth = image.bounds.width() * fit / 2f
@@ -337,7 +339,7 @@ internal class ProductAdScene(
         c.save()
         c.translate(x, y)
         c.rotate(angle, cx, cy)
-        glass?.bevel(c, rim, radius + rimWidth, frameTime, if (glassSquare) 10f else 17f)
+        glass?.bevel(c, rim, radius + rimWidth, frameTime, if (glassSquare || useWideStage(image)) 10f else 17f)
         round(c, RectF(rim).apply { offset(1f, if (thumbnail) 4f else 11f) }, radius + rimWidth,
             if (template == ProductAdTemplate.MIDNIGHT) 0x62050920 else 0x35132a4e)
         val edge = when (template) {
@@ -358,6 +360,14 @@ internal class ProductAdScene(
     private fun frame(c: Canvas, index: Int, t: Float, entering: Float) {
         val image = images[index]
         val wave = if (video) sin(t * 1.9f) else 0f
+        if (useWideStage(image) && !isGogglesFront(image, index)) {
+            // Reserve enough room for both side edges, even at peak movement.
+            val pressure = smooth((image.bounds.width().toFloat() / image.bounds.height() - 1.15f) / .55f)
+            val lean = (1f - pressure) * 1.5f
+            val scale = 1f - .024f * (1f - kotlin.math.cos(t * 2f)) - .07f * entering
+            photo(c, image, wideStage, 0f, wave * 5f, wave * .6f + lean * entering, scale)
+            return
+        }
         val angle = when (template) {
             ProductAdTemplate.PRISM -> -3.2f + wave * 2f
             ProductAdTemplate.ORBIT -> 3f - wave * 2.5f
@@ -399,10 +409,7 @@ internal class ProductAdScene(
                 photo(c, images[other], tile, 0f, 0f, if (order == 0) 4f else -4f, .94f, thumbnail = true)
             }
         }
-        if (brightDetail) {
-            val tile = RectF(stage.centerX() - 150f, stage.bottom - 159f, stage.centerX() + 150f, stage.bottom - 12f)
-            photo(c, images[if (index == 0) 1 else 0], tile, 0f, 0f, 4f, 1f, thumbnail = true)
-        }
+
     }
 
     // A close-up is transient. Pan within the source bounds and return to the whole item.
