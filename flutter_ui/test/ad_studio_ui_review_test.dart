@@ -357,6 +357,8 @@ void main() {
       await capture('ui-comparison-wide');
       expect(calls.where((m) => m == 'adStudioPreview').length, 3);
       expect(calls, isNot(contains('saveAdStudio')));
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
           of: find.byType(TabBar),
@@ -386,6 +388,9 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('generate-preview')));
         await tester.pumpAndSettle();
         await capture('ui-generated-portrait');
+        tester.view.physicalSize = const Size(1100, 900);
+        await tester.pumpAndSettle();
+        await capture('ui-generated-portrait-wide');
       }
       expect(calls, isNot(contains('saveAdStudio')));
       expect(find.text('Ad publishing paused'), findsOneWidget);

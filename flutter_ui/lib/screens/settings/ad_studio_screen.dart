@@ -240,6 +240,31 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
 
   String _message(Object e) =>
       friendlyError(e, fallback: 'Ad Studio is unavailable. Try again.');
+  Future<void> _refresh() async {
+    if (_dirty) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Reload saved choices?'),
+          content: const Text('Your unsaved choices will be discarded.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep editing'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Discard and reload'),
+            ),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    await _load();
+    if (mounted) await _loadPublishingPause();
+  }
+
   Future<void> _load() async {
     setState(() {
       _busy = true;
@@ -252,6 +277,10 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       if (!mounted) return;
       setState(() {
         _data = data;
+        if (!_channels.any((row) => row['id'] == _channel)) {
+          _channel = _channels.first['id'] as String;
+        }
+        _previewTemplate = null;
         _libraryRequest = null;
         _settings = Map<String, dynamic>.from(
           jsonDecode(jsonEncode(data['settings'])) as Map,
@@ -1090,258 +1119,291 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
 
   Widget _previewPanel() {
     final listing = _catalogue?.where((r) => r['id'] == _listing).firstOrNull;
-    return ListView(
-      key: const ValueKey('studio-preview-scroll'),
-      controller: _previewScroll,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        if (_catalogue == null) ...[
-          StudioSurface(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.photo_camera_back_outlined, size: 32),
-                const SizedBox(height: 12),
-                Text(
-                  'See your product in the design',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Choose a current offering, then generate a preview. Nothing is posted or saved.',
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: _loadingCatalogue || _busy ? null : _loadCatalogue,
-                  icon: const Icon(Icons.inventory_2_outlined),
-                  label: Text(
-                    _loadingCatalogue
-                        ? 'Loading offerings…'
-                        : 'Load business offerings',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ] else if (_catalogue!.isEmpty)
-          _note(
-            'No current offering with a usable photo and shopping route was found.',
-          )
-        else ...[
-          LayoutBuilder(
-            builder: (context, box) {
-              final largeText = MediaQuery.textScalerOf(context).scale(16) > 22;
-              final product = _previewChoice(
-                keyName: 'preview-product-picker',
-                icon: Icons.inventory_2_outlined,
-                label: 'Product or service',
-                value: listing?['title'] as String? ?? 'Choose a product',
-                action: _pickProduct,
-              );
-              final design = _previewChoice(
-                keyName: 'preview-design-picker',
-                icon: Icons.palette_outlined,
-                label: 'Design',
-                value: _comparisonMode
-                    ? '${_compareTemplates.length} to compare'
-                    : _templateName(_chosenPreviewTemplate),
-                action: _comparisonMode ? null : _pickPreviewDesign,
-              );
-              if (largeText || box.maxWidth < 300)
-                return Column(
-                  children: [product, const SizedBox(height: 8), design],
-                );
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 3, child: product),
-                  const SizedBox(width: 8),
-                  Expanded(flex: 2, child: design),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          if (_busy)
-            Semantics(
-              liveRegion: true,
-              child: Text(_previewProgress ?? 'Preparing artwork…'),
-            ),
-          if (_comparisons.isNotEmpty)
-            _comparisonResults()
-          else if (_preview != null) ...[
-            if (_preview!['promotionState'] == 'scheduled' ||
-                _preview!['promotionState'] == 'ended')
-              _note(
-                'This discount is outside its active dates. The preview uses the regular catalogue offer.',
-              ),
-            if (_preview!['promotionState'] == 'active')
-              _note(
-                'Active discount · confirmed dates and savings are included when prices are visible.',
-              ),
-            if ((_preview!['frames'] as List).length > 1)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
+    return LayoutBuilder(
+      builder: (context, viewport) {
+        final ratio = _channel == 'groups' ? 1.0 : 9 / 16;
+        final canvasHeight = ((viewport.maxWidth - 32) / ratio)
+            .clamp(0.0, (viewport.maxHeight - 110).clamp(220.0, 720.0))
+            .toDouble();
+        return ListView(
+          key: const ValueKey('studio-preview-scroll'),
+          controller: _previewScroll,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            if (_catalogue == null) ...[
+              StudioSurface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (
-                      var i = 0;
-                      i < (_preview!['frames'] as List).length;
-                      i++
-                    )
-                      ChoiceChip(
-                        label: Text(
-                          '${['Opening', 'Product', 'Close'][i.clamp(0, 2)]} · ${(_preview!['seconds'] as List)[i]}s',
-                        ),
-                        selected: _previewFrame == i,
-                        onSelected: (_) => setState(() => _previewFrame = i),
+                    const Icon(Icons.photo_camera_back_outlined, size: 32),
+                    const SizedBox(height: 12),
+                    Text(
+                      'See your product in the design',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Choose a current offering, then generate a preview. Nothing is posted or saved.',
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: _loadingCatalogue || _busy
+                          ? null
+                          : _loadCatalogue,
+                      icon: const Icon(Icons.inventory_2_outlined),
+                      label: Text(
+                        _loadingCatalogue
+                            ? 'Loading offerings…'
+                            : 'Load business offerings',
                       ),
+                    ),
                   ],
                 ),
               ),
-            Semantics(
-              label: 'Generated artwork. Tap to enlarge.',
-              button: true,
-              child: InkWell(
-                key: const ValueKey('studio-preview-canvas'),
-                onTap: () => _inspectFrame(_previewFrame),
-                borderRadius: BorderRadius.circular(16),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: AspectRatio(
-                    aspectRatio: _channel == 'groups' ? 1 : 9 / 16,
-                    child: ColoredBox(
-                      color: const Color(0xFF0D1313),
-                      child: Image.memory(
-                        (_preview!['frames'] as List)[_previewFrame]
-                            as Uint8List,
-                        fit: BoxFit.contain,
-                        semanticLabel: 'Enlarge artwork',
+            ] else if (_catalogue!.isEmpty)
+              _note(
+                'No current offering with a usable photo and shopping route was found.',
+              )
+            else ...[
+              LayoutBuilder(
+                builder: (context, box) {
+                  final largeText =
+                      MediaQuery.textScalerOf(context).scale(16) > 22;
+                  final product = _previewChoice(
+                    keyName: 'preview-product-picker',
+                    icon: Icons.inventory_2_outlined,
+                    label: 'Product or service',
+                    value: listing?['title'] as String? ?? 'Choose a product',
+                    action: _pickProduct,
+                  );
+                  final design = _previewChoice(
+                    keyName: 'preview-design-picker',
+                    icon: Icons.palette_outlined,
+                    label: 'Design',
+                    value: _comparisonMode
+                        ? '${_compareTemplates.length} to compare'
+                        : _templateName(_chosenPreviewTemplate),
+                    action: _comparisonMode ? null : _pickPreviewDesign,
+                  );
+                  if (largeText || box.maxWidth < 300)
+                    return Column(
+                      children: [product, const SizedBox(height: 8), design],
+                    );
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: product),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 2, child: design),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              if (_busy)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(_previewProgress ?? 'Preparing artwork…'),
+                ),
+              if (_comparisons.isNotEmpty)
+                _comparisonResults()
+              else if (_preview != null) ...[
+                if (_preview!['promotionState'] == 'scheduled' ||
+                    _preview!['promotionState'] == 'ended')
+                  _note(
+                    'This discount is outside its active dates. The preview uses the regular catalogue offer.',
+                  ),
+                if (_preview!['promotionState'] == 'active')
+                  _note(
+                    'Active discount · confirmed dates and savings are included when prices are visible.',
+                  ),
+                Semantics(
+                  label: 'Generated artwork. Tap to enlarge.',
+                  button: true,
+                  child: InkWell(
+                    key: const ValueKey('studio-preview-canvas'),
+                    onTap: () => _inspectFrame(_previewFrame),
+                    borderRadius: BorderRadius.circular(16),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: SizedBox(
+                        height: canvasHeight,
+                        child: ColoredBox(
+                          color: const Color(0xFF0D1313),
+                          child: Image.memory(
+                            (_preview!['frames'] as List)[_previewFrame]
+                                as Uint8List,
+                            fit: BoxFit.contain,
+                            semanticLabel: 'Enlarge artwork',
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
-              children: [
-                TextButton.icon(
-                  onPressed: () => _inspectFrame(_previewFrame),
-                  icon: const Icon(Icons.zoom_in, size: 18),
-                  label: Text(
-                    _preview!['format'] == 'video'
-                        ? 'Enlarge frame'
-                        : 'Enlarge photo',
-                  ),
-                ),
-                if (_preview!['format'] == 'video')
-                  TextButton.icon(
-                    onPressed: _busy ? null : () => _playPreview(_preview!),
-                    icon: const Icon(Icons.play_circle_outline, size: 18),
-                    label: const Text('Play video preview'),
-                  ),
-              ],
-            ),
-            if (_preview!['portraitArtwork'] != null)
-              TextButton.icon(
-                onPressed: () => _inspectArtwork({
-                  ..._preview!,
-                  'frames': [_preview!['portraitArtwork']],
-                }, 0),
-                icon: const Icon(Icons.crop_portrait),
-                label: const Text('Inspect portrait artwork'),
-              ),
-            ExpansionTile(
-              key: ValueKey('caption-$_generation'),
-              tilePadding: EdgeInsets.zero,
-              title: const Text('Caption'),
-              subtitle: const Text('Review the text that accompanies this ad'),
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: SelectableText(_preview!['caption'] as String),
-                ),
-              ],
-            ),
-          ] else if (!_busy) ...[
-            const SizedBox(height: 24),
-            StudioSurface(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.auto_awesome_outlined, size: 30),
-                  const SizedBox(height: 12),
-                  Text(
-                    _comparisonMode
-                        ? 'Compare your designs'
-                        : 'Your product, in your chosen design',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                if ((_preview!['frames'] as List).length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (
+                          var i = 0;
+                          i < (_preview!['frames'] as List).length;
+                          i++
+                        )
+                          ChoiceChip(
+                            label: Text(
+                              '${['Opening', 'Product', 'Close'][i.clamp(0, 2)]} · ${(_preview!['seconds'] as List)[i]}s',
+                            ),
+                            selected: _previewFrame == i,
+                            onSelected: (_) =>
+                                setState(() => _previewFrame = i),
+                          ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _comparisonMode
-                        ? 'Generate up to three designs with the same product and offer.'
-                        : 'Generate a preview to inspect the photo, price and contact before saving your choices.',
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => _inspectFrame(_previewFrame),
+                      icon: const Icon(Icons.zoom_in, size: 18),
+                      label: Text(
+                        _preview!['format'] == 'video'
+                            ? 'Enlarge frame'
+                            : 'Enlarge photo',
+                      ),
+                    ),
+                    if (_preview!['format'] == 'video')
+                      TextButton.icon(
+                        onPressed: _busy ? null : () => _playPreview(_preview!),
+                        icon: const Icon(Icons.play_circle_outline, size: 18),
+                        label: const Text('Play video preview'),
+                      ),
+                  ],
+                ),
+                if (_preview!['portraitArtwork'] != null)
+                  TextButton.icon(
+                    onPressed: () => _inspectArtwork({
+                      ..._preview!,
+                      'frames': [_preview!['portraitArtwork']],
+                    }, 0),
+                    icon: const Icon(Icons.crop_portrait),
+                    label: const Text('Inspect portrait artwork'),
                   ),
-                  const SizedBox(height: 10),
-                  const Text('Preview only · nothing is posted or saved.'),
-                ],
-              ),
-            ),
+                ExpansionTile(
+                  key: ValueKey('caption-$_generation'),
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Caption'),
+                  subtitle: const Text(
+                    'Review the text that accompanies this ad',
+                  ),
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: SelectableText(_preview!['caption'] as String),
+                    ),
+                  ],
+                ),
+              ] else if (!_busy) ...[
+                const SizedBox(height: 24),
+                StudioSurface(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.auto_awesome_outlined, size: 30),
+                      const SizedBox(height: 12),
+                      Text(
+                        _comparisonMode
+                            ? 'Compare your designs'
+                            : 'Your product, in your chosen design',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _comparisonMode
+                            ? 'Generate up to three designs with the same product and offer.'
+                            : 'Generate a preview to inspect the photo, price and contact before saving your choices.',
+                      ),
+                      const SizedBox(height: 10),
+                      const Text('Preview only · nothing is posted or saved.'),
+                    ],
+                  ),
+                ),
+              ],
+            ],
           ],
-        ],
-      ],
+        );
+      },
     );
   }
 
-  Widget _comparisonResults() => Padding(
-    padding: const EdgeInsets.only(top: 18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Compare the artwork',
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        Text(
-          'Same product and offer. Swipe to compare; tap to enlarge.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: _channel == 'groups' ? 410 : 570,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: _comparisons.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (_, index) {
-              final result = _comparisons[index];
-              final id = result['template'] as String;
-              return SizedBox(
-                width: _channel == 'groups' ? 300 : 250,
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          _templateName(id),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Text(result['listing'] as String, maxLines: 2),
-                        const SizedBox(height: 10),
-                        Expanded(
-                          child: InkWell(
-                            onTap: () => _inspectArtwork(
+  Widget _comparisonResults() {
+    final comparisons = List<Map<String, dynamic>>.of(_comparisons);
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Compare the artwork',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          Text(
+            'Same product and offer. Swipe to compare; tap to enlarge.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: _channel == 'groups' ? 410 : 570,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: comparisons.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (_, index) {
+                final result = comparisons[index];
+                final id = result['template'] as String;
+                return SizedBox(
+                  width: _channel == 'groups' ? 300 : 250,
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            _templateName(id),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(result['listing'] as String, maxLines: 2),
+                          const SizedBox(height: 10),
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => _inspectArtwork(
+                                result['portraitArtwork'] == null
+                                    ? result
+                                    : {
+                                        ...result,
+                                        'frames': [result['portraitArtwork']],
+                                      },
+                                0,
+                              ),
+                              child: Image.memory(
+                                result['portraitArtwork'] as Uint8List? ??
+                                    (result['frames'] as List).first
+                                        as Uint8List,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _inspectArtwork(
                               result['portraitArtwork'] == null
                                   ? result
                                   : {
@@ -1350,66 +1412,50 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                                     },
                               0,
                             ),
-                            child: Image.memory(
-                              result['portraitArtwork'] as Uint8List? ??
-                                  (result['frames'] as List).first as Uint8List,
-                              fit: BoxFit.contain,
+                            child: const Text('Inspect artwork'),
+                          ),
+                          if (result['format'] == 'video')
+                            TextButton.icon(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _playPreview(result),
+                              icon: const Icon(Icons.play_circle_outline),
+                              label: const Text('Play video'),
                             ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () => _inspectArtwork(
-                            result['portraitArtwork'] == null
-                                ? result
-                                : {
-                                    ...result,
-                                    'frames': [result['portraitArtwork']],
-                                  },
-                            0,
-                          ),
-                          child: const Text('Inspect artwork'),
-                        ),
-                        if (result['format'] == 'video')
-                          TextButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => _playPreview(result),
-                            icon: const Icon(Icons.play_circle_outline),
-                            label: const Text('Play video'),
-                          ),
-                        if (result['format'] == 'video')
-                          Wrap(
-                            spacing: 4,
-                            children: [
-                              for (
-                                var frame = 0;
-                                frame < (result['frames'] as List).length;
-                                frame++
-                              )
-                                TextButton(
-                                  onPressed: () =>
-                                      _inspectArtwork(result, frame),
-                                  child: Text(
-                                    '${(result['seconds'] as List)[frame]}s',
+                          if (result['format'] == 'video')
+                            Wrap(
+                              spacing: 4,
+                              children: [
+                                for (
+                                  var frame = 0;
+                                  frame < (result['frames'] as List).length;
+                                  frame++
+                                )
+                                  TextButton(
+                                    onPressed: () =>
+                                        _inspectArtwork(result, frame),
+                                    child: Text(
+                                      '${(result['seconds'] as List)[frame]}s',
+                                    ),
                                   ),
-                                ),
-                            ],
-                          ),
-                      ],
+                              ],
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Choose which designs to use in Templates, then save your choices.',
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 12),
+          const Text(
+            'Choose which designs to use in Templates, then save your choices.',
+          ),
+        ],
+      ),
+    );
+  }
 
   void _inspectFrame(int index) => _inspectArtwork(_preview!, index);
   void _inspectArtwork(Map<String, dynamic> preview, int index) {
@@ -1447,7 +1493,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
               (snapshot.hasData && snapshot.data!['scope'] != _scope)) {
             return Center(
               child: TextButton(
-                onPressed: _load,
+                onPressed: _refresh,
                 child: const Text('Reload artwork for the current business'),
               ),
             );
@@ -1478,7 +1524,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 'Prepared ads appear here after Amara creates them. Each record shows its delivery status.',
               ),
               TextButton(
-                onPressed: _busy ? null : _load,
+                onPressed: _busy ? null : _refresh,
                 child: const Text('Refresh saved ads'),
               ),
             ],
@@ -1753,12 +1799,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
             ),
             actions: [
               IconButton(
-                onPressed: _busy || _savingPublishing
-                    ? null
-                    : () {
-                        _load();
-                        _loadPublishingPause();
-                      },
+                onPressed: _busy || _savingPublishing ? null : _refresh,
                 icon: const Icon(Icons.refresh),
                 tooltip: 'Refresh studio',
               ),

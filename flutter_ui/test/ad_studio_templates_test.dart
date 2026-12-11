@@ -463,6 +463,14 @@ void main() {
   testWidgets('playable video is explicit and bound to the reviewed offering', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    state['channels'][0]['id'] = 'tiktok';
+    state['channels'][0]['label'] = 'TikTok';
+    state['settings']['channels']['tiktok'] = state['settings']['channels']
+        .remove('groups');
     video = true;
     await open(tester);
     await tester.tap(
@@ -473,6 +481,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Generate preview'));
     await tester.pumpAndSettle();
+    final canvas = tester.getRect(
+      find.byKey(const ValueKey('studio-preview-canvas')),
+    );
+    expect(
+      canvas.bottom,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('generate-preview'))).dy,
+      ),
+    );
     expect(calls.where((c) => c.method == 'adStudioPlayPreview'), isEmpty);
     await tester.scrollUntilVisible(
       find.text('Play video preview'),
@@ -565,6 +582,29 @@ void main() {
         'square-calm',
         'square-framed',
       ]);
+      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+    },
+  );
+  testWidgets(
+    'refresh protects unsaved choices until the owner discards them',
+    (tester) async {
+      await open(tester);
+      await visible(tester, find.byKey(const ValueKey('use-square-calm')));
+      await tester.tap(find.byKey(const ValueKey('use-square-calm')));
+      await tester.pumpAndSettle();
+      expect(find.text('Save choices'), findsOneWidget);
+      await tester.tap(find.byTooltip('Refresh studio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'adStudio').length, 1);
+      expect(find.text('Save choices'), findsOneWidget);
+      await tester.tap(find.byTooltip('Refresh studio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard and reload'));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'adStudio').length, 2);
+      expect(find.text('Save choices'), findsNothing);
       expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
     },
   );
