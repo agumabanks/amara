@@ -68,9 +68,13 @@ class AmaraReferencePortraitTest {
         val staged = frame(ad.copy(studio = org.json.JSONObject().put(co.sanaa.agent.modules.AdStudioPolicy.PHOTO_STAGE, true)), photo, 11f)
         val testRow = 510
 
-        assertEquals(surface, staged.getPixel(110, testRow))
-        assertNotEquals(surface, original.getPixel(110, testRow))
+        // The conservative pale-margin trim now enlarges the object into the old
+        // x=110 sample. Check the surrounding stage, then the actual object span.
+        assertEquals(surface, staged.getPixel(80, testRow))
+        assertEquals(surface, staged.getPixel(572, testRow))
+        assertNotEquals(surface, original.getPixel(80, testRow))
         assertEquals(Color.BLACK, staged.getPixel(326, testRow))
+        assertTrue((54 until 598).count { staged.getPixel(it, testRow) == Color.BLACK } > 380)
         assertTrue((54 until 598).count { staged.getPixel(it, testRow) == Color.BLACK } >
             (54 until 598).count { original.getPixel(it, testRow) == Color.BLACK })
         listOf(photo, original, staged).forEach(Bitmap::recycle)
