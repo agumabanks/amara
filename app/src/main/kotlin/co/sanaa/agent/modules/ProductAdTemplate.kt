@@ -8,7 +8,7 @@ internal enum class ProductAdTemplate(val id: String, val label: String, val des
     MIDNIGHT("midnight-glass", "Midnight Glass", "A midnight gradient with a glass rim that travels with the photo.");
 
     companion object {
-        const val REVISION = "product-motion-v2"
+        const val REVISION = "product-motion-v3"
         fun fromId(id: String): ProductAdTemplate? = entries.firstOrNull { it.id == id }
         fun forArtwork(ad: AmaraAdSpec): ProductAdTemplate? = if (ad.promotion == null) fromId(ad.template) else null
     }

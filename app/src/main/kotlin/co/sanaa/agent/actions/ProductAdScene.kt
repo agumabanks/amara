@@ -85,9 +85,11 @@ internal class ProductAdScene(
         showDomain -> "Browse on Soko24"
         else -> "Ask for details"
     }
-    private val routeLabel = if (route == ad.whatsapp) "Order on WhatsApp" else if (ad.youtubeLinkFree) "Find this shop" else "Shop details"
+    private val service = ad.offeringType == "SERVICE"
+    private val action = if (service) "Enquire on" else "Order on"
+    private val routeLabel = if (route == ad.whatsapp) "$action WhatsApp" else if (ad.youtubeLinkFree) "Find this shop" else "Shop details"
     private val orderTitle = if (video && route == ad.whatsapp && route.isNotBlank())
-        layout("Order on\nWhatsApp", width - 94f, 94f, 180f, palette.ink, heavy) else null
+        layout("$action\nWhatsApp", width - 94f, 94f, 180f, palette.ink, heavy) else null
     private val barTop = if (template == ProductAdTemplate.SPORT) {
         if (square) 202f else 357f
     } else if (square) 600f else 983f
@@ -138,12 +140,8 @@ internal class ProductAdScene(
     private val routeType = layout(route, right - routeStart - 18f, if (square) 31f else 34f, 35f, palette.panelInk, heavy)
     private val textAlternative = layout(ad.motion?.takeIf {
         it.detailSource == "description" && AdStudioPolicy.visible(ad, "showDescription")
-    }?.detail ?: route, hero.width() - 42f, if (square) 43f else 59f, hero.height() * .63f,
-        when (template) {
-            ProductAdTemplate.BRIGHT -> Color.WHITE
-            ProductAdTemplate.SPORT -> 0xff14251e.toInt()
-            else -> palette.ink
-        }, heavy)
+    }?.detail?.takeIf { it.isNotBlank() } ?: if (route == ad.whatsapp) routeLabel else route,
+        hero.width() - 64f, if (square) 43f else 59f, hero.height() * .63f, palette.panelInk, heavy)
 
     private fun layout(text: String, width: Float, maxSize: Float, height: Float, color: Int, face: Typeface): StaticLayout {
         val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -373,6 +371,12 @@ internal class ProductAdScene(
         }
         val scale = maxOf(window.width() / bounds.width(), window.height() / bounds.height()) *
             (1.02f + .19f * smooth(progress))
+        // Avoid extreme enlargement and rapid travel on narrow or panoramic source photos.
+        val fit = min(window.width() / bounds.width(), window.height() / bounds.height())
+        if (scale > fit * 3f) {
+            photo(c, image, hero, 0f, 0f, 0f, 1f + .32f * smooth(pan))
+            return
+        }
         val w = bounds.width() * scale
         val h = bounds.height() * scale
         val x = window.left - (w - window.width()) * (.18f + .64f * smooth(pan))
@@ -412,7 +416,13 @@ internal class ProductAdScene(
 
     private fun photography(c: Canvas, t: Float) {
         if (images.isEmpty()) {
-            AdTextLayout.draw(c, textAlternative, hero.left + 21f, hero.centerY() - textAlternative.height / 2f)
+            // A service brief must stay readable across both halves of a diagonal background.
+            val card = RectF(hero).apply { inset(0f, (height() - textAlternative.height - 70f) / 2f) }
+            c.save()
+            if (video) c.translate(0f, 9f * sin(t * 1.8f))
+            round(c, card, 34f, palette.panel)
+            AdTextLayout.draw(c, textAlternative, card.left + 32f, card.centerY() - textAlternative.height / 2f)
+            c.restore()
             return
         }
         val shot = shotTimes.indexOfLast { it <= t }.coerceIn(0, shotTimes.lastIndex - 1)

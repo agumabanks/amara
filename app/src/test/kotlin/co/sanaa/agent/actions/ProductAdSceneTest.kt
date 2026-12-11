@@ -95,6 +95,36 @@ class ProductAdSceneTest {
         (photos + cover + frame).forEach(Bitmap::recycle)
     }
 
+    @Test fun serviceEnquiriesAndExtremePhotoDimensionsWorkAcrossFormats() {
+        val tall = Bitmap.createBitmap(120, 1440, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val wide = Bitmap.createBitmap(1440, 120, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        val product = bitmap()
+        val service = bitmap()
+        for (template in ProductAdTemplate.entries) {
+            val item = ad(template).copy(headline = "Wedding photography and event coverage for families and businesses",
+                price = "From UGX 1,250,000 per session")
+            val enquiry = item.copy(offeringType = "SERVICE")
+            for (image in listOf(tall, wide)) {
+                ProductAdScene(item, listOf(image), template, false).draw(Canvas(product), 10.8f)
+                ProductAdScene(enquiry, listOf(image), template, false).draw(Canvas(service), 10.8f)
+                assertFalse(product.sameAs(service))
+                ProductAdScene(enquiry, listOf(image), template, false).draw(Canvas(service), 4f)
+                assertTrue((600..830).any { service.getPixel(331, it) == image.getPixel(0, 0) })
+            }
+            val brief = enquiry.copy(price = "", whatsapp = null,
+                motion = enquiry.motion!!.copy(direction = "kinetic", detail = "Choose your session length."))
+            for (square in listOf(true, false)) {
+                product.eraseColor(Color.TRANSPARENT)
+                service.eraseColor(Color.TRANSPARENT)
+                val scene = ProductAdScene(brief, listOf(tall), template, square)
+                scene.draw(Canvas(product), 0f)
+                scene.draw(Canvas(service), 4f)
+                assertEquals(square, product.sameAs(service))
+            }
+        }
+        listOf(tall, wide, product, service).forEach(Bitmap::recycle)
+    }
+
     @Test fun singleImageReframesAndShortsKeepsTheSearchActionInTheCloser() {
         val image = Bitmap.createBitmap(430, 660, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val first = bitmap()
