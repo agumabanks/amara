@@ -68,6 +68,8 @@ class ProductAdSceneTest {
                 ProductAdTemplate.FROSTED -> "#301d46"
                 ProductAdTemplate.SPORT -> "#efffdd"
                 ProductAdTemplate.MIDNIGHT -> "#f4f8ff"
+                ProductAdTemplate.PRISM -> "#201735"
+                ProductAdTemplate.ORBIT -> "#f5fbff"
             })
             fun sameText(): Boolean {
                 val a = ink(cover, 158, 554, 170)

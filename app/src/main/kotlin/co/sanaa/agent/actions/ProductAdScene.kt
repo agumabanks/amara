@@ -45,16 +45,23 @@ internal class ProductAdScene(
     }
 
     private data class Palette(val start: Int, val end: Int, val ink: Int, val panel: Int, val panelInk: Int, val accent: Int)
+    private val glass = when (template) {
+        ProductAdTemplate.PRISM, ProductAdTemplate.ORBIT -> LiquidGlass(template == ProductAdTemplate.ORBIT)
+        else -> null
+    }
+    private var frameTime = 0f
     private val palette = when (template) {
+        ProductAdTemplate.PRISM -> Palette(0xfffff1e7.toInt(), 0xffaaaafa.toInt(), 0xff201735.toInt(), 0xff23183e.toInt(), Color.WHITE, 0xff5d3f89.toInt())
+        ProductAdTemplate.ORBIT -> Palette(0xff081531.toInt(), 0xff121449.toInt(), 0xfff5fbff.toInt(), 0xff091b42.toInt(), Color.WHITE, 0xffa4fbff.toInt())
         ProductAdTemplate.BRIGHT -> Palette(0xfff9fcff.toInt(), 0xffc7e4ff.toInt(), 0xff102756.toInt(), 0xff112c58.toInt(), Color.WHITE, 0xff1a59ea.toInt())
         ProductAdTemplate.FROSTED -> Palette(0xffffefed.toInt(), 0xffc0b5ed.toInt(), 0xff301d46.toInt(), 0xfffff2f7.toInt(), 0xff311644.toInt(), 0xff824c9b.toInt())
         ProductAdTemplate.SPORT -> Palette(0xff14251e.toInt(), 0xff21382b.toInt(), 0xffefffdd.toInt(), 0xff1a3027.toInt(), 0xffefffdd.toInt(), 0xffdcfd44.toInt())
         ProductAdTemplate.MIDNIGHT -> Palette(0xff0e172c.toInt(), 0xff152e62.toInt(), 0xfff4f8ff.toInt(), 0xff13264a.toInt(), 0xfff4f8ff.toInt(), 0xffb6d2fb.toInt())
     }.let { colors ->
         when (ad.studio?.optString("theme")) {
-            "dark" -> if (template in setOf(ProductAdTemplate.BRIGHT, ProductAdTemplate.FROSTED))
+            "dark" -> if (template in setOf(ProductAdTemplate.BRIGHT, ProductAdTemplate.FROSTED, ProductAdTemplate.PRISM))
                 colors.copy(start = colors.ink, end = colors.accent, ink = Color.WHITE, panel = colors.ink, panelInk = Color.WHITE) else colors
-            "light" -> if (template in setOf(ProductAdTemplate.SPORT, ProductAdTemplate.MIDNIGHT))
+            "light" -> if (template in setOf(ProductAdTemplate.SPORT, ProductAdTemplate.MIDNIGHT, ProductAdTemplate.ORBIT))
                 colors.copy(start = colors.ink, end = colors.accent, ink = colors.start) else colors
             else -> colors
         }
@@ -115,7 +122,7 @@ internal class ProductAdScene(
         if (square && strip) right -= 151f
         if (!square && strip) right -= 94f
         if (brightDetail) bottom -= 151f
-        inset(9f, 15f)
+        if (glass != null) inset(29f, 35f) else inset(9f, 15f)
     }
     private val headingRule = if (square) 65f else 143f
     private val light = android.graphics.RadialGradient(0f, 0f, 420f,
@@ -185,6 +192,14 @@ internal class ProductAdScene(
         c.drawRect(0f, 0f, 720f, height, paint)
         val drift = if (video) sin(t * .78f) else 0f
         when (template) {
+            ProductAdTemplate.PRISM, ProductAdTemplate.ORBIT -> {
+                glass?.background(c, stage, t)
+                fill(Color.WHITE)
+                paint.shader = LinearGradient(0f, titleTop, 0f, stage.top + 42f,
+                    palette.start, palette.start and 0xffffff, Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, 720f, stage.top + 42f, paint)
+                fill(palette.start)
+            }
             ProductAdTemplate.BRIGHT, ProductAdTemplate.SPORT -> {
                 val sport = template == ProductAdTemplate.SPORT
                 val edge = stage.centerY() - stage.height() * .23f + drift * 18f
@@ -301,6 +316,7 @@ internal class ProductAdScene(
         c.save()
         c.translate(x, y)
         c.rotate(angle, cx, cy)
+        glass?.bevel(c, rim, radius + rimWidth, frameTime, 17f)
         round(c, RectF(rim).apply { offset(1f, if (thumbnail) 4f else 11f) }, radius + rimWidth,
             if (template == ProductAdTemplate.MIDNIGHT) 0x62050920 else 0x35132a4e)
         val edge = when (template) {
@@ -322,6 +338,8 @@ internal class ProductAdScene(
         val image = images[index]
         val wave = if (video) sin(t * 1.9f) else 0f
         val angle = when (template) {
+            ProductAdTemplate.PRISM -> -3.2f + wave * 2f
+            ProductAdTemplate.ORBIT -> 3f - wave * 2.5f
             ProductAdTemplate.SPORT -> -7f + wave * 2f
             ProductAdTemplate.MIDNIGHT -> -3.5f + wave * 2.4f
             ProductAdTemplate.FROSTED -> wave * 1.4f
@@ -333,6 +351,8 @@ internal class ProductAdScene(
             ProductAdTemplate.MIDNIGHT -> 70f
             else -> 0f
         } * entering
+        c.save()
+        glass?.project(c, hero, t, if (service) 0f else entering)
         if (isGogglesFront(image, index)) {
             c.save()
             c.translate(slide, -slide * .22f)
@@ -345,6 +365,7 @@ internal class ProductAdScene(
                 photo(c, image, hero, slide, entering * 50f, angle + 9f * entering, zoom)
             }
         }
+        c.restore()
         if (strip) {
             val others = images.indices.filter { it != index }
             val size = if (square) 132f else 100f
@@ -400,6 +421,13 @@ internal class ProductAdScene(
     private fun reveal(c: Canvas, progress: Float) {
         val amount = smooth(progress)
         when (template) {
+            ProductAdTemplate.PRISM -> c.clipPath(Path().apply {
+                val radius = 130f * (1f - amount)
+                addRoundRect(RectF(-radius, stage.top, (720f + radius) * amount, stage.bottom),radius,radius,Path.Direction.CW)
+            })
+            ProductAdTemplate.ORBIT -> c.clipPath(Path().apply {
+                addCircle(644f - amount * 304f, stage.centerY(), amount * 570f, Path.Direction.CW)
+            })
             ProductAdTemplate.BRIGHT -> c.clipRect(0f, stage.bottom - stage.height() * amount, 720f, stage.bottom)
             ProductAdTemplate.FROSTED -> c.clipPath(Path().apply {
                 addCircle(stage.centerX(), stage.centerY(), amount * 560f, Path.Direction.CW)
@@ -509,6 +537,7 @@ internal class ProductAdScene(
     }
 
     private fun offer(c: Canvas, t: Float) {
+        glass?.bevel(c, offer, if (square) 21f else 25f, t, 9f)
         round(c, offer, if (square) 21f else 25f, palette.panel)
         price?.let {
             val top = offer.centerY() - (it.height + (priceUnit?.height ?: 0)) / 2f
@@ -536,6 +565,7 @@ internal class ProductAdScene(
 
     fun draw(c: Canvas, seconds: Float) {
         val t = if (video) seconds else 0f
+        frameTime = t
         if (!video || t < CLOSE_AT + WIPE_SECONDS) {
             backdrop(c, t)
             AdTextLayout.draw(c, brand, left, if (square) 38f else 110f)

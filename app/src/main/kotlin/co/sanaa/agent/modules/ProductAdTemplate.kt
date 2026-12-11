@@ -5,7 +5,9 @@ internal enum class ProductAdTemplate(val id: String, val label: String, val des
     BRIGHT("bright-catalogue", "Bright Catalogue", "Blue contrast and a rising photo reveal."),
     FROSTED("frosted-gallery", "Frosted Gallery", "A large photo on soft glass, with real alternate views."),
     SPORT("sport-poster", "Sport Poster", "Lime angles, diagonal cuts and a bold price strip."),
-    MIDNIGHT("midnight-glass", "Midnight Glass", "A midnight gradient with a glass rim that travels with the photo.");
+    MIDNIGHT("midnight-glass", "Midnight Glass", "A midnight gradient with a glass rim that travels with the photo."),
+    PRISM("prism-glass", "Prism Glass", "Peach and violet light behind a tilting crystal frame."),
+    ORBIT("orbit-glass", "Orbit Glass", "A slowly turning glass ring in deep blue light.");
 
     companion object {
         const val REVISION = "product-motion-v4"

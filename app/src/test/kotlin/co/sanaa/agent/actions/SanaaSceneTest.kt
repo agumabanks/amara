@@ -52,7 +52,7 @@ class SanaaSceneTest {
     }
 
     @Test fun everyOriginalIdRemainsAvailableAndEveryNewDefinitionIsExplicit() {
-        val productIds = setOf("bright-catalogue", "frosted-gallery", "sport-poster", "midnight-glass")
+        val productIds = setOf("bright-catalogue", "frosted-gallery", "sport-poster", "midnight-glass", "prism-glass", "orbit-glass")
         val newIds = setOf("sanaa-discovery", "sanaa-annotation", "sanaa-editorial") + productIds
         for (channel in AdStudioPolicy.channels.keys) {
             val definitions = AdTemplateRegistry.forChannel(channel)
