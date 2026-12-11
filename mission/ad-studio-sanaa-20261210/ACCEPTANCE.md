@@ -1,6 +1,6 @@
 # Ad Studio 360 / release and device acceptance
 
-Current status: build473 passed full release validation and is installed on the OPPO CPH1933. The connected shop and updated Studio gallery were inspected on the phone. The candidate470 record below is historical; the build473 installation record follows it. See `GROUP-POSTING-STATUS.md` for the separate group-delivery investigation.
+Current status: build474 passed full release validation and is installed on the OPPO CPH1933. Settings, the updated Studio gallery and catalogue loading were inspected. The device connection dropped before the live-product preview could be generated, so that final physical check remains pending. Earlier build records below are historical.
 
 ## Exact tested artifact
 
@@ -97,3 +97,26 @@ The final targeted Debug run passed28 tests with zero failures, errors or skips:
 Intermediate27-test runs passed, but manual review exposed a long local price breaking between `/` and `=` in a tall card. The final source adds a measured amount block and its native line-boundary regression. Evidence and reports remain outside Git at `/tmp/amara-photo-visibility-20261210/`; `native-accepted.log` and `source-review-manifest.json` describe the accepted source review. No customer assets or device snapshots were added to Git.
 
 This is source acceptance only. No new distributable APK was produced and no installation or manual publication occurred. The connected OPPO was rechecked on473 /0.10.452. A future release requires a new version and the complete canonical release gate before approval and installation. This review does not establish WhatsApp recompression behaviour or timed first-user comprehension.
+
+## Build474 / OPPO installation and Soko reference study
+
+The owner explicitly requested installation on the connected OPPO and physical review on11 December2026. Build **474 /0.10.453** updates473 in place with larger classic square photographs, conservative pale-margin handling, intact local amounts on tall cards, and a full-width heading fallback for long offering names above portrait photos.
+
+- Tested canonical source: `9a5293b85d70950ab327a47de5ab8dca5da4612c`; tree `0e9e79e695c045413f93b5c73572675bd4e1c373`.
+- Full gate: `/tmp/amara-validation-9a5293b85d70.NNM0lN`, exit0.
+- APK:185,013,021 bytes; SHA-256 `158579c908a0463d93137cad9e1ffd1fea7d81ede64deafcbf5d05738f295871`.
+- Certificate SHA-256: `83a1760330649b8de634583dde0a3ec853751fcdddea41fbf2cf026315960729`, matching the installed473 artifact.
+- Exact tested copy: `/mnt/data/Amara-474-9a5293b.apk`. No rebuild or resigning was used for transfer or installation. The bounded transfer reconstructed the exact APK, verified its complete hash on the phone, and verified the installed package hash again.
+- Flutter:244 passed; Android Debug:3,256 passed; Android Release:3,256 passed. Both Android variants have zero failures, errors or skips and the exact known-failing sets remain empty. Publication, learning and Promote backend suites:23/5/12 passed. Five address/undefined-sanitizer native groups, boundary checks and redaction/negative fixtures passed. The manifest records tracked-source hashes, dependency-lock hash, DEX hashes and ABIs.
+
+The first release process stopped before a complete Android result. A later full Debug run rejected sourcec83c687: `AmaraConversionSceneTest.producesReviewableSquareAndPortraitFixturesWithoutClippingLongCopy` exposed a narrow-title overflow, while `AmaraAdRendererTest.tallPhotoFitsSquareWithoutCroppingAndLongHeadlineFits` retained an obsolete photo-stage position assertion. The accepted source adds a measured full-width fallback and its portrait regression, and strengthens the tall-photo guard to at least700 visible rows while retaining aspect and header/contact containment checks. No failed test was disabled or waived. The corrected long-copy and tall-photo fixtures were inspected; logs from rejected/interrupted attempts remain outside Git.
+
+ADB disconnected during validation and returned through a new connection. The reconnected phone's model, installed473 hash and app UID matched the preflight. One bounded transfer stopped on a copy-response error before any installation or maintenance pause; the retry reused only hash-matching chunks. Existing work was allowed to finish, active claims reached zero, and owner interaction grace elapsed before the update. The installed474 hash matches the tested artifact and the UID is preserved. Owner Power and ad-publishing control files retain their immediate pre-installation hashes.
+
+Physical checks confirmed the Settings footer shows0.10.453 / Build474 and the updated Studio sample gallery renders on the OPPO. Opening the existing Terminal session and using Retry restored the Skoolies shop connection; the Studio showed the same four selected designs. The real catalogue loaded and the Preview tab presented a current product and the Calm design. The device link then dropped before Generate preview could be activated. No template-settings save or manual publication was initiated. A full live-product preview inspection and final settings snapshot require the connection to return. The inspection pause is bounded; its last recorded deadline is `2026-12-11T00:47:58.078Z`, rather than a persistent owner or publishing pause.
+
+The owner also requested inspection of the public Soko24 homepage hero. The local reference is `/var/www/soko/apps/backend-laravel/resources/views/frontend/classic/shopper_home.blade.php`: line984 defines the translucent10% outer panel with8px backdrop blur; lines1480–1501 animate whole cards through small5–6-degree rotations, translation and scale. The discovery loop pauses on hover/focus/hidden pages and respects reduced motion. The Soko source was left unchanged.
+
+A separate working study is at `/tmp/amara-soko-hero-review-20261211/amara-study.html`, using four verified original catalogue photographs, solid image/price surfaces and a650ms entrance that settles. Desktop and phone checks retain at least85% of card width for each photograph; reduced motion disables the animation. This is a standalone design comparison, not code included in474 and not a deployed website. It does not establish OPPO glass-rendering performance or timed first-user comprehension.
+
+Device snapshots, minimal controls, install/transfer records and state are outside Git at `/tmp/amara-studio-install-474/`; private screenshots are in its mode700 `private` directory. They include an incidental notification during catalogue loading and are not public review assets. The test/artefact evidence does not establish a new live WhatsApp publication.
