@@ -290,7 +290,7 @@ void main() {
     'new and future registered templates appear without replacing saved choices',
     (tester) async {
       await open(tester);
-      expect(find.text('2 selected · Square photos'), findsOneWidget);
+      expect(find.text('2 selected · Square samples'), findsOneWidget);
       await visible(tester, find.byKey(const ValueKey('collection-Sanaa')));
       await tester.tap(find.byKey(const ValueKey('collection-Sanaa')));
       await tester.pumpAndSettle();
@@ -322,7 +322,7 @@ void main() {
       ]);
       await tester.pumpWidget(const SizedBox());
       await open(tester);
-      expect(find.text('3 selected · Square photos'), findsOneWidget);
+      expect(find.text('3 selected · Square samples'), findsOneWidget);
       await visible(tester, find.byKey(const ValueKey('collection-Merchant')));
       await tester.tap(find.byKey(const ValueKey('collection-Merchant')));
       await tester.pumpAndSettle();
