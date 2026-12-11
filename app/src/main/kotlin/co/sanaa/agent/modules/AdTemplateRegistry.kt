@@ -18,7 +18,7 @@ object AdTemplateRegistry {
     val sanaa = listOf(
         Template("sanaa-discovery", "Sanaa Discovery", "A large product, bold headline and gentle photo reveal.", "Sanaa", true),
         Template("sanaa-annotation", "Sanaa Annotation", "Highlight a verified detail. Finish on price and contact.", "Sanaa", true),
-        Template("sanaa-editorial", "Sanaa Editorial", "An asymmetric photo layout with calm motion.", "Sanaa", true),
+        Template("sanaa-editorial", "Sanaa Editorial", "Quiet typography and a large catalogue photograph.", "Sanaa", true),
     )
     fun isSanaa(id: String) = sanaa.any { it.id == id }
     private val descriptions = mapOf(

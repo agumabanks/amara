@@ -115,6 +115,17 @@ class AmaraProductPortraitTest {
         assertNull(SanaaPhotoEvidence.sourceHash(current, "https://example.test/kit.jpg"))
         assertNull(SanaaPhotoEvidence.sourceHash(current.copy(catalogueTitle = "Swimming goggles"), url))
     }
+    @Test fun serviceEnquiryEntersGentlyWhileIdentityPriceAndRouteAreAlreadyReadable() {
+        val source=image()
+        for(style in styles) {
+            val spec=ad(style).copy(offeringType="SERVICE",catalogueTitle="Professional Logo Design Services")
+            val opening=frame(spec,listOf(source),0f);val settled=frame(spec,listOf(source),1f)
+            assertEquals("Essential copy stays still from the first frame",0,changes(opening,settled,90,520))
+            assertTrue("The enquiry receives a restrained entrance",changes(opening,settled,540,1090)>100)
+            listOf(opening,settled).forEach(Bitmap::recycle)
+        }
+        source.recycle()
+    }
     @Test fun feedPhotosStayLeftOfTheMeasuredActionRailAndStatusUsesItsExtraWidth() {
         val source=image()
         for(style in styles+AdTemplateRegistry.sanaa.map {it.id}) {

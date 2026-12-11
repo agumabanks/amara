@@ -15,7 +15,7 @@ class AdStudioPreviewTest {
     @org.junit.Before fun fonts() { SanaaFonts.initialize(androidx.test.core.app.ApplicationProvider.getApplicationContext()) }
     @Test fun galleryExamplesShowDistinctSquareAndVerticalCampaigns() {
         val out=File("build/reports/ad-studio-gallery").apply {mkdirs()}
-        for(channel in listOf("groups","tiktok")) {
+        for(channel in AdStudioPolicy.channels.keys) {
             val images=AdStudioPolicy.templates(channel).map { template ->
                 val sample=AdStudioPreview.sample(channel,template)
                 val bitmap=BitmapFactory.decodeByteArray(sample,0,sample.size)
@@ -23,10 +23,15 @@ class AdStudioPreviewTest {
                 assertEquals(if(channel=="groups")360 else 640,bitmap.height)
                 bitmap.recycle()
                 File(out,"$template.jpg").writeBytes(sample)
+                System.getenv("STUDIO_GALLERY_REVIEW_OUTPUT")?.let { path ->
+                    File(path,"$channel/$template.jpg").apply {parentFile.mkdirs();writeBytes(sample)}
+                }
                 sample.contentHashCode()
             }
             assertEquals(images.size,images.distinct().size)
         }
+        for(template in AdTemplateRegistry.ids("tiktok")) assertFalse("Shorts samples use the link-free enquiry route",
+            AdStudioPreview.sample("tiktok",template).contentEquals(AdStudioPreview.sample("youtube",template)))
     }
     @Test fun campaignProductRemainsLargeUncroppedAndUncoveredAcrossPhotoAndVideoFrames() {
         val source=android.graphics.Bitmap.createBitmap(400,600,android.graphics.Bitmap.Config.ARGB_8888).apply {eraseColor(android.graphics.Color.BLUE)}

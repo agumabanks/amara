@@ -52,7 +52,7 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
     private val title = clean(ad.catalogueTitle.ifBlank { ad.headline }).replace(Regex("\\s+"), " ").trim()
     private val publicPhone = ad.whatsapp?.takeIf { AdStudioPolicy.visible(ad, "showPhone") }
     private val route = publicPhone?.let(::phone) ?: if (ad.youtubeLinkFree) "Search Soko 24" else "soko24.co"
-    private val routeLabel = if (publicPhone != null) "WHATSAPP" else if (ad.youtubeLinkFree) "FIND THE SHOP" else "SHOP ONLINE"
+    private val routeLabel = if (publicPhone != null) "WHATSAPP" else if (ad.youtubeLinkFree) "FIND THE SHOP" else if(service) "ENQUIRE" else "SHOP ONLINE"
     init {
         require(ad.youtubeLinkFree || publicPhone != null || AdStudioPolicy.visible(ad, "showLink")) {
             "Keep a public contact or shopping route in this design"
@@ -151,14 +151,22 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
         c.drawBitmap(photos[index], crop, dst, p)
         c.restore()
     }
-    private fun serviceBody(c: Canvas, y: Float) {
-        fill(palette.accent, if (dark) 50 else 110)
-        c.drawRoundRect(left, y, right, 1030f, 28f, 28f, p)
+    private fun serviceBody(c: Canvas, y: Float, seconds: Float) {
+        val entrance=if(video)1f-(1f-(seconds/.62f).coerceIn(0f,1f)).pow(3) else 1f
+        val color=if(style=="poster")palette.ink else fg
+        c.save();c.clipRect(0f,y,720f,1125f);c.translate(0f,9f*(1f-entrance))
+        fill(palette.accent, if (dark) 28 else 65)
+        c.drawCircle(right+80f,y+210f,250f,p)
+        fill(palette.accent);c.drawRoundRect(left,y+4f,left+7f,y+306f,3f,3f,p)
         val detail = clean(ad.motion?.takeIf { it.detailSource == "description" }?.detail.orEmpty())
             .takeIf { AdStudioPolicy.visible(ad, "showDescription") && it.isNotBlank() && it != title }
-            ?: "Tell us what you need."
-        text(c, detail, left + 30f, y + 48f, width - 60f, 250f, 52f, 26f, fg, "Regular")
-        fill(palette.accent); c.drawRect(left + 30f, 970f, left + 100f, 975f, p)
+        val invitation=if(title.contains("logo",true))"Share your business name\nand preferred style."
+            else clean(ad.motion?.question.orEmpty()).ifBlank {"Tell us what you need."}
+        text(c,"LET’S TALK",left+30f,y+8f,width-30f,30f,20f,18f,color,"Regular")
+        text(c,invitation,left+30f,y+62f,width-30f,300f,64f,28f,color,
+            if(style=="editorial")"Regular" else "SemiBold",style in setOf("typography","poster"))
+        detail?.let {text(c,it,left+30f,y+378f,width-30f,90f,28f,22f,color,"Regular")}
+        c.restore()
     }
     private fun selected(seconds: Float): Int = if (video && photos.size > 1 && seconds >= 2.8f && seconds < 6f)
         (primary + 1) % photos.size else primary
@@ -177,7 +185,7 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
                 header(c); line(c, 143f)
                 text(c, title, left, 170f, width, 173f, 77f, 30f, weight = "Regular")
                 price(c, 358f, size = 58f); response(c, 455f)
-                if (wordsOnly) serviceBody(c, 542f) else photo(c, index, RectF(left, 548f, right, 1110f), seconds, -2f)
+                if (wordsOnly) serviceBody(c, 542f, seconds) else photo(c, index, RectF(left, 548f, right, 1110f), seconds, -2f)
                 line(c, 1140f)
             }
             "showcase", "offer-spotlight" -> {
@@ -188,14 +196,14 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
                 fill(if (dark) Color.WHITE else palette.ink, if (dark) 20 else 9)
                 c.drawRoundRect(left - 8f, 346f, right + 8f, 506f, 28f, 28f, p)
                 price(c, 359f); response(c, 456f)
-                if (wordsOnly) serviceBody(c, 550f) else photo(c, index, RectF(left, 548f, right, if(offer)1050f else 1110f), seconds)
+                if (wordsOnly) serviceBody(c, 550f, seconds) else photo(c, index, RectF(left, 548f, right, if(offer)1050f else 1110f), seconds)
                 if (offer) offerDetails(c)
             }
             "gallery" -> {
                 header(c)
                 text(c, title, left, 157f, width, 154f, 69f, 30f, weight = "ExtraBold")
                 price(c, 328f, size = 56f); response(c, 424f)
-                if (wordsOnly) serviceBody(c, 526f) else {
+                if (wordsOnly) serviceBody(c, 526f, seconds) else {
                     val multi = photos.size > 1
                     val tall = crops[primary].height() > crops[primary].width() * 1.15f
                     val main = when {
@@ -222,7 +230,7 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
                 text(c, title, left, 157f, width, 180f, 105f, 30f, weight = "ExtraBold", condensed = true)
                 line(c, 351f)
                 price(c, 371f, size = 58f); response(c, 466f)
-                if (wordsOnly) serviceBody(c, 562f) else photo(c, index, RectF(left, 560f, right, 1110f), seconds)
+                if (wordsOnly) serviceBody(c, 562f, seconds) else photo(c, index, RectF(left, 560f, right, 1110f), seconds)
             }
             "offer-ribbon" -> {
                 header(c)
@@ -232,7 +240,7 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
                     moveTo(0f,352f);lineTo(660f,352f);lineTo(644f,430f);lineTo(660f,508f);lineTo(0f,508f);close()
                 },p)
                 price(c,359f,color=palette.ink);response(c,456f,palette.ink)
-                if(wordsOnly)serviceBody(c,556f) else photo(c,index,RectF(left,555f,right,1045f),seconds)
+                if(wordsOnly)serviceBody(c,556f,seconds) else photo(c,index,RectF(left,555f,right,1045f),seconds)
                 offerDetails(c)
             }
             else -> { // Poster: oversized type, an ink buying panel and a diagonal colour field.
@@ -242,7 +250,7 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
                 text(c, title, left, 158f, width, 176f, 101f, 30f, weight = "ExtraBold", condensed = true)
                 fill(palette.ink); c.drawRoundRect(left - 12f, 352f, right + 12f, 508f, 5f, 5f, p)
                 price(c, 359f, color = paper); response(c, 456f, paper)
-                if (wordsOnly) serviceBody(c, 556f) else photo(c, index, RectF(left, 555f, right, 1110f), seconds, 2f)
+                if (wordsOnly) serviceBody(c, 556f, seconds) else photo(c, index, RectF(left, 555f, right, 1110f), seconds, 2f)
             }
         }
         val footer = when {

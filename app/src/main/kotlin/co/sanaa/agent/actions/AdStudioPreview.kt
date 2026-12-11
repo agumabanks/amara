@@ -33,14 +33,19 @@ object AdStudioPreview {
             format=if(channel=="groups")"photo" else "video",aspect=if(channel=="groups")"square" else "portrait",
             attentionHook="Your playlist. Your space.",motion=if(channel=="groups")null else AmaraMotionPlan(
                 "photo-reveal","Your playlist. Your space.","Over-ear design with copper detailing.","Which colour would you choose?","description",
-                design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}))
+                design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}),
+            studio=org.json.JSONObject().put("channel",channel).also {
+                if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(template))
+                    it.put("sanaa_art_revision",co.sanaa.agent.modules.AdTemplateRegistry.SANAA_REVISION)
+            })
         val offer=template.contains("offer-")
         val terms=if(offer)AdPromotion("sample",70000,50000,
             java.time.LocalDate.now(AdPromotion.ZONE).toString(),java.time.LocalDate.now(AdPromotion.ZONE).plusDays(2).toString()) else null
         val artwork = AdStudioPolicy.finishArtwork(
             ad.copy(promotion = terms, availability = if (offer) "Catalogue availability" else ""), channel,
         )
-        return frames(if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(template))artwork.copy(format="photo",motion=null) else artwork,
+        val channelArtwork=if(channel=="youtube")co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(artwork) else artwork
+        return frames(channelArtwork,
             listOf(samplePhoto()), firstFrameOnly = true).first()
     }
     fun samplePhoto():ByteArray {
