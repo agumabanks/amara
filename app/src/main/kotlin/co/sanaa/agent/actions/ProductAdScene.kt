@@ -31,6 +31,7 @@ internal class ProductAdScene(
     companion object {
         const val SECONDS = 15
         private const val CLOSE_AT = 12f
+        private val shotTimes = floatArrayOf(0f, 2.52f, 5.5f, 7.85f, 9.35f, CLOSE_AT)
         private const val WIPE_SECONDS = .42f
         fun previewTimes() = listOf(0f, 4f, 13.6f)
         private fun smooth(value: Float): Float {
@@ -45,10 +46,10 @@ internal class ProductAdScene(
 
     private data class Palette(val start: Int, val end: Int, val ink: Int, val panel: Int, val panelInk: Int, val accent: Int)
     private val palette = when (template) {
-        ProductAdTemplate.BRIGHT -> Palette(0xffe6f4ff.toInt(), 0xffc7e4ff.toInt(), 0xff102756.toInt(), 0xff112c58.toInt(), Color.WHITE, 0xff306ce9.toInt())
+        ProductAdTemplate.BRIGHT -> Palette(0xfff9fcff.toInt(), 0xffc7e4ff.toInt(), 0xff102756.toInt(), 0xff112c58.toInt(), Color.WHITE, 0xff1a59ea.toInt())
         ProductAdTemplate.FROSTED -> Palette(0xffffefed.toInt(), 0xffc0b5ed.toInt(), 0xff301d46.toInt(), 0xfffff2f7.toInt(), 0xff311644.toInt(), 0xff824c9b.toInt())
         ProductAdTemplate.SPORT -> Palette(0xff14251e.toInt(), 0xff21382b.toInt(), 0xffefffdd.toInt(), 0xff1a3027.toInt(), 0xffefffdd.toInt(), 0xffdcfd44.toInt())
-        ProductAdTemplate.MIDNIGHT -> Palette(0xff0e172c.toInt(), 0xff244982.toInt(), 0xfff4f8ff.toInt(), 0xff13264a.toInt(), 0xfff4f8ff.toInt(), 0xffb6d2fb.toInt())
+        ProductAdTemplate.MIDNIGHT -> Palette(0xff0e172c.toInt(), 0xff152e62.toInt(), 0xfff4f8ff.toInt(), 0xff13264a.toInt(), 0xfff4f8ff.toInt(), 0xffb6d2fb.toInt())
     }.let { colors ->
         when (ad.studio?.optString("theme")) {
             "dark" -> if (template in setOf(ProductAdTemplate.BRIGHT, ProductAdTemplate.FROSTED))
@@ -84,13 +85,16 @@ internal class ProductAdScene(
         showDomain -> "Browse on Soko24"
         else -> "Ask for details"
     }
-    private val routeLabel = if (route == ad.whatsapp) "WhatsApp" else if (ad.youtubeLinkFree) "Shop search" else "Shop details"
+    private val routeLabel = if (route == ad.whatsapp) "Order on WhatsApp" else if (ad.youtubeLinkFree) "Find this shop" else "Shop details"
+    private val orderTitle = if (video && route == ad.whatsapp && route.isNotBlank())
+        layout("Order on\nWhatsApp", width - 94f, 94f, 180f, palette.ink, heavy) else null
     private val barTop = if (template == ProductAdTemplate.SPORT) {
         if (square) 202f else 357f
-    } else if (square) 608f else 1000f
-    private val barHeight = if (square) 76f else 102f
+    } else if (square) 600f else 983f
+    private val barHeight = if (square) 86f else 111f
     private val titleTop = if (square) 75f else 156f
-    private val title = layout(ad.headline, width, if (square) 63f else 86f,
+    private val titleText = if (template == ProductAdTemplate.SPORT) ad.headline.uppercase(java.util.Locale.ROOT) else ad.headline
+    private val title = layout(titleText, width, if (square) 78f else 105f,
         if (template == ProductAdTemplate.SPORT) barTop - titleTop - 14f else if (square) 142f else 204f,
         palette.ink, heavy)
     private val hasPrice = ad.price.isNotBlank() && AdStudioPolicy.visible(ad, "showPrice")
@@ -104,13 +108,20 @@ internal class ProductAdScene(
     private val strip = template == ProductAdTemplate.FROSTED && images.size > 1
     private val brightDetail = template == ProductAdTemplate.BRIGHT && !square && images.size > 1 &&
         images.first().bounds.width() > images.first().bounds.height() * 1.35f
+    // Keep a full product view on the cover and after each detail shot.
     private val hero = RectF(stage).apply {
-        if (strip) {
-            if (square) right -= 122f else bottom -= 86f
-        }
-        if (brightDetail) bottom -= 138f
-        inset(if (square) 9f else 11f, if (square) 11f else 15f)
+        if (square && strip) right -= 151f
+        if (!square && strip) right -= 94f
+        if (brightDetail) bottom -= 151f
+        inset(9f, 15f)
     }
+    private val headingRule = if (square) 65f else 143f
+    private val light = android.graphics.RadialGradient(0f, 0f, 420f,
+        when (template) {
+            ProductAdTemplate.MIDNIGHT -> 0x984278ed.toInt()
+            ProductAdTemplate.FROSTED -> 0xaaff96cb.toInt()
+            else -> 0x48ffffff
+        }, Color.TRANSPARENT, Shader.TileMode.CLAMP)
     private val brand = layout(ad.brand, width - 162f, if (square) 23f else 24f, 30f, palette.ink, medium)
     private val priceUnitMatch = Regex("(?i)\\s+(?:per\\s+|/\\s+)(.+)$").find(ad.price)
     private val priceWidth = width * .54f - 46f
@@ -120,11 +131,11 @@ internal class ProductAdScene(
     } else null
     private val price = if (hasPrice) {
         val amount = priceUnitMatch?.let { ad.price.substring(0, it.range.first) } ?: ad.price
-        layout(amount, priceWidth, if (square) 43f else 54f,
+        layout(amount, priceWidth, if (square) 54f else 62f,
             barHeight - 16f - (priceUnit?.height ?: 0), priceInk, heavy)
     } else null
     private val routeStart = if (hasPrice) left + width * .54f + 19f else left + 22f
-    private val routeType = layout(route, right - routeStart - 18f, if (square) 29f else 32f, 35f, palette.panelInk, heavy)
+    private val routeType = layout(route, right - routeStart - 18f, if (square) 31f else 34f, 35f, palette.panelInk, heavy)
     private val textAlternative = layout(ad.motion?.takeIf {
         it.detailSource == "description" && AdStudioPolicy.visible(ad, "showDescription")
     }?.detail ?: route, hero.width() - 42f, if (square) 43f else 59f, hero.height() * .63f,
@@ -138,12 +149,13 @@ internal class ProductAdScene(
         val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             this.color = color
             typeface = face
+            if (face == heavy) letterSpacing = -.032f
         }
         var size = maxSize
         while (true) {
             textPaint.textSize = size
             val layout = StaticLayout.Builder.obtain(text, 0, text.length, textPaint, width.toInt().coerceAtLeast(1))
-                .setIncludePad(false).setLineSpacing(0f, .97f).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build()
+                .setIncludePad(false).setLineSpacing(0f, .92f).setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED).build()
             if (layout.height <= height || size <= 9f) return layout
             size -= 1f
         }
@@ -173,43 +185,113 @@ internal class ProductAdScene(
         fill(Color.WHITE)
         paint.shader = background
         c.drawRect(0f, 0f, 720f, height, paint)
-        paint.shader = null
+        val drift = if (video) sin(t * .78f) else 0f
         when (template) {
             ProductAdTemplate.BRIGHT, ProductAdTemplate.SPORT -> {
                 val sport = template == ProductAdTemplate.SPORT
-                val lift = if (video) 24f * easeOut(t / .52f) else 24f
-                val edge = stage.top + (if (sport) 33f else 70f) - lift
+                val edge = stage.centerY() - stage.height() * .23f + drift * 18f
                 fill(palette.accent)
                 c.drawPath(Path().apply {
-                    moveTo(0f, edge + 68f); lineTo(720f, edge); lineTo(720f, height); lineTo(0f, height); close()
+                    moveTo(0f, edge + 68f)
+                    lineTo(720f, edge - 85f)
+                    lineTo(720f, height)
+                    lineTo(0f, height)
+                    close()
                 }, paint)
-                if (sport) lanes(c, t)
+                if (sport) {
+                    lanes(c, t)
+                } else {
+                    fill(0x35ffffff)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 2f
+                    val radius = if (square) 213f else 294f
+                    repeat(3) { i ->
+                        c.drawCircle(stage.centerX(), stage.centerY(), radius + i * 18f + drift * 9f, paint)
+                    }
+                }
             }
-            ProductAdTemplate.FROSTED -> {
-                val glass = RectF(stage).apply { inset(-12f, -7f) }
-                round(c, glass, 46f, 0x44ffffff)
-                fill(0x86ffffff.toInt())
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 1.5f
-                c.drawRoundRect(glass, 46f, 46f, paint)
+            ProductAdTemplate.FROSTED, ProductAdTemplate.MIDNIGHT -> {
+                c.save()
+                c.translate(stage.centerX() + 120f * drift, stage.centerY())
+                paint.shader = light
+                c.drawRect(-510f, -440f, 510f, 440f, paint)
+                c.restore()
+                if (template == ProductAdTemplate.FROSTED) {
+                    val glass = RectF(stage).apply { inset(-12f, -7f) }
+                    round(c, glass, 46f, 0x44ffffff)
+                    fill(0x99ffffff.toInt())
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 2f
+                    c.drawRoundRect(glass, 46f, 46f, paint)
+                }
             }
-            ProductAdTemplate.MIDNIGHT -> Unit
         }
+        fill(palette.ink)
+        paint.alpha = 72
+        c.drawRect(left, headingRule, right, headingRule + 1.5f, paint)
     }
 
     private fun lanes(c: Canvas, t: Float) {
-        paint.strokeWidth = if (square) 2f else 3f
-        val offset = if (video) (t * 49f) % 39f else 0f
-        repeat(5) { index ->
-            val y = stage.bottom - 97f + index * 39f + offset
-            fill(0x541e3b2b)
-            c.drawLine(-20f, y + 100f, 740f, y - 64f, paint)
+        val speed = if (video) t * 1.45f else 0f
+        for (i in 0..4) {
+            val y = stage.bottom - 86f + i * 35f
+            fill(0x57142a21)
+            paint.strokeWidth = 2f
+            c.drawLine(0f, y + 80f, 720f, y - 80f, paint)
+            val x = ((speed + i * .38f) % 1f) * 980f - 180f
+            fill(0xff183929.toInt())
+            paint.strokeWidth = 6f
+            c.drawLine(x, y + 80f - x / 4.5f, x + 116f, y + 80f - (x + 116f) / 4.5f, paint)
         }
     }
 
+    // The mask follows only the verified goggles photograph in its original pixel space.
+    private val gogglesOutline = Path().apply {
+        moveTo(197f, 128f)
+        quadTo(197f, 109f, 213f, 107f)
+        lineTo(225f, 96f)
+        cubicTo(245f, 42f, 310f, 38f, 369f, 42f)
+        cubicTo(455f, 38f, 493f, 62f, 504f, 99f)
+        lineTo(518f, 112f)
+        quadTo(540f, 111f, 534f, 142f)
+        quadTo(531f, 155f, 510f, 151f)
+        lineTo(491f, 165f)
+        quadTo(477f, 200f, 419f, 195f)
+        quadTo(385f, 194f, 370f, 139f)
+        quadTo(351f, 195f, 310f, 195f)
+        quadTo(255f, 197f, 243f, 155f)
+        lineTo(221f, 145f)
+        quadTo(194f, 151f, 197f, 128f)
+        close()
+    }
+
+    private fun isGogglesFront(image: Card, index: Int) =
+        template == ProductAdTemplate.SPORT && image.bounds == Rect(190, 25, 545, 205) &&
+            image.bitmap.width == 720 && image.bitmap.height == 480 &&
+            ad.gallery.getOrNull(index)?.let(ProductPhotoCrops::hash) == co.sanaa.agent.modules.SanaaPhotoEvidence.GOGGLES_FRONT
+
+    private fun goggles(c: Canvas, photo: Card, angle: Float, zoom: Float, offset: Float = 0f) {
+        val scale = min(hero.width() / 360f, hero.height() / 205f) * zoom
+        val cx = hero.centerX() + offset
+        val cy = hero.centerY()
+        c.save()
+        c.translate(cx, cy)
+        c.rotate(angle)
+        c.scale(scale, scale)
+        c.translate(-366f, -120f)
+        fill(0x36122518)
+        c.translate(0f, 9f)
+        c.drawPath(gogglesOutline, paint)
+        c.translate(0f, -9f)
+        c.clipPath(gogglesOutline)
+        fill(Color.WHITE)
+        c.drawBitmap(photo.bitmap, null, RectF(0f, 0f, 720f, 480f), paint)
+        c.restore()
+    }
+
     private fun photo(c: Canvas, image: Card, area: RectF, x: Float, y: Float, angle: Float, scale: Float, thumbnail: Boolean = false) {
-        val radius = if (thumbnail) 13f else 24f
-        val usable = RectF(area).apply { if (!thumbnail) inset(12f, 9f) }
+        val radius = if (thumbnail) 15f else 30f
+        val usable = area
         val fit = min(usable.width() / image.bounds.width(), usable.height() / image.bounds.height()) * scale
         val halfWidth = image.bounds.width() * fit / 2f
         val halfHeight = image.bounds.height() * fit / 2f
@@ -238,12 +320,94 @@ internal class ProductAdScene(
         c.restore()
     }
 
-    private data class Beat(val index: Int, val enteredAt: Float)
-    private fun currentBeat(t: Float): Beat = when {
-        t >= 9.15f && images.size > 2 -> Beat(0, 9.15f)
-        t >= 6f && images.size > 1 -> Beat(if (images.size > 2) 2 else 0, 6f)
-        t >= 2.85f && images.size > 1 -> Beat(1, 2.85f)
-        else -> Beat(0, 0f)
+    private fun frame(c: Canvas, index: Int, t: Float, entering: Float) {
+        val image = images[index]
+        val wave = if (video) sin(t * 1.9f) else 0f
+        val angle = when (template) {
+            ProductAdTemplate.SPORT -> -7f + wave * 2f
+            ProductAdTemplate.MIDNIGHT -> -3.5f + wave * 2.4f
+            ProductAdTemplate.FROSTED -> wave * 1.4f
+            ProductAdTemplate.BRIGHT -> -2f + wave * 1.2f
+        }
+        val zoom = 1f + .025f * wave + .24f * entering
+        val slide = when (template) {
+            ProductAdTemplate.SPORT -> -154f
+            ProductAdTemplate.MIDNIGHT -> 70f
+            else -> 0f
+        } * entering
+        if (isGogglesFront(image, index)) {
+            c.save()
+            c.translate(slide, -slide * .22f)
+            goggles(c, image, angle - 15f * entering, zoom * 1.07f)
+            c.restore()
+        } else {
+            photo(c, image, hero, slide, entering * 50f, angle + 9f * entering, zoom)
+        }
+        if (strip) {
+            val others = images.indices.filter { it != index }
+            val size = if (square) 132f else 100f
+            val top = stage.centerY() - (others.size * (size + 15f) - 15f) / 2f
+            others.forEachIndexed { order, other ->
+                val y = top + order * (size + 15f)
+                val tile = RectF(stage.right - size, y, stage.right, y + size)
+                photo(c, images[other], tile, 0f, 0f, if (order == 0) 4f else -4f, .94f, thumbnail = true)
+            }
+        }
+        if (brightDetail) {
+            val tile = RectF(stage.centerX() - 150f, stage.bottom - 159f, stage.centerX() + 150f, stage.bottom - 12f)
+            photo(c, images[if (index == 0) 1 else 0], tile, 0f, 0f, 4f, 1f, thumbnail = true)
+        }
+    }
+
+    // A close-up is transient. Pan within the source bounds and return to the whole item.
+    private fun detail(c: Canvas, image: Card, progress: Float, reverse: Boolean) {
+        val bounds = image.bounds
+        val window = RectF(0f, stage.top + 10f, 720f, stage.bottom - 10f)
+        val travel = .32f * easeOut(progress * 3f) + .68f * smooth(progress)
+        val pan = if (reverse) 1f - travel else travel
+        if (isGogglesFront(image, 0)) {
+            // Track opposite lenses on the two cuts, keeping the lime stage visible.
+            val offset = if (reverse) -190f + 158f * travel else 204f - 236f * travel
+            goggles(c, image, if (reverse) 6f else -9f, 1.86f + .31f * pan, offset)
+            return
+        }
+        val scale = maxOf(window.width() / bounds.width(), window.height() / bounds.height()) *
+            (1.02f + .19f * smooth(progress))
+        val w = bounds.width() * scale
+        val h = bounds.height() * scale
+        val x = window.left - (w - window.width()) * (.18f + .64f * smooth(pan))
+        val y = window.top - (h - window.height()) * (.24f + .52f * smooth(pan))
+        c.save()
+        c.clipRect(window)
+        fill(Color.WHITE)
+        c.drawBitmap(image.bitmap, bounds, RectF(x, y, x + w, y + h), paint)
+        c.restore()
+    }
+
+    private fun reveal(c: Canvas, progress: Float) {
+        val amount = smooth(progress)
+        when (template) {
+            ProductAdTemplate.BRIGHT -> c.clipRect(0f, stage.bottom - stage.height() * amount, 720f, stage.bottom)
+            ProductAdTemplate.FROSTED -> c.clipPath(Path().apply {
+                addCircle(stage.centerX(), stage.centerY(), amount * 560f, Path.Direction.CW)
+            })
+            ProductAdTemplate.SPORT -> c.clipPath(Path().apply {
+                val edge = 950f * amount - 220f
+                moveTo(0f, stage.top)
+                lineTo(edge + 220f, stage.top)
+                lineTo(edge, stage.bottom)
+                lineTo(0f, stage.bottom)
+                close()
+            })
+            ProductAdTemplate.MIDNIGHT -> c.clipPath(Path().apply {
+                // Three shutters open from the centre on successive beats.
+                repeat(3) { row ->
+                    val y = stage.top + stage.height() * row / 3f
+                    val half = 360f * smooth(progress * 1.4f - row * .2f)
+                    addRect(360f - half, y, 360f + half, y + stage.height() / 3f + 1f, Path.Direction.CW)
+                }
+            })
+        }
     }
 
     private fun photography(c: Canvas, t: Float) {
@@ -251,56 +415,78 @@ internal class ProductAdScene(
             AdTextLayout.draw(c, textAlternative, hero.left + 21f, hero.centerY() - textAlternative.height / 2f)
             return
         }
-        val current = currentBeat(t)
-        val local = t - current.enteredAt
-        val enter = if (video) easeOut(local / .53f) else 1f
-        val direction = if (current.index == 2) -1f else 1f
-        val drift = if (video) sin(local * 1.7f) * 3f else 0f
-        val (x, y, tilt) = when (template) {
-            ProductAdTemplate.BRIGHT -> Triple(52f * direction, 16f, 4f * direction)
-            ProductAdTemplate.FROSTED -> Triple(30f * direction, 38f, 4f * direction)
-            ProductAdTemplate.SPORT -> Triple(68f * direction, -26f, -7f * direction)
-            ProductAdTemplate.MIDNIGHT -> Triple(26f * direction, 47f, 7f * direction)
-        }
-        // Single-photo offers get three reframings of the verified image.
-        val push = if (video && images.size == 1)
-            easeOut((t - 2.15f) / .62f) - .55f * smooth((t - 5.25f) / .66f) - .45f * smooth((t - 8.6f) / .55f) else 0f
-        val pan = if (video && images.size == 1)
-            easeOut((t - 2.15f) / .62f) - 2f * smooth((t - 5.25f) / .66f) + smooth((t - 8.6f) / .55f) else 0f
+        val shot = shotTimes.indexOfLast { it <= t }.coerceIn(0, shotTimes.lastIndex - 1)
         c.save()
-        c.clipRect(RectF(stage).apply { inset(-13f, -9f) })
-        if (video && current.enteredAt > 0f && images.size > 1 && local < .32f) {
-            val previous = currentBeat(current.enteredAt - .01f)
-            val exit = smooth(local / .32f)
-            photo(c, images[previous.index], hero, -x * exit * 1.4f, -y * exit, -tilt * exit, 1f - .17f * exit)
+        if (video) c.clipRect(0f, stage.top, 720f, stage.bottom)
+        val start = shotTimes[shot]
+        val elapsed = t - start
+        val transition = if (video) (elapsed / .48f).coerceIn(0f, 1f) else 1f
+        fun drawShot(number: Int) {
+            val index = when (number) {
+                4 -> 0
+                3 -> if (images.size == 2) 1 else -1
+                2 -> if (images.size == 1) 0 else 2
+                else -> number
+            }
+            val duration = shotTimes[number + 1] - shotTimes[number]
+            val local = (t - shotTimes[number]).coerceIn(0f, duration)
+            if (index !in images.indices) {
+                detail(c, images.first(), local / duration, number == 3)
+            } else {
+                // Keep a composed cover, punch in, then settle without hiding the item.
+                val enter = when {
+                    !video -> 0f
+                    number == 0 -> smooth(local / .18f) * (1f - easeOut((local - .18f) / .64f))
+                    else -> 1f - easeOut(local / .82f)
+                }
+                frame(c, index, t, enter)
+            }
         }
-        val lean = when (template) {
-            ProductAdTemplate.FROSTED -> -1f
-            ProductAdTemplate.SPORT -> -2f
-            ProductAdTemplate.MIDNIGHT -> 2f
-            ProductAdTemplate.BRIGHT -> 0f
-        }
-        photo(c, images[current.index], hero, x * (1f - enter) + drift + pan * x * .25f,
-            y * (1f - enter) + pan * y * .21f, lean + tilt * (1f - enter + .56f * pan), .92f + .08f * enter + .05f * push)
-        if (strip) gallery(c, current.index)
-        if (brightDetail) {
-            val alternate = images.indices.first { it != current.index }
-            val tile = RectF(stage.right - 284f, stage.bottom - 151f, stage.right - 15f, stage.bottom - 12f)
-            photo(c, images[alternate], tile, -drift * 1.5f, 10f * (1f - enter), -4f, 1f, thumbnail = true)
-        }
+        if (shot > 0 && transition < 1f) {
+            drawShot(shot - 1)
+            c.save()
+            reveal(c, transition)
+            backdrop(c, t)
+            drawShot(shot)
+            c.restore()
+        } else drawShot(shot)
         c.restore()
     }
 
-    private fun gallery(c: Canvas, current: Int) {
-        val others = images.indices.filter { it != current }
-        val size = if (square) 115f else 137f
-        others.forEachIndexed { index, image ->
-            val start = if (square) stage.centerY() - others.size * 70f / 2f + index * 70f else
-                stage.centerX() - (others.size * size + (others.size - 1) * 12f) / 2f + index * (size + 12f)
-            val tile = if (square) RectF(stage.right - 113f, start, stage.right - 8f, start + 64f) else
-                RectF(start, stage.bottom - 73f, start + size, stage.bottom - 7f)
-            photo(c, images[image], tile, 0f, 0f, if (index == 0) -3f else 3f, .89f, thumbnail = true)
+    private fun headline(c: Canvas, t: Float) {
+        val order = orderTitle
+        val switch = if (order != null) smooth((t - 9.6f) / .46f) else 0f
+        c.save()
+        c.clipRect(left - 8f, titleTop - 5f, right + 8f, titleTop + 212f)
+        if (switch < 1f) {
+            val pulse = if (video) sin(3.141593f * (t / .6f).coerceIn(0f, 1f)) else 0f
+            c.save()
+            c.translate(0f, -220f * switch)
+            c.scale(1f - .055f * pulse, 1f - .055f * pulse, left, titleTop)
+            AdTextLayout.draw(c, title, left, titleTop)
+            c.restore()
         }
+        if (order != null && switch > 0f) {
+            c.translate(0f, 220f * (1f - switch))
+            AdTextLayout.draw(c, order, left, titleTop)
+            val x = right - 46f
+            val y = titleTop + 88f
+            val bounce = sin((t - 10f) * 7f)
+            c.scale(1f + .06f * bounce, 1f + .06f * bounce, x, y)
+            fill(0xff47ef94.toInt())
+            c.drawCircle(x, y, 44f, paint)
+            fill(0xff0a3526.toInt())
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 6f
+            c.drawPath(Path().apply {
+                moveTo(x - 15f, y + 15f)
+                lineTo(x + 15f, y - 15f)
+                lineTo(x - 11f, y - 15f)
+                moveTo(x + 15f, y - 15f)
+                lineTo(x + 15f, y + 11f)
+            }, paint)
+        }
+        c.restore()
     }
 
     private fun offer(c: Canvas, t: Float) {
@@ -314,7 +500,7 @@ internal class ProductAdScene(
         }
         val labelSize = if (square) 16f else 19f
         val contentTop = offer.centerY() - (labelSize + 7f + routeType.height) / 2f
-        line(c, routeLabel, routeStart, contentTop + labelSize, labelSize, palette.panelInk)
+        line(c, if (orderTitle != null && t >= 10f) "WhatsApp number" else routeLabel, routeStart, contentTop + labelSize, labelSize, palette.panelInk)
         AdTextLayout.draw(c, routeType, routeStart, contentTop + labelSize + 6f)
         if (video && t in 9.20f..10.05f) {
             val at = offer.left - 134f + (offer.width() + 268f) * smooth((t - 9.20f) / .85f)
@@ -335,14 +521,14 @@ internal class ProductAdScene(
             backdrop(c, t)
             AdTextLayout.draw(c, brand, left, if (square) 38f else 110f)
             line(c, brandLine, right, if (square) 56f else 130f, if (square) 22f else 24f, palette.ink, Paint.Align.RIGHT)
-            AdTextLayout.draw(c, title, left, titleTop)
+            headline(c, t)
             photography(c, t)
             offer(c, t)
         }
         if (video && t >= CLOSE_AT) {
             c.save()
             if (t < CLOSE_AT + WIPE_SECONDS) {
-                val top = height * (1f - smooth((t - CLOSE_AT) / WIPE_SECONDS))
+                val top = (height + 72f) * (1f - smooth((t - CLOSE_AT) / WIPE_SECONDS)) - 36f
                 val wipe = Path().apply { moveTo(0f, top + 36f); lineTo(720f, top - 36f); lineTo(720f, height); lineTo(0f, height); close() }
                 c.clipPath(wipe)
             }

@@ -53,6 +53,48 @@ class ProductAdSceneTest {
         (photos + frame + closer).forEach(Bitmap::recycle)
     }
 
+    @Test fun transitionsKeepTheHeadlineAndPriceClearAndRespectPhoneVisibility() {
+        val photos = listOf(Color.RED, Color.BLUE, Color.MAGENTA).map { color ->
+            Bitmap.createBitmap(420, 660, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        }
+        val cover = bitmap()
+        val frame = bitmap()
+        // The animated light behind the type can change, so compare the solid ink only.
+        fun ink(image: Bitmap, top: Int, width: Int, height: Int): IntArray =
+            IntArray(width * height).also { image.getPixels(it, 0, width, 54, top, width, height) }
+        for (template in ProductAdTemplate.entries) {
+            val foreground = Color.parseColor(when (template) {
+                ProductAdTemplate.BRIGHT -> "#102756"
+                ProductAdTemplate.FROSTED -> "#301d46"
+                ProductAdTemplate.SPORT -> "#efffdd"
+                ProductAdTemplate.MIDNIGHT -> "#f4f8ff"
+            })
+            fun sameText(): Boolean {
+                val a = ink(cover, 158, 554, 170)
+                val b = ink(frame, 158, 554, 170)
+                assertTrue(a.count { it == foreground } > 1000)
+                return a.indices.all { a[it] != foreground || b[it] == foreground }
+            }
+            val spec = ad(template)
+            val scene = AmaraMotionScene(spec, photos)
+            scene.draw(Canvas(cover), 1f)
+            for (time in listOf(2.91f, 5.89f, 8.24f, 9.55f)) {
+                scene.draw(Canvas(frame), time)
+                assertTrue("Header at $time in $template", sameText())
+                val y = if (template == ProductAdTemplate.SPORT) 400 else 1040
+                assertEquals(cover.getPixel(96, y), frame.getPixel(96, y))
+            }
+            scene.draw(Canvas(frame), 8.7f)
+            assertEquals(Color.RED, frame.getPixel(22, 712))
+            scene.draw(Canvas(frame), 11f)
+            assertFalse(sameText())
+            val hidden = spec.copy(studio = org.json.JSONObject().put("showPhone", false))
+            AmaraMotionScene(hidden, photos).draw(Canvas(frame), 11f)
+            assertTrue(sameText())
+        }
+        (photos + cover + frame).forEach(Bitmap::recycle)
+    }
+
     @Test fun singleImageReframesAndShortsKeepsTheSearchActionInTheCloser() {
         val image = Bitmap.createBitmap(430, 660, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val first = bitmap()
