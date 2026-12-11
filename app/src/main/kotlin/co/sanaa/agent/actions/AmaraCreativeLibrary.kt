@@ -10,7 +10,8 @@ object AmaraCreativeLibrary {
         val revision = (if (ad.youtubeLinkFree) co.sanaa.agent.core.shorts.YouTubeLinkPolicy.ARTWORK_REVISION else "") +
             (if(ad.aspect=="square" && (!co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) || ad.promotion!=null)) co.sanaa.agent.modules.AdTemplateRegistry.SQUARE_REVISION else "") +
             (if(ad.aspect=="portrait" && !co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template)) co.sanaa.agent.modules.AdTemplateRegistry.PORTRAIT_REVISION else "") +
-            (if (co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template)) co.sanaa.agent.modules.AdTemplateRegistry.SANAA_REVISION else "")
+            (if (co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template)) co.sanaa.agent.modules.AdTemplateRegistry.SANAA_REVISION else "") +
+            (co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad)?.let { co.sanaa.agent.modules.ProductAdTemplate.REVISION }.orEmpty())
         val key = BoundTikTokMedia.sha256((imageUrl + ad.toJson().toString() + revision).toByteArray())
         val reused=File(root,BoundTikTokMedia.sha256(key.toByteArray())+".binding").exists()
         val started=android.os.SystemClock.elapsedRealtime()

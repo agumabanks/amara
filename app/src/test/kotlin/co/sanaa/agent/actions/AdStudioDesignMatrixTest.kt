@@ -105,7 +105,7 @@ class AdStudioDesignMatrixTest {
                 .put("format", ad.format).put("times", JSONArray(AdStudioPreview.times(ad)))
                 .put("frameSha256", JSONArray(frames.map(BoundTikTokMedia::sha256))))
         }
-        assertEquals(40, matrix.length())
+        assertEquals(56, matrix.length())
         out?.resolve("matrix.json")?.writeText(matrix.toString(2))
         photos.forEachIndexed { index, bytes -> out?.resolve("photo-${index + 1}.jpg")?.writeBytes(bytes) }
     }

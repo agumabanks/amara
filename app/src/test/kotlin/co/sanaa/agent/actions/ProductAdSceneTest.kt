@@ -1,0 +1,81 @@
+package co.sanaa.agent.actions
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import co.sanaa.agent.core.shorts.YouTubeLinkPolicy
+import co.sanaa.agent.modules.AmaraAdSpec
+import co.sanaa.agent.modules.AmaraMotionPlan
+import co.sanaa.agent.modules.ProductAdTemplate
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ProductAdSceneTest {
+    private fun ad(template: ProductAdTemplate) = AmaraAdSpec(
+        "Pink Pugs + Hugs Backpack", "56,000/=", "+256700000000", "Example shop", template = template.id,
+        motion = AmaraMotionPlan("photo-reveal", "Pink Pugs + Hugs Backpack", "Padded shoulder straps.", "Ask for details.", "description"),
+    )
+
+    private fun bitmap(color: Int? = null) = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888).apply {
+        color?.let(::eraseColor)
+    }
+
+    @Test fun productionUsesRealAnglesAndTheExistingCloser() {
+        val photos = listOf(Color.RED, Color.BLUE, Color.MAGENTA).map { color ->
+            Bitmap.createBitmap(420, 660, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        }
+        val frame = bitmap()
+        val closer = bitmap()
+        SokoSignatureMotion.draw(Canvas(closer), 1.5f)
+        for (template in ProductAdTemplate.entries) {
+            val spec = ad(template)
+            val scene = AmaraMotionScene(spec, photos)
+            assertEquals(15, AmaraMotionScene.durationSeconds(spec))
+            val (x, y) = if (template == ProductAdTemplate.SPORT) 320 to 765 else 320 to 622
+            listOf(.9f to Color.RED, 3.65f to Color.BLUE, 6.85f to Color.MAGENTA, 10.1f to Color.RED).forEach { (t, color) ->
+                scene.draw(Canvas(frame), t)
+                assertEquals("${template.id} at $t", color, frame.getPixel(x, y))
+                var height = 0
+                for (row in 240 until 1090) if (frame.getPixel(x, row) == color) height++
+                assertTrue("${template.id} should give the hero most of the photo area", height > 360)
+            }
+            scene.draw(Canvas(frame), 13.5f)
+            assertTrue("${template.id} must use the existing Soko animation", frame.sameAs(closer))
+        }
+        (photos + frame + closer).forEach(Bitmap::recycle)
+    }
+
+    @Test fun singleImageReframesAndShortsKeepsTheSearchActionInTheCloser() {
+        val image = Bitmap.createBitmap(430, 660, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val first = bitmap()
+        val later = bitmap()
+        val linked = ad(ProductAdTemplate.MIDNIGHT)
+        val scene = AmaraMotionScene(linked, listOf(image))
+        scene.draw(Canvas(first), 1.1f)
+        scene.draw(Canvas(later), 3.2f)
+        assertFalse(first.sameAs(later))
+        assertEquals(Color.RED, later.getPixel(320, 620))
+        assertEquals(first.getPixel(290, 1012), later.getPixel(290, 1012))
+        scene.draw(Canvas(first), 13.5f)
+        AmaraMotionScene(YouTubeLinkPolicy.artwork(linked), listOf(image)).draw(Canvas(later), 13.5f)
+        assertEquals(first.getPixel(326, 530), later.getPixel(326, 530))
+        assertFalse(first.sameAs(later))
+        for (template in ProductAdTemplate.entries) {
+            val square = ad(template).copy(aspect = "square", format = "photo", motion = null)
+            val poster = AmaraAdRenderer.render(AdStudioPreview.samplePhoto(), square)
+            val decoded = BitmapFactory.decodeByteArray(poster, 0, poster.size)
+            assertEquals(1080, decoded.width)
+            assertEquals(1080, decoded.height)
+            decoded.recycle()
+        }
+        listOf(image, first, later).forEach(Bitmap::recycle)
+    }
+}

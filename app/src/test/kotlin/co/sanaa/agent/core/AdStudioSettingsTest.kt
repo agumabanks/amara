@@ -86,6 +86,31 @@ class AdStudioSettingsTest {
         assertEquals(AdTemplateRegistry.SANAA_REVISION,s.prepare("7:8","groups","new-c",item(),ad,"caption").ad.studio!!.getString("sanaa_art_revision"))
         assertFalse(s.read("7:9").toString().contains("sanaa-"))
     }
+    @Test fun productMotionDesignsCanBeEnabledAndDisabledPerChannel() {
+        val settings = store()
+        val channels = settings.read("7:8").getJSONObject("channels")
+        val templateIds = ProductAdTemplate.entries.map { it.id }
+        for (channel in AdStudioPolicy.channels.keys) {
+            assertTrue(AdStudioPolicy.templates(channel).containsAll(templateIds))
+            val selected = channels.getJSONObject(channel).getJSONArray("templates")
+            assertTrue(templateIds.none { id -> (0 until selected.length()).any { selected.getString(it) == id } })
+        }
+        val group = channels.getJSONObject("groups")
+        group.put("templates", JSONArray(listOf("square-calm", "frosted-gallery")))
+        settings.save("7:8", 0, channels)
+        val ad = AmaraCreativeDirector.forChannel(AmaraAdSpec.from(item()), item(), AmaraCreativeDirector.Channel.WHATSAPP_GROUP, 0)
+        val bound = listOf("first", "second").map { key -> settings.prepare("7:8", "groups", key, item(), ad, "").ad }
+        assertEquals(setOf("square-calm", "frosted-gallery"), bound.map { it.template }.toSet())
+        val new = bound.single { it.template == "frosted-gallery" }.toJson()
+        val payload = JSONObject().put("shop_scope", "7:8").put("ad", new)
+        assertNull(settings.staleReason(payload))
+        group.put("templates", JSONArray(listOf("square-calm")))
+        settings.save("7:8", 1, channels)
+        assertEquals("square-calm", settings.prepare("7:8", "groups", "third", item(), ad, "").ad.template)
+        assertNotNull(settings.staleReason(payload))
+        assertEquals("frosted-gallery", new.getString("template"))
+    }
+
     @Test fun expiredPromotionOrWrongBoundProductIsHeldWithoutChangingThePayload() {
         val s=store();val ad=AmaraAdSpec.from(item()).copy(promotion=AdPromotion("17",150000,120000,"2020-01-01","2020-01-02"))
         val payload=JSONObject().put("shop_scope","7:8").put("listing_id","17").put("ad",ad.toJson())

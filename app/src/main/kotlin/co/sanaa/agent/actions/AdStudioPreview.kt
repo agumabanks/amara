@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream
 /** The production scene at explicit timestamps; no sharing or publication path. */
 object AdStudioPreview {
     fun times(ad:AmaraAdSpec):List<Float> = if(ad.format!="video") listOf(0f)
+        else if(co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null) ProductAdScene.previewTimes()
         else if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) && ad.promotion==null) SanaaScene.previewTimes()
         else listOf(0f,4f,10f)
     fun frames(ad:AmaraAdSpec,photos:List<ByteArray>, firstFrameOnly:Boolean=false, detailed:Boolean=false):List<ByteArray> {

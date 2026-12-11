@@ -13,7 +13,12 @@ object AdTemplateRegistry {
                         val channels: Set<String> = setOf("groups","status","tiktok","youtube")) {
         fun json() = JSONObject().put("id", id).put("name", name).put("description", description)
             .put("collection", collection).put("isNew", isNew)
-            .put("artRevision", if (isNew) SANAA_REVISION else if(id.startsWith("square-")) SQUARE_REVISION else PORTRAIT_REVISION)
+            .put("artRevision", when {
+                ProductAdTemplate.fromId(id) != null -> ProductAdTemplate.REVISION
+                isNew -> SANAA_REVISION
+                id.startsWith("square-") -> SQUARE_REVISION
+                else -> PORTRAIT_REVISION
+            })
     }
     val sanaa = listOf(
         Template("sanaa-discovery", "Sanaa Discovery", "A large product, bold headline and gentle photo reveal.", "Sanaa", true),
@@ -41,7 +46,9 @@ object AdTemplateRegistry {
         val short = id.removePrefix("square-")
         Template(id, short.split('-').joinToString(" ") { it.replaceFirstChar(Char::uppercase) },
             descriptions[short].orEmpty(), if (short.startsWith("offer-")) "Offers" else "Original")
-    } + sanaa.filter { channel in it.channels }
+    } + sanaa.filter { channel in it.channels } + ProductAdTemplate.entries.map {
+        Template(it.id, it.label, it.description, "Product motion", true)
+    }.filter { channel in it.channels }
     fun ids(channel: String) = forChannel(channel).map { it.id }
     fun definitions(channel: String) = JSONArray(forChannel(channel).map(Template::json))
 }

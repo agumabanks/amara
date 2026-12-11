@@ -3007,7 +3007,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         ensureActive()
         if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
             ad.studio?.optBoolean(co.sanaa.agent.modules.AdStudioPolicy.PORTRAIT_ART) == true) SanaaFonts.initialize(context)
-        require(!co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad) || imageUrl==ad.gallery.first()) {
+        val exactProductOrder = co.sanaa.agent.modules.ProductPhotoCrops.needsExactOrder(ad)
+        require(!(exactProductOrder || co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad)) || imageUrl == ad.gallery.first()) {
             "The annotated primary photo changed; review this creative before preparation"
         }
         co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(ad)
@@ -3049,7 +3050,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     freed
                 }) {
                 val currentPortrait = ad.studio?.optBoolean(co.sanaa.agent.modules.AdStudioPolicy.PORTRAIT_ART) == true
-                if (co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
+                val productArtwork = co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null
+                if (exactProductOrder || co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
                     currentPortrait && co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad)) {
                     // Detail coordinates require the exact primary image. Do not silently substitute another angle.
                     val photos = (listOf(imageUrl) + ad.gallery).filter(String::isNotBlank).distinct().take(3).map(decodePhoto)
@@ -3060,11 +3062,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     }
                 }
                 else if(!video) AmaraAdRenderer.render(TikTokPhotoSelection.decode(imageUrl,ad.gallery,
-                    if(currentPortrait)3 else 1,decoder=decodePhoto),ad)
+                    if(currentPortrait || productArtwork)3 else 1,decoder=decodePhoto),ad)
                 else {
                     val available=(listOf(imageUrl)+ad.gallery).filter(String::isNotBlank).distinct().size
-                    val minimum=if(ad.motion?.version==co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) minOf(3,available) else 1
-                    val photos=TikTokPhotoSelection.decode(imageUrl,ad.gallery,if(currentPortrait)3 else 4,minimum=minimum,decoder=decodePhoto)
+                    val minimum=if(!productArtwork && ad.motion?.version==co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) minOf(3,available) else 1
+                    val photos=TikTokPhotoSelection.decode(imageUrl,ad.gallery,if(currentPortrait || productArtwork)3 else 4,minimum=minimum,decoder=decodePhoto)
                     val temp=File.createTempFile("amara-motion-",".mp4",context.cacheDir)
                     try { AmaraVideoEncoder.render(temp,ad,photos,ensureActive);temp.readBytes() } finally { temp.delete() }
                 }

@@ -12,6 +12,7 @@ object SanaaPhotoEvidence {
     private fun doctorTitle(ad: AmaraAdSpec) = ad.offeringType == "PRODUCT" &&
         Regex("(?i)doctor").containsMatchIn(ad.catalogueTitle) && Regex("(?i)kit").containsMatchIn(ad.catalogueTitle)
     fun sourceHash(ad: AmaraAdSpec, url: String): String? {
+        if (ProductAdTemplate.forArtwork(ad) != null) return ProductPhotoCrops.hash(url)
         if (!AdTemplateRegistry.isSanaa(ad.template) && ad.studio?.optBoolean(AdStudioPolicy.PORTRAIT_ART) != true) return null
         val sources=when {
             doctorTitle(ad) -> listOf(DOCTOR_FRONT,DOCTOR_CONTEXT)

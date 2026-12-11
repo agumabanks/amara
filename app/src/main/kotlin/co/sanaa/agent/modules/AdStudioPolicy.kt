@@ -103,7 +103,9 @@ object AdStudioPolicy {
         metadata.remove("promotions")
         val promotion=AdPromotion.configured(row,listing,now)
         val format=if(channel=="status" && row.getString("mediaFormat")!="automatic")row.getString("mediaFormat") else ad.format
-        return ad.copy(headline=clean(ad.headline).ifBlank {clean(listing.title).take(80)},
+        val headline = if (ProductAdTemplate.fromId(template) != null)
+            listing.title.replace(Regex("\\s+"), " ").trim().take(240) else ad.headline
+        return ad.copy(headline=clean(headline).ifBlank {clean(listing.title).take(80)},
             price=if(row.getBoolean("showPrice"))ad.price else "",whatsapp=phone,
             attentionHook=if(row.getBoolean("showHook")) {
                 if(AdTemplateRegistry.isSanaa(template)) SanaaPhotoEvidence.campaignHeadline(ad.copy(template=template,studio=metadata))

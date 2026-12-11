@@ -71,7 +71,7 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         val prepared=preparePreview(scope,channel,template,listingId,optionsOverride,expectedRevision)
         val ad=prepared.ad
         val frames=AdStudioPreview.frames(ad,prepared.photos,detailed=true)
-        val portrait=if(ad.format=="video" && AdTemplateRegistry.isSanaa(template))
+        val portrait=if(ad.format == "video" && (AdTemplateRegistry.isSanaa(template) || ProductAdTemplate.forArtwork(ad) != null))
             AdStudioPreview.frames(ad.copy(format="photo"),prepared.photos,firstFrameOnly=true,detailed=true).first() else null
         shop(scope);check(AdStudioSettings(context).read(scope).getLong("revision")==prepared.revision) {"Settings changed; regenerate the preview"}
         return mutableMapOf<String,Any>("frames" to frames,
@@ -88,7 +88,8 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         require(prepared.ad.format=="video" && prepared.ad.aspect=="portrait") {"Choose a motion design to play a video preview"}
         val root=File(context.cacheDir,"ad-studio-previews")
         val folder=File(root,ContentHashing.hash(scope)).apply {mkdirs()}
-        val key=ContentHashing.hash(prepared.ad.toJson().toString()+prepared.offerFingerprint+AdTemplateRegistry.SANAA_REVISION)
+        val key=ContentHashing.hash(prepared.ad.toJson().toString()+prepared.offerFingerprint+AdTemplateRegistry.SANAA_REVISION+
+            (ProductAdTemplate.forArtwork(prepared.ad)?.let { ProductAdTemplate.REVISION }.orEmpty()))
         val file=File(folder,"$key.mp4")
         val job=kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
         previewLock.withLock {
