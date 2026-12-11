@@ -24,8 +24,17 @@ import java.io.File
 class AdStudioDesignMatrixTest {
     @Test fun everyChannelDesignHasInspectableArtworkAndAnHonestChannelBrief() {
         SanaaFonts.initialize(ApplicationProvider.getApplicationContext())
-        val brief = System.getenv("STUDIO_MATRIX_BRIEF")?.let { JSONObject(File(it).readText()) }
-        val out = System.getenv("STUDIO_MATRIX_OUTPUT")?.let(::File)?.apply { mkdirs() }
+        val review = System.getenv("STUDIO_MATRIX_REVIEW")?.let { JSONArray(File(it).readText()) }
+        if (review != null) {
+            for (i in 0 until review.length()) {
+                val item = review.getJSONObject(i)
+                renderMatrix(item.getString("brief"), System.getenv("STUDIO_MATRIX_OUTPUT")?.let { "$it/${item.getString("id")}" })
+            }
+        } else renderMatrix(System.getenv("STUDIO_MATRIX_BRIEF"), System.getenv("STUDIO_MATRIX_OUTPUT"))
+    }
+    private fun renderMatrix(briefPath: String?, outputPath: String?) {
+        val brief = briefPath?.let { JSONObject(File(it).readText()) }
+        val out = outputPath?.let(::File)?.apply { mkdirs() }
         val assets = brief?.getJSONArray("assets")
         val photos = if (assets == null) listOf(AdStudioPreview.samplePhoto()) else
             (0 until assets.length()).map { n ->
@@ -78,6 +87,10 @@ class AdStudioDesignMatrixTest {
                 dir?.resolve("frame-$index.jpg")?.writeBytes(bytes)
             }
             dir?.resolve("spec.json")?.writeText(ad.toJson().toString(2))
+            if (channel == "tiktok" && dir != null &&
+                "${out?.name}/$template" in System.getenv("STUDIO_MATRIX_VIDEOS").orEmpty().split(',')) {
+                NativeArtworkReviewVideo.write(ad, photos, dir.resolve("review.mp4"))
+            }
             // Status can explicitly select a still from the same design.
             if (channel == "status") {
                 val still = AdStudioPolicy.finishArtwork(AdStudioPolicy.apply(directed, listing, channel, "7:8", 1,

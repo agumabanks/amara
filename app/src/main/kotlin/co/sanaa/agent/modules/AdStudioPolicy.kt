@@ -7,6 +7,7 @@ import org.json.JSONObject
 /** Owner choices for NEW creatives. Publication payloads retain their original brief. */
 object AdStudioPolicy {
     internal const val PHOTO_STAGE = "photo_stage_v1"
+    internal const val PORTRAIT_ART = "portrait_art_v3"
     val channels=linkedMapOf("groups" to "WhatsApp groups","status" to "WhatsApp Status","tiktok" to "TikTok","youtube" to "YouTube Shorts")
     val portraitTemplates=listOf("editorial","showcase","poster","gallery","typography")
     fun templates(channel:String)=AdTemplateRegistry.ids(channel)
@@ -47,11 +48,12 @@ object AdStudioPolicy {
     internal fun finishArtwork(ad: AmaraAdSpec, channel: String): AmaraAdSpec {
         if (channel !in setOf("status", "tiktok", "youtube")) return ad
         val artwork = productLed(ad)
-        val frame = artwork.aspect == "portrait" && artwork.promotion == null &&
-            artwork.template in setOf("editorial", "showcase", "poster", "gallery", "typography") && artwork.motion?.direction != "kinetic"
+        val frame = artwork.aspect == "portrait" &&
+            artwork.template in portraitTemplates + listOf("offer-ribbon", "offer-spotlight")
         if (!frame) return artwork
         val metadata = artwork.studio?.let { JSONObject(it.toString()) } ?: JSONObject()
-        return artwork.copy(studio = metadata.put(PHOTO_STAGE, true))
+        return artwork.copy(studio = metadata.put(PHOTO_STAGE, artwork.offeringType != "SERVICE" && artwork.motion?.direction != "kinetic")
+            .put(PORTRAIT_ART, true))
     }
 
     internal fun productLed(ad: AmaraAdSpec): AmaraAdSpec {

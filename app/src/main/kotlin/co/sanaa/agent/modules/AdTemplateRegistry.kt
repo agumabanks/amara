@@ -6,8 +6,8 @@ import org.json.JSONObject
 /** One catalogue for owner selection, samples and production validation. IDs are permanent. */
 object AdTemplateRegistry {
     const val SQUARE_REVISION = "square-photo-v2-hero"
-    const val PORTRAIT_REVISION = "portrait-photo-v2-hero"
-    const val SANAA_REVISION = "sanaa-canvas-v6-photo-motion"
+    const val PORTRAIT_REVISION = "portrait-art-v3-distinct"
+    const val SANAA_REVISION = "sanaa-canvas-v7-clear-hierarchy"
     data class Template(val id: String, val name: String, val description: String,
                         val collection: String = "Original", val isNew: Boolean = false,
                         val channels: Set<String> = setOf("groups","status","tiktok","youtube")) {
@@ -26,11 +26,11 @@ object AdTemplateRegistry {
         "framed" to "A large product photo inside a fine frame.",
         "split" to "A large product photo with a separate offer panel.",
         "studio" to "A centred product photo and a bold price.",
-        "editorial" to "A large photograph with restrained type.",
-        "showcase" to "A large photo puts the product first.",
-        "poster" to "Bold lettering with a clear product photo.",
-        "gallery" to "Show several genuine product views.",
-        "typography" to "Bold words for services; a large photo for products.",
+        "editorial" to "Magazine typography and a large, lightly tilted photograph.",
+        "showcase" to "A glass offer panel and a large product photograph.",
+        "poster" to "Oversized lettering, a colour block and a large product.",
+        "gallery" to "A featured photograph with additional catalogue views.",
+        "typography" to "Tall bold lettering; product photos or a service brief.",
         "offer-ribbon" to "A price ribbon for a confirmed discount.",
         "offer-spotlight" to "Put a confirmed discount in the spotlight.",
     )

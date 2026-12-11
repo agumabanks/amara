@@ -270,6 +270,7 @@ class ProofOfConceptReceiver internal constructor(
                     require(photoFile.isFile && photoFile.length() in 1..10_000_000L)
                     val spec = co.sanaa.agent.modules.AmaraAdSpec.fromJson(org.json.JSONObject(specFile.readText()))
                     require(spec.motion != null && spec.format == "video" && spec.aspect == "portrait")
+                    co.sanaa.agent.actions.SanaaFonts.initialize(context)
                     val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
                     val photos=listOf(photoFile)+listOf(2,3,4).map { File(context.cacheDir,"readiness-motion-photo-$it.jpg") }.filter { it.isFile }
                     require(photos.all { it.length() in 1..10_000_000L })

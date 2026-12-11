@@ -42,9 +42,11 @@ data class AmaraAdSpec(val headline: String, val price: String, val whatsapp: St
             }
         fun from(listing: SokoListing, publicWhatsApp: String = "", businessName: String = "Sanaa Media", headline: String? = null, historicalReplay:Boolean=false, artworkTemplate:String?=null): AmaraAdSpec {
             val title = listing.title.replace(Regex("\\s+"), " ").trim()
-            // Sanaa scenes measure complete catalogue identity. The legacy planning
-            // word-count constraint must not reject an offering before that scene.
-            val short = if(artworkTemplate?.let(AdTemplateRegistry::isSanaa)==true) {
+            // Explicit native artwork measures the catalogue identity. Keep the
+            // strict short-headline planner for ordinary planning and historical replay.
+            val nativeArtwork = artworkTemplate != null && (artworkTemplate in AdTemplateRegistry.ids("groups") ||
+                artworkTemplate in AdTemplateRegistry.ids("tiktok"))
+            val short = if(artworkTemplate?.let(AdTemplateRegistry::isSanaa)==true || nativeArtwork && !historicalReplay) {
                 require(!historicalReplay && title.length in 3..240 && title.none(Char::isISOControl)) {
                     "Add a clear catalogue name before previewing this design"
                 }

@@ -10,14 +10,14 @@ class AmaraAdSpecTest {
         val name="Personalised Corporate Conference Notebooks with Merchant Branding"
         val listing=item().copy(title=name)
         assertThrows(AdHeadlineUnavailable::class.java) { AmaraAdSpec.from(listing) }
-        for(template in AdTemplateRegistry.sanaa.map {it.id}) {
+        for(template in (AdTemplateRegistry.ids("groups") + AdTemplateRegistry.ids("tiktok")).distinct()) {
             val spec=AmaraAdSpec.from(listing,artworkTemplate=template)
             assertEquals(name,spec.headline)
             assertEquals(name,spec.catalogueTitle)
             assertEquals("120,000/=",spec.price)
             assertNull(spec.whatsapp)
         }
-        assertThrows(AdHeadlineUnavailable::class.java) { AmaraAdSpec.from(listing,artworkTemplate="poster") }
+        assertThrows(AdHeadlineUnavailable::class.java) { AmaraAdSpec.from(listing,artworkTemplate="unknown-design") }
         assertEquals("Black Green Swimming Goggles",AmaraAdSpec.from(item().copy(title="Black Green Swimming Goggles"),
             artworkTemplate="sanaa-discovery").headline)
     }

@@ -24,6 +24,7 @@ class AdStudioPolicyTest {
                 AdStudioPolicy.defaults(channel),"typography"),channel)
             assertEquals(service,prepared.motion!!.direction=="kinetic")
             assertEquals(!service,prepared.studio!!.optBoolean(AdStudioPolicy.PHOTO_STAGE))
+            assertTrue(prepared.studio.optBoolean(AdStudioPolicy.PORTRAIT_ART))
         }
     }
 

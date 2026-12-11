@@ -1,6 +1,6 @@
 # Ad Studio 360 / originals retained, Sanaa added
 
-Candidate **470 / 0.10.449** adds three optional Sanaa families to the canonical Android renderer and makes Studio easier to choose from and extend. This is a review candidate. Installation, physical acceptance and new publishing remain pending owner approval. Group posting remains unresolved; see `GROUP-POSTING-STATUS.md`.
+Candidate **476 / 0.10.455** revises the original portrait and offer designs and the Sanaa portrait hierarchy. The owner reported that the OPPO is offline and requested further template improvements. Native review continues on the VPS; installation and physical acceptance of476 remain pending device availability. Gate and artifact identity belong in `ACCEPTANCE.md`. Group posting remains unresolved; see `GROUP-POSTING-STATUS.md`.
 
 ## Owner controls
 
@@ -18,11 +18,11 @@ Compare holds up to three designs against one current offering, price, contact a
 | Annotation | “Listen up, little doctor.” An original lime loop identifies the visible toy stethoscope, draws and settles, with the same final mark in the still. |
 | Editorial | “House calls. Small scale.” The case blue, an asymmetric contextual portrait and deliberate space establish a quieter treatment. |
 
-Square and portrait are independent compositions. Tall product photos receive a larger photo beside a type column; their videos keep the price and enquiry route in a separate column. Complete catalogue names are measured before line wrapping, and individual words stay intact. The backpack retains both its Pugs + Hugs print name and full catalogue identity.
+Square and portrait are independent compositions. Tall square products retain a photograph beside the copy. Current portraits put identity, price and enquiry above the previously measured expanded-caption boundary and reserve the lower canvas for a large photograph. Gallery gives tall products a dominant column with additional genuine views beside it; a single photo gets the full stage. Complete catalogue names are measured before wrapping, and individual words stay intact. The backpack retains both its Pugs + Hugs print name and full catalogue identity.
 
 The Doctor’s Kit contour and tool mark, goggles crop, and Grey M&Y gym-bag view choice are tied to inspected original hashes. The gym bag leads and closes on the stronger front view, with the angled photo between them. The goggles context beat returns the full source content. Changed images must not inherit old detail coordinates. Unknown physical photographs retain their complete content; known catalogue-photo conflicts require review. Custom physical goods catalogued as services remain photographic. Abstract services use type and a relevant enquiry brief, without a provider cover presented as completed client work.
 
-Related Barlow lettering, complete local amount treatment such as **100,000/=**, a clear enquiry row, fine lime rules and a small lime corner give the additions a shared identity. Fonts are bundled offline with SIL OFL licences. New non-promotional videos are eight seconds with a four-second steady close; the item remains visible. Confirmed promotions keep the existing verified offer composer and terms. No soundtrack or synthetic product proof is introduced.
+Related Barlow lettering, complete local amounts such as **100,000/=**, a clear enquiry row, fine lime rules and a small lime corner give the Sanaa additions a shared identity. Original portraits now have magazine type, a glass panel, a graphic poster, a catalogue gallery and condensed type treatments. Photo frames hug the actual image. Whole-card entrances settle, genuine views crossfade and the primary returns before the close. Fonts are bundled offline with SIL OFL licences. Non-promotional Sanaa videos are eight seconds with a four-second steady close. Promotions retain their verified original price, saving and dates. No soundtrack or synthetic product proof is introduced.
 
 ## Evidence and limits
 

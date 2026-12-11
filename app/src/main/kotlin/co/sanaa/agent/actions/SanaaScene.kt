@@ -9,9 +9,8 @@ import kotlin.math.*
 
 /** Additive Sanaa family. Old IDs never enter this renderer. Coordinates use the native 720 canvas. */
 internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<Bitmap>, private val square: Boolean) {
-    private val customGoods = Regex("(?i)\\b(?:pens?|pencils?|notebooks?|business cards?|brochures?|flyers?|banners?|backdrops?|receipt books?|calendars?|mugs?|cups?|stamps?|chef coats?|t[ -]shirts?|polo shirts?|uniforms?|aprons?|overalls?|caps?|flasks?|clocks?|gift sets?|badges?|name tags?|signs?)\\b")
     // Custom goods are often catalogued as services. A logo-design cover cannot prove client work.
-    private val service = ad.offeringType == "SERVICE" && !customGoods.containsMatchIn(ad.catalogueTitle.ifBlank {ad.headline})
+    private val service = OfferingEvidence.abstractService(ad)
     init { check(ad.youtubeLinkFree || ad.whatsapp!=null && AdStudioPolicy.visible(ad,"showPhone") || AdStudioPolicy.visible(ad,"showLink")) {
         "Add a public contact or shopping route before using this design"
     }
@@ -31,6 +30,8 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     }
     private val editorial = ad.template == "sanaa-editorial"
     private val annotation = ad.template == "sanaa-annotation"
+    private val currentPortrait = !square && ad.studio?.optString("sanaa_art_revision") == "sanaa-canvas-v7-clear-hierarchy"
+    private val portraitRight = if(ad.studio?.optString("channel")=="status")676f else 590f
     private val doctor = !service && SanaaPhotoEvidence.doctorFront(ad)
     private val goggles = !service && SanaaPhotoEvidence.gogglesFront(ad)
     private val gym = !service && SanaaPhotoEvidence.gymViews(ad)
@@ -103,6 +104,14 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
 
     /** Returns the exact destination of the complete inspected source area. */
     private var motionSeconds: Float? = null
+    private fun photoEntrance(c:Canvas,area:RectF) {
+        motionSeconds?.let { seconds ->
+            val entrance=ease(seconds/.62f)
+            c.rotate(-1.4f*(1f-entrance),area.centerX(),area.centerY())
+            val size=.97f+.03f*entrance
+            c.scale(size,size,area.centerX(),area.centerY())
+        }
+    }
     private fun photo(c:Canvas,index:Int,area:RectF,reveal:Float=1f,detailWindow:Float?=null,context:Boolean=false):RectF {
         val second = motionSeconds?.let { it >= 2.6f && it < CLOSE_AT } == true && photos.size > 1
         val i = (if (second) photos.indices.firstOrNull { it != heroPhoto } ?: index else index).coerceAtMost(photos.lastIndex)
@@ -116,12 +125,7 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
         val w=source.width()*scale;val h=source.height()*scale
         val dst=RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2)
         c.save()
-        motionSeconds?.let { seconds ->
-            val entrance = ease(seconds / .62f)
-            c.rotate(-1.4f * (1f - entrance), area.centerX(), area.centerY())
-            val size = .97f + .03f * entrance
-            c.scale(size, size, area.centerX(), area.centerY())
-        }
+        photoEntrance(c,area)
         if(reveal<1) c.clipRect(dst.left,dst.top,dst.left+dst.width()*reveal,dst.bottom)
         if(detailWindow!=null && doctor && i==0) {
             val target=RectF(dst.left+dst.width()*.22f,dst.top,dst.left+dst.width()*.56f,dst.bottom)
@@ -144,6 +148,7 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
         if(!doctor || progress<=0) return
         // The contour describes only the inspected primary photo, never another gallery view.
         if(photos.size>1 && heroPhoto==0 && motionSeconds?.let { it>=2.6f && it<CLOSE_AT }==true) return
+        c.save();photoEntrance(c,dst)
         val cx=dst.left+dst.width()*.413f;val cy=dst.top+dst.height()*.48f
         val rx=dst.width()*.16f;val ry=dst.height()*.43f
         val path=Path()
@@ -164,6 +169,7 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
             c.drawPath(Path().apply {moveTo(x+6,y+29);lineTo(x-23,y+42);lineTo(cx+rx*.85f,cy-ry*.25f)},p)
             p.style=Paint.Style.FILL
         }
+        c.restore()
     }
     private fun price(c:Canvas,y:Float,wide:Boolean=false) {
         if(!AdStudioPolicy.visible(ad,"showPrice") || ad.price.isBlank()) return
@@ -230,11 +236,44 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
             price(c,914f);order(c,1004f);publisher(c,39f,1194f)
         }
     }
+    /** The current portrait gives the photo the lower canvas and keeps buying copy
+     * above the measured expanded-caption boundary. Older prepared briefs stay intact. */
+    private fun portrait(c:Canvas) {
+        c.drawColor(background)
+        brand(c,96f)
+        val contentWidth=portraitRight-38f
+        if(editorial)line(c,38f,portraitRight,143f)
+        text(c,campaign,38f,165f,contentWidth,170f,if(editorial)76f else if(annotation)78f else 94f,30f,
+            foreground,if(editorial)"Regular" else if(annotation)"ExtraBold" else "SemiBold",!editorial && !annotation)
+        if(campaign!=title)text(c,title,38f,346f,contentWidth,46f,26f,20f,foreground,"Regular")
+        // All three pieces of the buying decision remain visible without waiting for a later beat.
+        if(AdStudioPolicy.visible(ad,"showPrice") && ad.price.isNotBlank()) {
+            val parts=AdPriceDisplay.parts(ad.price)
+            val prefix=if(parts.qualifier.isBlank())0f else 64f
+            if(prefix>0)text(c,parts.qualifier,38f,428f,62f,30f,23f,19f,foreground,"Regular")
+            text(c,parts.amount,38f+prefix,398f,440f-prefix,76f,68f,30f)
+            if(parts.unit.isNotBlank())text(c,parts.unit,494f,438f,portraitRight-494f,35f,22f,18f,foreground,"Regular")
+        }
+        val route=when {
+            ad.youtubeLinkFree -> "Search Soko24 · ${ad.brand}"
+            ad.whatsapp!=null && AdStudioPolicy.visible(ad,"showPhone") -> "WhatsApp  ${phone(ad.whatsapp)}"
+            else -> "Find ${ad.brand} on soko24.co"
+        }
+        text(c,route,38f,490f,contentWidth,48f,30f,20f)
+        if(service) {
+            text(c,fact.ifBlank {serviceInvitation},38f,626f,contentWidth,340f,55f,26f,foreground,"Regular")
+            line(c,38f,142f,1040f)
+        } else {
+            val dst=photo(c,heroPhoto,RectF(38f,548f,portraitRight,1120f))
+            if(annotation)mark(c,dst,1f)
+        }
+        publisher(c,39f,1180f)
+    }
     fun draw(c:Canvas,seconds:Float) {
         require(photos.isNotEmpty()) { "A physical item needs an identifying photograph" }
         // Keep the readable photo/offer composition through the whole video. Only
         // the complete photograph enters gently; the close holds still for four seconds.
         motionSeconds = if (!square && ad.format == "video") seconds else null
-        try { still(c) } finally { motionSeconds = null }
+        try { if(currentPortrait)portrait(c) else still(c) } finally { motionSeconds = null }
     }
 }
