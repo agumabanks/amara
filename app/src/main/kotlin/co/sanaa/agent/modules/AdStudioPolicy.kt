@@ -45,10 +45,10 @@ object AdStudioPolicy {
     }
     fun visible(ad:AmaraAdSpec,key:String)=ad.studio?.optBoolean(key,true) ?: true
     internal fun finishArtwork(ad: AmaraAdSpec, channel: String): AmaraAdSpec {
-        if (channel !in setOf("tiktok", "youtube")) return ad
+        if (channel !in setOf("status", "tiktok", "youtube")) return ad
         val artwork = productLed(ad)
         val frame = artwork.aspect == "portrait" && artwork.promotion == null &&
-            artwork.template in setOf("showcase", "poster", "gallery") && artwork.motion?.direction != "kinetic"
+            artwork.template in setOf("editorial", "showcase", "poster", "gallery", "typography") && artwork.motion?.direction != "kinetic"
         if (!frame) return artwork
         val metadata = artwork.studio?.let { JSONObject(it.toString()) } ?: JSONObject()
         return artwork.copy(studio = metadata.put(PHOTO_STAGE, true))
@@ -77,7 +77,7 @@ object AdStudioPolicy {
         val phone=ad.whatsapp.takeIf {row.getBoolean("showPhone")}
         require(row.getBoolean("showLink") || phone!=null) {"This offering has no public phone; keep its shopping link enabled"}
         fun clean(value:String)=if(row.getBoolean("showPrice"))value else withoutPrices(value)
-        val brief=ad.motion?.let {m -> m.copy(direction=if(template=="typography")"kinetic" else m.direction,
+        val brief=ad.motion?.let {m -> m.copy(direction=if(template=="typography" && ad.offeringType=="SERVICE")"kinetic" else m.direction,
             hook=clean(m.hook).ifBlank {ad.headline},
             detail=if(!row.getBoolean("showDescription") || !row.getBoolean("showPrice") && m.detailSource=="price")
                 "Ask us about this offering." else clean(m.detail).ifBlank {"Ask us about this offering."},

@@ -235,11 +235,11 @@ class SanaaSceneTest {
         val close=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
         try {
             val scene=SanaaScene(ad,listOf(angle,front),false)
-            scene.draw(Canvas(first),0f);scene.draw(Canvas(close),6f)
+            scene.draw(Canvas(first),.8f);scene.draw(Canvas(close),6f)
             // Buying information changes; the complete product stage stays identical.
-            for(y in 158 until 423) for(x in 38 until 574) assertEquals(first.getPixel(x,y),close.getPixel(x,y))
-            assertEquals(Color.BLUE,first.getPixel(300,280))
-            scene.draw(Canvas(close),2.8f);assertEquals(Color.RED,close.getPixel(300,280))
+            for(y in 476 until 836) for(x in 38 until 682) assertEquals(first.getPixel(x,y),close.getPixel(x,y))
+            assertEquals(Color.BLUE,first.getPixel(300,630))
+            scene.draw(Canvas(close),2.8f);assertEquals(Color.RED,close.getPixel(300,630))
         } finally {angle.recycle();front.recycle();first.recycle();close.recycle()}
     }
     private fun exportVideo(ad:AmaraAdSpec,encoded:List<ByteArray>,file:File) {

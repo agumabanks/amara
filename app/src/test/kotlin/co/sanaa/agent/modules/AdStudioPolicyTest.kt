@@ -6,6 +6,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdStudioPolicyTest {
+    @Test fun hidingTheAttentionOpeningKeepsTheActualProductNameInSanaaArtwork() {
+        for(template in AdTemplateRegistry.sanaa.map { it.id }) {
+            val ad=AmaraAdSpec("Blue doctors kit","80,000/=",null,"Example Shop",template=template,
+                catalogueTitle="Blue doctors kit",gallery=listOf("https://example.test/kit-${SanaaPhotoEvidence.DOCTOR_FRONT}.jpg"),
+                studio=JSONObject().put("showHook",false))
+            assertEquals("Blue doctors kit",SanaaPhotoEvidence.campaignHeadline(AmaraAdSpec.fromJson(ad.toJson())))
+            assertNotEquals("Blue doctors kit",SanaaPhotoEvidence.campaignHeadline(ad.copy(studio=JSONObject().put("showHook",true))))
+        }
+    }
+
+    @Test fun productTypographyRetainsItsPhotoWhileServiceTypographyUsesWords() {
+        for(channel in listOf("status", "tiktok", "youtube")) for(service in listOf(false, true)) {
+            val item=listing().copy(raw=JSONObject(listing().raw.toString()).put("offering_type",if(service)"SERVICE" else "PRODUCT"))
+            val base=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(item),item,AmaraCreativeDirector.Channel.STATUS,0)
+            val prepared=AdStudioPolicy.finishArtwork(AdStudioPolicy.apply(base,item,channel,"7:8",1,
+                AdStudioPolicy.defaults(channel),"typography"),channel)
+            assertEquals(service,prepared.motion!!.direction=="kinetic")
+            assertEquals(!service,prepared.studio!!.optBoolean(AdStudioPolicy.PHOTO_STAGE))
+        }
+    }
+
     @Test fun sanaaCopyPreservesVerifiedSwimmingAndPrintIdentityAndDropsUnrelatedHooks() {
         val options=AdStudioPolicy.defaults("groups").put("templates",org.json.JSONArray(listOf("sanaa-discovery")))
         val goggles=listing().copy(title="Black Green Goggles",description="Swimming goggles with a green rim.")

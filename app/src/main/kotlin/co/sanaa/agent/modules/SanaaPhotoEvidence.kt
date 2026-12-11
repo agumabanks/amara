@@ -30,6 +30,7 @@ object SanaaPhotoEvidence {
     fun reviewedPrimary(ad:AmaraAdSpec) = doctorFront(ad) || gogglesFront(ad) || gymViews(ad)
     fun campaignHeadline(ad: AmaraAdSpec): String {
         val title = ad.catalogueTitle.ifBlank { ad.headline }.replace(Regex("\\s+"), " ").trim()
+        if (!AdStudioPolicy.visible(ad,"showHook")) return title
         if (doctorFront(ad)) return when (ad.template) {
             "sanaa-discovery" -> "THE DOCTOR IS IN."
             "sanaa-annotation" -> "Listen up,\nlittle doctor."

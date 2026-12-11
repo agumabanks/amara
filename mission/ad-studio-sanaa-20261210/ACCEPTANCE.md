@@ -1,6 +1,6 @@
 # Ad Studio 360 / release and device acceptance
 
-Current status: build474 passed full release validation and is installed on the OPPO CPH1933. Settings, the updated Studio gallery and catalogue loading were inspected. The device connection dropped before the live-product preview could be generated, so that final physical check remains pending. Earlier build records below are historical.
+Current status: build474 is installed on the OPPO CPH1933. Cable-connected testing has now generated and inspected a genuine Blue smart sand ad, including its complete photo, price and contact. Saved template/channel preferences matched before and after that review. Build475 is being prepared for the complete Studio UI and portrait-photo improvements below; its release and device checks remain pending. Earlier build records below are historical.
 
 ## Exact tested artifact
 
@@ -120,3 +120,12 @@ The owner also requested inspection of the public Soko24 homepage hero. The loca
 A separate working study is at `/tmp/amara-soko-hero-review-20261211/amara-study.html`, using four verified original catalogue photographs, solid image/price surfaces and a650ms entrance that settles. Desktop and phone checks retain at least85% of card width for each photograph; reduced motion disables the animation. This is a standalone design comparison, not code included in474 and not a deployed website. It does not establish OPPO glass-rendering performance or timed first-user comprehension.
 
 Device snapshots, minimal controls, install/transfer records and state are outside Git at `/tmp/amara-studio-install-474/`; private screenshots are in its mode700 `private` directory. They include an incidental notification during catalogue loading and are not public review assets. The test/artefact evidence does not establish a new live WhatsApp publication.
+
+
+## Build475 candidate: full Studio UI and portrait photo review
+
+The owner requested completion of every ad design review on the cable-connected OPPO and the entire Ad Studio360 UI. The UI now uses a compact business/channel header, readable four-tab navigation, larger square gallery samples, searchable product/design/promotion choices, a full-width generated canvas, explicit video frame selection and enlargement, collapsed captions and a single unsaved/save footer. Ad details scroll as one stable panel. Publishing and save controls adapt to large text. Prepared artwork retains its distinct delivery status in Saved ads.
+
+A native matrix exercises all40 registered channel/design combinations through the production channel policy, with10 additional Status still variants. The initial real-photo matrix exposed oversized empty areas in Sanaa portrait videos, shrinking original portrait closes and product Typography without a photo. The revised Sanaa videos retain the larger still-artwork layout, complete-photo entrance and genuine alternate view, then hold the close for four seconds. Original portrait product designs retain a full photo stage through their close on Status, TikTok and YouTube. Product Typography retains photography while service Typography remains words-first. New reusable cache revisions preserve already-bound publication evidence.
+
+Focused Studio widget checks, including explicit preview/no-save behavior, scoped saves, stale comparison rejection, search and320px/200%text handling, passed. A generated square canvas fits completely above its action at390×844. Native and full release validation and the new installed-device review must still pass before this candidate is accepted. Review inputs and outputs are external under `/tmp/amara-all-designs-oppo-20261211`; merchant photos and private device captures are excluded from Git. No manual publication, owner-control change or live campaign setting save is part of this review.

@@ -68,10 +68,13 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-        final columns = (constraints.maxWidth / (360 * scale)).floor().clamp(
-          1,
-          3,
-        );
+        final columns = constraints.maxWidth >= 740
+            ? (constraints.maxWidth / (330 * scale)).floor().clamp(1, 3)
+            : w.channel == 'groups' &&
+                  constraints.maxWidth >= 340 &&
+                  scale < 1.35
+            ? 2
+            : 1;
         final rows = (designs.length / columns).ceil();
         return ListView.builder(
           key: const ValueKey('template-gallery'),
@@ -105,8 +108,8 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
                     ],
                   ),
                   Text(
-                    'Select designs. Preview your product. Save.',
-                    style: Theme.of(context).textTheme.bodyMedium,
+                    'Choose a design. See your product. Save your choices.',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -151,7 +154,11 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
                             padding: const EdgeInsets.only(right: 8),
                             child: ChoiceChip(
                               key: ValueKey('collection-$collection'),
-                              label: Text(collection),
+                              label: Text(
+                                collection,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              visualDensity: VisualDensity.compact,
                               selected: _collection == collection,
                               onSelected: (_) =>
                                   setState(() => _collection = collection),
@@ -264,17 +271,16 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final largeText =
                     MediaQuery.textScalerOf(context).scale(16) > 22;
                 final image = Semantics(
                   label:
-                      '${d['name']} sample artwork. Preview with your product.',
+                      "${d['name']} sample artwork. Preview with your product.",
                   button: true,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
                     onTap: w.busy ? null : () => w.onPreview(id),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(10),
@@ -289,41 +295,36 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
+                      d['name'] as String,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
                       d['collection'] as String,
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      d['name'] as String,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 5),
                     Text(
                       d['description'] as String,
+                      maxLines: largeText ? null : 2,
+                      overflow: largeText ? null : TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Sample artwork',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
                     ),
                   ],
                 );
-                if (largeText) {
+                if (w.channel == 'groups' || largeText) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        height: w.channel == 'groups' ? 180 : 240,
-                        child: Center(child: image),
-                      ),
-                      const SizedBox(height: 12),
+                      if (largeText)
+                        SizedBox(height: 220, child: Center(child: image))
+                      else
+                        image,
+                      const SizedBox(height: 10),
                       description,
                     ],
                   );
@@ -331,7 +332,7 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(width: constraints.maxWidth * .42, child: image),
+                    SizedBox(width: constraints.maxWidth * .46, child: image),
                     const SizedBox(width: 12),
                     Expanded(child: description),
                   ],
@@ -342,34 +343,47 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
           const Divider(height: 1),
           CheckboxListTile(
             key: ValueKey('use-$id'),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 2),
+            dense: true,
             controlAffinity: ListTileControlAffinity.leading,
-            title: const Text('Use for new ads'),
+            title: const Text(
+              'Use for new ads',
+              style: TextStyle(fontSize: 12),
+            ),
             value: selected,
             onChanged: w.busy ? null : (v) => w.onUse(id, v == true),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 4,
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+            child: Row(
               children: [
-                TextButton.icon(
-                  key: ValueKey('preview-$id'),
-                  onPressed: w.busy ? null : () => w.onPreview(id),
-                  icon: const Icon(Icons.visibility_outlined, size: 18),
-                  label: const Text('Preview design'),
+                Expanded(
+                  child: TextButton.icon(
+                    key: ValueKey('preview-$id'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      minimumSize: const Size(44, 44),
+                    ),
+                    onPressed: w.busy ? null : () => w.onPreview(id),
+                    icon: const Icon(Icons.visibility_outlined, size: 16),
+                    label: const Text(
+                      'Preview',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
                 ),
-                TextButton.icon(
+                IconButton(
                   key: ValueKey('compare-$id'),
+                  tooltip: w.comparing.contains(id)
+                      ? "Remove ${d['name']} from comparison"
+                      : "Compare ${d['name']}",
                   onPressed: w.busy ? null : () => w.onCompare(id),
                   icon: Icon(
                     w.comparing.contains(id)
                         ? Icons.check_circle
                         : Icons.compare_outlined,
-                    size: 18,
+                    size: 20,
                   ),
-                  label: Text(w.comparing.contains(id) ? 'Added' : 'Compare'),
                 ),
               ],
             ),

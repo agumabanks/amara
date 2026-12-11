@@ -13,13 +13,13 @@ import org.robolectric.annotation.Config
 @Config(sdk=[35])
 class AmaraCreativeLibraryTest {
     @get:Rule val temp=TemporaryFolder()
-    @Test fun largerSquareArtworkGetsANewCacheKeyAndKeepsBoundPublicationBytes() {
+    @Test fun revisedSquareAndPortraitArtworkGetsNewCacheKeysAndKeepsBoundPublicationBytes() {
         val library=temp.newFolder();val posts=temp.newFolder()
         val url="https://example.test/catalogue.jpg"
         val ad=AmaraAdSpec("Pencil case","25,000/=","+256700000001","Example shop",
             template="square-editorial",format="photo",aspect="square")
         val promotion=co.sanaa.agent.modules.AdPromotion("sample",35000,25000,"2026-12-10","2026-12-11")
-        for(spec in listOf(ad,ad.copy(template="sanaa-discovery",promotion=promotion))) {
+        for(spec in listOf(ad,ad.copy(template="sanaa-discovery",promotion=promotion),ad.copy(template="editorial",aspect="portrait"))) {
             val legacyRevision=if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(spec.template))co.sanaa.agent.modules.AdTemplateRegistry.SANAA_REVISION else ""
             val legacyKey=BoundTikTokMedia.sha256((url+spec.toJson().toString()+legacyRevision).toByteArray())
             val legacy=BoundTikTokMedia.prepare(library,legacyKey,extension="jpg",storeLimitBytes=1024) {byteArrayOf(1)}
@@ -29,7 +29,7 @@ class AmaraCreativeLibraryTest {
             assertArrayEquals(byteArrayOf(1),attempted.readBytes())
             assertEquals(refreshed,AmaraCreativeLibrary.prepare(library,url,spec,storeLimitBytes=1024) {error("Already rendered")})
         }
-        for(unchangedSpec in listOf(ad.copy(template="editorial",aspect="portrait"),ad.copy(template="sanaa-discovery"))) {
+        for(unchangedSpec in listOf(ad.copy(template="sanaa-discovery"))) {
             val revision=if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(unchangedSpec.template))co.sanaa.agent.modules.AdTemplateRegistry.SANAA_REVISION else ""
             val key=BoundTikTokMedia.sha256((url+unchangedSpec.toJson().toString()+revision).toByteArray())
             val unchanged=BoundTikTokMedia.prepare(library,key,extension="jpg",storeLimitBytes=1024) {byteArrayOf(3)}

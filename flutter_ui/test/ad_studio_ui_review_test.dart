@@ -128,9 +128,21 @@ void main() {
         },
       };
       final calls = <String>[];
-      Uint8List artwork(String id, String suffix) {
-        final file = root == null ? null : File('$root/$id-$suffix.jpg');
-        return file?.existsSync() == true ? file!.readAsBytesSync() : pixel;
+      Uint8List artwork(String id, String suffix, {String channel = 'groups'}) {
+        if (root == null) return pixel;
+        final number = suffix.startsWith('frame-')
+            ? suffix.substring(6)
+            : suffix == 'square'
+            ? '0'
+            : '2';
+        final candidates = [
+          File('$root/$channel/$id/frame-$number.jpg'),
+          File('$root/$id-$suffix.jpg'),
+        ];
+        final file = candidates.where((f) => f.existsSync()).firstOrNull;
+        if (file == null)
+          fail('Missing native review artwork: $channel/$id/$suffix');
+        return file.readAsBytesSync();
       }
 
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -148,6 +160,7 @@ void main() {
                 return artwork(
                   args['template'] as String,
                   args['channel'] == 'groups' ? 'square' : 'portrait',
+                  channel: args['channel'] as String,
                 );
               case 'adStudioCatalogue':
                 return jsonEncode([
@@ -166,9 +179,21 @@ void main() {
                   'caption': '$offering\n$merchant',
                   'format': video ? 'video' : 'photo',
                   'frames': video
-                      ? [for (var i = 0; i < 3; i++) artwork(id, 'frame-$i')]
+                      ? [
+                          for (var i = 0; i < 3; i++)
+                            artwork(
+                              id,
+                              'frame-$i',
+                              channel: args['channel'] as String,
+                            ),
+                        ]
                       : [artwork(id, 'square')],
-                  if (video) 'portraitArtwork': artwork(id, 'portrait'),
+                  if (video)
+                    'portraitArtwork': artwork(
+                      id,
+                      'portrait',
+                      channel: args['channel'] as String,
+                    ),
                   'seconds': video ? [0, 2.8, 6] : [0],
                   'sendAttempted': false,
                   'offerFingerprint': 'same-verified-review-offer',
@@ -331,6 +356,37 @@ void main() {
       await tester.pumpAndSettle();
       await capture('ui-comparison-wide');
       expect(calls.where((m) => m == 'adStudioPreview').length, 3);
+      expect(calls, isNot(contains('saveAdStudio')));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(TabBar),
+          matching: find.text('Templates'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final previewButton = find.byKey(
+        const ValueKey('preview-sanaa-discovery'),
+      );
+      await visible(previewButton);
+      await tester.tap(previewButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('generate-preview')));
+      await tester.pumpAndSettle();
+      await capture('ui-generated-square');
+      await tester.tap(find.byKey(const ValueKey('preview-product-picker')));
+      await tester.pumpAndSettle();
+      await capture('ui-searchable-products');
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      if (definitions.length > 1) {
+        await tester.tap(find.byKey(const ValueKey('studio-channel-groups')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('TikTok').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('generate-preview')));
+        await tester.pumpAndSettle();
+        await capture('ui-generated-portrait');
+      }
       expect(calls, isNot(contains('saveAdStudio')));
       expect(find.text('Ad publishing paused'), findsOneWidget);
     },

@@ -102,8 +102,10 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     private fun ease(value:Float):Float {val t=value.coerceIn(0f,1f);return 1f-(1-t).pow(3)}
 
     /** Returns the exact destination of the complete inspected source area. */
+    private var motionSeconds: Float? = null
     private fun photo(c:Canvas,index:Int,area:RectF,reveal:Float=1f,detailWindow:Float?=null,context:Boolean=false):RectF {
-        val i=index.coerceAtMost(photos.lastIndex)
+        val second = motionSeconds?.let { it >= 2.6f && it < CLOSE_AT } == true && photos.size > 1
+        val i = (if (second) photos.indices.firstOrNull { it != heroPhoto } ?: index else index).coerceAtMost(photos.lastIndex)
         val source=when {
             goggles && i==0 && !context -> Rect(190,25,545,205)
             doctor && i==0 -> Rect(72,76,592,353)
@@ -114,6 +116,12 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
         val w=source.width()*scale;val h=source.height()*scale
         val dst=RectF(area.centerX()-w/2,area.centerY()-h/2,area.centerX()+w/2,area.centerY()+h/2)
         c.save()
+        motionSeconds?.let { seconds ->
+            val entrance = ease(seconds / .62f)
+            c.rotate(-1.4f * (1f - entrance), area.centerX(), area.centerY())
+            val size = .97f + .03f * entrance
+            c.scale(size, size, area.centerX(), area.centerY())
+        }
         if(reveal<1) c.clipRect(dst.left,dst.top,dst.left+dst.width()*reveal,dst.bottom)
         if(detailWindow!=null && doctor && i==0) {
             val target=RectF(dst.left+dst.width()*.22f,dst.top,dst.left+dst.width()*.56f,dst.bottom)
@@ -134,6 +142,8 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     }
     private fun mark(c:Canvas,dst:RectF,progress:Float) {
         if(!doctor || progress<=0) return
+        // The contour describes only the inspected primary photo, never another gallery view.
+        if(photos.size>1 && heroPhoto==0 && motionSeconds?.let { it>=2.6f && it<CLOSE_AT }==true) return
         val cx=dst.left+dst.width()*.413f;val cy=dst.top+dst.height()*.48f
         val rx=dst.width()*.16f;val ry=dst.height()*.43f
         val path=Path()
@@ -173,34 +183,6 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
         }
         text(c,route,38f,y,if(compact)550f else 642f,if(compact)42f else 48f,if(compact)24f else 29f,18f)
     }
-    private fun videoOffer(c:Canvas,column:Boolean=false) {
-        if(column) {
-            if(AdStudioPolicy.visible(ad,"showPrice") && ad.price.isNotBlank()) {
-                val parts=AdPriceDisplay.parts(ad.price)
-                val qualified=parts.qualifier.isNotBlank()
-                if(qualified) text(c,parts.qualifier,38f,406f,170f,22f,18f,16f,foreground,"Regular")
-                text(c,parts.amount,38f,if(qualified)432f else 410f,170f,if(qualified)39f else 55f,if(qualified)36f else 42f,24f)
-                text(c,parts.unit,38f,if(qualified)474f else 465f,170f,22f,17f,15f)
-            }
-            if(ad.whatsapp!=null && AdStudioPolicy.visible(ad,"showPhone") && !ad.youtubeLinkFree) {
-                val local=phone(ad.whatsapp).takeIf {it.startsWith("+256 ")}
-                text(c,if(local!=null)"WhatsApp +256" else "WhatsApp",38f,492f,170f,23f,18f,16f)
-                text(c,local?.removePrefix("+256 ") ?: phone(ad.whatsapp),38f,519f,170f,31f,if(local!=null)26f else 19f,15f)
-            } else text(c,if(ad.youtubeLinkFree)"Search Soko24" else "Shop on soko24.co",38f,490f,170f,55f,22f,17f)
-            return
-        }
-        if(AdStudioPolicy.visible(ad,"showPrice") && ad.price.isNotBlank()) {
-            val parts=AdPriceDisplay.parts(ad.price)
-            val prefix=if(parts.qualifier.isBlank())0f else 52f
-            if(prefix>0) text(c,parts.qualifier,38f,503f,50f,24f,19f,17f,foreground,"Regular")
-            text(c,parts.amount,38f+prefix,482f,350f-prefix,47f,50f,26f)
-            text(c,parts.unit,38f,533f,350f,23f,17f,15f,foreground,"Regular")
-        }
-        if(ad.whatsapp!=null && AdStudioPolicy.visible(ad,"showPhone") && !ad.youtubeLinkFree) {
-            text(c,"WhatsApp",397f,478f,190f,27f,19f,17f)
-            text(c,phone(ad.whatsapp),397f,511f,195f,31f,22f,18f)
-        } else text(c,if(ad.youtubeLinkFree)"Search Soko24" else "Shop on soko24.co",397f,489f,195f,55f,24f,18f)
-    }
     private fun phone(value:String):String {
         val digits=value.removePrefix("+")
         return if(digits.length==12 && digits.startsWith("256")) "+256 ${digits.substring(3,6)} ${digits.substring(6,9)} ${digits.substring(9)}" else value
@@ -234,12 +216,12 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
             if(tallProduct) {
                 text(c,campaign,38f,260f,225f,535f,if(annotation)68f else if(editorial)58f else 82f,28f,foreground,
                     if(annotation)"ExtraBold" else if(editorial)"Regular" else "SemiBold",!annotation && !editorial)
-                photo(c,heroPhoto,RectF(282f,250f,720f,836f))
+                photo(c,heroPhoto,RectF(282f,250f,if(motionSeconds!=null)682f else 720f,836f))
             } else {
                 text(c,campaign,38f,260f,644f,185f,if(annotation)80f else 90f,30f,foreground,
                     if(annotation)"ExtraBold" else if(editorial)"Regular" else "SemiBold",!annotation && !editorial)
                 if(!service) {
-                    val area=if(editorial)RectF(170f,488f,720f,841f) else RectF(38f,476f,682f,836f)
+                    val area=if(editorial && motionSeconds==null)RectF(170f,488f,720f,841f) else RectF(38f,476f,682f,836f)
                     val dst=photo(c,heroPhoto,area)
                     if(annotation)mark(c,dst,1f)
                 } else text(c,fact.ifBlank {serviceInvitation},40f,492f,600f,290f,48f,26f,foreground,"Regular")
@@ -250,35 +232,9 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
     }
     fun draw(c:Canvas,seconds:Float) {
         require(photos.isNotEmpty()) { "A physical item needs an identifying photograph" }
-        if(square || ad.format=="photo") {still(c);return}
-        c.drawColor(INK)
-        if(!dark) {p.color=paper;c.drawRect(0f,0f,720f,561f,p)}
-        brand(c,126f)
-        val close=seconds>=CLOSE_AT
-        val identity=block(title,if(tallProduct)170f else 550f,if(tallProduct)224f else 72f,29f,18f)
-        val identityY=if(tallProduct)176f else minOf(437f,474f-identity.height)
-        val photoBottom=minOf(423f,identityY-12f)
-        if(!service) {
-            val second=photos.size>1 && seconds>=2.6f && seconds<CLOSE_AT
-            val index=if(second)photos.indices.firstOrNull {it!=heroPhoto} ?: heroPhoto else heroPhoto
-            val area=if(tallProduct)RectF(220f,158f,590f,658f) else RectF(38f,158f,574f,photoBottom)
-            val dst=photo(c,index,area,
-                reveal=if(editorial && !close) .72f+.28f*ease(seconds/1.6f) else 1f,
-                detailWindow=if(!annotation && !editorial && !close && seconds<1.6f) ((seconds-.35f)/1.25f).coerceIn(0f,1f) else null,
-                context=goggles && seconds>=2.6f && !close)
-            if(annotation && index==0)mark(c,dst,if(close)1f else ease((seconds-.6f)/1.2f))
-        } else {
-            text(c,if(!close && seconds>=2.6f) serviceInvitation else title,38f,176f,550f,identityY-188f,53f,28f)
-        }
-        text(c,title,38f,identityY,if(tallProduct)170f else 550f,if(tallProduct)224f else 72f,29f,18f)
-        if(annotation && !doctor) line(c,38f,38f+(if(tallProduct)160f else 320f)*(if(close)1f else ease((seconds-.6f)/1.2f)),
-            if(tallProduct)minOf(397f,identityY+identity.height+12f) else 477f)
-        if(close) {
-            videoOffer(c,tallProduct)
-        } else if(fact.isNotBlank()) text(c,fact,39f,if(tallProduct)410f else 490f,
-            if(tallProduct)170f else 530f,62f,if(tallProduct)21f else 23f,17f)
-        text(c,campaign,38f,665f,568f,250f,if(annotation)80f else 90f,30f,WHITE,
-            if(annotation)"ExtraBold" else if(editorial)"Regular" else "SemiBold",!annotation && !editorial)
-        publisher(c,39f,972f,WHITE)
+        // Keep the readable photo/offer composition through the whole video. Only
+        // the complete photograph enters gently; the close holds still for four seconds.
+        motionSeconds = if (!square && ad.format == "video") seconds else null
+        try { still(c) } finally { motionSeconds = null }
     }
 }

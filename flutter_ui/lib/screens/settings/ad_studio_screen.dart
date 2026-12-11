@@ -1,5 +1,6 @@
 import '../../widgets/friendly_error.dart';
 import 'ad_template_gallery.dart';
+import 'ad_studio_components.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -48,6 +49,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     _preview = null;
     _comparisons = [];
     _previewProgress = null;
+    _previewFrame = 0;
   }
 
   late Future<List<Map<String, dynamic>>> _templateDefinitions;
@@ -62,6 +64,16 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
   final Map<String, Future<Uint8List>> _samples = {};
   final Map<String, Future<Uint8List>> _thumbnails = {};
   int _generation = 0;
+  int _previewFrame = 0;
+  final _previewScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _generation++;
+    _previewScroll.dispose();
+    super.dispose();
+  }
+
   Future<Map<String, dynamic>>? _libraryRequest;
   String get _scope => _data!['scope'] as String;
   Map<String, dynamic> get _options =>
@@ -170,33 +182,59 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
               ? 'Publishing status unavailable'
               : 'Checking publishing status…')
         : (paused ? 'Ad publishing paused' : 'Ad publishing enabled');
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: SizedBox(
-        width: double.infinity,
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 4,
-          children: [
-            Semantics(liveRegion: true, child: Text(status)),
-            if (paused != null)
-              TextButton.icon(
-                onPressed: _savingPublishing
-                    ? null
-                    : () => _setPublishingPaused(!paused),
-                icon: Icon(paused ? Icons.play_arrow : Icons.pause),
-                label: Text(paused ? 'Resume ads' : 'Pause ads'),
-              )
-            else if (_publishingReadFailed)
-              TextButton(
-                onPressed: _loadPublishingPause,
-                child: const Text('Retry status'),
-              ),
-          ],
+    final scheme = Theme.of(context).colorScheme;
+    final action = paused != null
+        ? TextButton(
+            onPressed: _savingPublishing
+                ? null
+                : () => _setPublishingPaused(!paused),
+            child: Text(
+              paused ? 'Resume ads' : 'Pause ads',
+              style: const TextStyle(fontSize: 12),
+            ),
+          )
+        : _publishingReadFailed
+        ? TextButton(
+            onPressed: _loadPublishingPause,
+            child: const Text('Retry status'),
+          )
+        : const SizedBox.shrink();
+    final label = Row(
+      children: [
+        Icon(
+          paused == null
+              ? Icons.help_outline
+              : paused
+              ? Icons.pause_circle_outline
+              : Icons.check_circle_outline,
+          size: 15,
+          color: paused == null ? scheme.onSurfaceVariant : scheme.primary,
         ),
-      ),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Semantics(
+            liveRegion: true,
+            child: Text(status, style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: MediaQuery.textScalerOf(context).scale(14) > 20
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                label,
+                Align(alignment: Alignment.centerRight, child: action),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: label),
+                action,
+              ],
+            ),
     );
   }
 
@@ -363,6 +401,9 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
           _preview = results.first;
           _comparisons = _comparisonMode ? results : [];
         });
+      if (mounted && generation == _generation && _previewScroll.hasClients) {
+        _previewScroll.jumpTo(0);
+      }
     } catch (e) {
       if (mounted && generation == _generation)
         setState(() => _error = _message(e));
@@ -484,30 +525,41 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                       'Confirm the real original price and promotion dates. The offer price comes from your current catalogue; update it in Soko Terminal first if needed.',
                     ),
                     const SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
-                      initialValue: selected,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Promotion product',
-                      ),
-                      items: products
-                          .map(
-                            (r) => DropdownMenuItem(
-                              value: r['id'] as String,
-                              child: Text(
-                                r['title'] as String,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: productId != null
+                    OutlinedButton.icon(
+                      onPressed: productId != null
                           ? null
-                          : (value) => update(() {
-                              selected = value!;
-                              old.clear();
-                              error = null;
-                            }),
+                          : () async {
+                              final choice = await showStudioPicker(
+                                ctx,
+                                title: 'Promotion product',
+                                searchHint: 'Search products',
+                                selected: selected,
+                                items: products
+                                    .map(
+                                      (r) => StudioPickItem(
+                                        r['id'] as String,
+                                        r['title'] as String,
+                                        subtitle: r['price'] as String? ?? '',
+                                      ),
+                                    )
+                                    .toList(),
+                              );
+                              if (!ctx.mounted ||
+                                  choice == null ||
+                                  choice == selected)
+                                return;
+                              update(() {
+                                selected = choice;
+                                old.clear();
+                                error = null;
+                              });
+                            },
+                      icon: const Icon(Icons.inventory_2_outlined),
+                      label: Text(
+                        product['title'] as String,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Text('Current offer price: ${product['price']}'),
@@ -795,304 +847,459 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     ),
     'showDelivery': (
       'Delivery details',
-      'Include delivery coverage and conditions from this business’s Soko Terminal settings.',
+      'Use this business’s Soko Terminal delivery settings for areas, charges and conditions.',
     ),
   };
 
   Widget _detailSwitch(MapEntry<String, (String, String)> entry) =>
       SwitchListTile(
-        contentPadding: EdgeInsets.zero,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
         title: Text(entry.value.$1),
         subtitle: Text(entry.value.$2),
         value: _options[entry.key] == true,
         onChanged: _busy ? null : (v) => _change(entry.key, v),
       );
 
-  Widget _details() => ListView(
+  Widget _details() => SingleChildScrollView(
     key: const ValueKey('ad-studio-details'),
-    padding: const EdgeInsets.all(16),
-    children: [
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Use this channel for new ads'),
-        subtitle: const Text(
-          'Amara rotates the designs selected in Templates.',
-        ),
-        value: _options['enabled'] == true,
-        onChanged: _busy ? null : (v) => _change('enabled', v),
-      ),
-      _note(
-        'Always included: the business name, offering identity and a way for customers to respond.',
-        icon: Icons.lock_outline,
-      ),
-      for (final entry in _detailLabels.entries.take(3)) _detailSwitch(entry),
-      ExpansionTile(
-        key: PageStorageKey('more-ad-details-$_channel'),
-        tilePadding: EdgeInsets.zero,
-        title: const Text('More ad details'),
-        subtitle: const Text(
-          'Opening line, product facts, availability & delivery',
-        ),
-        children: [
-          for (final entry in _detailLabels.entries.skip(3))
-            _detailSwitch(entry),
-        ],
-      ),
-      const SizedBox(height: 12),
-      _note(
-        'Delivery areas and charges come from this business’s Soko Terminal delivery settings. Amara uses the configured coverage and asks for a location pin when the charge depends on the address.',
-      ),
-      if (_channel == 'status') ...[
-        const Text('Status artwork format'),
-        Wrap(
-          spacing: 8,
-          children: ['automatic', 'photo', 'video']
-              .map(
-                (v) => ChoiceChip(
-                  label: Text(_name(v)),
-                  selected: (_options['mediaFormat'] ?? 'automatic') == v,
-                  onSelected: _busy ? null : (_) => _change('mediaFormat', v),
-                ),
-              )
-              .toList(),
-        ),
-      ],
-      const Divider(),
-      Text(
-        'Discount promotions',
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
-      const Text(
-        'Savings and dates appear only for confirmed offers during their promotion window. Hiding prices also hides discount amounts and percentages. Select Offer Ribbon or Offer Spotlight in Templates for the new treatments.',
-      ),
-      for (final entry in Map<String, dynamic>.from(
-        _options['promotions'] as Map? ?? {},
-      ).entries)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(
-            _catalogue?.where((r) => r['id'] == entry.key).firstOrNull?['title']
-                    as String? ??
-                'Product ${entry.key}',
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StudioSurface(
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Use this channel for new ads'),
+            subtitle: const Text(
+              'Amara rotates the designs selected in Templates.',
+            ),
+            value: _options['enabled'] == true,
+            onChanged: _busy ? null : (v) => _change('enabled', v),
           ),
-          subtitle: Text(
-            '${(entry.value as Map)['startsOn']} – ${(entry.value as Map)['endsOn']}',
-          ),
-          onTap: _busy ? null : () => _editPromotion(entry.key),
-          trailing: IconButton(
-            tooltip: 'Remove promotion',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: _busy
-                ? null
-                : () {
-                    final next = Map<String, dynamic>.from(
-                      _options['promotions'] as Map,
-                    );
-                    next.remove(entry.key);
-                    _change('promotions', next);
-                  },
-          ),
-        ),
-      OutlinedButton.icon(
-        onPressed: _busy || _loadingCatalogue ? null : _editPromotion,
-        icon: const Icon(Icons.local_offer_outlined),
-        label: const Text('Add discount promotion'),
-      ),
-      const Divider(),
-      const Text('Artwork theme'),
-      const SizedBox(height: 10),
-      Wrap(
-        spacing: 8,
-        children: ['automatic', 'light', 'dark']
-            .map(
-              (value) => ChoiceChip(
-                label: Text(_name(value)),
-                selected: _options['theme'] == value,
-                onSelected: _busy ? null : (_) => _change('theme', value),
-              ),
-            )
-            .toList(),
-      ),
-      const SizedBox(height: 16),
-      _note(
-        'These switches control text Amara adds. Text already printed inside a catalogue photograph remains visible. Review the preview before using that photograph.',
-      ),
-      const SizedBox(height: 12),
-      const Text(
-        'Only public catalogue details are used. Price, availability and offer terms are never invented.',
-      ),
-    ],
-  );
-  Widget _previewPanel() => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      _note(
-        'Preview your product with these options. Nothing is posted or saved.',
-      ),
-      if (_catalogue == null)
-        FilledButton.icon(
-          onPressed: _loadingCatalogue || _busy ? null : _loadCatalogue,
-          icon: const Icon(Icons.inventory_2_outlined),
-          label: Text(
-            _loadingCatalogue
-                ? 'Loading offerings…'
-                : 'Load business offerings',
-          ),
-        ),
-      if (_catalogue != null && _catalogue!.isEmpty)
-        const Text(
-          'No current offering with a usable photo and shopping route was found.',
-        ),
-      if (_catalogue?.isNotEmpty == true) ...[
-        DropdownButtonFormField<String>(
-          initialValue: _listing,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Product or service'),
-          items: _catalogue!
-              .map(
-                (r) => DropdownMenuItem(
-                  value: r['id'] as String,
-                  child: Text(
-                    r['title'] as String,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              )
-              .toList(),
-          onChanged: _busy
-              ? null
-              : (v) => setState(() {
-                  _listing = v;
-                  _clearPreview();
-                  _generation++;
-                }),
         ),
         const SizedBox(height: 16),
-        if (!_comparisonMode)
-          DropdownButtonFormField<String>(
-            key: ValueKey('$_channel:$_previewTemplate'),
-            initialValue: _chosenPreviewTemplate,
-            decoration: const InputDecoration(labelText: 'Template'),
-            items: _templates
+        Text(
+          'What customers see',
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Business name, product or service and a response route are always included.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 10),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Column(
+              children: [
+                for (final entry in _detailLabels.entries.take(3))
+                  _detailSwitch(entry),
+                ExpansionTile(
+                  key: PageStorageKey('more-ad-details-$_channel'),
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('More ad details'),
+                  subtitle: const Text(
+                    'Opening line, facts, availability & delivery',
+                  ),
+                  children: [
+                    for (final entry in _detailLabels.entries.skip(3))
+                      _detailSwitch(entry),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (_channel == 'status') ...[
+          const Text('Status artwork format'),
+          Wrap(
+            spacing: 8,
+            children: ['automatic', 'photo', 'video']
                 .map(
-                  (t) =>
-                      DropdownMenuItem(value: t, child: Text(_templateName(t))),
+                  (v) => ChoiceChip(
+                    label: Text(_name(v)),
+                    selected: (_options['mediaFormat'] ?? 'automatic') == v,
+                    onSelected: _busy ? null : (_) => _change('mediaFormat', v),
+                  ),
                 )
                 .toList(),
-            onChanged: _busy
-                ? null
-                : (v) => setState(() {
-                    _previewTemplate = v;
-                    _clearPreview();
-                    _generation++;
-                  }),
           ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _busy ? null : _generate,
-          icon: const Icon(Icons.visibility_outlined),
-          label: Text(
-            _busy
-                ? _previewProgress ?? 'Preparing artwork…'
-                : _comparisonMode
-                ? 'Generate comparison'
-                : 'Generate preview',
-          ),
-        ),
-      ],
-      if (_comparisonMode) ...[
-        const SizedBox(height: 12),
+        ],
+        const Divider(),
         Text(
-          'Same offering · ${_compareTemplates.length} designs · same options',
-        ),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final id in _compareTemplates)
-              Chip(label: Text(_templateName(id))),
-          ],
-        ),
-      ],
-      if (_comparisons.isNotEmpty) _comparisonResults(),
-      if (_preview != null && _comparisons.isEmpty) ...[
-        const SizedBox(height: 18),
-        if (_preview!['promotionState'] == 'scheduled')
-          _note(
-            'This discount has not started yet. Preview shows the regular catalogue ad.',
-          ),
-        if (_preview!['promotionState'] == 'ended')
-          _note(
-            'This discount has ended. Preview shows the regular catalogue ad.',
-          ),
-        if (_preview!['promotionState'] == 'active')
-          _note(
-            'Active discount · the dates and savings are included when prices are visible.',
-          ),
-        Text(
-          '${_preview!['listing']}',
+          'Discount promotions',
           style: Theme.of(context).textTheme.titleMedium,
         ),
-        if (_preview!['format'] == 'video')
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text('Video frames · opening, offering and closing'),
+        const Text(
+          'Add a confirmed discount and its dates. Amara shows savings only while the offer is active. Hiding prices also hides savings.',
+        ),
+        for (final entry in Map<String, dynamic>.from(
+          _options['promotions'] as Map? ?? {},
+        ).entries)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              _catalogue
+                          ?.where((r) => r['id'] == entry.key)
+                          .firstOrNull?['title']
+                      as String? ??
+                  'Product ${entry.key}',
+            ),
+            subtitle: Text(
+              '${(entry.value as Map)['startsOn']} – ${(entry.value as Map)['endsOn']}',
+            ),
+            onTap: _busy ? null : () => _editPromotion(entry.key),
+            trailing: IconButton(
+              tooltip: 'Remove promotion',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: _busy
+                  ? null
+                  : () {
+                      final next = Map<String, dynamic>.from(
+                        _options['promotions'] as Map,
+                      );
+                      next.remove(entry.key);
+                      _change('promotions', next);
+                    },
+            ),
           ),
-        if (_preview!['portraitArtwork'] != null)
-          OutlinedButton.icon(
-            onPressed: () => _inspectArtwork({
-              ..._preview!,
-              'frames': [_preview!['portraitArtwork']],
-            }, 0),
-            icon: const Icon(Icons.crop_portrait),
-            label: const Text('Inspect portrait artwork'),
+        OutlinedButton.icon(
+          onPressed: _busy || _loadingCatalogue ? null : _editPromotion,
+          icon: const Icon(Icons.local_offer_outlined),
+          label: const Text('Add discount promotion'),
+        ),
+        const Divider(),
+        const Text('Artwork theme'),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          children: ['automatic', 'light', 'dark']
+              .map(
+                (value) => ChoiceChip(
+                  label: Text(_name(value)),
+                  selected: _options['theme'] == value,
+                  onSelected: _busy ? null : (_) => _change('theme', value),
+                ),
+              )
+              .toList(),
+        ),
+        const SizedBox(height: 16),
+        _note(
+          'Preview your changes before saving. Text printed inside the original photo stays visible.',
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Only public catalogue details are used. Price, availability and offer terms are never invented.',
+        ),
+      ],
+    ),
+  );
+  Future<void> _pickProduct() async {
+    if (_catalogue == null) await _loadCatalogue();
+    if (!mounted || _busy || _catalogue?.isNotEmpty != true) return;
+    final id = await showStudioPicker(
+      context,
+      title: 'Choose a product',
+      searchHint: 'Search products or services',
+      selected: _listing,
+      items: _catalogue!
+          .map(
+            (row) => StudioPickItem(
+              row['id'] as String,
+              row['title'] as String,
+              subtitle: row['price'] as String? ?? '',
+            ),
+          )
+          .toList(),
+    );
+    if (!mounted || id == null || id == _listing) return;
+    setState(() {
+      _listing = id;
+      _clearPreview();
+      _generation++;
+    });
+  }
+
+  Future<void> _pickPreviewDesign() async {
+    final id = await showStudioPicker(
+      context,
+      title: 'Choose a design',
+      searchHint: 'Search designs',
+      selected: _chosenPreviewTemplate,
+      icon: Icons.palette_outlined,
+      items: _designs
+          .map(
+            (row) => StudioPickItem(
+              row['id'] as String,
+              row['name'] as String,
+              subtitle: row['description'] as String? ?? '',
+            ),
+          )
+          .toList(),
+    );
+    if (!mounted || id == null || id == _chosenPreviewTemplate) return;
+    setState(() {
+      _previewTemplate = id;
+      _clearPreview();
+      _generation++;
+    });
+  }
+
+  Widget _previewChoice({
+    required String keyName,
+    required IconData icon,
+    required String label,
+    required String value,
+    required VoidCallback? action,
+  }) => OutlinedButton(
+    key: ValueKey(keyName),
+    onPressed: _busy ? null : action,
+    style: OutlinedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    child: Row(
+      children: [
+        Icon(icon, size: 18),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: Theme.of(context).textTheme.labelSmall),
+              Text(
+                value,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
           ),
-        if (_preview!['format'] == 'video')
-          OutlinedButton.icon(
-            onPressed: _busy ? null : () => _playPreview(_preview!),
-            icon: const Icon(Icons.play_circle_outline),
-            label: const Text('Play video preview'),
+        ),
+        const Icon(Icons.expand_more, size: 18),
+      ],
+    ),
+  );
+
+  Widget _previewPanel() {
+    final listing = _catalogue?.where((r) => r['id'] == _listing).firstOrNull;
+    return ListView(
+      key: const ValueKey('studio-preview-scroll'),
+      controller: _previewScroll,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        if (_catalogue == null) ...[
+          StudioSurface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.photo_camera_back_outlined, size: 32),
+                const SizedBox(height: 12),
+                Text(
+                  'See your product in the design',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Choose a current offering, then generate a preview. Nothing is posted or saved.',
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _loadingCatalogue || _busy ? null : _loadCatalogue,
+                  icon: const Icon(Icons.inventory_2_outlined),
+                  label: Text(
+                    _loadingCatalogue
+                        ? 'Loading offerings…'
+                        : 'Load business offerings',
+                  ),
+                ),
+              ],
+            ),
           ),
-        SizedBox(
-          height: _channel == 'groups' ? 330 : 390,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: (_preview!['frames'] as List).length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (_, i) => SizedBox(
-              width: _channel == 'groups' ? 310 : 220,
-              child: Column(
+        ] else if (_catalogue!.isEmpty)
+          _note(
+            'No current offering with a usable photo and shopping route was found.',
+          )
+        else ...[
+          LayoutBuilder(
+            builder: (context, box) {
+              final largeText = MediaQuery.textScalerOf(context).scale(16) > 22;
+              final product = _previewChoice(
+                keyName: 'preview-product-picker',
+                icon: Icons.inventory_2_outlined,
+                label: 'Product or service',
+                value: listing?['title'] as String? ?? 'Choose a product',
+                action: _pickProduct,
+              );
+              final design = _previewChoice(
+                keyName: 'preview-design-picker',
+                icon: Icons.palette_outlined,
+                label: 'Design',
+                value: _comparisonMode
+                    ? '${_compareTemplates.length} to compare'
+                    : _templateName(_chosenPreviewTemplate),
+                action: _comparisonMode ? null : _pickPreviewDesign,
+              );
+              if (largeText || box.maxWidth < 300)
+                return Column(
+                  children: [product, const SizedBox(height: 8), design],
+                );
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => _inspectFrame(i),
+                  Expanded(flex: 3, child: product),
+                  const SizedBox(width: 8),
+                  Expanded(flex: 2, child: design),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+          if (_busy)
+            Semantics(
+              liveRegion: true,
+              child: Text(_previewProgress ?? 'Preparing artwork…'),
+            ),
+          if (_comparisons.isNotEmpty)
+            _comparisonResults()
+          else if (_preview != null) ...[
+            if (_preview!['promotionState'] == 'scheduled' ||
+                _preview!['promotionState'] == 'ended')
+              _note(
+                'This discount is outside its active dates. The preview uses the regular catalogue offer.',
+              ),
+            if (_preview!['promotionState'] == 'active')
+              _note(
+                'Active discount · confirmed dates and savings are included when prices are visible.',
+              ),
+            if ((_preview!['frames'] as List).length > 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (
+                      var i = 0;
+                      i < (_preview!['frames'] as List).length;
+                      i++
+                    )
+                      ChoiceChip(
+                        label: Text(
+                          '${['Opening', 'Product', 'Close'][i.clamp(0, 2)]} · ${(_preview!['seconds'] as List)[i]}s',
+                        ),
+                        selected: _previewFrame == i,
+                        onSelected: (_) => setState(() => _previewFrame = i),
+                      ),
+                  ],
+                ),
+              ),
+            Semantics(
+              label: 'Generated artwork. Tap to enlarge.',
+              button: true,
+              child: InkWell(
+                key: const ValueKey('studio-preview-canvas'),
+                onTap: () => _inspectFrame(_previewFrame),
+                borderRadius: BorderRadius.circular(16),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: AspectRatio(
+                    aspectRatio: _channel == 'groups' ? 1 : 9 / 16,
+                    child: ColoredBox(
+                      color: const Color(0xFF0D1313),
                       child: Image.memory(
-                        (_preview!['frames'] as List)[i] as Uint8List,
+                        (_preview!['frames'] as List)[_previewFrame]
+                            as Uint8List,
                         fit: BoxFit.contain,
                         semanticLabel: 'Enlarge artwork',
                       ),
                     ),
                   ),
+                ),
+              ),
+            ),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _inspectFrame(_previewFrame),
+                  icon: const Icon(Icons.zoom_in, size: 18),
+                  label: Text(
+                    _preview!['format'] == 'video'
+                        ? 'Enlarge frame'
+                        : 'Enlarge photo',
+                  ),
+                ),
+                if (_preview!['format'] == 'video')
                   TextButton.icon(
-                    onPressed: () => _inspectFrame(i),
-                    icon: const Icon(Icons.zoom_in),
-                    label: Text(
-                      _preview!['format'] == 'video'
-                          ? '${(_preview!['seconds'] as List)[i]}s · Enlarge'
-                          : 'Enlarge photo',
+                    onPressed: _busy ? null : () => _playPreview(_preview!),
+                    icon: const Icon(Icons.play_circle_outline, size: 18),
+                    label: const Text('Play video preview'),
+                  ),
+              ],
+            ),
+            if (_preview!['portraitArtwork'] != null)
+              TextButton.icon(
+                onPressed: () => _inspectArtwork({
+                  ..._preview!,
+                  'frames': [_preview!['portraitArtwork']],
+                }, 0),
+                icon: const Icon(Icons.crop_portrait),
+                label: const Text('Inspect portrait artwork'),
+              ),
+            ExpansionTile(
+              key: ValueKey('caption-$_generation'),
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Caption'),
+              subtitle: const Text('Review the text that accompanies this ad'),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SelectableText(_preview!['caption'] as String),
+                ),
+              ],
+            ),
+          ] else if (!_busy) ...[
+            const SizedBox(height: 24),
+            StudioSurface(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.auto_awesome_outlined, size: 30),
+                  const SizedBox(height: 12),
+                  Text(
+                    _comparisonMode
+                        ? 'Compare your designs'
+                        : 'Your product, in your chosen design',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _comparisonMode
+                        ? 'Generate up to three designs with the same product and offer.'
+                        : 'Generate a preview to inspect the photo, price and contact before saving your choices.',
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('Preview only · nothing is posted or saved.'),
                 ],
               ),
             ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        const Text('Caption'),
-        const SizedBox(height: 8),
-        SelectableText(_preview!['caption'] as String),
+          ],
+        ],
       ],
-    ],
-  );
+    );
+  }
+
   Widget _comparisonResults() => Padding(
     padding: const EdgeInsets.only(top: 18),
     child: Column(
@@ -1100,10 +1307,13 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       children: [
         Text(
           'Compare the artwork',
-          style: Theme.of(context).textTheme.titleLarge,
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
-        const Text(
-          'Each design uses the same offering, price and contact. Tap artwork to enlarge it.',
+        Text(
+          'Same product and offer. Swipe to compare; tap to enlarge.',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
         SizedBox(
@@ -1265,11 +1475,11 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
               const Icon(Icons.photo_library_outlined, size: 48),
               const SizedBox(height: 16),
               const Text(
-                'New artwork will appear here as Amara prepares ads. Saved artwork does not mean it was posted.',
+                'Prepared ads appear here after Amara creates them. Each record shows its delivery status.',
               ),
               TextButton(
                 onPressed: _busy ? null : _load,
-                child: const Text('Refresh library'),
+                child: const Text('Refresh saved ads'),
               ),
             ],
           ),
@@ -1281,16 +1491,16 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
       itemBuilder: (_, index) {
         if (index == 0)
           return _note(
-            'Saved artwork is separate from delivery. Only VERIFIED means Amara confirmed publication. Unknown results remain held.',
+            'Check each delivery status. Prepared artwork has not necessarily been posted. Unknown deliveries stay held.',
           );
         final row = rows[index - 1];
         final id = row['id'] as String;
         final delivery = row['delivery'] as String;
         final label =
             {
-              'VERIFIED': 'Verified publication',
+              'VERIFIED': 'Publication verified',
               'UNCERTAIN': 'Delivery unknown · held',
-              'PREPARED': 'Prepared · no delivery proof',
+              'PREPARED': 'Prepared · delivery not verified',
               'FAILED': 'Attempt failed',
               'CLAIMED': 'Preparing publication',
               'ACTING': 'Posting in progress',
@@ -1323,15 +1533,22 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                 Text(
                   label,
                   style: TextStyle(
-                    color: delivery == 'VERIFIED'
-                        ? Colors.greenAccent
-                        : delivery == 'UNCERTAIN'
-                        ? Colors.amber
-                        : null,
+                    color: delivery == 'UNCERTAIN'
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 8),
-                SelectableText(row['caption'] as String),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Caption'),
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: SelectableText(row['caption'] as String),
+                    ),
+                  ],
+                ),
                 if (row['mediaAvailable'] == true)
                   TextButton.icon(
                     onPressed: () async {
@@ -1356,12 +1573,134 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
     );
   }
 
+  Widget _channelPicker() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+    child: StudioSurface(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          const Icon(Icons.campaign_outlined, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                key: ValueKey('studio-channel-$_channel'),
+                value: _channel,
+                isExpanded: true,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                borderRadius: BorderRadius.circular(16),
+                items: _channels
+                    .map(
+                      (c) => DropdownMenuItem(
+                        value: c['id'] as String,
+                        child: Text(
+                          c['label'] as String,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: _busy
+                    ? null
+                    : (id) {
+                        if (id == null || id == _channel) return;
+                        setState(() {
+                          _channel = id;
+                          _clearPreview();
+                          _previewTemplate = null;
+                          _compareTemplates.clear();
+                          _comparisonMode = false;
+                          _generation++;
+                        });
+                      },
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _studioActions(BuildContext tabContext) => AnimatedBuilder(
+    animation: DefaultTabController.of(tabContext),
+    builder: (context, _) {
+      if (_data == null) return const SizedBox.shrink();
+      final tab = DefaultTabController.of(tabContext).index;
+      final generate = tab == 2 && _catalogue?.isNotEmpty == true;
+      final compare = tab == 0 && _compareTemplates.length >= 2;
+      if (!_dirty && !generate && !compare && tab != 0)
+        return const SizedBox.shrink();
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (generate || compare || tab == 0)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    key: ValueKey(
+                      generate
+                          ? 'generate-preview'
+                          : compare
+                          ? 'compare-selected'
+                          : 'preview-my-product',
+                    ),
+                    onPressed: _busy || generate && _listing == null
+                        ? null
+                        : generate
+                        ? _generate
+                        : () => _openPreview(tabContext, compare: compare),
+                    icon: Icon(
+                      _busy
+                          ? Icons.hourglass_top
+                          : compare
+                          ? Icons.compare_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                    label: Text(
+                      _busy
+                          ? _previewProgress ?? 'Preparing artwork…'
+                          : generate
+                          ? _comparisonMode
+                                ? 'Generate comparison'
+                                : 'Generate preview'
+                          : compare
+                          ? 'Compare (${_compareTemplates.length})'
+                          : 'Preview my product',
+                    ),
+                  ),
+                ),
+              if (_dirty)
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 16,
+                  children: [
+                    const Text('Unsaved'),
+                    TextButton(
+                      onPressed: _busy ? null : _save,
+                      child: const Text('Save choices'),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) => DefaultTabController(
     length: 4,
     child: Builder(
-      builder: (context) => PopScope(
-        canPop: !_dirty && !_busy,
+      builder: (tabContext) => PopScope(
+        canPop: !_dirty,
         onPopInvokedWithResult: (didPop, result) async {
           if (didPop || _busy) return;
           final leave = await showDialog<bool>(
@@ -1388,90 +1727,44 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         },
         child: Scaffold(
           appBar: AppBar(
-            toolbarHeight: 56 * MediaQuery.textScalerOf(context).scale(20) / 20,
+            toolbarHeight:
+                52 *
+                (MediaQuery.textScalerOf(context).scale(20) / 20).clamp(
+                  1.0,
+                  1.6,
+                ),
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Ad Studio 360'),
+                const Text(
+                  'Ad Studio 360',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                ),
                 if (_data != null)
                   Text(
                     _data!['business'] as String,
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: Theme.of(context).textTheme.labelSmall,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
               ],
             ),
             actions: [
-              if (_dirty)
-                TextButton(
-                  onPressed: _busy ? null : _save,
-                  child: const Text('Save'),
-                )
-              else
-                IconButton(
-                  onPressed: _busy || _savingPublishing
-                      ? null
-                      : () {
-                          _load();
-                          _loadPublishingPause();
-                        },
-                  icon: const Icon(Icons.refresh),
-                  tooltip: 'Refresh studio',
-                ),
+              IconButton(
+                onPressed: _busy || _savingPublishing
+                    ? null
+                    : () {
+                        _load();
+                        _loadPublishingPause();
+                      },
+                icon: const Icon(Icons.refresh),
+                tooltip: 'Refresh studio',
+              ),
             ],
           ),
-          bottomNavigationBar: AnimatedBuilder(
-            animation: DefaultTabController.of(context),
-            builder: (context, _) =>
-                _data != null &&
-                    (_dirty ||
-                        _compareTemplates.length >= 2 ||
-                        DefaultTabController.of(context).index == 0)
-                ? SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                      child: Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 10,
-                        runSpacing: 8,
-                        children: [
-                          if (_compareTemplates.length >= 2)
-                            FilledButton.tonalIcon(
-                              key: const ValueKey('compare-selected'),
-                              onPressed: _busy
-                                  ? null
-                                  : () => _openPreview(context, compare: true),
-                              icon: const Icon(Icons.compare_outlined),
-                              label: Text(
-                                'Compare (${_compareTemplates.length})',
-                              ),
-                            ),
-                          if (!_dirty && _compareTemplates.length < 2)
-                            SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                key: const ValueKey('preview-my-product'),
-                                onPressed: _busy
-                                    ? null
-                                    : () => _openPreview(context),
-                                icon: const Icon(Icons.visibility_outlined),
-                                label: const Text('Preview my product'),
-                              ),
-                            ),
-                          if (_dirty) const Text('Unsaved'),
-                          if (_dirty)
-                            FilledButton(
-                              onPressed: _busy ? null : _save,
-                              child: const Text('Save choices'),
-                            ),
-                        ],
-                      ),
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
+          bottomNavigationBar: _studioActions(tabContext),
           body: Column(
             children: [
               _publishingControl(),
@@ -1480,64 +1773,58 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                     ? _sampleGallery()
                     : Column(
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                            child: DropdownButtonFormField<String>(
-                              key: ValueKey('studio-channel-$_channel'),
-                              initialValue: _channel,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Ad channel',
-                                prefixIcon: Icon(Icons.campaign_outlined),
-                                isDense: true,
-                              ),
-                              items: _channels
-                                  .map(
-                                    (c) => DropdownMenuItem(
-                                      value: c['id'] as String,
-                                      child: Text(c['label'] as String),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: _busy
-                                  ? null
-                                  : (id) {
-                                      if (id == null || id == _channel) return;
-                                      setState(() {
-                                        _channel = id;
-                                        _clearPreview();
-                                        _previewTemplate = null;
-                                        _compareTemplates.clear();
-                                        _comparisonMode = false;
-                                        _generation++;
-                                      });
-                                    },
-                            ),
-                          ),
-                          if (_busy) const LinearProgressIndicator(),
+                          _channelPicker(),
+                          if (_busy)
+                            const LinearProgressIndicator(minHeight: 2),
                           if (_error != null)
                             Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Text(
-                                _error!,
-                                style: const TextStyle(color: Colors.amber),
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight:
+                                        MediaQuery.sizeOf(context).height * .16,
+                                  ),
+                                  child: SingleChildScrollView(
+                                    child: Text(
+                                      _error!,
+                                      style: TextStyle(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.error,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          const TabBar(
-                            isScrollable: true,
-                            tabAlignment: TabAlignment.start,
-                            labelPadding: EdgeInsets.symmetric(horizontal: 12),
-                            tabs: [
-                              Tab(text: 'Templates'),
-                              Tab(text: 'Ad details'),
-                              Tab(text: 'Preview'),
-                              Tab(text: 'Saved ads'),
+                          TabBar(
+                            isScrollable:
+                                MediaQuery.textScalerOf(context).scale(14) > 20,
+                            tabAlignment:
+                                MediaQuery.textScalerOf(context).scale(14) > 20
+                                ? TabAlignment.start
+                                : TabAlignment.fill,
+                            labelPadding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                            ),
+                            labelStyle: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                            tabs: const [
+                              Tab(text: 'Templates', height: 40),
+                              Tab(text: 'Ad details', height: 40),
+                              Tab(text: 'Preview', height: 40),
+                              Tab(text: 'Saved ads', height: 40),
                             ],
                           ),
                           Expanded(
                             child: TabBarView(
                               children: [
-                                _templateGallery(context),
+                                _templateGallery(tabContext),
                                 _details(),
                                 _previewPanel(),
                                 Builder(builder: (_) => _library()),

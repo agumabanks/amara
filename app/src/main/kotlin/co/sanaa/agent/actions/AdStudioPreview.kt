@@ -32,7 +32,7 @@ object AdStudioPreview {
         val ad=AmaraAdSpec("Studio headphones","UGX 50,000",null,"SAMPLE STUDIO",template=template,
             format=if(channel=="groups")"photo" else "video",aspect=if(channel=="groups")"square" else "portrait",
             attentionHook="Your playlist. Your space.",motion=if(channel=="groups")null else AmaraMotionPlan(
-                if(template=="typography")"kinetic" else "photo-reveal","Your playlist. Your space.","Over-ear design with copper detailing.","Which colour would you choose?","description",
+                "photo-reveal","Your playlist. Your space.","Over-ear design with copper detailing.","Which colour would you choose?","description",
                 design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}))
         val offer=template.contains("offer-")
         val terms=if(offer)AdPromotion("sample",70000,50000,

@@ -465,14 +465,25 @@ void main() {
   ) async {
     video = true;
     await open(tester);
-    await tester.tap(find.text('Preview').last);
+    await tester.tap(
+      find.descendant(of: find.byType(TabBar), matching: find.text('Preview')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Load business offerings'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Generate preview'));
     await tester.pumpAndSettle();
     expect(calls.where((c) => c.method == 'adStudioPlayPreview'), isEmpty);
-    await tester.drag(find.text('Generate preview'), const Offset(0, -350));
+    await tester.scrollUntilVisible(
+      find.text('Play video preview'),
+      250,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('studio-preview-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Play video preview'));
     await tester.pumpAndSettle();
@@ -485,4 +496,76 @@ void main() {
     expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
     expect(find.text('Ad publishing paused'), findsOneWidget);
   });
+  testWidgets(
+    'a product search changes only the preview and keeps the complete square canvas visible',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('preview-my-product')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('preview-product-picker')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('studio-picker-search')),
+        'desk',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('studio-pick-17')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('studio-pick-18')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('generate-preview')));
+      await tester.pumpAndSettle();
+      final preview =
+          calls.singleWhere((c) => c.method == 'adStudioPreview').arguments
+              as Map;
+      expect(preview['listingId'], '18');
+      final canvas = tester.getRect(
+        find.byKey(const ValueKey('studio-preview-canvas')),
+      );
+      expect(canvas.width, greaterThan(350));
+      expect(canvas.top, greaterThanOrEqualTo(0));
+      expect(
+        canvas.bottom,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('generate-preview'))).dy,
+        ),
+      );
+      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'design search previews an unselected design without enabling it',
+    (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('preview-my-product')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('preview-design-picker')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('studio-picker-search')),
+        'annotation',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('studio-pick-sanaa-annotation')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('generate-preview')));
+      await tester.pumpAndSettle();
+      final preview =
+          calls.singleWhere((c) => c.method == 'adStudioPreview').arguments
+              as Map;
+      expect(preview['template'], 'sanaa-annotation');
+      expect((state['settings']['channels']['groups']['templates'] as List), [
+        'square-calm',
+        'square-framed',
+      ]);
+      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+    },
+  );
 }

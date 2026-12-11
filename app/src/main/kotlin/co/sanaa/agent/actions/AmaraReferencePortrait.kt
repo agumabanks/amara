@@ -45,7 +45,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     }
     private val imageAllowed=photos.isNotEmpty() && ad.motion?.direction!="kinetic" &&
         !CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank { ad.headline },ad.gallery)
-    private val crops=photos.map(CataloguePhotoBounds::content)
+    private val crops=photos.map { if(framedPhoto) CataloguePhotoBounds.whatsAppContent(it) else CataloguePhotoBounds.content(it) }
     private val parts=ad.headline.split(Regex("\\s+-\\s+"))
     private val separated=parts.size>1 && parts.first().length<=32 && parts.drop(1).joinToString(" · ").length<=70
     private val headline=if(separated)parts.first() else ad.headline
@@ -123,7 +123,10 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private fun picture(c:Canvas,box:RectF,t:Float,closing:Float) {
         val entrance=if(video)ease(t/.85f) else 1f
         c.save()
-        if (video) c.translate(0f,10f*(1f-entrance))
+        if (video) {
+            c.translate(0f,10f*(1f-entrance))
+            if(framedPhoto) c.rotate(-1.4f*(1f-ease(t/.62f)),box.centerX(),box.centerY())
+        }
         val area=RectF(box).apply { inset(if (framedPhoto) 16f else 4f, if (framedPhoto) 16f else 4f) }
         if (whiteGallery && !framedPhoto) {
             fill(Color.WHITE)
@@ -182,8 +185,8 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
             copyEnd+=attention.height+14f
         }
         val normalTop=maxOf(if(treatment=="showcase")290f else 322f,copyEnd+34f)
-        val closingInset = if (framedPhoto) 38f else 110f
-        val closingBottom = if (framedPhoto) maxOf(normalTop + 330f, 710f).coerceAtMost(780f)
+        val closingInset = if (framedPhoto) 0f else 110f
+        val closingBottom = if (framedPhoto) 805f
             else maxOf(normalTop + 245f, 625f)
         val box=RectF(mix(left,left+closingInset,closing),normalTop,
             mix(right,right-closingInset,closing),mix(805f,closingBottom,closing))

@@ -6,13 +6,14 @@ import org.json.JSONObject
 /** One catalogue for owner selection, samples and production validation. IDs are permanent. */
 object AdTemplateRegistry {
     const val SQUARE_REVISION = "square-photo-v2-hero"
-    const val SANAA_REVISION = "sanaa-canvas-v5-offer-type"
+    const val PORTRAIT_REVISION = "portrait-photo-v2-hero"
+    const val SANAA_REVISION = "sanaa-canvas-v6-photo-motion"
     data class Template(val id: String, val name: String, val description: String,
                         val collection: String = "Original", val isNew: Boolean = false,
                         val channels: Set<String> = setOf("groups","status","tiktok","youtube")) {
         fun json() = JSONObject().put("id", id).put("name", name).put("description", description)
             .put("collection", collection).put("isNew", isNew)
-            .put("artRevision", if (isNew) SANAA_REVISION else if(id.startsWith("square-")) SQUARE_REVISION else "original")
+            .put("artRevision", if (isNew) SANAA_REVISION else if(id.startsWith("square-")) SQUARE_REVISION else PORTRAIT_REVISION)
     }
     val sanaa = listOf(
         Template("sanaa-discovery", "Sanaa Discovery", "A large product, bold headline and gentle photo reveal.", "Sanaa", true),
@@ -29,7 +30,7 @@ object AdTemplateRegistry {
         "showcase" to "A large photo puts the product first.",
         "poster" to "Bold lettering with a clear product photo.",
         "gallery" to "Show several genuine product views.",
-        "typography" to "Explain a service with clear, readable words.",
+        "typography" to "Bold words for services; a large photo for products.",
         "offer-ribbon" to "A price ribbon for a confirmed discount.",
         "offer-spotlight" to "Put a confirmed discount in the spotlight.",
     )
