@@ -52,13 +52,16 @@ class SanaaSceneTest {
     }
 
     @Test fun everyOriginalIdRemainsAvailableAndEveryNewDefinitionIsExplicit() {
-        for(channel in AdStudioPolicy.channels.keys) {
-            val ids=AdStudioPolicy.templates(channel)
-            assertEquals(10,ids.size);assertEquals(ids.size,ids.distinct().size)
-            assertTrue(ids.containsAll(AdTemplateRegistry.legacy(channel)))
-            assertEquals(3,AdTemplateRegistry.forChannel(channel).count {it.isNew})
-            val defaults=AdStudioPolicy.defaults(channel).getJSONArray("templates").toString()
-            assertFalse(defaults.contains("sanaa-"))
+        val productIds = setOf("bright-catalogue", "frosted-gallery", "sport-poster", "midnight-glass")
+        val newIds = setOf("sanaa-discovery", "sanaa-annotation", "sanaa-editorial") + productIds
+        for (channel in AdStudioPolicy.channels.keys) {
+            val definitions = AdTemplateRegistry.forChannel(channel)
+            val ids = AdStudioPolicy.templates(channel)
+            assertEquals(AdTemplateRegistry.legacy(channel).toSet() + newIds, ids.toSet())
+            assertEquals(ids.size, ids.distinct().size)
+            assertEquals(newIds, definitions.filter { it.isNew }.map { it.id }.toSet())
+            val defaults = AdStudioPolicy.defaults(channel).getJSONArray("templates")
+            assertTrue((0 until defaults.length()).none { defaults.getString(it) in newIds })
         }
     }
     @Test fun newScenesAreDistinctUseGenuineSecondViewsAndHoldTheCompleteClose() {
