@@ -309,7 +309,7 @@ void main() {
       await tester.tap(find.text('Templates').first);
       await tester.pumpAndSettle();
 
-      tester.view.physicalSize = const Size(320, 740);
+      tester.view.physicalSize = const Size(320, 711);
       await tester.pumpAndSettle();
       await capture('ui-small-phone');
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;

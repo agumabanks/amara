@@ -71,7 +71,7 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
         final columns = constraints.maxWidth >= 740
             ? (constraints.maxWidth / (330 * scale)).floor().clamp(1, 3)
             : w.channel == 'groups' &&
-                  constraints.maxWidth >= 340 &&
+                  constraints.maxWidth >= 300 &&
                   scale < 1.35
             ? 2
             : 1;
@@ -107,13 +107,15 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
                       ),
                     ],
                   ),
+                  if (constraints.maxWidth >= 350 || scale >= 1.35) ...[
+                    Text(
+                      'Choose a design. See your product. Save your choices.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   Text(
-                    'Choose a design. See your product. Save your choices.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${w.enabled.length} selected · ${w.channel == 'groups' ? 'Square photos' : 'Portrait photos & video'}',
+                    '${w.enabled.length} selected · ${w.channel == 'groups' ? 'Square samples' : 'Portrait samples'}',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -276,6 +278,7 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
               builder: (context, constraints) {
                 final largeText =
                     MediaQuery.textScalerOf(context).scale(16) > 22;
+                final compact = constraints.maxWidth < 140 && !largeText;
                 final image = Semantics(
                   label:
                       "${d['name']} sample artwork. Preview with your product.",
@@ -300,20 +303,22 @@ class _AdTemplateGalleryState extends State<AdTemplateGallery> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      d['collection'] as String,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                    if (!compact) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        d['collection'] as String,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      d['description'] as String,
-                      maxLines: largeText ? null : 2,
-                      overflow: largeText ? null : TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                      const SizedBox(height: 5),
+                      Text(
+                        d['description'] as String,
+                        maxLines: largeText ? null : 2,
+                        overflow: largeText ? null : TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ],
                 );
                 if (w.channel == 'groups' || largeText) {

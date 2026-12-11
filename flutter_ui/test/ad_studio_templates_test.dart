@@ -187,31 +187,39 @@ void main() {
   testWidgets(
     'the first phone screen exposes a complete design and a product preview action',
     (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
       tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await open(tester);
-      expect(find.text('Choose a look').hitTestable(), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('collection-Sanaa')).hitTestable(),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('use-square-calm')).hitTestable(),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('preview-square-calm')).hitTestable(),
-        findsOneWidget,
-      );
-      expect(find.text('Saved ads').hitTestable(), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('preview-my-product')));
-      await tester.pumpAndSettle();
-      expect(find.text('Office chair'), findsOneWidget);
-      expect(find.text('Generate preview').hitTestable(), findsOneWidget);
-      expect(calls.where((c) => c.method == 'adStudioPreview'), isEmpty);
-      expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+      for (final viewport in [const Size(320, 711), const Size(390, 844)]) {
+        tester.view.physicalSize = viewport;
+        await tester.pumpWidget(const SizedBox.shrink());
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await open(tester);
+        expect(find.text('Choose a look').hitTestable(), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('collection-Sanaa')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('use-square-calm')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('preview-square-calm')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(find.text('Saved ads').hitTestable(), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('preview-my-product')));
+        await tester.pumpAndSettle();
+        expect(find.text('Office chair'), findsOneWidget);
+        expect(find.text('Generate preview').hitTestable(), findsOneWidget);
+        expect(calls.where((c) => c.method == 'adStudioPreview'), isEmpty);
+        expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
+      }
     },
   );
 
