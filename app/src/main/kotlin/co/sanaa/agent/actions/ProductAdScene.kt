@@ -112,8 +112,17 @@ internal class ProductAdScene(
         inset(if (square) 9f else 11f, if (square) 11f else 15f)
     }
     private val brand = layout(ad.brand, width - 162f, if (square) 23f else 24f, 30f, palette.ink, medium)
-    private val price = if (hasPrice) layout(ad.price, width * .54f - 46f, if (square) 42f else 49f, barHeight - 22f,
-        if (template == ProductAdTemplate.SPORT) palette.accent else palette.panelInk, heavy) else null
+    private val priceUnitMatch = Regex("(?i)\\s+(?:per\\s+|/\\s+)(.+)$").find(ad.price)
+    private val priceWidth = width * .54f - 46f
+    private val priceInk = if (template == ProductAdTemplate.SPORT) palette.accent else palette.panelInk
+    private val priceUnit = if (hasPrice) priceUnitMatch?.groupValues?.get(1)?.let {
+        layout("per $it", priceWidth, if (square) 17f else 21f, 22f, priceInk, medium)
+    } else null
+    private val price = if (hasPrice) {
+        val amount = priceUnitMatch?.let { ad.price.substring(0, it.range.first) } ?: ad.price
+        layout(amount, priceWidth, if (square) 43f else 54f,
+            barHeight - 16f - (priceUnit?.height ?: 0), priceInk, heavy)
+    } else null
     private val routeStart = if (hasPrice) left + width * .54f + 19f else left + 22f
     private val routeType = layout(route, right - routeStart - 18f, if (square) 29f else 32f, 35f, palette.panelInk, heavy)
     private val textAlternative = layout(ad.motion?.takeIf {
@@ -297,7 +306,9 @@ internal class ProductAdScene(
     private fun offer(c: Canvas, t: Float) {
         round(c, offer, if (square) 21f else 25f, palette.panel)
         price?.let {
-            AdTextLayout.draw(c, it, left + 21f, offer.centerY() - it.height / 2f)
+            val top = offer.centerY() - (it.height + (priceUnit?.height ?: 0)) / 2f
+            AdTextLayout.draw(c, it, left + 21f, top)
+            priceUnit?.let { unit -> AdTextLayout.draw(c, unit, left + 22f, top + it.height) }
             fill(0x557c9db8)
             c.drawRect(routeStart - 18f, offer.top + 17f, routeStart - 16f, offer.bottom - 17f, paint)
         }
