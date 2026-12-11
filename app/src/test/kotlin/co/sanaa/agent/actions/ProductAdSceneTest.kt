@@ -148,6 +148,20 @@ class ProductAdSceneTest {
         logo.recycle()
     }
 
+    @Test fun squareGlassUsesTheTallColumnOrWideStageWithoutShrinkingTheProduct() {
+        val poster = Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888)
+        val tall = Bitmap.createBitmap(400, 480, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val wide = Bitmap.createBitmap(600, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        for (template in listOf(ProductAdTemplate.PRISM, ProductAdTemplate.ORBIT)) {
+            val item = ad(template).copy(aspect = "square", format = "photo", motion = null)
+            ProductAdScene(item, listOf(tall), template, true).draw(Canvas(poster), 0f)
+            assertTrue((0 until 720).count { poster.getPixel(480, it) == Color.RED } >= 450)
+            ProductAdScene(item, listOf(wide), template, true).draw(Canvas(poster), 0f)
+            assertTrue((0 until 720).count { poster.getPixel(it, 400) == Color.BLUE } >= 630)
+        }
+        listOf(tall, wide, poster).forEach(Bitmap::recycle)
+    }
+
     @Test fun singleImageReframesAndShortsKeepsTheSearchActionInTheCloser() {
         val image = Bitmap.createBitmap(430, 660, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val first = bitmap()

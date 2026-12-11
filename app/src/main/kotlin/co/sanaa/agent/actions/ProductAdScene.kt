@@ -97,18 +97,28 @@ internal class ProductAdScene(
     private val routeLabel = if (route == ad.whatsapp) "$action WhatsApp" else if (ad.youtubeLinkFree) "Find this shop" else "Shop details"
     private val orderTitle = if (video && route == ad.whatsapp && route.isNotBlank())
         layout("$action\nWhatsApp", width - 94f, 94f, 180f, palette.ink, heavy) else null
+    private val glassSquare = square && glass != null
+    // Tall products can use the full height beside the title. Wide ones span both columns.
+    private val sideTitle = glassSquare && images.firstOrNull()?.bounds?.let {
+        it.width() < it.height() * 1.12f
+    } == true
     private val barTop = if (template == ProductAdTemplate.SPORT) {
         if (square) 202f else 357f
     } else if (square) 600f else 983f
     private val barHeight = if (square) 86f else 111f
     private val titleTop = if (square) 75f else 156f
     private val titleText = if (template == ProductAdTemplate.SPORT) ad.headline.uppercase(java.util.Locale.ROOT) else ad.headline
-    private val title = layout(titleText, width, if (square) 78f else 105f,
+    private val title = if (sideTitle) {
+        val column = 222f
+        val measure = Paint().apply { typeface = heavy; textSize = 68f }
+        val longest = titleText.split(' ').maxOf { measure.measureText(it) }
+        layout(titleText, column, 68f * min(1f, column / longest).coerceAtLeast(.47f), 436f, palette.ink, heavy)
+    } else layout(titleText, width, if (glassSquare) 68f else if (square) 78f else 105f,
         if (template == ProductAdTemplate.SPORT) barTop - titleTop - 14f else if (square) 142f else 204f,
         palette.ink, heavy)
     private val hasPrice = ad.price.isNotBlank() && AdStudioPolicy.visible(ad, "showPrice")
     private val offer = RectF(left, barTop, right, barTop + barHeight)
-    private val photoTop = maxOf(titleTop + title.height + if (square) 19f else 32f,
+    private val photoTop = if (sideTitle) 80f else maxOf(titleTop + title.height + if (square) 19f else 32f,
         if (template == ProductAdTemplate.SPORT) offer.bottom + 27f else if (square) 198f else 339f)
     private val photoBottom = if (template == ProductAdTemplate.SPORT) {
         if (square) 654f else 1090f
@@ -122,7 +132,12 @@ internal class ProductAdScene(
         if (square && strip) right -= 151f
         if (!square && strip) right -= 94f
         if (brightDetail) bottom -= 151f
-        if (glass != null) inset(29f, 35f) else inset(9f, 15f)
+        when {
+            sideTitle -> set(281f, 99f, 684f, 560f)
+            glassSquare -> set(38f, titleTop + title.height + 23f, 682f, 563f)
+            glass != null -> inset(29f, 35f)
+            else -> inset(9f, 15f)
+        }
     }
     private val headingRule = if (square) 65f else 143f
     private val light = android.graphics.RadialGradient(0f, 0f, 420f,
@@ -198,6 +213,12 @@ internal class ProductAdScene(
                 paint.shader = LinearGradient(0f, titleTop, 0f, stage.top + 42f,
                     palette.start, palette.start and 0xffffff, Shader.TileMode.CLAMP)
                 c.drawRect(0f, 0f, 720f, stage.top + 42f, paint)
+                if (sideTitle) {
+                    paint.shader = LinearGradient(0f,0f,310f,0f,
+                        intArrayOf(palette.start, palette.start, palette.start and 0xffffff),
+                        floatArrayOf(0f,.45f,1f), Shader.TileMode.CLAMP)
+                    c.drawRect(0f, 0f, 310f, height, paint)
+                }
                 fill(palette.start)
             }
             ProductAdTemplate.BRIGHT, ProductAdTemplate.SPORT -> {
@@ -316,7 +337,7 @@ internal class ProductAdScene(
         c.save()
         c.translate(x, y)
         c.rotate(angle, cx, cy)
-        glass?.bevel(c, rim, radius + rimWidth, frameTime, 17f)
+        glass?.bevel(c, rim, radius + rimWidth, frameTime, if (glassSquare) 10f else 17f)
         round(c, RectF(rim).apply { offset(1f, if (thumbnail) 4f else 11f) }, radius + rimWidth,
             if (template == ProductAdTemplate.MIDNIGHT) 0x62050920 else 0x35132a4e)
         val edge = when (template) {
@@ -352,8 +373,10 @@ internal class ProductAdScene(
             else -> 0f
         } * entering
         c.save()
-        glass?.project(c, hero, t, if (service) 0f else entering)
-        if (isGogglesFront(image, index)) {
+        if (!glassSquare) glass?.project(c, hero, t, if (service) 0f else entering)
+        if (glassSquare) {
+            photo(c, image, hero, 0f, 0f, if (sideTitle) angle * .52f else angle * .32f, 1f)
+        } else if (isGogglesFront(image, index)) {
             c.save()
             c.translate(slide, -slide * .22f)
             goggles(c, image, angle - 15f * entering, zoom * 1.07f)
@@ -501,6 +524,10 @@ internal class ProductAdScene(
     }
 
     private fun headline(c: Canvas, t: Float) {
+        if (sideTitle) {
+            AdTextLayout.draw(c, title, 28f, hero.centerY() - title.height / 2f)
+            return
+        }
         val order = orderTitle
         val switch = if (order != null) smooth((t - 9.6f) / .46f) else 0f
         c.save()
@@ -546,7 +573,7 @@ internal class ProductAdScene(
             fill(0x557c9db8)
             c.drawRect(routeStart - 18f, offer.top + 17f, routeStart - 16f, offer.bottom - 17f, paint)
         }
-        val labelSize = if (square) 16f else 19f
+        val labelSize = if (glassSquare) 21f else if (square) 16f else 19f
         val contentTop = offer.centerY() - (labelSize + 7f + routeType.height) / 2f
         line(c, if (orderTitle != null && t >= 10f) "WhatsApp number" else routeLabel, routeStart, contentTop + labelSize, labelSize, palette.panelInk)
         AdTextLayout.draw(c, routeType, routeStart, contentTop + labelSize + 6f)

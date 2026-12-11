@@ -10,7 +10,7 @@ internal enum class ProductAdTemplate(val id: String, val label: String, val des
     ORBIT("orbit-glass", "Orbit Glass", "A slowly turning glass ring in deep blue light.");
 
     companion object {
-        const val REVISION = "product-motion-v4"
+        const val REVISION = "product-motion-v5"
         fun fromId(id: String): ProductAdTemplate? = entries.firstOrNull { it.id == id }
         fun forArtwork(ad: AmaraAdSpec): ProductAdTemplate? = if (ad.promotion == null) fromId(ad.template) else null
     }
