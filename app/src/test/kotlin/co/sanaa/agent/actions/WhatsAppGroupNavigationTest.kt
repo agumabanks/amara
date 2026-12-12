@@ -5,6 +5,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppGroupNavigationTest {
+    @Test fun failedControlLookupCanUseOneFreshSearch() = runBlocking {
+        var calls = 0
+        assertTrue(WhatsAppGroupNavigation.recoverSearchSurface({ ++calls == 2 },
+            { "search_surface: unavailable" }, { true }, {}, { false }))
+        assertEquals(2, calls)
+        calls = 0
+        assertFalse(WhatsAppGroupNavigation.recoverSearchSurface({ calls++; false },
+            { "search_surface: unavailable" }, { true }, {}, { false }))
+        assertEquals(2, calls)
+    }
+
+    @Test fun noRepeatAfterTakeoverAmbiguityOrLateExactHeader() = runBlocking {
+        var calls = 0
+        var allowed = true
+        assertFalse(WhatsAppGroupNavigation.recoverSearchSurface({ calls++; false },
+            { "search_surface: unavailable" }, { allowed }, { allowed = false }, { false }))
+        assertFalse(WhatsAppGroupNavigation.recoverSearchSurface({ calls++; false },
+            { "search_result: no single exact contact result" }, { true }, {}, { false }))
+        assertTrue(WhatsAppGroupNavigation.recoverSearchSurface({ calls++; false },
+            { "search_surface: unavailable" }, { true }, {}, { true }))
+        assertEquals(3, calls)
+    }
+
     @Test fun exactRouteAvoidsUnnecessaryNameSearch() = runBlocking {
         var matched=false
         var searches=0

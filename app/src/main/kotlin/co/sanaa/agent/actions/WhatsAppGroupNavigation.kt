@@ -6,6 +6,23 @@ package co.sanaa.agent.actions
  * Read-only verification is separate from send-authorized composer checks.
  */
 object WhatsAppGroupNavigation {
+    /** One additional lookup only when the search control itself did not mount.
+     * Never repeat a publication, uncertain result selection or ambiguous contact lookup. */
+    internal suspend fun recoverSearchSurface(
+        lookup: suspend () -> Boolean,
+        failure: () -> String,
+        permitted: () -> Boolean,
+        settle: suspend () -> Unit,
+        exact: suspend () -> Boolean,
+    ): Boolean {
+        if (lookup()) return true
+        if (!failure().startsWith("search_surface:") || !permitted()) return false
+        settle()
+        if (!permitted()) return false
+        if (exact()) return true
+        return permitted() && lookup()
+    }
+
     // Retain the existing navigation contract for callers that only need verified success.
     suspend fun open(exact: suspend () -> Boolean, route: suspend () -> Boolean,
         settle: suspend () -> Unit, search: suspend () -> Boolean): Boolean =

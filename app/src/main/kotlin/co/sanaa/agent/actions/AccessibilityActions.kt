@@ -1379,11 +1379,21 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             route = { co.sanaa.agent.modules.WhatsAppConversationRoutes.open(groupId) },
             settle = { delay(250) },
             search = {
-                val memory = WhatsAppGroupSearchMemory(context, groupId, target)
-                openWhatsAppTarget(target, searchChats = true, ownerRequested = ownerRequested, memory = memory)
-                    .also { verified ->
-                        if (verified || searchAllowed(ownerRequested)) memory.finish(verified)
-                    }
+                WhatsAppGroupNavigation.recoverSearchSurface(
+                    lookup = {
+                        // Reload after a failed lookup so the alternate route gets priority.
+                        val memory = WhatsAppGroupSearchMemory(context, groupId, target)
+                        lastWhatsAppNavigationFailure = ""
+                        openWhatsAppTarget(target, searchChats = true, ownerRequested = ownerRequested, memory = memory)
+                            .also { verified ->
+                                if (verified || searchAllowed(ownerRequested)) memory.finish(verified)
+                            }
+                    },
+                    failure = { lastWhatsAppNavigationFailure },
+                    permitted = { searchAllowed(ownerRequested) },
+                    settle = { delay(1200); AccessibilityAgentService.instance?.refreshScreenObservation() },
+                    exact = { ensureExactWhatsAppConversation(target, requireComposer = false) },
+                )
             }
         ) is co.sanaa.agent.actions.WhatsAppNavigationOutcome.NavigationResult.Success
     }
