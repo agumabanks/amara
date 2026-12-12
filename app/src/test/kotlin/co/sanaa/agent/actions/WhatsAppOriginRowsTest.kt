@@ -47,4 +47,13 @@ class WhatsAppOriginRowsTest {
   for(label in listOf("Enlarge photo","Photo 😍","Video 2",""))
    assertEquals("",WhatsAppOriginRows.body("com.whatsapp:id/media_container",null,label))
  }
+
+ @Test fun onlyTrailingReadMoreSpanMayExpand() {
+  val text="Sample… Read more"
+  assertTrue(WhatsAppOriginRows.expansionRange(text,8,text.length))
+  assertFalse(WhatsAppOriginRows.expansionRange(text,0,text.length))
+  assertFalse(WhatsAppOriginRows.expansionRange(text+" here",8,text.length))
+  assertFalse(WhatsAppOriginRows.expansionRange("Sample: Read more",8,text.length))
+  assertFalse(WhatsAppOriginRows.expansionRange(text,-1,text.length))
+ }
 }

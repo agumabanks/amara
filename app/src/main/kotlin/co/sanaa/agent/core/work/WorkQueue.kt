@@ -811,6 +811,19 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
     }
 
     /** Unresolved customer work remains visible and is never silently called complete. */
+    /** Attempt is local to one queue opening. This count survives all automatic reopen paths. */
+    internal fun reviewRounds(payload:org.json.JSONObject,attempt:Int=0):Int {
+        val legacy=if(payload.optInt("context_recovery_count")>0 || payload.optInt("unfinished_recovery_count")>0) 4
+            else (attempt+1).coerceIn(1,4)
+        return payload.optInt("review_rounds",legacy).coerceIn(1,4)
+    }
+
+    internal fun historyOnly(payload:org.json.JSONObject,now:Long):Boolean {
+        val at=payload.optLong("inbound_message_at",payload.optLong("inbound_observed_at"))
+        return reviewRounds(payload)>=4 || (at>0 && now-at>=86400000L &&
+            DistributionHistory.enabled(context,payload.optString("shop_scope")))
+    }
+
     @Synchronized
     fun requireReview(item: WorkItem, reason: String) {
         val db=writableDatabase
@@ -819,6 +832,11 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             // Execution can bind a verified shop after this WorkItem was loaded.
             // Preserve the durable payload; the stale scheduling copy must not erase it.
             val payload=boundPayload(item.dedupeKey) ?: return
+            if (item.kind==WorkKind.WA_REPLY_INBOUND && payload.optBoolean("inbound")) {
+                val spent=payload.optInt("rounds_before_resume",0).coerceIn(0,4)
+                val used=(spent+item.attempt.coerceIn(0,3)+1).coerceAtMost(4)
+                payload.put("review_rounds",maxOf(used,payload.optInt("review_rounds")))
+            }
             payload.put("review_reason",reason).put("review_at",System.currentTimeMillis())
             db.execSQL("UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status!='BLOCKED_POLICY'",
                 arrayOf(payload.toString(),item.dedupeKey))
@@ -871,22 +889,25 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         val pending=readableDatabase.rawQuery("SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND status IN ('PENDING','IN_FLIGHT')",null).use { it.moveToFirst();it.getInt(0) }
         val room=(20-pending).coerceIn(0,3)
         if(room==0)return 0
-        val rows=readableDatabase.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE kind='WA_REPLY_INBOUND' AND status='NEEDS_REVIEW' AND created_at>=? ORDER BY created_at DESC LIMIT 100",arrayOf((now-3_600_000L).toString())).use { c -> buildList {
-            while(c.moveToNext()) add(c.getString(0) to org.json.JSONObject(c.getString(1)))
+        val rows=readableDatabase.rawQuery("SELECT dedupe_key,payload,attempt FROM work_items WHERE kind='WA_REPLY_INBOUND' AND status='NEEDS_REVIEW' AND created_at>=? ORDER BY created_at DESC LIMIT 100",arrayOf((now-3_600_000L).toString())).use { c -> buildList {
+            while(c.moveToNext()) {
+                val p=org.json.JSONObject(c.getString(1))
+                add(c.getString(0) to p.put("review_rounds",reviewRounds(p,c.getInt(2))))
+            }
         } }
         var recovered=0
         for((key,payload) in rows) {
             if(recovered>=room)break
             val identity=payload.optString("conversation_identity");val scope=payload.optString("shop_scope")
             val reason=payload.optString("review_reason")
-            if(payload.optLong("provider_retry_not_before") > now) continue
+            if(payload.optLong("provider_retry_not_before") > now || historyOnly(payload,now)) continue
             val preDispatch=isDefinitelyPreDispatchWhatsAppReview(reason) || reason in setOf(
                 "WhatsApp conversation changed before send; reply held","WhatsApp thread changed during reply preparation; stale draft held without sending",
                 "Originating conversation changed during reply preparation")
             if(!payload.optBoolean("inbound") || payload.optBoolean("manager_command_candidate") || !preDispatch ||
                 scope.isBlank() || identity.isBlank() || payload.optInt("context_recovery_count")>=1 ||
                 !routeAvailable(identity) || hasEffect(key) || hasEffect("$scope:$key") || hasSourceEffect(key,payload))continue
-            payload.put("context_recovery_count",1).put("context_recovery_at",now).remove("review_reason")
+            payload.put("rounds_before_resume",reviewRounds(payload)).put("context_recovery_count",1).put("context_recovery_at",now).remove("review_reason")
             writableDatabase.execSQL("UPDATE work_items SET status='PENDING',payload=?,not_before=?,attempt=0,in_flight_until=NULL WHERE dedupe_key=? AND status='NEEDS_REVIEW'",arrayOf(payload.toString(),now,key))
             recovered++
         }

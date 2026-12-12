@@ -96,13 +96,15 @@ internal class DistributionHistory(private val runtime: AgentRuntime) {
             }
         }
         runtime.workQueue.readableDatabase.rawQuery(
-            "SELECT kind,dedupe_key,attempt,payload,created_at FROM work_items WHERE status='NEEDS_REVIEW'",null).use { c ->
+            "SELECT kind,dedupe_key,attempt,payload,created_at FROM work_items WHERE status='NEEDS_REVIEW' OR (status='OWNER_CLOSED' AND instr(payload,'request_preserved_in_recovery_case')>0)",null).use { c ->
             while (c.moveToNext()) {
                 val p = runCatching { JSONObject(c.getString(3)) }.getOrNull() ?: continue
                 val origin = scopeOf(p)
                 if (origin.isNotBlank() && origin != scope) continue
                 val reason = p.optString("review_reason")
                 val code = outbox.safeReasonCode(reason) ?: when {
+                    "remains collapsed" in reason -> "origin_collapsed"
+                    "stale draft" in reason -> "stale_draft"
                     p.optBoolean("manager_report") -> "manager_report_review"
                     "changed" in reason.lowercase() -> "context_changed"
                     "unverified" in reason.lowercase() -> "delivery_unconfirmed"
@@ -110,10 +112,11 @@ internal class DistributionHistory(private val runtime: AgentRuntime) {
                 }
                 val at = p.optLong("review_at",c.getLong(4))
                 reports.add(HistorySignal(ContentHashing.hash(c.getString(1)+":"+at), c.getString(0).lowercase(),
-                    at, c.getInt(2), code, origin.isBlank()))
+                    at, runtime.workQueue.reviewRounds(p,c.getInt(2)), code, origin.isBlank()))
             }
         }
-        outbox.enqueueHistory(scope,reports)
+        if(runtime.config.telemetryOptIn && runtime.config.configSyncEnabled && outbox.enqueueHistory(scope,reports)>0)
+            runtime.requestEventSync()
     }
 }
 

@@ -218,7 +218,8 @@ class WorkExecutor(
         // That one additional preparation is the final chance for this inbound message.
         internal fun recoveryExhausted(item: WorkItem, attempt: Int): Boolean =
             (attempt >= 4 && (item.domain == Domain.WHATSAPP || item.domain == Domain.TIKTOK)) ||
-                (item.kind == WorkKind.WA_REPLY_INBOUND && item.payload.optInt("context_recovery_count") >= 1)
+                (item.kind == WorkKind.WA_REPLY_INBOUND && (item.payload.optInt("context_recovery_count") >= 1 ||
+                    item.payload.optInt("rounds_before_resume").coerceIn(0,4)+attempt>=4))
 
         internal fun hasUnresolvedWhatsAppStatus(memory: co.sanaa.agent.core.AmaraMemory, excludingKey: String): Boolean =
             memory.unresolvedSideEffectTransactions(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS)
@@ -441,6 +442,8 @@ class WorkExecutor(
         if(scope.isBlank() || item.payload.optString("shop_scope")!=scope)
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Shop changed; no historical work rebound"))
         val payload=runtime.workQueue.boundPayload(key) ?: return WorkResult(item,WorkStatus.DONE)
+        if(runtime.workQueue.historyOnly(payload,System.currentTimeMillis()))
+            return WorkResult(item,WorkStatus.SKIPPED,noExternalAction=true,outcomeFacts=listOf("Historical review retained without another chat inspection"))
         inquiryLabel=co.sanaa.agent.core.Redactor.redact(payload.optString("sender")).take(80).ifBlank { inquiryLabel }
         if(payload.optString("shop_scope").isBlank()) {
             if(desk.needsShopBinding(key)) {

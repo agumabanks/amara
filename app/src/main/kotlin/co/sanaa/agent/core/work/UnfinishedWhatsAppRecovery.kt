@@ -36,7 +36,7 @@ class UnfinishedWhatsAppRecovery(private val queue: WorkQueue) {
             var unassigned:Candidate?=null
             while(c.moveToNext()) {
                 val row=candidate(c.getString(0)) ?: continue
-                if(row.payload.optLong("provider_retry_not_before") > now) continue
+                if(row.payload.optLong("provider_retry_not_before") > now || queue.historyOnly(row.payload,now)) continue
                 if(row.payload.optString("shop_scope")==scope) return@use row
                 if(row.payload.optString("shop_scope").isBlank() && unassigned==null) unassigned=row
             }
@@ -52,6 +52,13 @@ class UnfinishedWhatsAppRecovery(private val queue: WorkQueue) {
     fun checked(key: String, responsibility: String, reason: String, now: Long=System.currentTimeMillis(),
         delay: Long=6*3_600_000L) = synchronized(queue) {
         val source=candidate(key)?.payload
+        if(source!=null) {
+            val attempts=queue.readableDatabase.rawQuery("SELECT attempt FROM work_items WHERE dedupe_key=?",arrayOf(key))
+                .use { if(it.moveToFirst())it.getInt(0) else 0 }
+            val updated=JSONObject(source.toString()).put("review_rounds",(queue.reviewRounds(source,attempts)+1).coerceAtMost(4))
+            queue.writableDatabase.execSQL("UPDATE work_items SET payload=? WHERE dedupe_key=? AND payload=? AND status IN ('NEEDS_REVIEW','OWNER_CLOSED')",
+                arrayOf(updated.toString(),key,source.toString()))
+        }
         val scope=source?.optString("shop_scope").orEmpty()
         val identity=source?.optString("conversation_identity").orEmpty()
         // One native conversation read covers inspection scheduling for its
@@ -82,14 +89,18 @@ class UnfinishedWhatsAppRecovery(private val queue: WorkQueue) {
     fun resume(key: String, scope: String, eligibleAt: Long, hasEffect: (Candidate)->Boolean,
         now: Long=System.currentTimeMillis()): Boolean = synchronized(queue) {
         val c=current(key,scope) ?: return@synchronized false
-        if (c.payload.optLong("provider_retry_not_before") > now) return@synchronized false
+        if (c.payload.optLong("provider_retry_not_before") > now || queue.historyOnly(c.payload,now)) return@synchronized false
+        val attempt=queue.readableDatabase.rawQuery("SELECT attempt FROM work_items WHERE dedupe_key=?",arrayOf(key))
+            .use { if(it.moveToFirst())it.getInt(0) else 0 }
+        val spent=queue.reviewRounds(c.payload,attempt)
+        if(spent>=4)return@synchronized false
         if(c.uncertain || !preparationFailure(c.payload.optString("review_reason")) ||
             c.payload.optInt("unfinished_recovery_count")>=2 || hasEffect(c)) return@synchronized false
         val pending=queue.readableDatabase.rawQuery("SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND status IN ('PENDING','IN_FLIGHT')",null)
             .use { it.moveToFirst();it.getInt(0) }
         if(pending>=20) return@synchronized false
         val raw=c.payload.toString()
-        val p=JSONObject(raw).put("unfinished_recovery_count",c.payload.optInt("unfinished_recovery_count")+1)
+        val p=JSONObject(raw).put("rounds_before_resume",spent).put("unfinished_recovery_count",c.payload.optInt("unfinished_recovery_count")+1)
             .put("unfinished_recovery_at",now).put("previous_review_reason",c.payload.optString("review_reason"))
             .put("owner_takeover_at",eligibleAt)
         p.remove("review_reason")

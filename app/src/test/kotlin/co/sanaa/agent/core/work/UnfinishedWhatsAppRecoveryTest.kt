@@ -330,4 +330,38 @@ class UnfinishedWhatsAppRecoveryTest {
             assertTrue(cases.snapshot().isEmpty())
         }
     }
+
+    @Test fun fourthUnsuccessfulObservationSurvivesReopeningAndDoesNotHideNewWork() {
+        WorkQueue(context).use { q ->
+            review(q)
+            val desk=UnfinishedWhatsAppRecovery(q)
+            repeat(3) { desk.checked("old","AMARA_INSPECTION","Unreadable",1000L+it,0) }
+            assertEquals(4,q.boundPayload("old")!!.getInt("review_rounds"))
+        }
+        WorkQueue(context).use { q ->
+            val desk=UnfinishedWhatsAppRecovery(q)
+            assertNull(desk.next("12:34",2000))
+            assertFalse(desk.resume("old","12:34",3000,{false},2000))
+            assertEquals("NEEDS_REVIEW",status(q,"old"))
+            review(q,"fresh",created=2000)
+            assertEquals("fresh",desk.next("12:34",2100)!!.key)
+        }
+    }
+
+    @Test fun contextAndUnfinishedRecoveryCannotEachSpendFourAttempts() {
+        WorkQueue(context).use { q ->
+            val now=System.currentTimeMillis()
+            val reason="Originating WhatsApp conversation could not be verified: unreadable"
+            review(q,created=now,reason=reason)
+            q.writableDatabase.execSQL("UPDATE work_items SET attempt=2 WHERE dedupe_key='old'")
+            assertEquals(1,q.recoverRecentInboundReviews({true},{false},now))
+            val payload=q.boundPayload("old")!!
+            assertEquals(3,payload.getInt("rounds_before_resume"))
+            val item=WorkItem("old",Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,payload,
+                baseValueKes=300.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=45)
+            q.requireReview(item,reason)
+            assertEquals(4,q.boundPayload("old")!!.getInt("review_rounds"))
+            assertFalse(UnfinishedWhatsAppRecovery(q).resume("old","12:34",now+1000,{false},now))
+        }
+    }
 }

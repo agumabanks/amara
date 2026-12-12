@@ -1428,8 +1428,32 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val collapsed=rows.filter { WhatsAppOriginText.expandableMediaPrefix(originBody(it), inbound, isMediaRow(it)) }
         if (collapsed.isNotEmpty()) {
             lastWhatsAppNavigationFailure = "Full incoming WhatsApp message remains collapsed; no reply sent"
-            collapsed.singleOrNull()?.takeIf { it.isClickable }
-                ?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            val message=collapsed.distinct().singleOrNull() ?: return false
+            if(!message.refresh() || message.packageName?.toString()!="com.whatsapp" ||
+                message.windowId!=root.windowId || !message.isVisibleToUser || !message.isEnabled ||
+                !WhatsAppOriginText.expandableMediaPrefix(originBody(message),inbound,isMediaRow(message)) ||
+                !isExactWhatsAppConversation(label) || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())return false
+            val body=message.text as? android.text.Spanned
+            val spans=body?.getSpans(0,body.length,android.text.style.ClickableSpan::class.java).orEmpty()
+            val more=spans.singleOrNull { span ->
+                body!=null && span !is android.text.style.URLSpan &&
+                    WhatsAppOriginRows.expansionRange(body.toString(),body.getSpanStart(span),body.getSpanEnd(span))
+            }
+            val method=when {
+                more!=null -> {
+                    // Android binds the clickable span to its originating accessibility row.
+                    // Expanding text is never delivery or identity proof. The caller reads again.
+                    more.onClick(android.view.View(context))
+                    "inline"
+                }
+                message.actionList.any { it.id==AccessibilityNodeInfo.ACTION_EXPAND } &&
+                    message.performAction(AccessibilityNodeInfo.ACTION_EXPAND) -> "expand"
+                spans.isEmpty() && message.isClickable && message.performAction(AccessibilityNodeInfo.ACTION_CLICK) -> "row"
+                else -> "no_exact_control"
+            }
+            co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_origin_expansion",
+                fields=org.json.JSONObject().put("method",method).put("dispatch_attempted",false))
         }
         return false
     }
