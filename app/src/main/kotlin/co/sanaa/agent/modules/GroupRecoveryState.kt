@@ -61,7 +61,10 @@ object GroupRecoveryState {
         // These failures occur before WhatsApp can select the exact group or before
         // the signed shop scope is available. They are recoverable device/session
         // blockers, not evidence that an external send may have happened.
-        reason.contains("search_surface:", true) ||
+        reason == "Group publication: picker_search" || reason == "Group publication: picker_import_unavailable" ||
+            reason.startsWith("Exact group conversation unavailable before send: search_input:") ||
+            reason.startsWith("Exact group conversation unavailable before send: search_result:") ||
+            reason.contains("search_surface:", true) ||
             reason.contains("search control unavailable", true) ||
             reason.contains("Terminal shop verification could not refresh", true) ||
             reason.contains("Terminal shop verification unavailable", true) ||

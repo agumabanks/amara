@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppPickerSearchTest {
+    @Test fun keyboardTransitionCanLoseTheRootWithoutRewritingOrAcceptingChangedText() = runBlocking {
+        var ticks=0
+        assertTrue(WhatsAppPickerSearch.awaitQuery("Exact Group",{ true },
+            { if (ticks < 2) null else "\u200eExact Group" }, { ticks++ }))
+        assertEquals(2,ticks)
+        assertFalse(WhatsAppPickerSearch.awaitQuery("Exact Group",{ true },{ "Another Group" },{ fail() }))
+        assertFalse(WhatsAppPickerSearch.awaitQuery("Exact Group",{ false },{ error("owner") },{}))
+        assertFalse(WhatsAppPickerSearch.awaitQuery("Exact Group",{ true },{ null },{}))
+    }
     @Test fun waitsForFreshReadbackInsteadOfTrustingWriteAcceptance() = runBlocking {
         var visible: String? = null
         var pending: String? = null

@@ -201,12 +201,18 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         if (requested > lastRecoveryCheck && requested >= lastAttempt) return requested
         // An unavailable search control is not a missing group. Start a read-only
         // inspection promptly, only for a proven pre-send scheduled lookup.
+        val reason = data.optString("lastReason")
+        val beforeSelection = when (data.optString("lastDispatchState")) {
+            "NOT_STARTED" -> listOf("search_input:", "search_surface:", "search_result:").any {
+                reason.startsWith("Exact group conversation unavailable before send: $it")
+            }
+            "FAILED" -> reason == "Group publication: picker_search" ||
+                reason == "Group publication: picker_import_unavailable"
+            else -> false
+        }
         if (lastAttempt > 0L && lastRecoveryCheck < lastAttempt && !priorDeliveryHold(data) &&
-            data.optString("lastDispatchState") == "NOT_STARTED" &&
-            data.optString("lastWorkKey").startsWith("wa-group-period:") &&
-            listOf("search_input:", "search_surface:").any {
-                data.optString("lastReason").startsWith("Exact group conversation unavailable before send: $it")
-            }) return lastAttempt + 5 * 60_000L
+            data.optString("lastWorkKey").startsWith("wa-group-period:") && beforeSelection)
+            return lastAttempt + 5 * 60_000L
         val backoffIndex = data.optInt("recoveryBackoffIndex", 0).coerceIn(0, backoffSchedule.size - 1)
         val backoffMs = backoffSchedule[backoffIndex]
         val baseTime = maxOf(lastRecoveryCheck, lastAttempt)

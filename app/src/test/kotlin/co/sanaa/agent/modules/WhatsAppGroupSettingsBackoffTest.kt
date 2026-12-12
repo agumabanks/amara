@@ -12,6 +12,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class WhatsAppGroupSettingsBackoffTest {
+    @Test fun pickerCollapseCanScheduleInspectionButCannotReleaseAnUnknownDispatch() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val entry = DirectoryEntry("picker-read", "Test group", null, emptySet(), true,
+            EntrySource.WHATSAPP, 1L, Ambiguity.UNIQUE, Classification.UNKNOWN,
+            CommercialConsent.UNKNOWN, emptyMap(), null, null)
+        val clock = 1_000_000L
+        for (state in listOf("FAILED","UNCERTAIN")) {
+            context.getSharedPreferences("whatsapp_group_settings",Context.MODE_PRIVATE).edit().clear().commit()
+            val settings = WhatsAppGroupSettings(context) { clock }
+            settings.outcome(entry,"FAILED","Group publication: picker_search","wa-group-period:1:g",state)
+            assertEquals(true,settings.row(entry)["paused"])
+            assertEquals(clock + (if (state=="FAILED") 5 else 30) * 60_000L,settings.due(entry))
+            assertEquals(state,settings.row(entry)["lastDispatchState"])
+        }
+    }
+
     @Test fun onlyScheduledSearchBeforeDispatchGetsOneEarlyReadOnlyCheck() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val entry = DirectoryEntry("early-read", "Test group", null, emptySet(), true,
