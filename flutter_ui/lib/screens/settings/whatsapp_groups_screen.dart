@@ -154,7 +154,11 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
         Text(last > 0 ? '${shortDate(last)} · $receipt' : receipt),
         if (g['statusReceipt'] == 'UNCERTAIN' && missing.isNotEmpty)
           Text(missing),
-        if (reference.isNotEmpty) SelectableText('Reference $reference'),
+        if (reference.isNotEmpty)
+          SelectableText(
+            'Reference $reference',
+            key: PageStorageKey('status-reference-$reference'),
+          ),
         if (minutes > 0 && hold == null)
           Text(
             next > DateTime.now().millisecondsSinceEpoch
