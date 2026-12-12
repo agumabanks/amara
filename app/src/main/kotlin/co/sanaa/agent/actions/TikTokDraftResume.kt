@@ -5,8 +5,8 @@ internal object TikTokDraftResume {
     const val PROMPT = "Continue editing this post?"
     const val OWNER_MESSAGE = "A TikTok draft is open. Save it in TikTok to continue."
 
-    // The current overlay has different controls. Recognize it for owner
-    // review while keeping automatic recovery limited to its existing layouts.
+    // A single observation of this overlay is only enough to report it.
+    // Preservation also needs two stable foreground observations.
     private val current = Triple("ur3", "vci", "uqz")
     private val established = listOf(
         Triple("umo", "v9g", "umk"),
@@ -15,6 +15,32 @@ internal object TikTokDraftResume {
     )
 
     fun save(frame: TikTokSoundSelection.Frame?): TikTokSoundSelection.Node? = match(frame, established)
+
+    fun preserveCandidate(frame: TikTokSoundSelection.Frame?): TikTokSoundSelection.Node? {
+        if (frame == null || frame.windowId < 0) return null
+        val candidate = match(frame, established + current) ?: return null
+        if (candidate.id != "${frame.packageName}:id/${current.second}") return candidate
+        val visible = frame.nodes.filter { it.visible }
+        if (visible.any { it.editable || it.description.trim() in setOf("Post","Send","Discard","Your Story","Next") ||
+                it.text.trim() in setOf("Post","Send","Discard","Your Story","Next") }) return null
+        if (visible.count { it.text.trim() == "Save draft" } != 1 ||
+            visible.count { it.text.trim() == PROMPT } != 1 || visible.count { it.text.trim() == "Edit" } != 1) return null
+        val edit = visible.single { it.text.trim() == "Edit" }
+        val title = visible.single { it.text.trim() == PROMPT }
+        if (!edit.clickable || title.clickable || title.bounds.bottom > minOf(edit.bounds.top, candidate.bounds.top) ||
+            candidate.bounds.left < edit.bounds.right && edit.bounds.left < candidate.bounds.right &&
+            candidate.bounds.top < edit.bounds.bottom && edit.bounds.top < candidate.bounds.bottom) return null
+        return candidate
+    }
+
+    fun stableSave(before: TikTokSoundSelection.Frame, after: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {
+        if (!before.sameWindow(after)) return null
+        val original = preserveCandidate(before) ?: return null
+        val controls = setOf(PROMPT, "Edit", "Save draft")
+        fun roles(frame: TikTokSoundSelection.Frame) = frame.nodes.filter { frame.usable(it) && it.text in controls }
+        if (roles(before) != roles(after)) return null
+        return preserveCandidate(after)?.takeIf { it == original }
+    }
 
     fun needsOwner(frame: TikTokSoundSelection.Frame?): Boolean = match(frame, established + current) != null
 

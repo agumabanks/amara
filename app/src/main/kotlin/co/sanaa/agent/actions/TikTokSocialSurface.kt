@@ -563,17 +563,21 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val candidates=service.windows.orEmpty().mapNotNull { window ->
             val r=window.root ?: return@mapNotNull null
             val frame=actions.tikTokSoundFrame(r) ?: return@mapNotNull null
-            val control=TikTokDraftResume.save(frame) ?: return@mapNotNull null
-            r to control
+            if (TikTokDraftResume.preserveCandidate(frame) == null) return@mapNotNull null
+            frame
         }
-        val (r,control)=candidates.singleOrNull() ?: return false
+        val before = candidates.singleOrNull() ?: return false
+        if (root()?.windowId != before.windowId) return false
+        delay(300)
+        val r = root() ?: return false
         if(!OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive() || !r.refresh()) return false
-        val live=TikTokDraftResume.save(actions.tikTokSoundFrame(r)) ?: return false
-        if(live.path!=control.path || live.bounds!=control.bounds || live.windowId!=control.windowId) return false
+        val after = actions.tikTokSoundFrame(r) ?: return false
+        val live = TikTokDraftResume.stableSave(before,after) ?: return false
         val node=r.findAccessibilityNodeInfosByViewId(live.id).singleOrNull {
             it.isVisibleToUser && it.isEnabled && it.isClickable && it.text?.toString()=="Save draft"
         } ?: return false
-        if (!node.refresh() || node.windowId != live.windowId ||
+        if (!node.refresh() || node.windowId != live.windowId || root()?.windowId != live.windowId ||
+            node.text?.toString() != "Save draft" || !node.isEnabled || !node.isVisibleToUser || !node.isClickable ||
             Rect().also(node::getBoundsInScreen) != Rect(live.bounds.left,live.bounds.top,live.bounds.right,live.bounds.bottom) ||
             !OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive()) return false
         val saved=node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -961,7 +965,15 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     Rect().also(it::getBoundsInScreen) == Rect(target.bounds.left,target.bounds.top,target.bounds.right,target.bounds.bottom)
             }
         }
-        val original = queryNode() ?: return false
+        val original = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+            repeat(8) {
+                if (root() == null || DeviceActivityMonitor.isUserLikelyActive()) return@withTimeoutOrNull null
+                queryNode()?.let { return@withTimeoutOrNull it }
+                delay(250)
+                refreshProfileTree()
+            }
+            null
+        } ?: return false
         val queryWindow = original.windowId
         val queryId = original.viewIdResourceName
         val oldText = original.text?.toString().orEmpty()
@@ -1009,8 +1021,12 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         fun resultsReady(): Boolean {
             if(!exactInput() || text("tvl_unified_sug").isNotEmpty()) return false
-            val labels=visible().map(::label).toSet()
-            return labels.containsAll(setOf("Top","Videos","Users")) && nodes("tv_search_textview").isEmpty()
+            val frame = root()?.let(actions::tikTokSoundFrame) ?: return false
+            val fields = frame.nodes.filter { it.visible && it.editable }.map {
+                TikTokSearchNavigation.Field(it.id,it.text,it.description,false,it.packageName,it.windowId,it.bounds)
+            }
+            return fields.singleOrNull()?.text == query && TikTokSearchNavigation.canLeave(frame,fields) &&
+                frame.nodes.none { frame.usable(it) && it.id == "$PACKAGE:id/tv_search_textview" }
         }
         val submitted=TikTokReadOnlyTransition.await(
             owned={ boundButton()!=null },ready={ resultsReady() },
@@ -1071,8 +1087,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 }
                 return TikTokReadOnlyTransition.await(
                     owned={ boundCard()!=null },
-                    ready={ root()!=null && nodes("hu0").isEmpty() && text("desc").size==1 &&
-                        (nodes("user_avatar").isNotEmpty() || nodes("eli").isNotEmpty()) },
+                    ready={ root()!=null && nodes("hu0").isEmpty() &&
+                        (text("desc").size==1 && (nodes("user_avatar").isNotEmpty() || nodes("eli").isNotEmpty()) ||
+                            expandedReader()!=null) },
                     semantic={ boundCard()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true },
                     gesture={ boundCard()?.let { actions.tapByPosition(bounds.centerX(),bounds.top+(bounds.height()/3)) }==true },
                     settle={ delay(250) })
@@ -1275,7 +1292,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         if (!tap(boundEditor)) return held("comment_editor_focus_failed")
         // The native composer can replace the comment reader altogether. Bind
         // the empty native window that appears once the keyboard and footer settle.
-        val nativeComposer = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+        val nativeComposer = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
             repeat(18) {
                 delay(150)
                 val frame = root()?.let(actions::tikTokSoundFrame) ?: return@repeat
@@ -1301,6 +1318,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         fun ownerAllowsEditing() = AccessibilityAgentService.instance?.applicationContext?.let {
             OwnerPower(it).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
         } == true
+        var stageReason = "binding_unavailable"
         fun stageResponse(): Boolean {
             val current = liveEditor()?.takeIf(::emptyEditor) ?: return false
             val controlId = current.viewIdResourceName ?: return false
@@ -1313,7 +1331,10 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 return false
             }
             if (current.packageName?.toString() != PACKAGE || !ownerAllowsEditing()) return false
+            if (!current.refresh() || !current.isVisibleToUser || !current.isEditable || !current.isEnabled ||
+                !emptyEditor(current) || current.windowId != root()?.windowId || !ownerAllowsEditing()) return false
             val accepted = current.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value)
+            stageReason = if (accepted) "text_not_observed" else "edit_rejected"
             if (accepted) stagedEditorIdentity = current.windowId to controlId
             return accepted
         }
@@ -1331,9 +1352,24 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             owned = { liveEditor()!=null && (originalPhotoWindow==null || photoStillBound() || nativeComposer != null) },
             ready = { liveEditor()?.text?.toString()==response },
             semantic = ::stageResponse,
-            gesture = ::stageResponse,
-            settle = { delay(250) })
-        if(!staged || stagedEditorIdentity == null) return heldAfterStaging("comment_text_not_staged")
+            gesture = {
+                // Refocus only our still-empty editor, then recheck the complete
+                // post and editor binding before one more text-entry attempt.
+                val current = liveEditor()?.takeIf(::emptyEditor)
+                if (current != null && ownerAllowsEditing() && current.packageName?.toString()==PACKAGE &&
+                    current.windowId == root()?.windowId && current.isClickable && !current.isFocused)
+                    current.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                stageResponse()
+            },
+            settle = { delay(250); AccessibilityAgentService.instance?.refreshScreenObservation() })
+        if(!staged || stagedEditorIdentity == null) {
+            AccessibilityAgentService.instance?.applicationContext?.let { context ->
+                EvaluationJournal(context).record("tiktok_comment_input_check", fields=JSONObject()
+                    .put("reason",stageReason).put("native_bound",nativeComposer!=null)
+                    .put("sheet_proven",sheetProvenBeforeTyping).put("publication_attempted",false))
+            }
+            return heldAfterStaging("comment_text_not_staged")
+        }
         // The TPS comment sheet intentionally hides the underlying feed nodes.
         // It is still bound to the exact post proven immediately before opening;
         // require the unique sheet/editor transition and exact staged text.

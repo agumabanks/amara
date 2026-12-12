@@ -8,6 +8,9 @@ data class GroupDestination(val id: String, val name: String)
 
 /** A saved schedule cannot move to a different group when labels are renamed or reused. */
 object GroupDestinationBinding {
+    fun currentPeriod(key: String, id: String, target: String, due: Long): Boolean =
+        key == "wa-group-period:$due:" + co.sanaa.agent.core.ContentHashing.hash("$id:$target")
+
     fun matches(savedId: String, savedName: String, current: List<GroupDestination>): Boolean =
         savedId.isNotBlank() && savedName.isNotBlank() &&
             current.filter { it.name == savedName }.singleOrNull()?.id == savedId

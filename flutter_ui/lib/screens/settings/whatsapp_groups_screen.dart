@@ -10,7 +10,8 @@ class WhatsAppGroupsScreen extends StatefulWidget {
   State<WhatsAppGroupsScreen> createState() => _WhatsAppGroupsScreenState();
 }
 
-class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
+class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
+    with WidgetsBindingObserver {
   static const channel = MethodChannel('com.sanaa.agent/core');
   List<Map<String, dynamic>> groups = [];
   bool loading = true;
@@ -293,11 +294,21 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     load();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      // Scheduled work can change a group hold while WhatsApp owns the screen.
+      load();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     refreshTimer?.cancel();
     searchController.dispose();
     super.dispose();

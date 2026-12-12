@@ -1183,7 +1183,8 @@ class WorkExecutor(
             failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp Status is off", false))
         if(item.payload.optBoolean("owner_fresh_status") && item.payload.optBoolean("owner_command")) {
             recoverTerminalShop()
-            co.sanaa.agent.core.OwnerStatusCampaignRestart(context).start(runtime,item.dedupeKey)
+            co.sanaa.agent.core.OwnerStatusCampaignRestart(context).start(runtime,item.dedupeKey,
+                item.payload.optJSONArray("approved_status_holds"))
         }
         // Recheck cadence at execution: a queued interval must not create a burst after a delayed wake.
         if (!item.payload.optBoolean("owner_command") && runtime.memory.allSideEffectTransactions().any {
@@ -1345,6 +1346,12 @@ class WorkExecutor(
         regularGroupBoostWait(item,runtime)?.let { return it }
         if(!item.payload.optBoolean("owner_command") && runtime.groupSettings.due(groupEntry)>System.currentTimeMillis()) return WorkResult(item,WorkStatus.SKIPPED,
             failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Group schedule is paused or not due",false))
+        // A pre-send failure can leave a delayed retry after a read check has
+        // already opened a fresh opportunity. Only the current period owns it.
+        if (item.dedupeKey.startsWith("wa-group-period:") &&
+            !co.sanaa.agent.core.work.sources.GroupDestinationBinding.currentPeriod(
+                item.dedupeKey, groupId, target, runtime.groupSettings.due(groupEntry)))
+            return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf("Earlier group period retired without dispatch"))
         val scheduleReassessment=item.payload.optBoolean("schedule_reassessment")
         val scheduleOriginalDue=if(scheduleReassessment) item.payload.optLong("schedule_original_due",-1L) else null
         val scheduleOriginalKey = item.payload.optString("schedule_original_key")

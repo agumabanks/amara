@@ -13,6 +13,11 @@ class WhatsAppSearchSurfaceTest {
         assertTrue(WhatsAppSearchSurface.ready("com.whatsapp", 7, false, listOf(editor())))
     }
 
+    @Test fun visibleSendBlocksSearchUntilTheOldOverlayClears() {
+        assertFalse(WhatsAppSearchSurface.ready("com.whatsapp", 7, false, listOf(editor()), sendVisible = true))
+        assertTrue(WhatsAppSearchSurface.ready("com.whatsapp", 7, false, listOf(editor()), sendVisible = false))
+    }
+
     @Test fun composerWrongWindowOrAmbiguousEditorsCannotBeMistakenForSearch() {
         assertFalse(WhatsAppSearchSurface.ready("com.whatsapp", 7, true, listOf(editor())))
         assertFalse(WhatsAppSearchSurface.ready("com.whatsapp", 7, false, listOf(editor(window = 8))))

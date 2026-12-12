@@ -13,6 +13,15 @@ class OwnerStatusCampaignRestartTest {
         for(text in listOf("Check WhatsApp status","Post again","Start fresh WhatsApp Status promotions",
             "Do not "+OwnerStatusCampaignRestart.COMMAND))assertFalse(OwnerStatusCampaignRestart.matches(text))
     }
+    @Test fun queuedAcknowledgementCannotExpandToNewEvidence() {
+        val approved = JSONArray().put(OwnerBacklogArchive.fingerprint(old))
+        assertTrue(OwnerStatusCampaignRestart.sameHolds(approved,listOf(old)))
+        assertFalse(OwnerStatusCampaignRestart.sameHolds(null,listOf(old)))
+        assertFalse(OwnerStatusCampaignRestart.sameHolds(approved,listOf(old.copy(evidence="changed"))))
+        assertFalse(OwnerStatusCampaignRestart.sameHolds(approved,listOf(old,old.copy(idempotencyKey="new"))))
+        assertFalse(OwnerStatusCampaignRestart.sameHolds(approved,listOf(old.copy(state=SideEffectState.ACTING))))
+        assertTrue(OwnerStatusCampaignRestart.sameHolds(JSONArray(),emptyList()))
+    }
     @Test fun commandRetryCannotRetireANewerUncertainPublicationOrAnotherCapability() {
         val record=JSONObject().put("at",200).put("unknown_effects",JSONArray().put(OwnerBacklogArchive.fingerprint(old)))
         val newer=old.copy(idempotencyKey="new",createdAt=250,updatedAt=260)

@@ -6,6 +6,34 @@ import 'package:sanaa_agent_ui/screens/settings/whatsapp_groups_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.sanaa.agent/core');
+  testWidgets('returning from WhatsApp refreshes the group hold', (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var paused = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'whatsappGroupSettings');
+      return [
+        {
+          'id': 'group',
+          'name': 'Trade group',
+          'promote': true,
+          'promotionsReady': true,
+          'paused': paused,
+          'intervalMinutes': 60,
+        },
+      ];
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('0 need attention'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    paused = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 need attention'), findsOneWidget);
+  });
+
   testWidgets('exhausted recovery offers a read-only check', (tester) async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

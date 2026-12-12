@@ -22,6 +22,16 @@ class TikTokSearchResultCardTest {
         assertNull(TikTokSearchResultCard.control(f,"another query",caption))
         assertNull(TikTokSearchResultCard.control(f,"printing Kampala","unrelated caption that was not observed"))
     }
+    @Test fun bodySectionDoesNotShadowSearchTabsButDuplicateHeaderStillBlocks() {
+        val f = captured()
+        val caption = f.nodes.first { it.id.endsWith("/desc") }.text
+        val tab = f.nodes.single { it.text == "Users" }
+        val copy = tab.copy(path="copy")
+        assertNull(TikTokSearchResultCard.control(f.copy(nodes=f.nodes+copy),"printing Kampala",caption))
+        val section = copy.copy(bounds=TikTokSoundSelection.Bounds(10,900,140,960))
+        assertNotNull(TikTokSearchResultCard.control(f.copy(nodes=f.nodes+section),"printing Kampala",caption))
+        assertNull(TikTokSearchResultCard.control(f.copy(nodes=f.nodes-tab+section),"printing Kampala",caption))
+    }
     @Test fun incompleteAmbiguousForeignAndComposerSurfacesRemainHeld() {
         val f=captured();val caption=f.nodes.first{it.id.endsWith("/desc")}.text
         val c=TikTokSearchResultCard.control(f,"printing Kampala",caption)!!

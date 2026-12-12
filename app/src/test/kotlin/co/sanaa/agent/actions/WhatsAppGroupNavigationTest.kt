@@ -16,6 +16,18 @@ class WhatsAppGroupNavigationTest {
         assertEquals(2, calls)
     }
 
+    @Test fun unavailableInputCanChangeRoutesOnceButCannotRepeatAnOldPeriod() = runBlocking {
+        var calls = 0
+        assertTrue(WhatsAppGroupNavigation.recoverSearchSurface({ ++calls == 2 },
+            { "search_input: editable search field unavailable" }, { true }, {}, { false }))
+        assertEquals(2, calls)
+        val binding = co.sanaa.agent.core.work.sources.GroupDestinationBinding
+        val key = "wa-group-period:123:" + co.sanaa.agent.core.ContentHashing.hash("g:Group")
+        assertTrue(binding.currentPeriod(key,"g","Group",123L))
+        assertFalse(binding.currentPeriod(key,"g","Group",124L))
+        assertFalse(binding.currentPeriod(key,"g","Other",123L))
+    }
+
     @Test fun noRepeatAfterTakeoverAmbiguityOrLateExactHeader() = runBlocking {
         var calls = 0
         var allowed = true

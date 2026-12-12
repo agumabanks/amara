@@ -11,7 +11,10 @@ internal class WhatsAppGroupSearchMemory(context: Context, groupId: String, targ
     private val history = context.getSharedPreferences("whatsapp_group_settings", Context.MODE_PRIVATE)
         .getString(groupId, null)
     val pickerFirst = prefs.getBoolean(key, history?.let {
-        runCatching { JSONObject(it).optString("lastReason").contains("search_surface:", true) }.getOrDefault(false)
+        runCatching {
+            val reason = JSONObject(it).optString("lastReason")
+            reason.contains("search_surface:", true) || reason.contains("search_input:", true)
+        }.getOrDefault(false)
     } ?: false)
     var attemptedPicker: Boolean? = null
 

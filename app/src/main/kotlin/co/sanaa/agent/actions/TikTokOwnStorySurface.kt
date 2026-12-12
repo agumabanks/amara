@@ -89,6 +89,18 @@ internal object TikTokOwnStorySurface {
         if(nodes.any { it.path!=media.path && frame.inside(it,media) && it.clickable && it.bounds.contains(point.first,point.second) }) return null
         return point
     }
+    /** Ignore older retained slides before doing expensive local OCR. Unknown
+     * labels never serve as age evidence, even if the artwork looks identical. */
+    fun freshSlide(frame: TikTokSoundSelection.Frame?, attemptedAt: Long, now: Long): Boolean {
+        if (!isOwnViewer(frame) || attemptedAt <= 0 || now - attemptedAt !in 0..120_000) return false
+        val age = usable(frame!!).single { it.id == "$PKG:id/tv_post_time" && it.text.isNotBlank() }
+            .text.trim().removePrefix("·").trim().lowercase()
+        return age == "just now" || (age in setOf("1m ago", "1 minute ago") && now-attemptedAt >= 60_000) ||
+            Regex("([0-9]{1,2})s ago").matchEntire(age)?.groupValues?.get(1)?.toLongOrNull()?.let {
+                it <= 59 && kotlin.math.abs((now-attemptedAt)/1000-it) <= 10
+            } == true
+    }
+
     fun matches(frame: TikTokSoundSelection.Frame?, artworkText: List<String>, headline: String, price: String,
                 brand: String, expectedAccount: String, observedAccount: String, accountObservedAt: Long,
                 attemptedAt: Long, now: Long): Boolean {
@@ -96,16 +108,11 @@ internal object TikTokOwnStorySurface {
             !expectedAccount.equals(observedAccount,true) || now-accountObservedAt !in 0..60_000 ||
             attemptedAt<=0 || now-attemptedAt !in 0..120_000 ||
             listOf(headline,price,brand).any(String::isBlank)) return false
-        val age=usable(frame!!).single { it.id == "$PKG:id/tv_post_time" }.text.trim()
-            .removePrefix("·").trim().lowercase()
-        val fresh=age=="just now" || (age in setOf("1m ago","1 minute ago") && now-attemptedAt>=60_000) ||
-            Regex("([0-9]{1,2})s ago").matchEntire(age)?.groupValues?.get(1)?.toLongOrNull()?.let {
-                it<=59 && kotlin.math.abs((now-attemptedAt)/1000-it)<=10
-            } == true
-        if (!fresh) return false
+        if (!freshSlide(frame, attemptedAt, now)) return false
         val observed=ContentHashing.normalize(artworkText.joinToString(" "))
         fun exactPhrase(value:String)=Regex("(?<![\\p{L}\\p{N}])"+Regex.escape(ContentHashing.normalize(value))+"(?![\\p{L}\\p{N}])")
             .containsMatchIn(observed)
-        return exactPhrase(headline) && exactPhrase(price) && exactPhrase(brand)
+        val rendered = co.sanaa.agent.modules.AdPriceDisplay.format(price)
+        return exactPhrase(headline) && (exactPhrase(price) || exactPhrase(rendered)) && exactPhrase(brand)
     }
 }

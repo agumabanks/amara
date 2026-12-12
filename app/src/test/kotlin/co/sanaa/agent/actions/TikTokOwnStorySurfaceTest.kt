@@ -47,6 +47,15 @@ class TikTokOwnStorySurfaceTest {
         assertTrue(match(f=fresh("1m ago"),attempt=1000,accountAt=60500,now=61500))
         assertFalse(match(f=fresh("5s ago"),now=30500))
     }
+    @Test fun ageIsCheckedBeforeReadingArtworkAndAgainAfterwards() {
+        for (age in listOf("· 15m ago", "· 2h ago", "Yesterday", "1m ago", "55s ago"))
+            assertFalse(TikTokOwnStorySurface.freshSlide(fresh(age), 1000, 3000))
+        assertTrue(TikTokOwnStorySurface.freshSlide(fresh("· 2s ago"), 1000, 3000))
+        assertTrue(TikTokOwnStorySurface.freshSlide(fresh("· 1m ago"), 1000, 65000))
+        assertFalse(TikTokOwnStorySurface.freshSlide(fresh(), 1000, 122000))
+        assertTrue(match(lines=listOf("Sanaa Media","Rubber Stamp","65,000/=")))
+        assertFalse(match(lines=listOf("Sanaa Media","Rubber Stamp","165,000/=")))
+    }
     @Test fun exactHeadlinePriceBrandAndOwnerControlsMustMatch() {
         assertFalse(match(lines=listOf("Sanaa Media","Rubber Stamp","UGX 650,000")))
         assertFalse(match(lines=listOf("Sanaa Media","Business Cards","UGX 65,000")))

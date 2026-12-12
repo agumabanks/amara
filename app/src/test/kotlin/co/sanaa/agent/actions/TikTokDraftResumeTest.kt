@@ -20,6 +20,24 @@ class TikTokDraftResumeTest {
         assertNull(TikTokDraftResume.save(frame))
         assertFalse(TikTokDraftResume.needsOwner(frame.copy(nodes = frame.nodes.dropLast(1))))
     }
+    @Test fun onlyTwoStableSeparatedCurrentPromptReadingsCanPreserveADraft() {
+        val roles = mapOf("umo" to "ur3", "v9g" to "vci", "umk" to "uqz")
+        val original = frame()
+        val f = original.copy(nodes=original.nodes.map { node ->
+            node.copy(id="$pkg:id/${roles.getValue(node.path)}", bounds=if(node.text==TikTokDraftResume.PROMPT)
+                node.bounds.copy(top=20,bottom=70) else node.bounds)
+        })
+        assertNull(TikTokDraftResume.save(f))
+        assertEquals("Save draft",TikTokDraftResume.stableSave(f,f)?.text)
+        assertNull(TikTokDraftResume.stableSave(f,f.copy(windowId=9)))
+        assertNull(TikTokDraftResume.stableSave(f,f.copy(nodes=f.nodes+f.nodes[1])))
+        assertNull(TikTokDraftResume.stableSave(f,f.copy(nodes=f.nodes.map {
+            if(it.text=="Edit") it.copy(bounds=f.nodes[1].bounds) else it })))
+        for (text in listOf("Post","Discard","Send","Next")) {
+            val changed=f.copy(nodes=f.nodes+f.nodes[0].copy(path="extra",text=text))
+            assertNull(TikTokDraftResume.stableSave(changed,changed))
+        }
+    }
     @Test fun ambiguousForeignDisabledAndEditorSurfacesRemainHeld() {
         val f=frame()
         assertNull(TikTokDraftResume.save(f.copy(packageName="other")))

@@ -27,7 +27,13 @@ internal object TikTokSearchResultCard {
         val nodes=frame.nodes.filter(frame::usable)
         val fields=nodes.filter{it.editable}.map{TikTokSearchNavigation.Field(it.id,it.text,it.description,false,it.packageName,it.windowId,it.bounds)}
         if(fields.singleOrNull()?.text!=query || !TikTokSearchNavigation.canLeave(frame,fields)) return null
-        if(listOf("Top","Videos","Users").any{tab->nodes.count{it.text.trim()==tab}!=1}) return null
+        // The results grid may contain a second Users section. Require all
+        // three tabs exactly once in the header, never in the body or suggestions.
+        val headerBottom = frame.bounds.top + (frame.bounds.bottom-frame.bounds.top)/4
+        if (nodes.any { it.id == "${frame.packageName}:id/tv_search_textview" } ||
+            listOf("Top","Videos","Users").any { tab -> nodes.count {
+                it.text.trim() == tab && it.bounds.top >= fields.single().bounds.bottom && it.bounds.bottom <= headerBottom
+            } != 1 }) return null
         val text=nodes.singleOrNull{it.id=="${frame.packageName}:id/desc" && it.text==caption} ?: return null
         var ancestor=frame.parent(text)
         repeat(12) {

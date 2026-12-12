@@ -13,7 +13,7 @@ internal class OwnerStatusCampaignRestart(private val context:Context) {
         fun values(key:String)=row.getJSONArray(key).let { a -> (0 until a.length()).map {a.getString(it)}.toSet() }
         return values("listings") to values("captions")
     }
-    suspend fun start(runtime:AgentRuntime,requestKey:String) {
+    suspend fun start(runtime:AgentRuntime,requestKey:String, approved:JSONArray?) {
         require(requestKey.isNotBlank() && runtime.config.ownerAllowsWork() &&
             runtime.config.whatsAppStatusEnabled)
         val scope=TerminalShopIdentity.readFresh(context).scope
@@ -25,7 +25,7 @@ internal class OwnerStatusCampaignRestart(private val context:Context) {
             return
         }
         val effects=runtime.memory.unresolvedSideEffectTransactions(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS)
-        check(effects.all {it.state==SideEffectState.UNCERTAIN}) {"A Status publication is still active"}
+        check(sameHolds(approved,effects)) { "Status evidence changed since the owner request. Review the current hold." }
         val old=exclusions(scope);val listings=old.first.toMutableSet();val captions=old.second.toMutableSet()
         effects.forEach { effect -> runtime.workQueue.boundPayload(effect.idempotencyKey)?.let { payload ->
             payload.optString("listing_id").takeIf(String::isNotBlank)?.let(listings::add)
@@ -47,13 +47,25 @@ internal class OwnerStatusCampaignRestart(private val context:Context) {
         const val COMMAND="Start fresh WhatsApp Status promotions; keep old delivery unknown"
         fun matches(command:String)=command.trim()==COMMAND
 
+        fun sameHolds(approved:JSONArray?,effects:List<SideEffectTransaction>):Boolean {
+            if (approved == null || approved.length() != effects.size || effects.any {
+                    it.state != SideEffectState.UNCERTAIN || it.capability != CapabilityIds.POST_WHATSAPP_MEDIA_STATUS
+                }) return false
+            return (0 until approved.length()).map { approved.optString(it) }.sorted() ==
+                effects.map(OwnerBacklogArchive::fingerprint).sorted()
+        }
+
         @Synchronized
         fun queue(runtime: AgentRuntime, requestKey: String): Boolean {
             if (!runtime.config.ownerAllowsWork() || !runtime.config.whatsAppStatusEnabled) return false
             if (runtime.workQueue.allPending().any { it.payload.optBoolean("owner_fresh_status") }) return true
+            val effects = runtime.memory.unresolvedSideEffectTransactions(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS)
+            val approved = JSONArray(effects.map(OwnerBacklogArchive::fingerprint))
+            if (!sameHolds(approved,effects)) return false
             val item = co.sanaa.agent.core.work.WorkItem(requestKey,
                 co.sanaa.agent.core.work.Domain.WHATSAPP, co.sanaa.agent.core.work.WorkKind.WA_BROADCAST,
-                payload = JSONObject().put("status_media", true).put("owner_command", true).put("owner_fresh_status", true),
+                payload = JSONObject().put("status_media", true).put("owner_command", true).put("owner_fresh_status", true)
+                    .put("approved_status_holds",approved),
                 baseValueKes = 500.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 90,
                 requires = setOf(co.sanaa.agent.core.work.Capability.SCREEN, co.sanaa.agent.core.work.Capability.NETWORK,
                     co.sanaa.agent.core.work.Capability.CONSENT_TIER_2), riskTier = co.sanaa.agent.core.work.RiskTier.MEDIUM)

@@ -12,6 +12,25 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class WhatsAppGroupSettingsBackoffTest {
+    @Test fun onlyScheduledSearchBeforeDispatchGetsOneEarlyReadOnlyCheck() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val entry = DirectoryEntry("early-read", "Test group", null, emptySet(), true,
+            EntrySource.WHATSAPP, 1L, Ambiguity.UNIQUE, Classification.UNKNOWN,
+            CommercialConsent.UNKNOWN, emptyMap(), null, null)
+        var clock = 1_000_000L
+        val reason = "Exact group conversation unavailable before send: search_input: editable search field unavailable; no send attempted"
+        for (state in listOf("NOT_STARTED", "UNCERTAIN", "UNKNOWN")) {
+            context.getSharedPreferences("whatsapp_group_settings",Context.MODE_PRIVATE).edit().clear().commit()
+            val settings = WhatsAppGroupSettings(context) { clock }
+            settings.outcome(entry, "FAILED", reason, "wa-group-period:123:test", state)
+            assertEquals(true,settings.row(entry)["paused"])
+            assertEquals(clock + (if (state=="NOT_STARTED") 5 else 30) * 60_000L, settings.due(entry))
+            clock = settings.due(entry)
+            settings.recoveryChecked(entry)
+            assertEquals(clock + 60 * 60_000L,settings.due(entry))
+        }
+    }
+
     @Test fun recoveryBackoffPersistsAcrossReloadsCapsAndResetsOnSuccess() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("whatsapp_group_settings", Context.MODE_PRIVATE).edit().clear().commit()

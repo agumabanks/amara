@@ -19,8 +19,9 @@ internal object WhatsAppSearchSurface {
         val editable: Boolean,
     )
 
-    fun ready(packageName: String, windowId: Int, composerVisible: Boolean, editors: List<Editor>): Boolean {
-        if (packageName != WHATSAPP || windowId < 0 || composerVisible) return false
+    fun ready(packageName: String, windowId: Int, composerVisible: Boolean, editors: List<Editor>,
+              sendVisible: Boolean = false): Boolean {
+        if (packageName != WHATSAPP || windowId < 0 || composerVisible || sendVisible) return false
         return editors.count { it.viewId in SEARCH_IDS && it.windowId == windowId &&
             it.visible && it.enabled && it.editable } == 1
     }
