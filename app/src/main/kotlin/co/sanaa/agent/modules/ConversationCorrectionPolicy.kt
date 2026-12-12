@@ -10,8 +10,11 @@ internal object ConversationCorrectionPolicy {
     fun unsupportedPromise(reply:String):Boolean = promise.containsMatchIn(reply) || completed.containsMatchIn(reply)
 
     fun ground(value:JSONObject,incoming:String):JSONObject {
-        if(SalesReplyUnderstanding.schema.validate(value).isNotEmpty() || value.optBoolean("requires_context_review") ||
-            value.optString("conversation_intent")!="CORRECTION" || !unsupportedPromise(WhatsAppReplyDraftPolicy.messages(value).joinToString("\n"))) return value
+        if (SalesReplyUnderstanding.schema.validate(value).isNotEmpty() || value.optBoolean("requires_context_review")) return value
+        val correction = value.optString("conversation_intent") == "CORRECTION" ||
+            (value.optString("conversation_intent") == "EXISTING_ORDER" &&
+                SalesConversationPolicy.intent(incoming) == SalesConversationPolicy.Intent.CORRECTION)
+        if (!correction || !unsupportedPromise(WhatsAppReplyDraftPolicy.messages(value).joinToString("\n"))) return value
         // The incoming is already durably stored before preparation. Existing
         // escalation handling opens the tracked consultation for manager action.
         return JSONObject(value.toString())

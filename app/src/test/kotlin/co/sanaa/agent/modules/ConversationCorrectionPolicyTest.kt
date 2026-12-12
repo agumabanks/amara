@@ -26,6 +26,16 @@ class ConversationCorrectionPolicyTest {
         assertFalse(original.getBoolean("escalate"))
     }
 
+    @Test fun correctionClassifiedAsExistingOrderStillRequiresConfirmation() {
+        val original = reply("Got it, I’ll update the date on your design to 24 October.")
+            .put("conversation_intent", "EXISTING_ORDER")
+        val grounded = ConversationCorrectionPolicy.ground(original, "Please change only the date on my existing design to 24 October.")
+        assertTrue(grounded.getBoolean("correction_claim_grounded"))
+        assertTrue(grounded.getBoolean("escalate"))
+        assertFalse(ConversationCorrectionPolicy.unsupportedPromise(grounded.getJSONArray("messages").getString(0)))
+        assertSame(original, ConversationCorrectionPolicy.ground(original, "Where is my delivery?"))
+    }
+
     @Test fun contractedAndCompletedEditClaimsCannotPass() {
         for(text in listOf("We'll update it.","We’ll edit the poster.","We can change the date.",
             "Your poster has been updated.","The date was changed.","I cannot confirm the fee, but we will update the poster."))
