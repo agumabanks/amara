@@ -6,6 +6,32 @@ import 'package:sanaa_agent_ui/screens/settings/whatsapp_groups_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('com.sanaa.agent/core');
+  testWidgets('exhausted recovery offers a read-only check', (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'whatsappGroupSettings');
+      return [
+        {
+          'id': 'held',
+          'name': 'Trade group',
+          'promote': true,
+          'promotionsReady': true,
+          'paused': true,
+          'reasonCode': 'DEVICE_NOT_READY',
+          'lastDispatchState': 'NOT_STARTED',
+          'intervalMinutes': 60,
+          'needsRecoveryReview': true,
+        },
+      ];
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Four attempts failed.'), findsOneWidget);
+    expect(find.textContaining('Amara will recheck'), findsNothing);
+  });
+
   testWidgets('swipe removes only the confirmed directory entry', (
     tester,
   ) async {

@@ -124,4 +124,43 @@ class WhatsAppGroupSettingsBackoffTest {
         assertEquals(clock + 30 * 60_000L, settings.due(entry))
     }
 
+
+    @Test fun fourFailuresSurviveRestartAndReconnectUntilEvidenceChanges() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val entry = DirectoryEntry("limit", "Group", null, emptySet(), true,
+            EntrySource.WHATSAPP, 1L, Ambiguity.UNIQUE, Classification.UNKNOWN,
+            CommercialConsent.UNKNOWN, emptyMap(), null, null)
+        var clock = 1_000_000L
+        fun reload() = WhatsAppGroupSettings(context) { clock }
+        reload().outcome(entry, "FAILED", "Uncertain", "original", "UNCERTAIN")
+        repeat(3) {
+            clock = reload().due(entry)
+            reload().recoveryChecked(entry)
+            assertEquals(it == 2, reload().failedRecovery(entry, "Still unresolved"))
+        }
+        clock++
+        reload().requestRecovery(entry, automatic = true)
+        assertEquals(Long.MAX_VALUE, reload().due(entry))
+        assertEquals(true, reload().row(entry)["needsRecoveryReview"])
+        assertEquals(0L, reload().due(entry.copy(id = "healthy")))
+        reload().requestRecovery(entry)
+        assertEquals(clock, reload().due(entry))
+        assertEquals("original", reload().row(entry)["lastWorkKey"])
+        assertTrue(reload().row(entry)["paused"] == true)
+        reload().outcome(entry, "VERIFIED", workKey = "fresh", dispatchState = "VERIFIED")
+        assertEquals(0, reload().row(entry)["failedRounds"])
+    }
+
+    @Test fun networkFailuresCannotScheduleFiveMinuteRetriesForever() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = WhatsAppGroupSettings(context)
+        val entry = DirectoryEntry("network-limit", "Group", null, emptySet(), true,
+            EntrySource.WHATSAPP, 1L, Ambiguity.UNIQUE, Classification.UNKNOWN,
+            CommercialConsent.UNKNOWN, emptyMap(), null, null)
+        repeat(4) {
+            settings.outcome(entry, "FAILED", "Pre-send catalogue network failure; no send attempted", "slot", "NOT_STARTED")
+        }
+        assertEquals(Long.MAX_VALUE, settings.due(entry))
+        assertEquals(true, settings.row(entry)["needsRecoveryReview"])
+    }
 }

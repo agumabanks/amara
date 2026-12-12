@@ -8,6 +8,7 @@ import co.sanaa.agent.core.ContentHashing
 import co.sanaa.agent.core.DirectoryEntry
 import co.sanaa.agent.core.OwnerBacklogArchive
 import co.sanaa.agent.core.OwnerGroupCampaignRestart
+import co.sanaa.agent.core.SideEffectTransaction
 import co.sanaa.agent.core.SideEffectState
 import co.sanaa.agent.core.TerminalShopIdentity
 import org.json.JSONArray
@@ -35,10 +36,12 @@ internal class PreviousDayGroupReceiptRecovery(private val context: Context) {
             return result
         }
 
-        val scope = TerminalShopIdentity.observedScopeHint(context).orEmpty()
+        val scope = try { TerminalShopIdentity.readFresh(context).scope }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { "" }
         val archive = OwnerBacklogArchive(context)
         val archivedCount = archive.retire(old, cutoff, now)
-        val groupRecovery = recoverGroups(runtime, archive, scope, now)
+        val groupRecovery = recoverGroups(runtime, archive, scope, now, all)
 
         val worksheet = JSONObject()
         worksheet.put("schema_version", 1)
@@ -82,7 +85,7 @@ internal class PreviousDayGroupReceiptRecovery(private val context: Context) {
     }
 
     private fun recoverGroups(runtime: co.sanaa.agent.core.AgentRuntime, archive: OwnerBacklogArchive,
-        scope: String, now: Long): RecoveryCounts {
+        scope: String, now: Long, ledger: List<SideEffectTransaction>): RecoveryCounts {
         val rows = JSONArray()
         var resumed = 0
         val restart = OwnerGroupCampaignRestart(context)
@@ -90,9 +93,29 @@ internal class PreviousDayGroupReceiptRecovery(private val context: Context) {
         for (entry in entries) {
             if (!eligibleDestination(runtime, entry)) continue
             val old = archivedUnknownFor(runtime, entry, archive) ?: continue
-            if (!latestReceiptIsIncluded(runtime, entry, old)) continue
+            val settings = runtime.groupSettings.row(entry)
+            if (settings["paused"] != true) continue
+            val latestUnknown = latestReceiptIsIncluded(runtime, entry, old)
+            if (!latestUnknown) {
+                val key = settings["lastWorkKey"] as? String ?: continue
+                if (settings["priorDeliveryHold"] != true || !laterDeliveryProven(
+                        entry.id, entry.displayName, key, settings["lastDispatchState"].toString(),
+                        settings["lastAttempt"] as? Long ?: 0L, old, ledger)) continue
+            }
             rows.put(groupRow(entry, old))
             if (scope.isBlank()) continue
+            val previous = restart.latest(entry.id)
+            if (!latestUnknown && old.all { OwnerGroupCampaignRestart.permits(previous, entry.id, scope, now, it) }) continue
+            if (!latestUnknown) {
+                // A restart from another shop cannot authorize work here. Only mark historical
+                // receipts for the current schedule. Keep the hold until live inspection succeeds.
+                if (!co.sanaa.agent.core.OwnerGroupPromotions.eligible(entry, runtime.contacts)) continue
+                val history = ArchivedGroupSchedule(context)
+                if (history.remember(entry.id, entry.displayName, scope, old, now)) {
+                    runtime.groupSettings.requestRecovery(entry)
+                }
+                continue
+            }
             val exclusions = creativeExclusions(runtime, restart, entry, old, scope)
             restart.authorize(entry.id, scope, old, exclusions.first, exclusions.second, now)
             runtime.groupSettings.update(runtime.contacts, entry.id, "resume", true)
@@ -175,4 +198,26 @@ internal class PreviousDayGroupReceiptRecovery(private val context: Context) {
     private fun isUnresolved(state: SideEffectState): Boolean = state == SideEffectState.CLAIMED ||
         state == SideEffectState.ACTING || state == SideEffectState.VERIFICATION_PENDING ||
         state == SideEffectState.UNCERTAIN
+}
+
+/** Queue payloads can expire. Require the exact scheduled group binding in the durable ledger. */
+internal fun laterDeliveryProven(groupId: String, target: String, key: String, state: String,
+    attemptedAt: Long, archived: List<SideEffectTransaction>, ledger: List<SideEffectTransaction>): Boolean {
+    val binding = ContentHashing.hash("$groupId:$target")
+    fun bound(value: String): Boolean {
+        val parts = value.split(':')
+        return parts.size == 3 && parts[0] == "wa-group-period" &&
+            parts[1].toLongOrNull() != null && parts[2] == binding
+    }
+    if (!bound(key) || archived.isEmpty() || archived.any {
+            it.state != SideEffectState.UNCERTAIN || it.capability != CapabilityIds.BROADCAST_GROUP_WHATSAPP ||
+                it.target != target || it.idempotencyKey == key
+        }) return false
+    val newest = archived.maxOf { maxOf(it.createdAt, it.updatedAt) }
+    if (state == "NOT_STARTED" && ledger.any { it.idempotencyKey == key }) return false
+    return ledger.any {
+        it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target == target &&
+            it.state == SideEffectState.VERIFIED && it.createdAt > newest && it.updatedAt <= attemptedAt &&
+            bound(it.idempotencyKey) && (state == "NOT_STARTED" || state == "VERIFIED" && it.idempotencyKey == key)
+    }
 }

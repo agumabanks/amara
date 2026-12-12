@@ -50,6 +50,9 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
   }
 
   String? recoveryGuidance(Map<String, dynamic> group) {
+    if (group['needsRecoveryReview'] == true) {
+      return 'Four attempts failed. Review the last check, then use “Check exact group” to recheck without sending an ad.';
+    }
     if (group['deliveryReviewRequired'] == true) {
       return 'An earlier ad has an unresolved delivery record. Review that result before another ad can be sent.';
     }

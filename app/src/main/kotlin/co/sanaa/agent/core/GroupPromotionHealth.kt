@@ -11,6 +11,7 @@ object GroupPromotionHealth {
 
     fun observe(runtime: AgentRuntime, now: Long = System.currentTimeMillis()) {
         var needsIdentity = 0
+        var review = 0
         var held = 0
         var overdue = 0
         if (runtime.config.whatsAppGroupsEnabled) {
@@ -20,7 +21,10 @@ object GroupPromotionHealth {
                 if (row["promote"] != true) continue
                 when {
                     !OwnerGroupPromotions.eligible(entry, runtime.contacts) -> needsIdentity++
-                    row["paused"] == true -> held++
+                    row["paused"] == true -> {
+                        held++
+                        if (row["needsRecoveryReview"] == true) review++
+                    }
                     canRun && isOverdue(runtime.groupSettings.due(entry), runtime.groupSettings.interval(entry), now) -> overdue++
                 }
             }
@@ -34,6 +38,7 @@ object GroupPromotionHealth {
         val reasons = buildList {
             if (needsIdentity > 0) add("$needsIdentity need group identity review")
             if (held > 0) add("$held have ads on hold")
+            if (review > 0) add("$review need review after four failed rounds")
             if (overdue > 0) add("$overdue are past their saved posting time")
         }
         blockers.flag(key, "WhatsApp group ads", reasons.joinToString(". ") + ".",

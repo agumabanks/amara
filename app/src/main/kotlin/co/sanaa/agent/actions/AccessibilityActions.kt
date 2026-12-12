@@ -1316,7 +1316,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             exact = { ensureExactWhatsAppConversation(target, requireComposer = false) },
             route = { co.sanaa.agent.modules.WhatsAppConversationRoutes.open(groupId) },
             settle = { delay(250) },
-            search = { openWhatsAppTarget(target, searchChats = true, ownerRequested = ownerRequested) }
+            search = {
+                val memory = WhatsAppGroupSearchMemory(context, groupId, target)
+                openWhatsAppTarget(target, searchChats = true, ownerRequested = ownerRequested, memory = memory)
+                    .also { verified ->
+                        if (verified || searchAllowed(ownerRequested)) memory.finish(verified)
+                    }
+            }
         ) is co.sanaa.agent.actions.WhatsAppNavigationOutcome.NavigationResult.Success
     }
 
@@ -1380,7 +1386,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     override suspend fun openWhatsAppTarget(contact: String): Boolean = openWhatsAppTarget(contact, searchChats = false)
 
-    private suspend fun openWhatsAppTarget(contact: String, searchChats: Boolean, ownerRequested: Boolean = false): Boolean {
+    private suspend fun openWhatsAppTarget(contact: String, searchChats: Boolean, ownerRequested: Boolean = false,
+        memory: WhatsAppGroupSearchMemory? = null): Boolean {
         lastWhatsAppNavigationFailure = ""
         if (contact.isBlank()) return false
         if (WhatsAppTargetMatching.phone(contact) != null) {
@@ -1404,7 +1411,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (!launchPackage("com.whatsapp")) return false
         if (waitForForegroundPackage("com.whatsapp") == null) return failed("wait for WhatsApp foreground")
         if (ensureExactWhatsAppConversation(contact)) return true
-        if (!openWhatsAppSearch(searchChats,ownerRequested)) return failed("open Search")
+        if (!openWhatsAppSearch(searchChats,ownerRequested,memory)) return failed("open Search")
         // ACTION_SET_TEXT may succeed before the old node reflects the new value.
         // Read a fresh tree before deciding that the search input is unavailable.
         val searchQuery = WhatsAppTargetMatching.searchQuery(contact)
@@ -2165,34 +2172,43 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return accepted
     }
 
-    private suspend fun openWhatsAppSearch(searchChats: Boolean = false, ownerRequested:Boolean = false): Boolean {
+    private fun searchAllowed(ownerRequested: Boolean) = snapshot().packageName == "com.whatsapp" &&
+        co.sanaa.agent.core.OwnerPower(context).isOn() &&
+        (ownerRequested || !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())
+
+    private suspend fun openWhatsAppSearch(searchChats: Boolean, ownerRequested: Boolean,
+        memory: WhatsAppGroupSearchMemory?): Boolean {
         groupChatProof = null
-        // Existing group chats use home search even when an earlier contact
-        // selector was left open. Contact sends can reuse the verified picker.
         if (!searchChats && whatsappPickerReady()) return openWhatsAppPickerSearch()
         if (!ensureWhatsAppHome()) return false
-        // Search existing chats directly instead of depending on contact-picker membership.
-        if (searchChats) return WhatsAppSearchTransition.withFallback(
-            primary = { WhatsAppSearchTransition.open(
-            ready = { whatsappSearchSurfaceReady() },
-            foreground = { snapshot().packageName == "com.whatsapp" },
-            click = {
-                clickViewId("com.whatsapp:id/menuitem_search") ||
-                    clickViewId("com.whatsapp:id/search_bar_inner_layout") || clickExactLabel("Search")
-            },
-            settle = { delay(250) },
-            recover = {
-                if (restoreWhatsAppHomeSearch(ownerRequested)) {
-                    // This is a newly exposed, observed read-only search control.
-                    // Never treat a list scroll or click acknowledgement as an editor.
-                    whatsappSearchSurfaceReady() || clickRestoredWhatsAppHomeSearch(ownerRequested)
-                } else recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.SEARCH)
-            }
-        ) },
-            foreground = { snapshot().packageName == "com.whatsapp" },
-            fallback = { ensureWhatsAppHome() && openWhatsAppPickerSearch() }
+        if (!searchChats) return openWhatsAppPickerSearch()
+        suspend fun attempt(picker: Boolean): Boolean {
+            if (!searchAllowed(ownerRequested)) return false
+            memory?.attemptedPicker = picker
+            if (picker) return openWhatsAppPickerSearch { searchAllowed(ownerRequested) }
+            return WhatsAppSearchTransition.open(
+                ready = { whatsappSearchSurfaceReady() },
+                foreground = { searchAllowed(ownerRequested) },
+                click = {
+                    clickViewId("com.whatsapp:id/menuitem_search") ||
+                        clickViewId("com.whatsapp:id/search_bar_inner_layout") || clickExactLabel("Search")
+                },
+                settle = { delay(250) },
+                recover = {
+                    if (restoreWhatsAppHomeSearch(ownerRequested)) {
+                        // This is a newly exposed, observed read-only search control.
+                        // Never treat a list scroll or click acknowledgement as an editor.
+                        whatsappSearchSurfaceReady() || clickRestoredWhatsAppHomeSearch(ownerRequested)
+                    } else recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.SEARCH)
+                }
+            )
+        }
+        val pickerFirst = memory?.pickerFirst == true
+        return WhatsAppSearchTransition.withFallback(
+            primary = { attempt(pickerFirst) },
+            foreground = { searchAllowed(ownerRequested) },
+            fallback = { ensureWhatsAppHome() && attempt(!pickerFirst) }
         )
-        return openWhatsAppPickerSearch()
     }
 
     private suspend fun restoreWhatsAppHomeSearch(ownerRequested:Boolean):Boolean {
@@ -2296,16 +2312,16 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             visibleControl("entry"),visibleControl("send")))
     }
 
-    private suspend fun openWhatsAppPickerSearch(): Boolean {
+    private suspend fun openWhatsAppPickerSearch(allowed: () -> Boolean = { snapshot().packageName == "com.whatsapp" }): Boolean {
         if(whatsappSearchSurfaceReady()) return true
         val opened=WhatsAppSearchTransition.open(
             ready={ whatsappSearchSurfaceReady() || whatsappPickerReady() },
-            foreground={ snapshot().packageName=="com.whatsapp" },
+            foreground=allowed,
             click={ clickExactLabel("New chat") },settle={ delay(250) },
             recover={ recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.NEW_CHAT) })
         if(!opened) return false
         return WhatsAppSearchTransition.open(
-            ready={ whatsappSearchSurfaceReady() },foreground={ snapshot().packageName=="com.whatsapp" },
+            ready={ whatsappSearchSurfaceReady() },foreground=allowed,
             click={ clickViewId("com.whatsapp:id/menuitem_search") || clickExactLabel("Search") },settle={ delay(250) },
             recover={ recoverWhatsAppSearchControl(WhatsAppSearchControl.Role.SEARCH) })
     }

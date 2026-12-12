@@ -253,7 +253,7 @@ class AgentService : Service() {
                         if (row["paused"] == true && co.sanaa.agent.modules.GroupRecoveryPolicy.canRetry(
                                 row["lastWorkKey"].toString(), row["lastDispatchState"].toString(), unresolved) ||
                             (row["paused"] == true && row["lastDispatchState"] == "VERIFIED" && row["lastWorkKey"].toString().isNotBlank()))
-                            runtime.groupSettings.requestRecovery(entry)
+                            runtime.groupSettings.requestRecovery(entry, automatic = true)
                     }
                     runtime.workLoop.wake(WakeReason.ExternalEvent("phone_control_connected", ""))
                 }

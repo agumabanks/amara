@@ -8,6 +8,10 @@ import org.json.JSONObject
 class WhatsAppGroupSettings(context: Context, private val now: () -> Long = System::currentTimeMillis) {
     private val prefs=context.getSharedPreferences("whatsapp_group_settings",Context.MODE_PRIVATE)
 
+    private fun rounds(data: JSONObject): Int = data.optInt("failedRounds",
+        maxOf(data.optInt("consecutiveFailures"), data.optInt("recoveryBackoffIndex")).coerceIn(0, 3))
+    private fun exhausted(data: JSONObject) = rounds(data) >= 4
+
     /** Display evidence only; dispatch still checks the original effect ledger. */
     private fun priorDeliveryHold(data:JSONObject):Boolean = if(data.has("priorDeliveryHold"))
         data.optBoolean("priorDeliveryHold") else data.optBoolean("paused") &&
@@ -53,11 +57,13 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
             "lastOutcome" to data.optString("lastOutcome","No scheduled outcome yet"),
             "lastPromotionAt" to data.optLong("lastSuccess", if(data.optString("lastOutcome") in setOf("DONE","VERIFIED")) data.optLong("lastAttempt") else 0L),
             "nextPromotionAt" to data.optLong("nextDue"),
-            "nextRecoveryAt" to if(data.optBoolean("paused")) due(entry) else 0L,
+            "failedRounds" to rounds(data),
+            "needsRecoveryReview" to exhausted(data),
+            "nextRecoveryAt" to if(data.optBoolean("paused") && !exhausted(data)) due(entry) else 0L,
             "recoveryBackoffIndex" to data.optInt("recoveryBackoffIndex", 0),
             "reconciliationCount" to data.optInt("reconciliationCount", 0))
     }
-    @Synchronized fun update(directory: ContactDirectory,id: String,field: String,value: Any) {
+    @Synchronized fun update(directory: ContactDirectory,id: String,field: String,value: Any, afterInspection: Boolean = false) {
         val entry=requireNotNull(directory.byId(id));require(entry.isGroup)
         val data=JSONObject(prefs.getString(id,"{}")!!)
         if(priorDeliveryHold(data))data.put("priorDeliveryHold",true)
@@ -67,6 +73,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
                 val name=value.trim()
                 require(!name.contains("[REDACTED:") && !name.endsWith("…") && !name.endsWith("...")) { "Enter the complete group name from WhatsApp" }
                 require(Redactor.redactCredentialShapes(name)==name) { "Group name cannot contain credentials" }
+                if (name != entry.displayName) data.put("failedRounds", 0)
                 directory.upsert(entry.copy(displayName=name, aliases=entry.aliases + entry.displayName, lastVerifiedAt=null))
                 listOf("lastCheckAt", "lastCheck", "lastCheckPassed").forEach { data.remove(it) }
             }
@@ -79,12 +86,14 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
                 val op=when(field){"listen"->Operation.MONITOR;"reply"->Operation.REPLY;else->Operation.SEND}
                 if(value) { directory.setPermission(id,Operation.MONITOR,true);data.put("listen",true) }
                 directory.setPermission(id,op,value)
+                if (field == "promote" && value && !entry.canSend) data.put("failedRounds", 0)
                 data.put(field,value)
                 if(field=="listen" && !value) { data.put("reply",false);directory.setPermission(id,Operation.REPLY,false) }
             }
             "resume" -> {
                 require(value == true)
                 require(entry.canSend)
+                if (!afterInspection) data.put("failedRounds", 0)
                 data.put("paused",false).put("priorDeliveryHold",false).put("consecutiveFailures",0).put("nextDue",now())
                     .put("recoveryBackoffIndex", 0)
                 data.remove("recoveryRequestedAt")
@@ -110,6 +119,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         val lastSuccess = data.optLong("lastSuccess", data.optLong("lastAttempt"))
         if (lastSuccess <= 0L) return false
         val interval = data.optInt("intervalMinutes", 1440).coerceIn(10, 10080) * 60_000L
+        data.put("failedRounds", 0)
         data.put("paused", false).put("priorDeliveryHold",false).put("consecutiveFailures", 0).put("recoveryBackoffIndex", 0)
             .put("nextDue", if(reconciledDelivery) now()+interval else maxOf(now(), lastSuccess + interval))
         data.remove("recoveryRequestedAt")
@@ -143,6 +153,19 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         data.put("lastCheckAt",now()).put("lastCheck",detail.take(500)).put("lastCheckPassed",passed)
         check(prefs.edit().putString(entry.id,data.toString()).commit())
     }
+    /** Count completed failures only. Preserve the dispatch evidence and the original cadence. */
+    @Synchronized fun failedRecovery(entry: DirectoryEntry, detail: String): Boolean {
+        val data = JSONObject(prefs.getString(entry.id, "{}")!!)
+        if (priorDeliveryHold(data)) data.put("priorDeliveryHold", true)
+        data.put("failedRounds", (rounds(data) + 1).coerceAtMost(4))
+        val review = exhausted(data)
+        if (review) data.put("paused", true)
+        val message = if (review) "Four failed rounds. Check this group before retrying. " else ""
+        data.put("lastCheckAt", now()).put("lastCheck", message + detail.take(420)).put("lastCheckPassed", false)
+        check(prefs.edit().putString(entry.id, data.toString()).commit())
+        return review
+    }
+
     @Synchronized fun observe(id:String,signature:String,at:Long): Boolean {
         val data=JSONObject(prefs.getString(id,"{}")!!)
         val hash=ContentHashing.hash(signature)
@@ -152,9 +175,11 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         return true
     }
 
-    @Synchronized fun requestRecovery(entry: DirectoryEntry) {
+    @Synchronized fun requestRecovery(entry: DirectoryEntry, automatic: Boolean = false) {
         val data = JSONObject(prefs.getString(entry.id, "{}")!!)
         if (!data.optBoolean("paused")) return
+        if (automatic && exhausted(data)) return
+        if (!automatic) data.put("failedRounds", 0)
         val pending = data.optLong("recoveryRequestedAt")
         if (pending > data.optLong("lastRecoveryCheck") && pending >= data.optLong("lastAttempt")) return
         data.put("recoveryRequestedAt", now())
@@ -169,6 +194,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
     fun due(entry:DirectoryEntry): Long {
         val data=JSONObject(prefs.getString(entry.id,"{}")!!)
         if(!data.optBoolean("paused")) return data.optLong("nextDue")
+        if (exhausted(data)) return Long.MAX_VALUE
         val requested = data.optLong("recoveryRequestedAt")
         val lastRecoveryCheck = data.optLong("lastRecoveryCheck")
         val lastAttempt = data.optLong("lastAttempt")
@@ -186,6 +212,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
     @Synchronized fun recoveryChecked(entry: DirectoryEntry, resolved: Boolean = false) {
         val data=JSONObject(prefs.getString(entry.id,"{}")!!)
         val now=now()
+        data.put("failedRounds", if (resolved) 0 else rounds(data))
         data.put("lastRecoveryCheck",now)
         if (data.optLong("recoveryRequestedAt") <= now) data.remove("recoveryRequestedAt")
         if(resolved) {
@@ -210,6 +237,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
      */
     @Synchronized fun recordReconciliation(entry: DirectoryEntry, reconciliationId: String, resolution: String) {
         val data=JSONObject(prefs.getString(entry.id,"{}")!!)
+        if (data.optString("lastReconciliationId") != reconciliationId) data.put("failedRounds", 0)
         val count = data.optInt("reconciliationCount", 0)
         data.put("reconciliationCount", count + 1)
         data.put("lastReconciliationId", reconciliationId)
@@ -220,12 +248,15 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
 
     @Synchronized fun outcome(entry:DirectoryEntry,status:String,reason:String="", workKey:String="", dispatchState:String="UNKNOWN") {
         val data=JSONObject(prefs.getString(entry.id,"{}")!!)
-        data.put("lastWorkKey",workKey).put("lastDispatchState",dispatchState)
+
         val success=status in setOf("DONE","VERIFIED")
         // Only the executor's before-dispatch classification permits automatic
         // retry. Generic historical errors and uncertain sends remain held.
         val preSendNetwork = !success && reason == "Pre-send catalogue network failure; no send attempted"
-        if (preSendNetwork && !data.optBoolean("paused")) {
+        if (preSendNetwork && data.optBoolean("paused")) return
+        data.put("lastWorkKey",workKey).put("lastDispatchState",dispatchState)
+        data.put("failedRounds", if (success) 0 else (rounds(data) + 1).coerceAtMost(4))
+        if (preSendNetwork && !exhausted(data)) {
             data.put("lastOutcome", status).put("lastReason", reason)
                 .put("lastAttempt", now())
                 .put("nextDue", now() + 5 * 60_000L)
@@ -234,7 +265,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         }
         val failures=if(success) 0 else data.optInt("consecutiveFailures")+1
         val reasonCode = GroupRecoveryState.classify(reason)
-        val hold=!success && (failures>=2 || GroupRecoveryState.isUncertain(reasonCode) ||
+        val hold=!success && (exhausted(data) || failures>=2 || GroupRecoveryState.isUncertain(reasonCode) ||
             GroupRecoveryState.isPermissionBlock(reasonCode) ||
             reasonCode in setOf(GroupRecoveryState.ReasonCode.DEVICE_NOT_READY,
                 GroupRecoveryState.ReasonCode.DESTINATION_NOT_FOUND, GroupRecoveryState.ReasonCode.DESTINATION_AMBIGUOUS))

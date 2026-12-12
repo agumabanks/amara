@@ -207,12 +207,19 @@ class WorkExecutor(
         val failure = result.failure ?: return RecoveryDecision.Drop
         if (item.kind == WorkKind.WA_MEETING_REMINDER) return RecoveryDecision.Escalate(failure.summary)
         if (!failure.recoverable) return RecoveryDecision.Escalate(failure.summary)
+        if (recoveryExhausted(item, attempt)) return RecoveryDecision.Escalate(failure.summary)
         if (item.kind == WorkKind.WA_REPLY_INBOUND) return inboundRecovery(attempt, failure.summary, failure.retryAfterMs)
         failure.retryAfterMs?.let { return RecoveryDecision.Requeue(it.coerceIn(60_000L, 86_400_000L)) }
         return recoveryFor(failure.klass, failure.summary, attempt)
     }
 
     companion object {
+        // The review queue resets attempt when reopening a proven pre-send reply.
+        // That one additional preparation is the final chance for this inbound message.
+        internal fun recoveryExhausted(item: WorkItem, attempt: Int): Boolean =
+            (attempt >= 4 && (item.domain == Domain.WHATSAPP || item.domain == Domain.TIKTOK)) ||
+                (item.kind == WorkKind.WA_REPLY_INBOUND && item.payload.optInt("context_recovery_count") >= 1)
+
         internal fun hasUnresolvedWhatsAppStatus(memory: co.sanaa.agent.core.AmaraMemory, excludingKey: String): Boolean =
             memory.unresolvedSideEffectTransactions(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS)
                 .any { it.idempotencyKey != excludingKey }
@@ -315,11 +322,15 @@ class WorkExecutor(
 
     // --- WhatsApp ---
 
-    private suspend fun recoverTerminalShop(): co.sanaa.agent.core.TerminalShopIdentity =
+    private suspend fun recoverTerminalShop(expectedScope: String? = null): co.sanaa.agent.core.TerminalShopIdentity =
         co.sanaa.agent.core.ShopSessionRecovery(
             read = { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context) },
             reopen = { co.sanaa.agent.core.TerminalSessionScreenRecovery.reopen(context,actions) },
             settle = { kotlinx.coroutines.delay(1000) },
+            awaitRenewal = {
+                expectedScope?.takeIf { it.isNotBlank() && !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() }
+                    ?.let { co.sanaa.agent.core.TerminalShopIdentity.awaitPreparationRenewal(context, it) }
+            },
         ).ensure()
 
     private suspend fun executeMeetingReminder(item: WorkItem): WorkResult {
@@ -1348,7 +1359,8 @@ class WorkExecutor(
         // Legacy receipts lack a stable destination binding: conservatively hold matching names.
         // Do not resolve them from a matching old caption; that does not identify this attempt.
         val campaign = co.sanaa.agent.core.OwnerGroupCampaignRestart(context).latest(groupId)
-        val reviewShop = try { recoverTerminalShop() }
+        val expectedScope = co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context)
+        val reviewShop = try { recoverTerminalShop(expectedScope) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { null }
         val campaignScope = reviewShop?.scope.orEmpty()
@@ -1362,7 +1374,11 @@ class WorkExecutor(
             if(campaignScope.isBlank() || payload.optString("group_id")!=groupId || payload.optString("shop_scope")!=campaignScope) return false
             return runtime.groupReconciliation.provesDelivered(effect,groupId,campaignScope,payload.optString("message"))
         }
-        val unresolvedDispatch = previousEffects.any {
+        val historical = previousEffects.isNotEmpty() && !item.payload.optBoolean("owner_command") &&
+            item.payload.optString("promote_campaign_id").isBlank() &&
+            ArchivedGroupSchedule(context).historical(groupId, target, campaignScope, previousEffects,
+                item.dedupeKey, item.createdAt)
+        val unresolvedDispatch = !historical && previousEffects.any {
             !reconciled(it) && !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(campaign, groupId, campaignScope, campaignWorkAt, it)
         }
         val recoveryRow = runtime.groupSettings.row(groupEntry)
@@ -1412,7 +1428,7 @@ class WorkExecutor(
                         "Exact group and catalogue verified. The cancelled slot stays closed and the next regular slot is scheduled.")
                     return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf("Future group schedule advanced past the cancelled slot"))
                 } else if (preDispatch) {
-                    runtime.groupSettings.update(runtime.contacts, groupEntry.id, "resume", true)
+                    runtime.groupSettings.update(runtime.contacts, groupEntry.id, "resume", true, afterInspection = true)
                 } else {
                     val freshEntry = runtime.contacts.byId(groupId)
                     if (freshEntry == null || !runtime.groupSettings.resumeVerifiedSchedule(freshEntry, lastWorkKey, reconciledDelivery, scheduleOriginalDue))
@@ -1428,16 +1444,18 @@ class WorkExecutor(
                     outcomeFacts = listOf("Exact group found; resumed future scheduled promotion"))
             } else {
                 val checkDetail = when {
+                    reviewShop == null -> "Terminal could not verify the shop. Check sign-in and shop selection."
                     unresolvedDispatch -> co.sanaa.agent.modules.GroupPromotionReadiness.PRIOR_DISPATCH_REVIEW
                     !canResumeFuture -> "Prior dispatch state is not proven pre-send or a matching verified delivery; review its effect receipt before retry"
                     !catalogueReady -> "Fresh signed shop and promotable catalogue could not both be verified"
                     groupRead is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly -> "Group posting restricted: only admins can post; ask a group admin for access"
                     else -> "Exact group conversation could not be verified: ${actions.lastWhatsAppNavigationFailure.take(180)}"
                 }
-                runtime.groupSettings.recordCheck(groupEntry,false,checkDetail)
+                val review = runtime.groupSettings.failedRecovery(groupEntry, checkDetail)
+                val next = if (review) "four failed rounds, review this group" else "next check per backoff schedule"
                 return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
                     FailureClass.POLICY_BLOCKED,
-                    "$checkDetail; no send attempted; next check per backoff schedule",
+                    "$checkDetail; no send attempted; $next",
                     false,
                 ))
             }
@@ -1493,7 +1511,7 @@ class WorkExecutor(
         if (message.isBlank()) {
             val offerings = try { runtime.soko.promotableOfferings().filter {
                 runtime.groupSettings.acceptsOffer(groupEntry, it) &&
-                    (campaign == null || campaign.scope != shop.scope || it.id !in campaign.excludedListings)
+                    (campaign == null || (!historical && campaign.scope != shop.scope) || it.id !in campaign.excludedListings)
             } }
                 catch (error: java.io.IOException) {
                     return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
@@ -1580,8 +1598,8 @@ class WorkExecutor(
         IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
         if(media==null) return WorkResult(item,WorkStatus.FAILED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Group photo could not be prepared; no text-only ad was sent",false))
-        if (campaign != null && campaign.scope == shop.scope &&
-            (co.sanaa.agent.core.ContentHashing.hash(message) in campaign.excludedCaptions ||
+        if ((historical || campaign != null && campaign.scope == shop.scope) &&
+            (co.sanaa.agent.core.ContentHashing.hash(message) in campaign?.excludedCaptions.orEmpty() ||
                 previousEffects.any { it.contentHash == co.sanaa.agent.core.ContentHashing.hash("$message\nphoto-sha256:${media.second}") }))
             return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
                 "Retired campaign creative cannot be replayed; choose a different ad", false))
