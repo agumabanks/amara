@@ -106,6 +106,16 @@ class TikTokOwnStorySurfaceTest {
         val point = requireNotNull(TikTokOwnStorySurface.openPoint(phone, "@sanaamedia"))
         assertFalse(phone.nodes.single { it.description == "Create a Story" }.bounds.contains(point.first, point.second))
         assertNull(TikTokOwnStorySurface.openPoint(phone, "@other"))
+        val photo = phone.nodes.single { it.id == prefix + "bw8" }
+        val original = phone.nodes.single { it.description.startsWith("storyring") }
+        val ring = original.copy(path = photo.path + "/ring", parent = photo.path,
+            clickable = true, className = "android.widget.ImageView")
+        fun select(child: TikTokSoundSelection.Node) = TikTokOwnStorySurface.phoneRing(
+            phone.copy(nodes = phone.nodes - original + child), "@sanaamedia")
+        assertEquals(ring, select(ring))
+        assertNull(select(ring.copy(parent = "foreign")))
+        assertNull(select(ring.copy(description = "Create a Story")))
+        assertNull(select(ring.copy(clickable = false)))
         for (control in listOf("taw", "aqz", "bw8")) {
             assertNull(TikTokOwnStorySurface.openPoint(phone.copy(nodes = phone.nodes.filterNot { it.id == prefix + control }), "@sanaamedia"))
         }

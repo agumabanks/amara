@@ -2078,7 +2078,7 @@ class WorkExecutor(
                 audience,
                 trendingListingIds = runtime.marketAnalyzer.groundedTrendListingIds(candidates)) },
             headline = { candidate ->
-                if (bound) item.payload.optJSONObject("ad")?.optString("headline")
+                if (bound) co.sanaa.agent.modules.TikTokProductContent.sourceHeadline(item.payload)
                     ?.takeIf { co.sanaa.agent.modules.AdHeadline.validated(candidate.title, it) != null }
                     ?: throw co.sanaa.agent.modules.AdHeadlineUnavailable()
                 else co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey)
@@ -2155,6 +2155,7 @@ class WorkExecutor(
         val boundPayload = org.json.JSONObject(item.payload.toString())
             .put("shop_scope", shopScope).put("listing_id", listing.id).put("caption", caption)
             .put("image_url", productContent.imageUrl).put("shopping_url", productContent.shoppingUrl)
+            .put("catalogue_headline", headline)
             .put("product_fingerprint", productContent.fingerprint).put("ad", productContent.ad.toJson()).also {
                 if (creativeVariant != null) it.put("creative_variant", creativeVariant)
             }
@@ -2321,7 +2322,7 @@ class WorkExecutor(
             failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Daily Story limit reached (6)",false))
         val listing = runtime.soko.promotableOfferings().firstOrNull { it.id == item.payload.optString("listing_id") }
         val content = listing?.let { co.sanaa.agent.modules.TikTokProductContent.from(it,runtime.config.publicAdWhatsApp,it.raw.optString("shop_name"),
-            item.payload.optJSONObject("ad")?.optString("headline")?.takeIf(String::isNotBlank),
+            co.sanaa.agent.modules.TikTokProductContent.sourceHeadline(item.payload),
             creativeVariant = if (item.payload.has("creative_variant")) item.payload.getInt("creative_variant") else null,
             motionVersion = item.payload.optJSONObject("ad")?.optJSONObject("motion")?.getString("version")
                 ?: co.sanaa.agent.modules.AmaraMotionPlan.LEGACY_VERSION) }?.matchingBound(item.payload)

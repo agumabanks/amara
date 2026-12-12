@@ -769,6 +769,21 @@ class ProofOfConceptReceiver internal constructor(
                                     co.sanaa.agent.actions.TikTokOwnStorySurface.openPoint(frame,handle)!=null)
                                 .put("dispatch_started",false))
                             runtime.actions.captureScreenshot("own_story_profile_read")
+                            if (intent.getBooleanExtra("open_viewer", false) && frame != null) {
+                                val clicked = runtime.actions.openExistingOwnStory(frame, handle)
+                                val viewer = clicked && kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+                                    repeat(12) {
+                                        kotlinx.coroutines.delay(350)
+                                        val live = runtime.actions.foregroundRoot()?.let(runtime.actions::tikTokSoundFrame)
+                                        if (co.sanaa.agent.actions.TikTokOwnStorySurface.isOwnViewer(live))
+                                            return@withTimeoutOrNull true
+                                    }
+                                    false
+                                } == true
+                                runtime.evaluation.record("own_story_viewer_read", fields = org.json.JSONObject()
+                                    .put("open_accepted", clicked).put("own_viewer_observed", viewer)
+                                    .put("dispatch_started", false))
+                            }
                         }
                     }
                 } catch(error:Exception) { Log.i(TAG,"Own Story profile inspection held: ${error.javaClass.simpleName}; no dispatch") }

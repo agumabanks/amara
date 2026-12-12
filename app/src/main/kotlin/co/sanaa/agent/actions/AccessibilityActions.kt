@@ -2213,7 +2213,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return co.sanaa.agent.core.VerificationEvidence.impossible("Photo, complete caption and delivery marker were not proven in the same outgoing row")
     }
 
-    private suspend fun locatePhotoCaptionInChat(target: String, caption: String): Boolean {
+    internal suspend fun locatePhotoCaptionInChat(target: String, caption: String): Boolean {
         val query = caption.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.split(Regex("\\s+"))?.take(3)?.joinToString(" ")?.take(48) ?: return false
         fun permitted() = co.sanaa.agent.core.OwnerPower(context).isOn() &&
             !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()
@@ -3543,6 +3543,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
 
+    internal fun openExistingOwnStory(before: TikTokSoundSelection.Frame, account: String): Boolean {
+        val point = TikTokOwnStorySurface.openPoint(before, account) ?: return false
+        val fresh = observeTikTokSound() ?: return false
+        if (!before.sameWindow(fresh) || TikTokOwnStorySurface.openPoint(fresh, account) != point ||
+            !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+            co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
+        if (fresh.nodes.any { fresh.usable(it) && it.id == "${TikTokSoundSelection.PACKAGE}:id/bw8" && it.description == "Profile photo" }) {
+            val ring = TikTokOwnStorySurface.phoneRing(fresh, account) ?: return false
+            if (TikTokOwnStorySurface.phoneRing(before, account) != ring) return false
+            return clickTikTokSoundNode(fresh, ring)
+        }
+        return tapByPosition(point.first, point.second)
+    }
+
     @Volatile private var storyDispatchAt = 0L
     suspend fun verifyTikTokStory(caption: String = "", account: String = "",
                                   headline: String = "", price: String = "", brand: String = ""): co.sanaa.agent.core.VerificationEvidence {
@@ -3569,16 +3583,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     val frame = observeTikTokSound()
                     if (frame != null && frame.packageName != TikTokSoundSelection.PACKAGE) return@ring null
                     val point = TikTokOwnStorySurface.openPoint(frame, account)
-                    if (point != null && frame != null) return@ring frame to point
+                    if (point != null && frame != null) return@ring frame
                     delay(450)
                     AccessibilityAgentService.instance?.refreshScreenObservation()
                 }
                 null
             } ?: return@withTimeoutOrNull null
-            val (before, point) = target
-            val fresh = observeTikTokSound() ?: return@withTimeoutOrNull null
-            if (!before.sameWindow(fresh) || TikTokOwnStorySurface.openPoint(fresh,account)!=point ||
-                !ownerAllowsReading() || !tapByPosition(point.first,point.second)) return@withTimeoutOrNull null
+            if (!openExistingOwnStory(target, account)) return@withTimeoutOrNull null
             val ocr = LocalScreenText(this@AccessibilityActions)
             var advances = 0
             repeat(60) { observation ->

@@ -65,6 +65,17 @@ internal object TikTokOwnStorySurface {
         if (!photo.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second)) return null
         return point
     }
+    /** On the phone profile, the actual Story ring is a distinct clickable image.
+     * Its profile container also includes the Create action. Never click the parent. */
+    fun phoneRing(frame: TikTokSoundSelection.Frame, account: String): TikTokSoundSelection.Node? {
+        val point = openPoint(frame, account) ?: return null
+        val nodes = usable(frame)
+        val photo = nodes.singleOrNull { it.id == "$PKG:id/bw8" && it.description == "Profile photo" } ?: return null
+        return nodes.singleOrNull { it.description in setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true") }
+            ?.takeIf { it.parent == photo.path && frame.inside(it, photo) && it.className == "android.widget.ImageView" &&
+                it.clickable && it.text.isBlank() && photo.bounds.contains(it.bounds) && it.bounds.contains(point.first, point.second) }
+    }
+
     /** Read the next already-published own Story through its observed media panel.
      * Opening the avatar starts at the oldest item, not necessarily this dispatch. */
     fun nextPoint(frame: TikTokSoundSelection.Frame?): Pair<Int,Int>? {

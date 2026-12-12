@@ -22,6 +22,12 @@ data class TikTokProductContent(val imageUrl: String, val shoppingUrl: String, v
     }
 
     companion object {
+        // Product artwork can display the full title instead of the short headline
+        // used to compute the catalogue fingerprint before Studio styling.
+        internal fun sourceHeadline(payload: org.json.JSONObject): String? =
+            payload.optString("catalogue_headline").takeIf(String::isNotBlank)
+                ?: payload.optJSONObject("ad")?.optString("headline")?.takeIf(String::isNotBlank)
+
         fun hashtags(ad: AmaraAdSpec,address:String):List<String> {
             fun tag(value:String)=value.split(Regex("[^\\p{L}\\p{N}]+"))
                 .filter { it.isNotBlank() }.joinToString("") { it.replaceFirstChar(Char::titlecase) }.take(40)

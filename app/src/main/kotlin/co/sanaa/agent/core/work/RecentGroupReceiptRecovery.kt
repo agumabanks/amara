@@ -69,9 +69,14 @@ internal class RecentGroupReceiptRecovery(private val context: Context) {
                 System.currentTimeMillis(), ZoneId.systemDefault())
         }
         var previous: WhatsAppGroupReceipt.Proof? = null
-        repeat(5) {
+        repeat(8) { observation ->
             delay(450)
             val proof = read()
+            if (observation == 3 && previous == null && proof == null && eligible()) {
+                // In busy groups the original ad may already be above the viewport.
+                // A search result is a locator only. Re-read all proof on the chat.
+                actions.locatePhotoCaptionInChat(target, caption)
+            }
             if (proof != null && previous == proof) {
                 if (!eligible() || runtime.memory.findSideEffectTransaction(key) != effect ||
                     runtime.workQueue.boundPayload(key)?.optString("message") != caption) return

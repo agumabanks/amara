@@ -121,4 +121,22 @@ class TikTokProductContentTest {
         assertEquals(withContact.fingerprint, TikTokProductContent.from(video, "+256706272481")!!.fingerprint)
     }
 
+    @Test fun productTemplateCanDisplayFullTitleWithoutLosingTheOriginalHeadline() {
+        val item = listing().copy(title = "Acme Solid Oak Dining Table")
+        val headline = "Dining Table"
+        val base = TikTokProductContent.from(item, headline = headline, creativeVariant = 42)!!
+        val artwork = AdStudioPolicy.apply(base.ad, item, "tiktok", "1:2", 1,
+            AdStudioPolicy.defaults("tiktok").put("templates", org.json.JSONArray().put("orbit-glass")), "orbit-glass")
+        assertEquals(item.title, artwork.headline)
+        val feed = base.withStudio(artwork, AdStudioPolicy.caption(artwork, item, "tiktok"))
+        val payload = JSONObject().put("ad", feed.ad.toJson()).put("caption", feed.caption)
+            .put("product_fingerprint", feed.fingerprint)
+        assertEquals(item.title, TikTokProductContent.sourceHeadline(payload))
+        payload.put("catalogue_headline", headline)
+        fun restore(row: SokoListing) = TikTokProductContent.from(row,
+            headline = TikTokProductContent.sourceHeadline(payload), creativeVariant = 42)!!.matchingBound(payload)
+        assertEquals(feed.fingerprint, restore(item)?.fingerprint)
+        assertNull(restore(item.copy(priceUgx = 42)))
+        assertNull(restore(item.copy(description = "Changed")))
+    }
 }
