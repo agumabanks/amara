@@ -3768,12 +3768,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var advances = 0
         var automaticSoundChecked = false
         var composerReady = false
-        val composerDeadline = android.os.SystemClock.elapsedRealtime() + 180_000L
+        val importStarted = android.os.SystemClock.elapsedRealtime()
+        val composerDeadline = importStarted + 180_000L
         while (android.os.SystemClock.elapsedRealtime() < composerDeadline) {
             val screen = snapshot()
             // TikTok briefly removes its active accessibility window while importing
             // shared video. Stay within the bounded import wait until it reappears.
             if (screen.packageName.isBlank()) { delay(500); continue }
+            if (TikTokImportWait.settlingOrigin(launchFromPackage,screen.packageName,
+                    android.os.SystemClock.elapsedRealtime()-importStarted,chosePhoto || advances>0 || automaticSoundChecked) &&
+                co.sanaa.agent.core.OwnerPower(context).isOn() && isAvailable() &&
+                !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) {
+                delay(500)
+                continue
+            }
             if (screen.packageName != "com.zhiliaoapp.musically") return tikTokPreparationFailed("composer_foreground")
             if (screen.visibleText.any { it.trim() == "Post" } && hasEditableField()) {
                 if(!automaticSoundChecked) return tikTokPreparationFailed("sound_editor_skipped_unverified")

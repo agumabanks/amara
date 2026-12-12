@@ -30,6 +30,14 @@ class TikTokImportWaitTest {
         ))
         assertEquals(5, polls)
     }
+    @Test fun onlyTransientTerminalBeforeAnyEditorInteractionCanSettle() {
+        val terminal="com.soko24.soko_seller_terminal"
+        assertTrue(TikTokImportWait.settlingOrigin(terminal,terminal,500,false))
+        assertFalse(TikTokImportWait.settlingOrigin(terminal,terminal,6001,false))
+        assertFalse(TikTokImportWait.settlingOrigin(terminal,terminal,10,true))
+        assertFalse(TikTokImportWait.settlingOrigin(terminal,"com.whatsapp",10,false))
+        assertFalse(TikTokImportWait.settlingOrigin("com.whatsapp","com.whatsapp",10,false))
+    }
     @Test fun absentWindowHasABoundedWait() = runBlocking {
         var polls = 0
         assertFalse(TikTokImportWait.await({ polls++; "" }, { true }, {}, attempts = 3))

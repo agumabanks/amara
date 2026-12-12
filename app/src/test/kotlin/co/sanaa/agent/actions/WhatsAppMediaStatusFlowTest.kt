@@ -77,6 +77,20 @@ class WhatsAppMediaStatusFlowTest {
         return TikTokSoundSelection.Frame("com.whatsapp", window, TikTokSoundSelection.Bounds(0, 0, 720, 1600), nodes)
     }
 
+    @Test fun partiallyMountedStatusCannotSendUntilTheAudienceAndSendControlAreReady() = runBlocking {
+        val ready=captured()
+        val mounting=ready.copy(nodes=ready.nodes.filterNot { it.id=="com.whatsapp:id/send" })
+        val empty=mounting.copy(nodes=mounting.nodes.filterNot { it.text.startsWith("Status (") })
+        val other=mounting.copy(nodes=mounting.nodes.map { if(it.text.startsWith("Status (")) it.copy(text="Other") else it })
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.preview(other,true))
+        val frames=listOf(empty,mounting,ready)
+        var reads=0; var sends=0
+        assertTrue(WhatsAppMediaStatusFlow.publish({WhatsAppMediaStatusFlow.preview(frames[reads++],true)},
+            {error("No picker action")},{sends++;true},{}))
+        assertEquals(3,reads)
+        assertEquals(1,sends)
+    }
+
     @Test fun attachmentPreviewRequiresExactlyTheBoundRecipient() {
         val f = captured().let { frame -> frame.copy(nodes = frame.nodes.map {
             if (it.text.startsWith("Status (")) it.copy(text = "Alice") else it
