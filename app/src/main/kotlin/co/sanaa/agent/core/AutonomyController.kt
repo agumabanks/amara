@@ -188,7 +188,7 @@ class AutonomyController(private val context: Context) {
 
         GroupAdCommand.target(safeCommand)?.let { requested ->
             val group = runtime.contacts.listAll().filter { it.isGroup && it.displayName.equals(requested, true) }.singleOrNull()
-            val enabled = runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled
+            val enabled = runtime.config.whatsAppGroupsEnabled
             val allowed = group != null && runtime.groupSettings.allows(group, "promote")
             val item = group?.let {
                 co.sanaa.agent.core.work.WorkItem(
@@ -208,7 +208,7 @@ class AutonomyController(private val context: Context) {
             if (accepted) runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_group_ad", item!!.dedupeKey))
             val answer = when {
                 group == null -> "I need one exact saved group matching '$requested'. Check its full name in WhatsApp groups."
-                !enabled -> "WhatsApp Autopilot or group ads are off in Settings. No ad was queued."
+                !enabled -> "WhatsApp group ads are off in Settings. No ad was queued."
                 !allowed -> "Promotion permission is off for ${group.displayName}. No ad was queued."
                 !accepted -> "The work queue could not accept this group ad. Nothing was sent."
                 else -> "Queued one catalogue ad for ${group.displayName}. Existing uncertain sends remain held for review; queued is not delivered."

@@ -13,7 +13,7 @@ object GroupPromotionHealth {
         var needsIdentity = 0
         var held = 0
         var overdue = 0
-        if (runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled) {
+        if (runtime.config.whatsAppGroupsEnabled) {
             val canRun = runtime.config.ownerAllowsWork() && !CreativeQualityHold(runtime.applicationContext).active
             for (entry in runtime.contacts.listAll().filter { it.isGroup }) {
                 val row = runtime.groupSettings.row(entry)

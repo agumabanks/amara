@@ -414,7 +414,7 @@ class _WhatsAppGroupOptionsPanelState extends State<WhatsAppGroupOptionsPanel> {
           subtitle: Text(
             settings!['whatsAppEnabled'] == true
                 ? 'On · group permissions still apply individually'
-                : 'Off · turn on Autopilot in WhatsApp settings to run group work',
+                : 'Off · replies are paused. Permitted group ads can still run.',
           ),
         ),
         ListTile(

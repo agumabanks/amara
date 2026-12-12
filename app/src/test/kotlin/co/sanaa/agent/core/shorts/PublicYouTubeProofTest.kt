@@ -22,6 +22,17 @@ class PublicYouTubeProofTest {
         val wrong=data("channel");wrong.getJSONObject("microformat").getJSONObject("microformatDataRenderer").put("urlCanonical","https://evil.example/channel/")
         assertNull(PublicYouTubeProof.inventory(wrong,"@soko24-co",1000))
     }
+    @Test fun recoveryAndFinalProofShareOneInclusiveWindow() {
+        val video = PublicYouTubeProof.video(data("video"))!!
+        val before = PublicYouTubeProof.Inventory(video.handle, video.channelId, emptySet(), video.publishedAt)
+        val after = before.copy(videoIds = setOf(video.id))
+        fun accepts(age: Long) = PublicYouTubeProof.newPublication(before, after, video,
+            video.title, video.description, before.at + age)
+        assertFalse(accepts(-1))
+        assertTrue(accepts(0))
+        assertTrue(accepts(86_400_000))
+        assertFalse(accepts(86_400_001))
+    }
     @Test fun aNewIdCompleteCaptionCorrectChannelAndFreshTimestampAreAllRequired() {
         val v=PublicYouTubeProof.video(data("video"))!!
         val before=PublicYouTubeProof.Inventory(v.handle,v.channelId,setOf("oldvideo123"),v.publishedAt-2000)

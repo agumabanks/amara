@@ -208,8 +208,8 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
         set(value) { prefs.edit().putBoolean("tiktok_comments_enabled", value).apply() }
 
     /**
-     * WhatsApp automation enabled.
-     * Default OFF. The owner explicitly grants standing autopilot authority.
+     * Chat autopilot covers customer replies and follow-ups. Status and group
+     * ads have independent opt-ins. All default to inactive without consent.
      */
     var whatsAppAutomationEnabled: Boolean
         get() = prefs.getBoolean("whatsapp_automation_enabled", false)

@@ -77,6 +77,10 @@ class IncomingReplyCheckpointTest {
             assertNull(IncomingReplyCheckpoint.yield(status, q) { false })
 
             q.offer(incoming().copy(dedupeKey = "new-reply", createdAt = now + 1_000))
+            q.writableDatabase.execSQL("UPDATE work_items SET created_at=? WHERE dedupe_key=?",
+                arrayOf<Any>(now + 1_000L, "new-reply"))
+            assertEquals("new-reply", q.peekBest(now)?.dedupeKey)
+            assertTrue(IncomingReplyCheckpoint.waitingCustomer(status, q))
             val handoff = requireNotNull(IncomingReplyCheckpoint.yield(status, q) { false })
             assertTrue(IncomingReplyCheckpoint.valid(handoff))
 

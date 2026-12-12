@@ -33,7 +33,7 @@ internal object OwnerGroupPromotions {
             payload.optString("group_id")==groupId && payload.optBoolean("owner_group_batch") && payload.optBoolean("owner_command")
 
     @Synchronized fun retryUnsent(runtime:AgentRuntime,groupId:String):Boolean {
-        check(runtime.config.ownerAllowsWork() && runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled)
+        check(runtime.config.ownerAllowsWork() && runtime.config.whatsAppGroupsEnabled)
         check(!CreativeQualityHold(runtime.applicationContext).active)
         val entry=requireNotNull(runtime.contacts.byId(groupId))
         check(runtime.groupSettings.allows(entry,"promote") && eligible(entry,runtime.contacts))
@@ -50,7 +50,7 @@ internal object OwnerGroupPromotions {
 
     @Synchronized fun queue(runtime: AgentRuntime, request: GroupPromotionCommand.Request, requestId: String): Admission {
         check(runtime.config.ownerAllowsWork()) { "Amara is paused" }
-        check(runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled) { "Enable WhatsApp Autopilot and group promotions first" }
+        check(runtime.config.whatsAppGroupsEnabled) { "Enable WhatsApp group promotions first" }
         require(requestId.isNotBlank())
         val allowed = runtime.contacts.listAll().filter { it.isGroup && runtime.groupSettings.allows(it, "promote") }
         val destinations = mutableListOf<Map<String,String>>()

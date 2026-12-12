@@ -10,6 +10,18 @@ class TikTokActiveProfilePolicyTest {
   assertFalse(TikTokActiveProfilePolicy.canObserve(true,true,false,"1:3","1:2"))
   assertFalse(TikTokActiveProfilePolicy.canObserve(true,true,false,"",""))
  }
+ @Test fun impossibleConfirmationDoesNotRelaunchTikTok() = kotlinx.coroutines.runBlocking {
+  for (first in listOf("", "Display name")) {
+   assertEquals("", TikTokActiveProfilePolicy.confirm(first, { true }) { error("Invalid first read") })
+  }
+  var allowed = true
+  assertEquals("", TikTokActiveProfilePolicy.confirm("@shop", { allowed.also { allowed = false } }) {
+   error("Owner took over")
+  })
+  assertEquals("", TikTokActiveProfilePolicy.confirm("@shop", { true }) { "@changed" })
+  assertEquals("@Shop", TikTokActiveProfilePolicy.confirm("@shop", { true }) { "@Shop" })
+ }
+
  @Test fun changingOrUnreadableProfileCannotChooseDestination() {
   assertTrue(TikTokActiveProfilePolicy.sameProfile("@shop.owner","@Shop.Owner"))
   assertFalse(TikTokActiveProfilePolicy.sameProfile("@shop.owner","@other.owner"))

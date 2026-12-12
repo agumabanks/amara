@@ -11,13 +11,24 @@ object IncomingReplyCheckpoint {
     fun promotional(item:WorkItem):Boolean = item.kind in optionalKinds || item.kind==WorkKind.WA_BROADCAST &&
         (item.payload.optString("group_target").isNotBlank() || item.payload.optBoolean("status_media"))
 
+    internal fun ownerStatus(item: WorkItem) = item.kind == WorkKind.WA_BROADCAST &&
+        item.payload.optBoolean("status_media") && item.payload.optBoolean("owner_fresh_status") &&
+        item.payload.optBoolean("owner_command")
+
+    internal fun scheduledStatus(item: WorkItem) = item.kind == WorkKind.WA_BROADCAST &&
+        item.payload.optBoolean("status_media") && !item.payload.optBoolean("owner_command") &&
+        !item.payload.optBoolean("read_only") && !item.payload.optBoolean("recovery_check")
+
+    internal fun waitingCustomer(item: WorkItem, queue: WorkQueue,
+        excludeKinds: Set<WorkKind> = emptySet(), excludeKeys: Set<String> = emptySet()): Boolean =
+        if (group(item) || scheduledStatus(item)) queue.hasPriorityIncomingReply(
+            excludeKinds = excludeKinds, excludeKeys = excludeKeys)
+        else queue.hasReadyIncomingReply(excludeKinds = excludeKinds, excludeKeys = excludeKeys,
+            afterCreatedAt = item.createdAt.takeIf { ownerStatus(item) })
+
     fun yield(item: WorkItem, queue: WorkQueue, hasEffect: (String) -> Boolean): WorkResult? {
-        val ownerFreshStatus = item.kind == WorkKind.WA_BROADCAST && item.payload.optBoolean("status_media") &&
-            item.payload.optBoolean("owner_fresh_status") && item.payload.optBoolean("owner_command")
         if (!promotional(item) || hasEffect(item.dedupeKey)) return null
-        val waiting = if (group(item)) queue.hasPriorityIncomingReply(excludeKeys = setOf(item.dedupeKey))
-            else queue.hasReadyIncomingReply(excludeKeys = setOf(item.dedupeKey),
-                afterCreatedAt = item.createdAt.takeIf { ownerFreshStatus })
+        val waiting = waitingCustomer(item, queue, excludeKeys = setOf(item.dedupeKey))
         if (!waiting) return null
         return handoff(item)
     }

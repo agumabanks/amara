@@ -897,9 +897,9 @@ class ProofOfConceptReceiver internal constructor(
                     val runtime = AgentRuntime.get(context).awaitReady()
                     val entry = runtime.contacts.listAll().singleOrNull { it.isGroup && it.displayName == target && it.canSend }
                     if(entry==null) { Log.w(TAG,"Group check held: exact permitted destination not found");return@launch }
-                    if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppGroupsEnabled ||
+                    if (!runtime.config.whatsAppGroupsEnabled ||
                         !runtime.groupSettings.allows(entry, "promote")) {
-                        Log.w(TAG,"Group check held: owner autopilot or destination promotion permission is off");return@launch
+                        Log.w(TAG,"Group check held: group automation or destination promotion permission is off");return@launch
                     }
                     val offered=runtime.workQueue.offer(co.sanaa.agent.core.work.WorkItem(
                         dedupeKey = "owner-photo-group-check-v7:${co.sanaa.agent.BuildConfig.VERSION_CODE}:${java.time.LocalDate.now()}:${entry.id}",
@@ -922,7 +922,7 @@ class ProofOfConceptReceiver internal constructor(
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     val runtime = AgentRuntime.get(context).awaitReady()
-                    if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppStatusEnabled ||
+                    if (!runtime.config.whatsAppStatusEnabled ||
                         !runtime.config.ownerAllowsWork()) return@launch
                     val key = "owner-media-status-check-v5:${java.time.LocalDate.now()}"
                     val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime

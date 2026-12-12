@@ -15,7 +15,7 @@ internal class OwnerStatusCampaignRestart(private val context:Context) {
     }
     suspend fun start(runtime:AgentRuntime,requestKey:String) {
         require(requestKey.isNotBlank() && runtime.config.ownerAllowsWork() &&
-            runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppStatusEnabled)
+            runtime.config.whatsAppStatusEnabled)
         val scope=TerminalShopIdentity.readFresh(context).scope
         val previous=prefs.getString("scope:$scope",null)?.let(::JSONObject)
         // Retrying this exact command cannot retire a newly uncertain publication.
@@ -49,8 +49,7 @@ internal class OwnerStatusCampaignRestart(private val context:Context) {
 
         @Synchronized
         fun queue(runtime: AgentRuntime, requestKey: String): Boolean {
-            if (!runtime.config.ownerAllowsWork() || !runtime.config.whatsAppAutomationEnabled ||
-                !runtime.config.whatsAppStatusEnabled) return false
+            if (!runtime.config.ownerAllowsWork() || !runtime.config.whatsAppStatusEnabled) return false
             if (runtime.workQueue.allPending().any { it.payload.optBoolean("owner_fresh_status") }) return true
             val item = co.sanaa.agent.core.work.WorkItem(requestKey,
                 co.sanaa.agent.core.work.Domain.WHATSAPP, co.sanaa.agent.core.work.WorkKind.WA_BROADCAST,

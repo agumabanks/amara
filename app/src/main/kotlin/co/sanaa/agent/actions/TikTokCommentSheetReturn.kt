@@ -64,8 +64,15 @@ internal object TikTokCommentSheetReturn {
         }
     }
 
+    private val leadingComments = Regex("""Comments\s+([0-9]+(?:[.,\s][0-9]+)*[KMB]?)""", RegexOption.IGNORE_CASE)
+    private fun commentCount(label: String): Boolean {
+        val normalized = label.replace(formattingCharacters, "").replace(' ', ' ').replace(' ', ' ').trim()
+        return leadingComments.matches(normalized) || TikTokCommentEntryChoice.visibleCommentCount(normalized)
+    }
+
     /** 48.0.4 keeps the native editor beside a separate, explicitly labelled comments panel. */
     private fun currentCommentsClose(frame:TikTokSoundSelection.Frame, placeholderShown:Boolean):TikTokSoundSelection.Node? {
+        if (frame.nodes.count { it.visible && it.editable } != 1) return null
         val nodes = frame.nodes.filter(frame::usable)
         val editor = nodes.singleOrNull { it.editable }?.takeIf {
             it.id == "$PACKAGE:id/erj" && it.className == "android.widget.EditText" && it.clickable &&
@@ -79,18 +86,24 @@ internal object TikTokCommentSheetReturn {
                     parent.id == "$PACKAGE:id/eu6" && parent.parent == it.path &&
                         frame.usable(parent) && parent.bounds.contains(header.bounds)
                 } == true)
-            val abovePanel = header.parent != null && header.parent == it.parent &&
-                header.bounds.bottom <= it.bounds.top && it.bounds.left <= header.bounds.left &&
-                it.bounds.right >= header.bounds.right
+            // Some trees keep the header wrapper when the body becomes its sibling.
+            val sibling = when {
+                header.parent != null && header.parent == it.parent -> header
+                wrapper != null && wrapper.parent != null && wrapper.parent == it.parent &&
+                    wrapper.id == "$PACKAGE:id/eu6" && frame.usable(wrapper) &&
+                    wrapper.bounds.contains(header.bounds) -> wrapper
+                else -> null
+            }
+            val abovePanel = sibling != null && sibling.bounds.bottom <= it.bounds.top &&
+                it.bounds.left <= sibling.bounds.left && it.bounds.right >= sibling.bounds.right
             insidePanel || abovePanel
         } ?: return null
         val count = nodes.singleOrNull { frame.inside(it, header) &&
-            (Regex("Comments [0-9,]+", RegexOption.IGNORE_CASE).matches(it.text.trim()) ||
-                TikTokCommentEntryChoice.visibleCommentCount(it.text)) } ?: return null
+            commentCount(it.text) } ?: return null
         val close = nodes.singleOrNull { it.id == "$PACKAGE:id/c09" && frame.inside(it, header) &&
-            it.description == "Close" && it.className == "android.widget.ImageView" && it.clickable } ?: return null
+            it.description == "Close" && it.text.isBlank() && it.className == "android.widget.ImageView" && it.clickable } ?: return null
         val closeContainer = frame.parent(close)?.takeIf {
-            it.parent == header.path && frame.usable(it) && header.bounds.contains(it.bounds) &&
+            (it.path == header.path || it.parent == header.path) && frame.usable(it) && header.bounds.contains(it.bounds) &&
                 it.bounds.contains(close.bounds)
         } ?: return null
         return close.takeIf { header.bounds.contains(close.bounds) && frame.inside(closeContainer, header) &&

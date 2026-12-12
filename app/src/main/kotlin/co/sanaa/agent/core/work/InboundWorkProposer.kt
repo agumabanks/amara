@@ -12,7 +12,11 @@ object InboundWorkProposer {
         val intake = co.sanaa.agent.core.WhatsAppIntakeStore(runtime.applicationContext)
         val intakeId = intake.use {
             val id=it.received(inbound, inbound.conversationIdentity, observedAt)
-            if(it.state(id)=="OWNER_ARCHIVED") return
+            when (it.state(id)) {
+                "OWNER_ARCHIVED", "ANSWERED", "NO_REPLY_NEEDED", "DELIVERY_VERIFIED" -> return
+                "QUEUED", "QUEUE_RECORDED", "DEFERRED", "NEEDS_REVIEW" ->
+                    if (runtime.workQueue.retainsInbound(id)) return
+            }
             id
         }
         fun retained(state: String, reason: String) {

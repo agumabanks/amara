@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppOriginRecoveryTest {
+    @Test fun slowRoutesKeepTheirFullReadBudgetAndFastRoutesStartEarlier() {
+        for (ready in listOf(0, 17, 30)) {
+            val window = WhatsAppOriginRecovery.ReadWindow()
+            val reads = (0 until 60).mapNotNull { attempt ->
+                window.slot(attempt) { attempt >= ready }?.let { attempt to it }
+            }
+            val start = maxOf(10, ready)
+            assertEquals(listOf(start to 30, start + 10 to 40, start + 20 to 50), reads)
+        }
+    }
+
     @Test fun originalMessageSeveralViewportsAwayGetsThreeBoundedReadAttempts() = runBlocking {
         var page=0
         var found=false

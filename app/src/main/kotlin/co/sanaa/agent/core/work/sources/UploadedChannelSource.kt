@@ -12,9 +12,10 @@ class UploadedChannelSource(
     private val store: PromoteCampaignStore,
     private val scope: () -> String?,
     private val device: () -> String,
+    private val enabled: () -> Boolean = { true },
 ) : WorkSource {
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
-        if (!snapshot.canSendExternal || snapshot.ownerActive || snapshot.quietHours || !snapshot.networkAvailable) return emptyList()
+        if (!enabled() || !snapshot.canSendExternal || snapshot.ownerActive || snapshot.quietHours || !snapshot.networkAvailable) return emptyList()
         val shop = scope() ?: return emptyList()
         val now = System.currentTimeMillis()
         val local = device()

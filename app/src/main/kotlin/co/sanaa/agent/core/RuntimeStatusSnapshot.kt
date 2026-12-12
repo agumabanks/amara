@@ -183,7 +183,6 @@ class RuntimeStatusRefresher(
             certificationLevel = 0,
             updatedAtMillis = System.currentTimeMillis(),
             readinessState = when {
-                !runtime.config.whatsAppAutomationEnabled -> "AUTOPILOT_OFF"
                 !runtime.config.whatsAppGroupsEnabled -> "FEATURE_OFF"
                 !co.sanaa.agent.services.AccessibilityAgentService.isBound() -> "ACCESSIBILITY_UNBOUND"
                 else -> "UNKNOWN"

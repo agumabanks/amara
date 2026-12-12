@@ -10,5 +10,14 @@ internal object TikTokActiveProfilePolicy {
         !hasTransaction && !hasContent && !hasDailyPlan
     fun legacyReceiptBlocks(target:String,storedContentHash:String,newContentHash:String,noRetry:Boolean,legacyTarget:String="tiktok")=
         target.equals(legacyTarget,true) && storedContentHash==newContentHash && noRetry
+    /** A second observation can only confirm a valid first handle. Account-bound
+     * work still runs DailyPostingIdentity independently before publication. */
+    suspend fun confirm(first: String, allowed: () -> Boolean, observe: suspend () -> String): String {
+        if (!valid(first) || !allowed()) return ""
+        kotlinx.coroutines.delay(300)
+        if (!allowed()) return ""
+        return observe().takeIf { sameProfile(first, it) && allowed() }.orEmpty()
+    }
+
     fun sameProfile(first:String,second:String)=valid(first) && valid(second) && first.equals(second,true)
 }

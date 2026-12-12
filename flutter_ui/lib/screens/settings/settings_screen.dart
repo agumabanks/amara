@@ -1590,7 +1590,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       key: ValueKey('whatsapp-$_category'),
                       title: const Text('WhatsApp Autopilot'),
                       icon: Icons.chat_bubble_outline,
-                      description: 'Customers, groups & follow-ups',
+                      description: 'Autopilot controls replies and follow-ups. Status and group ads have separate switches.',
                       children: [
                         _buildToggleRow(
                           'Autopilot',
@@ -2095,7 +2095,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         >[
           (
             title: 'WhatsApp Autopilot',
-            detail: 'Customer replies, Status and manager reports',
+            detail: 'Replies, follow-ups, Status and manager reports',
             category: 'WhatsApp',
             icon: Icons.chat_bubble,
             color: const Color(0xFF248A3D),

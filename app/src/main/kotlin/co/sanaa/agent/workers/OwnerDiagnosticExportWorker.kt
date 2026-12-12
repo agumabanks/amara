@@ -147,7 +147,6 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
         val accessibilityReady = co.sanaa.agent.services.AccessibilityAgentService.isBound()
         val whatsappVersion = runCatching { context.packageManager.getPackageInfo("com.whatsapp", 0).versionName }.getOrNull()
         val readiness = when {
-            !runtime.config.whatsAppAutomationEnabled -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.AUTOPILOT_OFF
             !runtime.config.whatsAppGroupsEnabled -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.FEATURE_OFF
             !accessibilityReady -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.ACCESSIBILITY_UNBOUND
             whatsappVersion == null -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.WHATSAPP_MISSING

@@ -26,9 +26,12 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
             var verified=tx.state==SideEffectState.VERIFIED || YouTubeReceiptReconciliation(applicationContext).use{it.contains(tx)}
             var stage = "retained_inventory"
             try {
-                if(!verified && !provenNoDispatch && tx.state==SideEffectState.UNCERTAIN) {
-                    val saved=row.optJSONObject("public_before")
-                    if(saved!=null) {
+                val saved = row.optJSONObject("public_before")
+                val canObserve = saved != null && PublicYouTubeProof.windowOpen(saved.optLong("at"), System.currentTimeMillis())
+                if (!verified && tx.state == SideEffectState.UNCERTAIN) {
+                    // Once the original window expires, public reads cannot prove this
+                    // upload. Keep the receipt and still allow missing finish acknowledgements.
+                    if (saved != null && canObserve) {
                         val ids=saved.getJSONArray("video_ids")
                         val before=PublicYouTubeProof.Inventory(saved.getString("handle"),saved.getString("channel_id"),
                             (0 until ids.length()).map{ids.getString(it)}.toSet(),saved.getLong("at"))
@@ -52,6 +55,11 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
                     }
                 }
                 val finishedUncertainty=!verified && !provenNoDispatch && YouTubeIsolationPolicy.bindingMatches(tx,row)
+                if (!verified && YouTubeIsolationPolicy.isolated(tx, row)) {
+                    // Already acknowledged as uncertain. Never re-submit the same finish.
+                    if (canObserve) pending = true
+                    continue
+                }
                 if(verified || provenNoDispatch || finishedUncertainty) {
                     val outcome=if(verified)"verified" else if(provenNoDispatch)"not_dispatched" else "uncertain"
                     stage = "cards_finalize"
@@ -65,7 +73,7 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
                         row.put("state",outcome.uppercase());val atomic=android.util.AtomicFile(file);val stream=atomic.startWrite()
                         try{stream.write(row.toString().toByteArray());atomic.finishWrite(stream)}catch(e:Exception){atomic.failWrite(stream);throw e}
                     } else pending=true
-                    if(finishedUncertainty)pending=true
+                    if(finishedUncertainty && canObserve)pending=true
                 } else pending=true
             }catch(e:CancellationException){throw e}
             catch(e:Exception){pending=true;runtime.evaluation.record("youtube_public_recovery_deferred",fields=JSONObject()

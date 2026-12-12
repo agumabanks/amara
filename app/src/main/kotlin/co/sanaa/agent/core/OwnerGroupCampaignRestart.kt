@@ -63,7 +63,7 @@ class OwnerGroupCampaignRestart(private val context: Context) {
         val entry = requireNotNull(runtime.contacts.byId(groupId))
         require(entry.isGroup && entry.canSend && entry.ambiguity == Ambiguity.UNIQUE &&
             !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(entry.displayName))
-        require(runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled &&
+        require(runtime.config.whatsAppGroupsEnabled &&
             runtime.config.ownerAllowsWork() && runtime.groupSettings.allows(entry, "promote"))
         check(runtime.actions.openWhatsAppGroup(entry.id, entry.displayName)) { "Exact group conversation could not be verified" }
         val scope = TerminalShopIdentity.readFresh(context).scope

@@ -284,6 +284,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         AccessibilityAgentService.instance?.applicationContext?.let { context ->
             EvaluationJournal(context).record("tiktok_profile_comment_sheet_check", fields = JSONObject()
                 .put("empty_placeholder_proven", initialPlaceholder).put("close_available", close != null)
+                .put("visible_editors", before.nodes.count { it.visible && it.editable })
+                .put("current_editor", before.visible("$PACKAGE:id/erj").any { it.editable })
+                .put("current_headers", before.visible("$PACKAGE:id/eu5").size)
+                .put("current_panels", before.visible("$PACKAGE:id/ofm").size)
+                .put("current_close_controls", before.visible("$PACKAGE:id/c09").count { it.description == "Close" })
                 .put("publication_attempted", false))
         }
         if (close == null) return false

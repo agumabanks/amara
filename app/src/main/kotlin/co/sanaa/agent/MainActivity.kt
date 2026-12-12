@@ -1530,8 +1530,8 @@ class MainActivity : FlutterActivity() {
                             check(preparedSlots) { "Amara could not prepare every campaign ad variation; no campaign was activated" }
                             }
                             if (campaign.targets.any { it.destination == co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS })
-                                check(runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled) {
-                                    "Turn WhatsApp and group ads on before activating this campaign"
+                                check(runtime.config.whatsAppGroupsEnabled) {
+                                    "Turn WhatsApp group ads on before activating this campaign"
                                 }
                             val deviceId = runtime.backend.pairingDeviceId()
                             check(campaign.targets.all { it.deviceId == deviceId && (campaign.uploadedOffer != null || it.destination in setOf(
@@ -1679,7 +1679,7 @@ class MainActivity : FlutterActivity() {
                                 "requestCanRetry" to canRetry,
                                 "publicationPaused" to publicationPaused,
                                 "duplicateGroupId" to duplicatePairs[it.id].orEmpty(),
-                                "automationEnabled" to (runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled))
+                                "automationEnabled" to runtime.config.whatsAppGroupsEnabled)
                     })
                 }
                 "updateWhatsappGroup" -> {
@@ -2097,13 +2097,10 @@ class MainActivity : FlutterActivity() {
                     }
                     if (success && value == false) {
                         val disabledKinds = when (key) {
-                            "whatsAppEnabled" -> setOf(
-                                co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND,
-                                co.sanaa.agent.core.work.WorkKind.WA_FOLLOWUP,
-                                co.sanaa.agent.core.work.WorkKind.WA_BROADCAST,
-                            )
-                            "whatsAppInboundEnabled" -> setOf(co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND)
-                            "whatsAppFollowUpsEnabled" -> setOf(co.sanaa.agent.core.work.WorkKind.WA_FOLLOWUP)
+                            "whatsAppEnabled", "whatsAppInboundEnabled", "whatsAppFollowUpsEnabled" -> {
+                                runtime.workQueue.cancelPausedChats(runtime.config)
+                                emptySet()
+                            }
                             "tikTokEnabled" -> setOf(
                                 co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH,
                                 co.sanaa.agent.core.work.WorkKind.TIKTOK_COMMENT_REPLY,
@@ -2727,8 +2724,8 @@ class MainActivity : FlutterActivity() {
     /** Inspect enabled group destinations and send held schedules through normal receipt recovery. */
     private suspend fun repairWhatsAppGroups(runtime: AgentRuntime): String {
         if (!runtime.config.ownerAllowsWork()) return "Turn Amara on to check WhatsApp groups."
-        if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppGroupsEnabled) {
-            return "Turn on WhatsApp Autopilot and groups to check their promotion schedules."
+        if (!runtime.config.whatsAppGroupsEnabled) {
+            return "Turn on WhatsApp groups to check their promotion schedules."
         }
         if (!runtime.actions.isAvailable()) return "Restore phone access to check WhatsApp groups."
         val observed = runtime.actions.discoverWhatsAppGroups(15)
@@ -2741,8 +2738,7 @@ class MainActivity : FlutterActivity() {
         var readOnly = 0
         var recoveryRequested = 0
         for (saved in groups) {
-            if (!runtime.config.ownerAllowsWork() || !runtime.config.whatsAppAutomationEnabled ||
-                !runtime.config.whatsAppGroupsEnabled || !runtime.actions.isAvailable()) break
+            if (!runtime.config.ownerAllowsWork() || !runtime.config.whatsAppGroupsEnabled || !runtime.actions.isAvailable()) break
             val entry = runtime.contacts.byId(saved.id) ?: continue
             if (!runtime.groupSettings.allows(entry, "promote")) continue
             if (!co.sanaa.agent.core.OwnerGroupPromotions.eligible(entry, runtime.contacts)) {
@@ -2945,10 +2941,10 @@ class MainActivity : FlutterActivity() {
             val instagram = co.sanaa.agent.core.instagram.InstagramSettings(applicationContext)
             if (instagram.enabled && instagram.mode != "post" && co.sanaa.agent.core.instagram.InstagramSettings.validAccount(instagram.account))
                 add(PromoteTarget(PromoteDestination.INSTAGRAM,instagram.account,device))
-            if (runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppStatusEnabled &&
+            if (runtime.config.whatsAppStatusEnabled &&
                 studio.getJSONObject("status").getBoolean("enabled"))
                 add(PromoteTarget(PromoteDestination.WHATSAPP_STATUS,"status",device,runtime.config.whatsAppStatusIntervalMinutes*60_000L))
-            if (runtime.config.whatsAppGroupsEnabled && runtime.config.whatsAppAutomationEnabled &&
+            if (runtime.config.whatsAppGroupsEnabled &&
                 studio.getJSONObject("groups").getBoolean("enabled")) for (group in groups) {
                 val row = runtime.groupSettings.row(group)
                 if (group.canSend && row["promotionsReady"] == true && row["paused"] != true &&

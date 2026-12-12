@@ -70,8 +70,11 @@ object PublicYouTubeProof {
         return Video(id,channel,owner,details.optString("title"),details.optString("shortDescription"),published,public)
     }
     private fun normalize(s:String)=s.replace(Regex("\\s+")," ").trim()
+    fun windowOpen(at: Long, now: Long): Boolean =
+        at > 0 && now >= at && now - at <= 86_400_000L
+
     fun newPublication(before:Inventory,after:Inventory,video:Video,title:String,caption:String,now:Long):Boolean =
-        before.at>0 && now>=before.at && now-before.at<=24*60*60_000L &&
+        windowOpen(before.at, now) &&
         before.handle.equals(after.handle,true) && before.channelId==after.channelId &&
         video.channelId==before.channelId && video.handle.equals(before.handle,true) && video.public &&
         video.id !in before.videoIds && video.id in after.videoIds &&

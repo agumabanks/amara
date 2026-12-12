@@ -71,6 +71,49 @@ class TikTokComment4804Test {
         }), true))
     }
 
+    @Test fun formattedCountAndDirectHeaderCloseStillRequireUniqueEmptyReader() {
+        val original = captured("comment-composer-empty")
+        val header = original.nodes.single { it.id.endsWith("/eu5") }
+        val reader = original.copy(nodes = original.nodes.map {
+            when {
+                it.text == "Comments 0" -> it.copy(text = "\u200eComments\u202f1.2K")
+                it.description == "Close" -> it.copy(path = header.path + "/close", parent = header.path)
+                else -> it
+            }
+        })
+        assertEquals("Close", TikTokCommentSheetReturn.close(reader, true)?.description)
+        for (invalid in listOf("Comments", "Comments 1 share", "Comments -1")) {
+            assertNull(TikTokCommentSheetReturn.close(reader.copy(nodes = reader.nodes.map {
+                if (it.text.contains("1.2K")) it.copy(text = invalid) else it
+            }), true))
+        }
+        val editor = reader.nodes.single { it.editable }
+        assertNull(TikTokCommentSheetReturn.close(reader.copy(nodes = reader.nodes +
+            editor.copy(path = "other", enabled = false, text = "draft")), true))
+        assertNull(TikTokCommentSheetReturn.close(reader.copy(nodes = reader.nodes.map {
+            if (it.description == "Close") it.copy(text = "Send") else it
+        }), true))
+    }
+
+    @Test fun wrappedHeaderCanSitDirectlyAboveItsSiblingBody() {
+        val frame = captured("comment-composer-empty")
+        val header = frame.nodes.single { it.id.endsWith("/eu5") }
+        val wrapper = requireNotNull(frame.parent(header))
+        val parent = requireNotNull(frame.parent(wrapper))
+        val body = frame.nodes.single { it.id.endsWith("/ofm") && it.path != parent.path }
+        val adjacent = frame.copy(nodes = frame.nodes.map {
+            when (it.path) {
+                parent.path -> it.copy(id = "")
+                body.path -> it.copy(parent = parent.path, path = parent.path + "/body")
+                else -> it
+            }
+        })
+        assertEquals("Close", TikTokCommentSheetReturn.close(adjacent, true)?.description)
+        assertNull(TikTokCommentSheetReturn.close(adjacent.copy(nodes = adjacent.nodes.map {
+            if (it.path == wrapper.path) it.copy(id = "unknown") else it
+        }), true))
+    }
+
     @Test fun firstCommentButtonRetainsExactIdentityAndRole() {
         assertTrue(TikTokCommentEntryChoice.observedCommentButton("${TikTokSoundSelection.PACKAGE}:id/ex0",
             "android.widget.Button","Read or add comments. Add 1st comments"))

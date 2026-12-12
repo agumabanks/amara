@@ -24,8 +24,9 @@ internal object WhatsAppStatusCommand {
             !s.accessibility || !s.notifications -> "automatic WhatsApp work needs phone access; check the connections below."
             else -> "eligible work may run subject to safety gates."
         }
-        return "WhatsApp settings now: automation ${on(s.automation)}; customer replies ${on(s.replies)}; " +
+        return "WhatsApp settings now: chat automation ${on(s.automation)}; customer replies ${on(s.replies)}; " +
             "follow-ups ${on(s.followups)}; groups ${on(s.groups)}; Status posting ${on(s.statusPosts)}.\n" +
+            (if (!s.automation) "Replies and follow-ups are paused. Status and group ads use their own switches.\n" else "") +
             "Always-on cover ${on(s.alwaysOn)}; reply wait ${s.delaySeconds} seconds.\n" +
             "Amara owner switch ${if(s.ownerWorkOn) "on" else "off"}; " +
             workState + "\n" +

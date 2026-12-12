@@ -590,7 +590,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         },
         co.sanaa.agent.core.shorts.ShortsWorkSource(context),
         co.sanaa.agent.core.work.sources.WhatsAppStatusSource(
-            enabled = { config.whatsAppAutomationEnabled && config.whatsAppStatusEnabled },
+            enabled = { config.whatsAppStatusEnabled },
             intervalMinutes = { config.whatsAppStatusIntervalMinutes },
             latestAttemptAt = { memory.latestSideEffectAttemptAt(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS) },
             hasUnresolvedEffect = { memory.unresolvedSideEffectTransactions(CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).isNotEmpty() },
@@ -611,7 +611,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         co.sanaa.agent.core.work.sources.PromoteCampaignSource(
             store = promoteCampaigns,
             deviceId = { backend.pairingDeviceId() },
-            enabled = { config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled && config.ownerAllowsWork() },
+            enabled = { config.whatsAppGroupsEnabled && config.ownerAllowsWork() },
             groups = { contacts.listAll().filter { it.isGroup }.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) } },
             eligibleGroup = { destination -> contacts.byId(destination.id)?.let { entry ->
                 val row = groupSettings.row(entry)
@@ -623,7 +623,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             } == true },
         ),
         co.sanaa.agent.core.work.sources.WhatsAppGroupSource(
-            { config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled },
+            { config.whatsAppGroupsEnabled },
             { contacts.listAll().filter { entry -> OwnerGroupPromotions.eligible(entry, contacts) &&
                     groupSettings.allows(entry, "promote") }
                 .map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) } },
@@ -651,7 +651,8 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             { TerminalShopIdentity.observedScopeHint(context) }, { backend.pairingDeviceId() }),
         co.sanaa.agent.core.work.sources.UploadedChannelSource(Domain.WHATSAPP,
             co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_STATUS,WorkKind.WA_BROADCAST,promoteCampaigns,
-            { TerminalShopIdentity.observedScopeHint(context) }, { backend.pairingDeviceId() }),
+            { TerminalShopIdentity.observedScopeHint(context) }, { backend.pairingDeviceId() },
+            enabled = { config.ownerAllowsWork() && config.whatsAppStatusEnabled }),
         PromoteTikTokCampaignSource(
             store = promoteCampaigns,
             deviceId = { backend.pairingDeviceId() },
@@ -742,7 +743,8 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             learningLoop.appliedDecision(item.dedupeKey,item.kind.name,hour)
         },
         refreshInboundAdmission = {
-            co.sanaa.agent.services.AgentNotificationListenerService.instance?.recoverActiveWhatsAppMessages()
+            // Live notifications still enter intake. Only sweep active chats for
+            // missed replies inside the enabled branch below.
             WhatsAppIntakeStore(context).use { intake ->
                 intake.reviewInterrupted(System.currentTimeMillis())
                 val count = intake.needsAttention()
@@ -1071,20 +1073,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         workQueue.pendingCount() // triggers DB creation
         workQueue.cancelPendingOwnerCanaries()
         workQueue.compactPendingBacklog()
-        if (!config.whatsAppAutomationEnabled) {
-            workQueue.cancelPending(setOf(
-                co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND,
-                co.sanaa.agent.core.work.WorkKind.WA_FOLLOWUP,
-                co.sanaa.agent.core.work.WorkKind.WA_BROADCAST,
-            ))
-        } else {
-            if (!config.whatsAppInboundEnabled) {
-                workQueue.cancelPending(setOf(co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND))
-            }
-            if (!config.whatsAppFollowUpsEnabled) {
-                workQueue.cancelPending(setOf(co.sanaa.agent.core.work.WorkKind.WA_FOLLOWUP))
-            }
-        }
+        workQueue.cancelPausedChats(config)
         if (!config.tikTokTestMode) {
             workQueue.cancelPending(setOf(
                 co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH,
@@ -1159,7 +1148,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 co.sanaa.agent.core.work.WorkKind.TIKTOK_COMMENT_REPLY -> config.tikTokCommentsEnabled
                 co.sanaa.agent.core.work.WorkKind.INSTAGRAM_PUBLISH -> co.sanaa.agent.core.instagram.InstagramSettings(context).enabled
                 co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH -> co.sanaa.agent.core.shorts.ShortsSettings(context).enabled
-                co.sanaa.agent.core.work.WorkKind.WA_BROADCAST -> config.whatsAppAutomationEnabled && if (label == "WhatsApp Status") config.whatsAppStatusEnabled else config.whatsAppGroupsEnabled
+                co.sanaa.agent.core.work.WorkKind.WA_BROADCAST -> if (label == "WhatsApp Status") config.whatsAppStatusEnabled else config.whatsAppGroupsEnabled
                 co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND -> config.whatsAppAutomationEnabled && config.whatsAppInboundEnabled
                 else -> config.whatsAppAutomationEnabled && config.whatsAppFollowUpsEnabled
             }

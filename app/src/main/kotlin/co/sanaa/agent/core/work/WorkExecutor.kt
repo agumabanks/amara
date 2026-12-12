@@ -703,7 +703,9 @@ class WorkExecutor(
             content = message,
             inputs = mapOf("shop_scope" to scope,"target" to target,"content" to message),
             preflight = {
-                if(currentRoute()!=route || origin!=null && !actions.isVerifiedWhatsAppOrigin(target,origin.message))
+                if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppFollowUpsEnabled)
+                    "WhatsApp follow-ups disabled before dispatch"
+                else if(currentRoute()!=route || origin!=null && !actions.isVerifiedWhatsAppOrigin(target,origin.message))
                     "Follow-up identity changed before dispatch"
                 else if (conversationStopped()) "Lead declined or opted out before dispatch"
                 else if(runtime.clientCoverage.row(chatKey)?.let { current ->
@@ -1069,7 +1071,7 @@ class WorkExecutor(
                 runtime.memory.findSideEffectTransaction(item.dedupeKey),System.currentTimeMillis())
         }.getOrDefault(false)
         if(!originalHandoffBound())return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Handoff binding changed or its prior delivery evidence is unavailable; no replay",false))
-        if(!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled)
+        if(!managerReport && (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled))
             return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"WhatsApp replies are disabled",false))
         if(!actions.openWhatsAppTarget(target))
             return WorkResult(item,WorkStatus.FAILED,failure=FailureInfo(FailureClass.UI_MISMATCH,"Exact queued reply destination unavailable: ${actions.lastWhatsAppNavigationFailure}; no send attempted",true))
@@ -1084,7 +1086,7 @@ class WorkExecutor(
                 if(managerReport) mapOf("manager_report" to true) else emptyMap(),
             preflight = {
                 if(co.sanaa.agent.core.PublicationReportingControl(context).holds(item.payload)) "Publication reporting is paused"
-                else if(!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled) "WhatsApp replies disabled before dispatch"
+                else if(!managerReport && (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppInboundEnabled)) "WhatsApp replies disabled before dispatch"
                 else if(managerReport && runtime.config.managerReportCadence=="off") "Manager WhatsApp reports are paused"
                 else if(managerReport && target != runtime.config.managerWhatsApp) "Manager destination changed"
                 else if(managerReport && co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope!=reportScope) "Manager report shop changed before dispatch"
@@ -1113,9 +1115,6 @@ class WorkExecutor(
     }
 
     private suspend fun executeWhatsAppBroadcast(item: WorkItem): WorkResult {
-        if (!co.sanaa.agent.core.AgentRuntime.get(context).config.whatsAppAutomationEnabled) {
-            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp autopilot is off", false))
-        }
         if (item.payload.optString("group_target").isNotBlank()) return executeWhatsAppGroup(item)
         if (item.payload.optBoolean("status_media", false)) return executeWhatsAppMediaStatus(item)
         if (item.payload.optBoolean("run_module", false)) {
@@ -1167,7 +1166,7 @@ class WorkExecutor(
     /** Owner-opted-in, shop-bound media Status; an uncertain publish halts future cadence. */
     private suspend fun executeWhatsAppMediaStatus(item: WorkItem): WorkResult {
         val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
-        fun allowed() = runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppStatusEnabled &&
+        fun allowed() = runtime.config.whatsAppStatusEnabled &&
             runtime.config.ownerAllowsWork()
         if (!allowed()) return WorkResult(item, WorkStatus.SKIPPED,
             failure = FailureInfo(FailureClass.POLICY_BLOCKED, "WhatsApp Status is off", false))
@@ -1309,7 +1308,7 @@ class WorkExecutor(
                 !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(target) }
             ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
                 FailureClass.POLICY_BLOCKED, "Group destination identity changed or is missing; no send attempted", false))
-        fun allowed() = promoteRunning(item,runtime) && runtime.config.ownerAllowsWork() && runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled &&
+        fun allowed() = promoteRunning(item,runtime) && runtime.config.ownerAllowsWork() && runtime.config.whatsAppGroupsEnabled &&
             runtime.contacts.listAll().filter { it.isGroup }.let { groups ->
                 co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(groupId, target,
                     groups.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) }) &&
@@ -1937,9 +1936,10 @@ class WorkExecutor(
             val surface=co.sanaa.agent.actions.TikTokSocialSurface(actions)
             val mayPreserveDraft = runtime.memory.findSideEffectTransaction(item.dedupeKey) == null
             val first=surface.profile(allowDraftRecovery=mayPreserveDraft)?.optString("handle").orEmpty()
-            kotlinx.coroutines.delay(300)
-            val second=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
-            if(TikTokActiveProfilePolicy.sameProfile(first,second) && mayObserve() &&
+            val second = TikTokActiveProfilePolicy.confirm(first, ::mayObserve) {
+                surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
+            }
+            if(second.isNotEmpty() && mayObserve() &&
                 recoverTerminalShop().scope==initialShop && mayObserve()) {
                 val accountChanged=!item.payload.optString("posting_account").equals(second,true)
                 if (promoteSlot != null && accountChanged) return WorkResult(item, WorkStatus.ESCALATED,
@@ -2531,9 +2531,10 @@ class WorkExecutor(
             if(recoverTerminalShop().scope!=shop)return WorkResult(item,WorkStatus.SKIPPED)
             val surface=co.sanaa.agent.actions.TikTokSocialSurface(actions)
             val first=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
-            kotlinx.coroutines.delay(300)
-            val second=surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
-            val ready=TikTokActiveProfilePolicy.sameProfile(first,second) && permitted() &&
+            val second = TikTokActiveProfilePolicy.confirm(first, ::permitted) {
+                surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
+            }
+            val ready=second.isNotEmpty() && permitted() &&
                 recoverTerminalShop().scope==shop && permitted() &&
                 runtime.dailyPosting.followObservedTikTokProfile(expected,second,shop)
             runtime.evaluation.record("tiktok_active_profile_observed",item.dedupeKey,org.json.JSONObject()

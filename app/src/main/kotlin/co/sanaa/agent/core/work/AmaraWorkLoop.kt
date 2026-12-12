@@ -570,10 +570,7 @@ class AmaraWorkLoop(
             // An enquiry can arrive after selection while permissions are checked.
             // Re-select before claiming lower-priority work; no attempt or cadence is consumed.
             if (item.kind!=WorkKind.WA_REPLY_INBOUND) {
-                val waitingCustomer = if (IncomingReplyCheckpoint.group(item))
-                    queue.hasPriorityIncomingReply(excludeKinds=excludedKinds,excludeKeys=excludedKeys)
-                else queue.hasReadyIncomingReply(excludeKinds=excludedKinds,excludeKeys=excludedKeys)
-                if (waitingCustomer) continue
+                if (IncomingReplyCheckpoint.waitingCustomer(item, queue, excludedKinds, excludedKeys)) continue
             }
             // Execute
             val timeoutMs = itemTimeoutMs(item.kind)

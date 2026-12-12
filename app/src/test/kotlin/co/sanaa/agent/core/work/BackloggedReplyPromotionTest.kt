@@ -102,6 +102,50 @@ class BackloggedReplyPromotionTest {
             assertFalse(q.hasPriorityIncomingReply(now));assertEquals(ad.dedupeKey,q.peekBest(now)?.dedupeKey)
         }
     }
+    @Test fun chatPausePreservesStatusGroupAndManagerJobsAcrossRestart() {
+        val config = co.sanaa.agent.core.SecureConfig(context, useEncryptedPrefs = false).apply {
+            whatsAppAutomationEnabled = false
+            whatsAppInboundEnabled = true
+            whatsAppFollowUpsEnabled = true
+            whatsAppStatusEnabled = true
+            whatsAppGroupsEnabled = true
+        }
+        WorkQueue(context).use { q ->
+            q.offer(group())
+            q.offer(group("status").copy(payload = JSONObject().put("status_media", true)))
+            q.offer(reply("customer"))
+            q.offer(reply("follow").copy(kind = WorkKind.WA_FOLLOWUP, payload = JSONObject()))
+            q.offer(reply("manager").copy(payload = JSONObject().put("manager_report", true)))
+            assertEquals(2, q.cancelPausedChats(config))
+        }
+        WorkQueue(context).use { q ->
+            assertEquals(0, q.cancelPausedChats(config))
+            assertEquals(setOf("due-group", "status", "manager"), q.allPending().map { it.dedupeKey }.toSet())
+            assertTrue(config.whatsAppStatusEnabled && config.whatsAppGroupsEnabled)
+        }
+    }
+
+    @Test fun scheduledStatusAndGroupsShareOldestDueOrderBehindFreshCustomers() {
+        WorkQueue(context).use { q ->
+            val now = System.currentTimeMillis()
+            val status = group("status").copy(payload = JSONObject().put("status_media", true))
+            listOf(reply("old"), group(), status).forEach(q::offer)
+            age(q, "old", now - 3_600_000L)
+            age(q, "status", now - 60_000L)
+            assertEquals("status", q.peekBest(now)?.dedupeKey)
+            assertFalse(IncomingReplyCheckpoint.waitingCustomer(status, q))
+            assertNull(IncomingReplyCheckpoint.yield(status, q) { false })
+            q.offer(reply("new"))
+            assertEquals("new", q.peekBest(now)?.dedupeKey)
+            assertTrue(IncomingReplyCheckpoint.waitingCustomer(status, q))
+            assertNotNull(IncomingReplyCheckpoint.yield(status, q) { false })
+            q.complete("new")
+            q.complete("status")
+            assertEquals("due-group", q.peekBest(now)?.dedupeKey)
+            assertNotNull(q.boundPayload("old"))
+        }
+    }
+
     @Test fun oldCustomerStillPrecedesOptionalResearchAndReviewIsNeverReleased() {
         WorkQueue(context).use {q->
             val now=System.currentTimeMillis();val old=reply("old");val held=reply("held")

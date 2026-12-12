@@ -363,6 +363,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('Permitted group ads can still run'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

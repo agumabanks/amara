@@ -220,10 +220,18 @@ class AgentHealthMonitor(
         } else ""
         val summary = (if (failed.isEmpty()) "All agent health checks are green" else "Needs attention: ${failed.joinToString()}") + failureNote
         if (failed.isEmpty()) state.success(NAME) else state.failure(NAME, summary)
+        val distribution = co.sanaa.agent.core.SecureConfig(context)
         co.sanaa.agent.core.EvaluationJournal(context).record("operational_health",
             fields = org.json.JSONObject().put("healthy", failed.isEmpty())
                 .put("blocker_count", currentBlockers.size).put("network", after["network"])
                 .put("battery_percent", after["batteryPercent"])
+                .put("whatsapp_automation_enabled", distribution.whatsAppAutomationEnabled)
+                .put("whatsapp_inbound_enabled", distribution.whatsAppInboundEnabled)
+                .put("whatsapp_status_enabled", distribution.whatsAppStatusEnabled)
+                .put("whatsapp_groups_enabled", distribution.whatsAppGroupsEnabled)
+                .put("tiktok_posting_enabled", distribution.tikTokTestMode)
+                .put("tiktok_social_enabled", distribution.tikTokSocialEnabled)
+                .put("tiktok_stories_enabled", distribution.tikTokStoriesEnabled)
                 .put("loop_stale", currentBlockers.any { it.contains("loop", true) }))
         val operationalSummary = currentBlockers.joinToString("; ").ifBlank { "No operational blockers" }
         healthPrefs.edit().putString("last_summary", operationalSummary).putLong("last_at", System.currentTimeMillis()).apply()

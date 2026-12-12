@@ -1107,6 +1107,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         // ColorOS may keep Amara/Terminal's old nodes after the WhatsApp-owned
         // PendingIntent opened a new window. Refresh observation, never identity.
         AccessibilityAgentService.instance?.refreshScreenObservation()
+        val readWindow = WhatsAppOriginRecovery.ReadWindow()
         var expandedAfterRoute=false
         repeat(60) { attempt ->
             if(isVerifiedWhatsAppOrigin(label,inbound,expandCollapsed=!expandedAfterRoute)) {
@@ -1126,11 +1127,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             // A notification can reopen the exact chat at an older scroll position.
             // Read at most three viewports, and still require exact full
             // inbound text before proceeding. Never scroll a different conversation.
-            if(attempt in setOf(30,40,50) && !expandedAfterRoute) {
+            val slot = if (expandedAfterRoute) null else readWindow.slot(attempt) { isExactWhatsAppConversation(label) }
+            if(slot != null) {
                 // A notification can reopen a much older position. Use only the
                 // exact, freshly rechecked WhatsApp jump control; the next loop
                 // still has to prove the original incoming row and thread.
-                val movedToLatest=WhatsAppOriginRecovery.seek(attempt,expandedAfterRoute,
+                val movedToLatest=WhatsAppOriginRecovery.seek(slot,expandedAfterRoute,
                     permitted={co.sanaa.agent.core.OwnerPower(context).isOn() &&
                         !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()},
                     exact={isExactWhatsAppConversation(label)},

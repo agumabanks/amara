@@ -257,6 +257,15 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             }
         }
 
+    /** Notifications may repeat the whole conversation. A receipt by itself does
+     * not prove admission, especially after interruption between the two writes. */
+    @Synchronized
+    internal fun retainsInbound(key: String): Boolean {
+        val db = readableDatabase
+        return db.rawQuery("SELECT 1 FROM work_items WHERE dedupe_key=? AND kind='WA_REPLY_INBOUND'",
+            arrayOf(key)).use { it.moveToFirst() } || InboundAdmissionBacklog.contains(db, key)
+    }
+
     @Synchronized
     fun offer(item: WorkItem): OfferResult {
         val db = writableDatabase
@@ -614,7 +623,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                  $kindExclude
                  $keyExclude
                  $createdAfter
-               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 AND created_at>=? THEN 0 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')=0 AND instr(payload,'"manager_report":true')=0 THEN 1 WHEN kind='WA_BROADCAST' AND instr(payload,'"owner_group_batch":true')>0 AND instr(payload,'"owner_command":true')>0 THEN 2 WHEN kind='WA_BROADCAST' AND instr(payload,'"group_id":')>0 AND instr(payload,'"group_target":')>0 AND instr(payload,'"recovery_check":true')=0 AND instr(payload,'"read_only":true')=0 THEN 3 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"manager_report":true')=0 THEN 4 WHEN kind='WA_REPLY_INBOUND' THEN 5 WHEN kind IN ('TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','INSTAGRAM_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') AND instr(payload,'"recovery_check":true')=0 AND instr(payload,'"read_only":true')=0 THEN 6 WHEN kind='WA_BROADCAST' THEN 7 WHEN kind = 'WA_FOLLOWUP' THEN 8 ELSE 9 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
+               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 AND created_at>=? THEN 0 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')=0 AND instr(payload,'"manager_report":true')=0 THEN 1 WHEN kind='WA_BROADCAST' AND instr(payload,'"owner_group_batch":true')>0 AND instr(payload,'"owner_command":true')>0 THEN 2 WHEN kind='WA_BROADCAST' AND ((instr(payload,'"group_id":')>0 AND instr(payload,'"group_target":')>0) OR (instr(payload,'"status_media":true')>0 AND instr(payload,'"owner_command":true')=0)) AND instr(payload,'"recovery_check":true')=0 AND instr(payload,'"read_only":true')=0 THEN 3 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"manager_report":true')=0 THEN 4 WHEN kind='WA_REPLY_INBOUND' THEN 5 WHEN kind IN ('TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','INSTAGRAM_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') AND instr(payload,'"recovery_check":true')=0 AND instr(payload,'"read_only":true')=0 THEN 6 WHEN kind='WA_BROADCAST' THEN 7 WHEN kind = 'WA_FOLLOWUP' THEN 8 ELSE 9 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
                LIMIT 50""",
             (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString(), now.toString()) + excludeKeys +
                 listOfNotNull(createdAfterAt?.toString()) + (now - INCOMING_PRIORITY_MILLIS).toString()).toTypedArray()
@@ -647,12 +656,6 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             hoursSinceDomainTouched = { 0.0 },
             todFactor = timeFactor,
         )
-        // A supervised owner Status request can pass replies already waiting in
-        // the queue; its preparation checkpoint still yields to replies that arrive
-        // after the owner requested it. Routine publication remains reply-first.
-        items.filter { it.kind == WorkKind.WA_BROADCAST && it.payload.optBoolean("status_media") &&
-            it.payload.optBoolean("owner_fresh_status") && it.payload.optBoolean("owner_command") }
-            .minByOrNull { it.createdAt }?.let { return it }
         val customerReplies=items.filter {it.kind==WorkKind.WA_REPLY_INBOUND && it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report")}
         val replies = customerReplies.ifEmpty {items.filter { it.kind == WorkKind.WA_REPLY_INBOUND && !it.payload.optBoolean("manager_report") }}
         fun firstReply(candidates: List<WorkItem>): WorkItem? {
@@ -664,6 +667,14 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                 it.payload.optString("conversation_identity") == origin
             }.minByOrNull { it.payload.optLong("inbound_message_at").takeIf { at -> at > 0 } ?: it.createdAt }
         }
+        // Match the pre-claim and rendering checks. Selecting Status again while a
+        // newer inquiry waits would spin until the session expires.
+        items.filter(IncomingReplyCheckpoint::ownerStatus).minByOrNull { it.createdAt }?.let { status ->
+            // The newer customer may be outside the first 50 rows.
+            val newer = peekBest(now, excludeKinds + WorkKind.entries.filter { it != WorkKind.WA_REPLY_INBOUND },
+                excludeKeys, createdAfterAt = status.createdAt)
+            return newer?.takeIf { it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report") } ?: status
+        }
         firstReply(replies.filter { !it.payload.optBoolean("inbound") ||
             it.createdAt >= now - INCOMING_PRIORITY_MILLIS })?.let { return it }
         items.filter { it.kind == WorkKind.WA_BROADCAST && it.payload.optBoolean("owner_group_batch") &&
@@ -671,11 +682,11 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             it.payload.optString("group_target").isNotBlank() }.minByOrNull { it.createdAt }?.let { return it }
         fun recovery(item:WorkItem) = item.payload.optBoolean("recovery_check") || item.payload.optBoolean("read_only")
         fun publication(item:WorkItem) = IncomingReplyCheckpoint.promotional(item)
-        // Real group promotions progress ahead of old intake backlog. Recovery
+        // Due WhatsApp promotions progress ahead of old intake backlog. Recovery
         // checks can use a backlog turn only when no real publication is ready;
         // they must never displace a ready ad in this or another channel.
         if(replies.isNotEmpty()) {
-            items.filter {IncomingReplyCheckpoint.group(it) && !recovery(it)}
+            items.filter { (IncomingReplyCheckpoint.group(it) || IncomingReplyCheckpoint.scheduledStatus(it)) && !recovery(it) }
                 .minByOrNull { it.createdAt }?.let { return it }
             if(items.none {publication(it) && !recovery(it)})
                 items.filter {IncomingReplyCheckpoint.group(it) && recovery(it)}
@@ -1072,11 +1083,22 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
 
     /** Remove not-yet-started work when its owner-controlled channel is disabled. */
     @Synchronized
-    fun cancelPending(kinds: Set<WorkKind>): Int {
+    fun cancelPausedChats(config: co.sanaa.agent.core.SecureConfig): Int {
+        val disabled = buildSet {
+            if (!config.whatsAppAutomationEnabled || !config.whatsAppInboundEnabled) add(WorkKind.WA_REPLY_INBOUND)
+            if (!config.whatsAppAutomationEnabled || !config.whatsAppFollowUpsEnabled) add(WorkKind.WA_FOLLOWUP)
+        }
+        // Manager updates share the reply kind but have their own cadence and destination.
+        return cancelPending(disabled, preserveReports = true)
+    }
+
+    @Synchronized
+    fun cancelPending(kinds: Set<WorkKind>, preserveReports: Boolean = false): Int {
         if (kinds.isEmpty()) return 0
         val placeholders = kinds.joinToString(",") { "?" }
+        val filter = if (preserveReports) """ AND NOT (kind='WA_REPLY_INBOUND' AND instr(payload,'"manager_report":true')>0)""" else ""
         val statement = writableDatabase.compileStatement(
-            "DELETE FROM work_items WHERE status = 'PENDING' AND kind IN ($placeholders)",
+            "DELETE FROM work_items WHERE status = 'PENDING' AND kind IN ($placeholders)$filter",
         )
         kinds.forEachIndexed { index, kind -> statement.bindString(index + 1, kind.name) }
         return statement.executeUpdateDelete()
