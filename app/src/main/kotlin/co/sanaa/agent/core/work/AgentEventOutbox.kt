@@ -17,6 +17,23 @@ class AgentEventOutbox(private val context: Context,
 ) : SQLiteOpenHelper(context, DATABASE_NAME, null, 3), java.io.Closeable {
     private val binding = context.getSharedPreferences("amara_event_binding", Context.MODE_PRIVATE)
 
+    // A live signed claim pins the reporting scope for that attempt only. This
+    // table is process-local, contains salted identifiers and cannot start work.
+    private data class LiveClaim(val scope:String, val attempt:String, val at:Long)
+    private val claims=linkedMapOf<String,LiveClaim>()
+    private fun trimClaims() {
+        val now=android.os.SystemClock.elapsedRealtime()
+        claims.entries.removeAll { now-it.value.at !in 0L..900_000L }
+        while(claims.size>64) claims.remove(claims.keys.first())
+    }
+    private fun attemptId(salt:String,key:String,number:Int)=
+        UUID.nameUUIDFromBytes("$salt:attempt:$key:$number".toByteArray()).toString()
+
+    /** Even a brief loss of proof between two monitor polls needs a new signed observation. */
+    @Synchronized fun needsShopObservation(scope:String):Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM events WHERE state='WAITING_SHOP' AND local_scope=? LIMIT 1",
+            arrayOf(scope)).use { it.moveToFirst() }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'PENDING', rejection TEXT, local_scope TEXT)")
         db.execSQL("CREATE INDEX events_pending ON events(state, sequence)")
@@ -120,8 +137,13 @@ class AgentEventOutbox(private val context: Context,
 
     /** Capture locally with the signed shop; upload waits for that same shop's server binding. */
     @Synchronized fun enqueueOutcome(result: WorkResult): Boolean {
-        val shop = runCatching { signedShop() }.getOrNull() ?: return false
-        val revision = binding.getLong("revision", 0L).takeIf { binding.getString("scope", null) == shop.scope } ?: 0L
+        val current = runCatching { signedShop().scope }.getOrNull()
+        trimClaims()
+        val attemptKey=binding.getString("id_salt",null)?.let { attemptId(it,result.item.dedupeKey,result.item.attempt) }
+        val origins=claims.values.filter { it.attempt==attemptKey }.map { it.scope }.distinct()
+        if(origins.size>1)return false
+        val scope=origins.singleOrNull() ?: current ?: return false
+        val revision = binding.getLong("revision", 0L).takeIf { scope==current && binding.getString("scope", null)==scope } ?: 0L
         val db = writableDatabase
         val pending = db.rawQuery("SELECT COUNT(*) FROM events", null).use { c -> c.moveToFirst(); c.getInt(0) }
         if (pending >= MAX_PENDING) return false
@@ -134,7 +156,7 @@ class AgentEventOutbox(private val context: Context,
         }
         val item = result.item
         val job = UUID.nameUUIDFromBytes("$idSalt:work:${item.dedupeKey}".toByteArray()).toString()
-        val attempt = UUID.nameUUIDFromBytes("$idSalt:attempt:${item.dedupeKey}:${item.attempt}".toByteArray()).toString()
+        val attempt = attemptId(idSalt,item.dedupeKey,item.attempt)
         val status = when (result.status) {
             WorkStatus.DONE -> "completed"
             WorkStatus.FAILED -> "failed"
@@ -173,10 +195,11 @@ class AgentEventOutbox(private val context: Context,
             if (reasonCode != null) event.put("reason_code", reasonCode)
             db.insertOrThrow("events", null, ContentValues().apply {
                 put("event_id", eventId); put("payload", event.toString())
-                put("state", if (revision > 0) "PENDING" else "WAITING_SHOP"); put("local_scope", shop.scope)
+                put("state", if (revision > 0) "PENDING" else "WAITING_SHOP"); put("local_scope", scope)
             })
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        claims.entries.removeAll { it.value.attempt==attempt }
         return true
     }
 
@@ -220,8 +243,16 @@ class AgentEventOutbox(private val context: Context,
             else -> return false
         }
         if (!capability.matches(Regex("[a-z0-9_]{1,80}")) || effectKey.isBlank() || workKey.isBlank() || attemptNumber < 0) return false
-        val shop = runCatching { signedShop() }.getOrNull() ?: return false
-        val revision = binding.getLong("revision", 0L).takeIf { binding.getString("scope", null) == shop.scope } ?: 0L
+        val current = runCatching { signedShop().scope }.getOrNull()
+        trimClaims()
+        val prior=binding.getString("id_salt",null)?.let { salt ->
+            claims[effectId(salt,capability,effectKey)]?.takeIf { it.attempt==attemptId(salt,workKey,attemptNumber) }
+        }
+        // Never start a claim on a remembered scope. A continuation can only
+        // wait locally for the original shop, even if a different shop is live.
+        if(state=="CLAIMED" && (current==null || prior!=null && prior.scope!=current))return false
+        val scope=prior?.scope ?: current ?: return false
+        val revision = binding.getLong("revision", 0L).takeIf { scope==current && binding.getString("scope", null)==scope } ?: 0L
         val db = writableDatabase
         val count = db.rawQuery("SELECT COUNT(*) FROM events", null).use { c -> c.moveToFirst(); c.getInt(0) }
         if (count >= MAX_PENDING) return false
@@ -232,7 +263,7 @@ class AgentEventOutbox(private val context: Context,
             check(binding.edit().putString("id_salt", it).commit())
         }
         val job = UUID.nameUUIDFromBytes("$idSalt:work:$workKey".toByteArray()).toString()
-        val attempt = UUID.nameUUIDFromBytes("$idSalt:attempt:$workKey:$attemptNumber".toByteArray()).toString()
+        val attempt = attemptId(idSalt,workKey,attemptNumber)
         val effect = effectId(idSalt,capability,effectKey)
         val eventId = UUID.randomUUID().toString()
         db.beginTransaction()
@@ -262,10 +293,14 @@ class AgentEventOutbox(private val context: Context,
                 })
             db.insertOrThrow("events", null, ContentValues().apply {
                 put("event_id", eventId); put("payload", event.toString())
-                put("state", if (revision > 0) "PENDING" else "WAITING_SHOP"); put("local_scope", shop.scope)
+                put("state", if (revision > 0) "PENDING" else "WAITING_SHOP"); put("local_scope", scope)
             })
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        if(state=="CLAIMED" && ("whatsapp" in capability || "tiktok" in capability)) {
+            claims[effect]=LiveClaim(scope,attempt,android.os.SystemClock.elapsedRealtime())
+            trimClaims()
+        }
         return true
     }
 

@@ -12,6 +12,91 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AgentEventOutboxTest {
+    @Test fun liveReceiptAndOutcomeWaitForTheOriginalShopWhenProofDropsAfterDispatch() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding",0).edit().clear().commit()
+        val shop=TerminalShopIdentity(254,24,"A",Long.MAX_VALUE,"signed")
+        var available=true
+        val key="private-post"
+        val item=WorkItem(key,Domain.TIKTOK,WorkKind.TIKTOK_POST_PUBLISH,
+            baseValueKes=1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=1)
+        val effect=AgentEventOutbox(context) { check(available);shop }.use { store ->
+            store.bindShop(shop.scope,1)
+            assertTrue(store.enqueueEffect("CLAIMED","post_tiktok",key))
+            assertTrue(store.enqueueEffect("VERIFICATION_PENDING","post_tiktok",key))
+            val earlier=store.pending()
+            store.acknowledge(earlier.map { it.first })
+            available=false
+            assertTrue(store.enqueueEffect("VERIFIED","post_tiktok",key))
+            assertTrue(store.enqueueOutcome(WorkResult(item,WorkStatus.DONE)))
+            assertTrue(store.pending().isEmpty())
+            assertTrue(store.needsShopObservation(shop.scope))
+            assertFalse(store.needsShopObservation("319:37"))
+            earlier.last().second.getString("effect_id")
+        }
+        AgentEventOutbox(context) { shop }.use { store ->
+            store.bindShop("319:37",2)
+            assertTrue(store.pending().isEmpty())
+            store.bindShop(shop.scope,3)
+            assertFalse(store.needsShopObservation(shop.scope))
+            val events=store.pending().map { it.second }
+            assertEquals(listOf("effect.verified","work.outcome"),events.map { it.getString("event_type") })
+            assertEquals(effect,events.first().getString("effect_id"))
+            assertTrue(events.all { it.getLong("binding_revision")==3L && !it.toString().contains(key) })
+            assertEquals(1,events.map { it.getString("attempt_id") }.distinct().size)
+            store.bindShop(shop.scope,4)
+            assertEquals(2,store.pendingCount())
+        }
+    }
+
+    @Test fun noNewClaimOrDifferentAttemptCanUseTheLiveReportingScope() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding",0).edit().clear().commit()
+        val shop=TerminalShopIdentity(254,24,"A",Long.MAX_VALUE,"signed")
+        var available=true
+        AgentEventOutbox(context) { check(available);shop }.use { store ->
+            store.bindShop(shop.scope,1)
+            val cap="post_whatsapp_group_status"
+            assertTrue(store.enqueueEffect("CLAIMED",cap,"external",1,"work"))
+            available=false
+            assertFalse(store.enqueueEffect("CLAIMED",cap,"external",1,"work"))
+            assertFalse(store.enqueueEffect("UNCERTAIN",cap,"external",2,"work"))
+            assertFalse(store.enqueueEffect("UNCERTAIN",cap,"external",1,"unrelated"))
+            assertFalse(store.enqueueEffect("UNCERTAIN","post_tiktok","external",1,"work"))
+            assertFalse(store.enqueueEffect("UNCERTAIN",cap,"another",1,"work"))
+            assertFalse(store.needsShopObservation(shop.scope))
+            assertTrue(store.enqueueEffect("UNCERTAIN",cap,"external",1,"work"))
+            assertTrue(store.needsShopObservation(shop.scope))
+            assertEquals(1,store.pendingCount())
+            store.bindShop(shop.scope,2)
+            assertEquals("effect.uncertain",store.pending().last().second.getString("event_type"))
+        }
+    }
+
+    @Test fun liveReceiptCannotFollowADeviceToAnotherShop() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding",0).edit().clear().commit()
+        val original=TerminalShopIdentity(254,24,"A",Long.MAX_VALUE,"signed")
+        var shop=original
+        AgentEventOutbox(context) { shop }.use { store ->
+            store.bindShop(shop.scope,1)
+            assertTrue(store.enqueueEffect("CLAIMED","post_tiktok","entry"))
+            store.acknowledge(store.pending().map { it.first })
+            shop=TerminalShopIdentity(319,37,"B",Long.MAX_VALUE,"signed")
+            store.bindShop(shop.scope,2)
+            assertTrue(store.enqueueEffect("VERIFIED","post_tiktok","entry"))
+            assertTrue(store.pending().isEmpty())
+            assertFalse(store.needsShopObservation(shop.scope))
+            assertTrue(store.needsShopObservation(original.scope))
+            shop=original
+            store.bindShop(shop.scope,3)
+            assertEquals(3L,store.pending().single().second.getLong("binding_revision"))
+        }
+    }
+
     @Test fun conversationSignalsRemainDeduplicatedAfterAcknowledgementAndRestart() {
         val context=ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)

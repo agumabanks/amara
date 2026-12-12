@@ -136,8 +136,11 @@ class AgentService : Service() {
                     reportedScope = null
                     runtime.workLoop.wake(WakeReason.ExternalEvent("terminal_shop_changed", ""))
                 }
-                if (identity.scope != reportedScope && runtime.config.configSyncEnabled &&
-                    runtime.config.ownerAllowsWork() && runtime.config.agentToken.isNotBlank()) {
+                if (runtime.config.configSyncEnabled && runtime.config.ownerAllowsWork() &&
+                    runtime.config.agentToken.isNotBlank() && (identity.scope != reportedScope ||
+                        runtime.config.telemetryOptIn && runCatching {
+                            runtime.backend.eventOutbox.needsShopObservation(identity.scope)
+                        }.getOrDefault(false))) {
                     try {
                         if (runtime.backend.observeTerminalShop(identity) &&
                             TerminalShopIdentity.readFresh(applicationContext).scope == identity.scope) {
