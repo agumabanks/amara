@@ -48,6 +48,16 @@ class WhatsAppThreadEvidenceTest {
                 listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/caption", "Old reference", "")))))
         assertEquals("", evidence(quote))
     }
+    @Test fun templateBodyRequiresAnUnquotedMessageAndPreservesEdits() {
+        fun wrap(id:String,n:WhatsAppThreadEvidence.Node)=WhatsAppThreadEvidence.Node("com.whatsapp:id/$id","","",listOf(n))
+        fun body(s:String)=WhatsAppThreadEvidence.Node("com.whatsapp:id/bottom_message",s,"")
+        fun template(s:String)=wrap("template_message",wrap("template_message_content",wrap("text_and_date",body(s))))
+        assertTrue(evidence(template("Five")).isNotBlank())
+        assertNotEquals(evidence(template("Five")),evidence(template("Six")))
+        assertEquals("",evidence(body("Five")))
+        assertEquals("",evidence(wrap("quoted_text",template("Five"))))
+        assertEquals("",evidence(wrap("template_message",body("Five"))))
+    }
     @Test fun missingListOrTextEvidenceFailsClosed() {
         assertEquals("", WhatsAppThreadEvidence.encode(WhatsAppThreadEvidence.Node("toolbar", "Question", "")))
         assertEquals("", evidence())

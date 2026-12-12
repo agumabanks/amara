@@ -1401,9 +1401,18 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     private fun captionInMediaRow(node: AccessibilityNodeInfo): Boolean = mediaCaptionRow(node) != null
 
-    private fun originBody(node: AccessibilityNodeInfo): String = WhatsAppOriginRows.body(
-        node.viewIdResourceName, node.text?.toString(), node.contentDescription?.toString(),
-        captionInMediaRow(node))
+    private fun templateMessageRow(node:AccessibilityNodeInfo):AccessibilityNodeInfo? {
+        if(node.viewIdResourceName!="com.whatsapp:id/bottom_message")return null
+        val ancestors=generateSequence(node.parent) { it.parent }.take(5).toList()
+        if(!WhatsAppOriginRows.templateBody(ancestors.map { it.viewIdResourceName }))return null
+        return ancestors[2].takeIf { it.isVisibleToUser && it.windowId==node.windowId }
+    }
+
+    private fun originBody(node: AccessibilityNodeInfo): String {
+        if(node.viewIdResourceName=="com.whatsapp:id/bottom_message" && templateMessageRow(node)==null)return ""
+        return WhatsAppOriginRows.body(node.viewIdResourceName, node.text?.toString(),
+            node.contentDescription?.toString(),captionInMediaRow(node))
+    }
 
     private fun isMediaRow(node: AccessibilityNodeInfo): Boolean {
         if (captionInMediaRow(node)) return true
@@ -1893,7 +1902,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             .mapNotNull(::mediaCaptionRow)
             .map { Rect().also(it::getBoundsInScreen).bottom }
             .maxOrNull()
-        val incomingBottom=listOfNotNull(textBottom,mediaBottom).maxOrNull() ?: return false
+        val templateBottom=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/bottom_message")
+            .filter { it.isVisibleToUser && WhatsAppOriginText.matchesMediaCaption(originBody(it),incoming,isMediaRow(it)) }
+            .mapNotNull(::templateMessageRow)
+            .map { Rect().also(it::getBoundsInScreen).bottom }.maxOrNull()
+        val incomingBottom=listOfNotNull(textBottom,mediaBottom,templateBottom).maxOrNull() ?: return false
         // Owner replies can be photos/voice notes, not only conversation_text_row.
         // A later WhatsApp delivery marker in the message list suppresses our send.
         return root.findAccessibilityNodeInfosByViewId("android:id/list").singleOrNull {it.isVisibleToUser}

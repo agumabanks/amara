@@ -18,6 +18,21 @@ class WhatsAppReplySnapshotTest {
         assertNull(read(blank,blank,blank,blank,blank))
         assertNull(read(ready,null))
     }
+    @Test fun distinguishMissingRowsFromCorrectionsAndLostOrigin() = runBlocking {
+        suspend fun reason(vararg values:WhatsAppChatContext?):String {
+            var step=0
+            var reason=""
+            assertNull(WhatsAppReplySnapshot.stable({values[step++]},{},{reason=it}))
+            return reason
+        }
+        val empty=ready.copy(threadEvidence="")
+        assertEquals("origin_thread_empty",reason(empty,empty,empty,empty,empty))
+        assertEquals("origin_thread_unstable",reason(empty,ready,empty,empty,ready))
+        assertEquals("origin_no_longer_visible",reason(ready,null))
+        assertEquals("origin_target_changed",reason(ready,ready.copy(target="Another")))
+        assertEquals("origin_message_changed",reason(ready,ready.copy(latestMessageText="Correction")))
+        assertEquals("origin_message_changed",reason(ready,ready.copy(latestMessageOutgoing=true)))
+    }
     @Test fun stopOnCorrectionsNewTargetOrOwnerResponse() {
         assertNull(read(ready,ready.copy(threadEvidence="correction",latestMessageText="correction")))
         assertNull(read(ready,ready.copy(target="Someone else")))

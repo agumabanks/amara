@@ -274,7 +274,9 @@ class HumanConversationEngine(
                 chatKey, maxScrolls = 0, inboundMessage = message,
             )
             if (visibleConversation == null) {
-                return ReplyResult.Failed("Could not open and verify the exact WhatsApp chat: ${actions.lastWhatsAppNavigationFailure}")
+                val hold=if(routed)originSurface.preparationHold else null
+                if(hold!=null)trace(inboundWorkKey,hold)
+                return ReplyResult.Failed("Could not open and verify the exact WhatsApp chat: ${hold ?: actions.lastWhatsAppNavigationFailure}")
             }
             trace(inboundWorkKey,"context_verified",JSONObject().put("already_answered",visibleConversation.alreadyAnswered))
             ProtectedInquiryPolicy.contextReason(listOf(visibleConversation.asPrompt()))?.let { return holdProtectedInquiry(it) }

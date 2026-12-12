@@ -1105,10 +1105,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 val selected=TikTokSearchResultCard.select(captured, query, visitedCaptions, acceptCreator ?: { true })
                 val candidate=selected?.let {proof -> cards.singleOrNull {it.text?.toString()==proof.caption}} ?: cards.first()
                 val caption=candidate.text?.toString().orEmpty()
+                if(selected!=null && caption!=selected.caption)return false
                 val control=selected?.control
                 // Captured 47 results use an expandable caption inside the video cell.
                 // Bind that cell; a caption tap can leave us in the search grid.
-                if((acceptCreator!=null || visitedCaptions.isNotEmpty() || captured.nodes.any{it.id in setOf("$PACKAGE:id/hvg","$PACKAGE:id/hy0")}) && control==null) {
+                if((acceptCreator!=null || visitedCaptions.isNotEmpty() || captured.nodes.any{it.id in setOf("$PACKAGE:id/hvg","$PACKAGE:id/hy0","$PACKAGE:id/i3_")}) && control==null) {
                     if(resultScrolls>=2 || !scrollPublicSearchResults(query))return false
                     resultScrolls++
                     delay(500)
@@ -1120,7 +1121,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     if(!r.refresh() || r.windowId!=originalWindow || nodes("hu0").singleOrNull()?.text?.toString()!=query) return null
                     val node=if(control!=null) {
                         val live=actions.tikTokSoundFrame(r) ?: return null
-                        val fresh=TikTokSearchResultCard.control(live,query,caption) ?: return null
+                        val fresh=TikTokSearchResultCard.rebind(live,query,selected ?: return null) ?: return null
                         if(fresh.path!=control.path || fresh.bounds!=control.bounds) return null
                         r.findAccessibilityNodeInfosByViewId(fresh.id).singleOrNull{it.refresh() && Rect().also(it::getBoundsInScreen)==bounds}
                     } else nodes("desc").singleOrNull { it.refresh() && it.text?.toString()==caption && Rect().also(it::getBoundsInScreen)==bounds }

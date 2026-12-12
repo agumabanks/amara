@@ -10,6 +10,12 @@ internal object WhatsAppOriginRows {
             text.substring(start,end).trim().equals("Read more",true) && text.substring(end).isBlank() &&
             text.substring(0,start).trimEnd().let { it.endsWith("…") || it.endsWith("...") }
 
+    /** Observed WhatsApp template body. Quoted and freestanding buttons
+     * cannot stand in for the message row in a thread comparison. */
+    fun templateBody(ancestors:List<String?>):Boolean =
+        ancestors.take(3)==listOf("com.whatsapp:id/text_and_date","com.whatsapp:id/template_message_content",
+            "com.whatsapp:id/template_message") && ancestors.none { it?.contains("quoted")==true }
+
     fun captionAllowed(ancestorIds: List<String?>): Boolean {
         for (id in ancestorIds.take(5)) {
             if (id == "android:id/list" || id?.contains("quoted") == true) return false

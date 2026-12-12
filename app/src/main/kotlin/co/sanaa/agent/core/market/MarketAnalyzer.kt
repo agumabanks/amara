@@ -25,6 +25,7 @@ class MarketAnalyzer(
     }
 
     private data class Offer(val key:String,val title:String,val price:Int,val seller:String,val source:String,val observedAt:Long) {
+        val parsedTitle = MarketEvidence.Title(title)
         fun evidence() = mapOf<String,Any>("reference" to key,"title" to title,"askingPriceUgx" to price,"seller" to seller,"source" to source,"observedAt" to observedAt)
     }
     private fun recentOffers(now:Long=System.currentTimeMillis()):List<Offer> = db.readableDatabase.rawQuery(
@@ -252,7 +253,8 @@ class MarketAnalyzer(
     fun compareOurProduct(productTitle: String, ourPriceUgx: Int): CompetitivePosition = compare(productTitle,ourPriceUgx,recentOffers())
 
     private fun compare(productTitle:String, ourPriceUgx:Int, offers:List<Offer>):CompetitivePosition {
-        val matching = offers.filter { MarketEvidence.comparable(productTitle,it.title) }
+        val parsed = MarketEvidence.Title(productTitle)
+        val matching = offers.filter { MarketEvidence.comparable(parsed,it.parsedTitle) }
             .distinctBy { listOf(it.source.lowercase(),it.seller.trim().lowercase(),it.title.trim().lowercase(),it.price.toString()) }
         val prices = matching.map { it.price }.sorted()
         val sellers = matching.map { it.seller.trim().lowercase() }.filter { it.isNotBlank() && it !in setOf("unknown","n/a") }.distinct().size

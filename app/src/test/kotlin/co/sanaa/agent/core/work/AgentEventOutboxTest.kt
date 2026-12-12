@@ -179,6 +179,8 @@ class AgentEventOutboxTest {
         assertEquals("draft_needs_owner", restarted.safeReasonCode(co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE))
         assertEquals("search_navigation_unavailable", restarted.safeReasonCode(
             "Exact group conversation could not be verified: search_surface: search control unavailable after bounded recovery"))
+        assertEquals("origin_thread_empty", restarted.safeReasonCode("Could not open and verify the exact WhatsApp chat: origin_thread_empty"))
+        assertEquals("origin_chat_unverified", restarted.safeReasonCode("Could not open and verify the exact WhatsApp chat: private customer data"))
         assertNull(restarted.safeReasonCode("private customer data"))
         restarted.close()
         outbox.close()

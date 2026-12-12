@@ -22,7 +22,7 @@ internal object WhatsAppThreadDifference {
                 val children = node.getJSONArray(3)
                 parts.structure.add("$id:${children.length()}")
                 val content = JSONArray().put(id).put(text).put(description).toString()
-                if (id == "com.whatsapp:id/message_text" || id == "com.whatsapp:id/caption")
+                if (id == "com.whatsapp:id/message_text" || id == "com.whatsapp:id/caption" || id == "com.whatsapp:id/bottom_message")
                     parts.messages.add(content)
                 else if (text.isNotBlank() || description.isNotBlank()) parts.other.add(content)
                 for (i in 0 until children.length()) visit(children.getJSONArray(i), depth + 1)

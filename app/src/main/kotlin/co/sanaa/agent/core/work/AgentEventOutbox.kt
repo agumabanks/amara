@@ -423,6 +423,12 @@ class AgentEventOutbox(private val context: Context,
         if (summary == co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE) return "draft_needs_owner"
         val message = summary?.lowercase() ?: return null
         return when {
+            message.startsWith("could not open and verify the exact whatsapp chat:") ->
+                message.substringAfter(":").trim().takeIf { it in setOf("origin_no_longer_visible",
+                    "origin_target_changed","origin_message_changed","origin_thread_empty","origin_thread_unstable") }
+                    ?: "origin_chat_unverified"
+            message.startsWith("originating whatsapp conversation could not be verified:") ->
+                if("remains collapsed" in message) "origin_collapsed" else "origin_route_unverified"
             "invalid or oversized tiktok image dimensions" in message -> "media_dimensions_invalid"
             "tiktok image too large" in message -> "media_download_too_large"
             "tiktok image decode failed" in message -> "media_decode_failed"

@@ -29,6 +29,7 @@ internal object WhatsAppThreadEvidence {
             // text just because it happens to say 'Read', 'typing' or a time.
             if (node.id == "com.whatsapp:id/status") return null
             if (node.text.isNotBlank() && (node.id == "com.whatsapp:id/message_text" ||
+                    node.id == "com.whatsapp:id/bottom_message" && WhatsAppOriginRows.templateBody(ancestorIds) ||
                     node.id == "com.whatsapp:id/caption" && WhatsAppOriginRows.captionAllowed(ancestorIds))) messages++
             return JSONArray().put(node.id).put(node.text).put(node.description)
                 .put(JSONArray(node.children.mapNotNull { value(it, listOf(node.id) + ancestorIds.take(4)) }))

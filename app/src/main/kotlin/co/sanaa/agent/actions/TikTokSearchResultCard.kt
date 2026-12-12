@@ -4,6 +4,14 @@ package co.sanaa.agent.actions
 internal object TikTokSearchResultCard {
     data class Candidate(val control:TikTokSoundSelection.Node,val caption:String,val creator:String)
 
+    private fun creatorId(row:TikTokSoundSelection.Node) = when(row.id.substringAfter(":id/")) {
+        "vqi" -> "bgj"
+        "vq3", "vss" -> "bir"
+        "vv9" -> "bo8"
+        "vtt" -> "br7"
+        else -> null
+    }
+
     fun select(
         frame: TikTokSoundSelection.Frame?,
         query: String,
@@ -14,7 +22,7 @@ internal object TikTokSearchResultCard {
         for(caption in frame.nodes.filter {frame.usable(it) && it.id=="${frame.packageName}:id/desc" && it.text.length>=20}) {
             if (co.sanaa.agent.core.ContentHashing.normalize(caption.text) in visitedCaptions) continue
             val row=control(frame,query,caption.text) ?: continue
-            val creatorId=when(row.id.substringAfter(":id/")) { "vqi" -> "bgj"; "vv9" -> "bo8"; else -> "bir" }
+            val creatorId=creatorId(row) ?: continue
             val creator=frame.nodes.singleOrNull {frame.usable(it) && frame.inside(it,row) &&
                 it.id=="${frame.packageName}:id/$creatorId" && it.text.isNotBlank()}?.text ?: continue
             if(acceptCreator(creator))return Candidate(row,caption.text,creator)
@@ -38,13 +46,17 @@ internal object TikTokSearchResultCard {
         var ancestor=frame.parent(text)
         repeat(12) {
             val row=ancestor ?: return null
-            val creatorId=when(row.id.substringAfter(":id/")) {
-                "vqi" -> "bgj"
-                "vq3", "vss" -> "bir"
-                "vv9" -> "bo8"
-                else -> null
-            }
+            val creatorId=creatorId(row)
             if(creatorId!=null) {
+                // TPS450M results have individual nested buttons. Only the
+                // enclosing public video cell under the observed grid can open.
+                if (creatorId=="br7") {
+                    val grid=frame.parent(row) ?: return null
+                    if (fields.single().id!="${frame.packageName}:id/i3_" ||
+                        grid.id!="${frame.packageName}:id/njx" || grid.className!="android.widget.GridView" ||
+                        !frame.usable(grid) || !grid.bounds.contains(row.bounds) ||
+                        row.className!="android.widget.FrameLayout" || text.className!="android.widget.Button")return null
+                }
                 if(!frame.usable(row) || !row.clickable || !row.bounds.contains(text.bounds) ||
                     nodes.count{it.id==row.id && it.bounds==row.bounds}!=1 ||
                     row.bounds.top<=fields.single().bounds.bottom ||
@@ -58,13 +70,22 @@ internal object TikTokSearchResultCard {
         return null
     }
 
-    /** Observed 47.7.3 results list; scrolling is reading, never result selection. */
+    fun rebind(frame:TikTokSoundSelection.Frame,query:String,selected:Candidate):TikTokSoundSelection.Node? {
+        val row=control(frame,query,selected.caption) ?: return null
+        if(row!=selected.control)return null
+        val creator=creatorId(row) ?: return null
+        return row.takeIf { frame.nodes.singleOrNull { node -> frame.usable(node) && frame.inside(node,row) &&
+            node.id=="${frame.packageName}:id/$creator" && node.text.isNotBlank() }?.text==selected.creator }
+    }
+
+    /** Observed results lists; scrolling is reading, never result selection. */
     fun scroll(frame:TikTokSoundSelection.Frame?,query:String):TikTokSoundSelection.Node? {
         if(frame?.packageName!=TikTokSoundSelection.PACKAGE || query.isBlank())return null
         val nodes=frame.nodes.filter(frame::usable)
         val fields=nodes.filter {it.editable}.map {TikTokSearchNavigation.Field(it.id,it.text,it.description,false,it.packageName,it.windowId,it.bounds)}
         if(fields.singleOrNull()?.text!=query || !TikTokSearchNavigation.canLeave(frame,fields))return null
-        return nodes.singleOrNull { it.id in setOf("${frame.packageName}:id/nji","${frame.packageName}:id/njm") && it.className=="android.widget.GridView" &&
+        return nodes.singleOrNull { it.id in setOf("${frame.packageName}:id/nji","${frame.packageName}:id/njm", "${frame.packageName}:id/njx") && it.className=="android.widget.GridView" &&
+            (!it.id.endsWith("/njx") || fields.single().id=="${frame.packageName}:id/i3_") &&
             it.bounds.top>fields.single().bounds.bottom && it.bounds.bottom-it.bounds.top>=400 }
     }
 }

@@ -3,22 +3,31 @@ package co.sanaa.agent.core.market
 /** Matching is conservative: different model numbers/conditions cannot drive pricing. */
 object MarketEvidence {
     private val stop = setOf("the", "for", "and", "with", "new", "brand", "sale", "uganda", "kampala", "original", "used", "refurbished")
-    private fun tokens(text: String) = Regex("[a-z0-9]+").findAll(text.lowercase()).map { it.value }.filter { it.length > 1 && it !in stop }.toSet()
-    fun comparable(ours: String, theirs: String): Boolean {
-        val a = tokens(ours); val b = tokens(theirs)
-        if (a.size < 2 || b.size < 2) return ours.trim().equals(theirs.trim(), true)
-        val modelsA = a.filter { word -> word.any(Char::isDigit) }.toSet()
-        val modelsB = b.filter { word -> word.any(Char::isDigit) }.toSet()
-        if (modelsA != modelsB) return false
-        fun condition(text: String): String = when {
-            Regex("(?i)\\b(refurbished|renewed)\\b").containsMatchIn(text) -> "refurbished"
-            Regex("(?i)\\b(used|second.hand)\\b").containsMatchIn(text) -> "used"
+    private val words = Regex("[a-z0-9]+")
+    private val refurbished = Regex("(?i)\\b(refurbished|renewed)\\b")
+    private val used = Regex("(?i)\\b(used|second.hand)\\b")
+    private val units = listOf("hour", "day", "week", "month", "year", "kg", "litre", "liter", "piece", "pair", "pack", "dozen")
+        .map { Regex("(?i)\\b${it}s?\\b") }
+
+    /** Parse once per catalogue or market row, outside the pairwise comparison. */
+    internal class Title(text:String) {
+        val original=text.trim()
+        val tokens=words.findAll(text.lowercase()).map { it.value }.filter { it.length>1 && it !in stop }.toSet()
+        val models=tokens.filter { word -> word.any(Char::isDigit) }.toSet()
+        val condition=when {
+            refurbished.containsMatchIn(text) -> "refurbished"
+            used.containsMatchIn(text) -> "used"
             else -> "new_or_unspecified"
         }
-        if (condition(ours) != condition(theirs)) return false
-        val units = listOf("hour", "day", "week", "month", "year", "kg", "litre", "liter", "piece", "pair", "pack", "dozen")
-        fun terms(text: String) = units.filter { Regex("(?i)\\b${it}s?\\b").containsMatchIn(text) }.toSet()
-        if (terms(ours) != terms(theirs)) return false
-        return a.intersect(b).size.toDouble() / a.union(b).size >= 0.6
+        val terms=units.indices.filter { units[it].containsMatchIn(text) }
+    }
+
+    fun comparable(ours:String,theirs:String):Boolean = comparable(Title(ours),Title(theirs))
+
+    internal fun comparable(a:Title,b:Title):Boolean {
+        if(a.tokens.size<2 || b.tokens.size<2)return a.original.equals(b.original,true)
+        if(a.models!=b.models || a.condition!=b.condition || a.terms!=b.terms)return false
+        val common=a.tokens.count { it in b.tokens }
+        return common.toDouble() / (a.tokens.size+b.tokens.size-common) >= 0.6
     }
 }

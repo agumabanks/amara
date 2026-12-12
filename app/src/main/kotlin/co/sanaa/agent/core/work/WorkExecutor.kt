@@ -2111,10 +2111,14 @@ class WorkExecutor(
         }
         val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(
             listings, requestedListingId,
-            select = { candidates -> runtime.growthStore.selectForAudience(candidates,
-                audience,
-                trendingListingIds = runtime.marketAnalyzer.groundedTrendListingIds(candidates)) },
+            select = { candidates ->
+                stage("market_comparison_started")
+                val trends=runtime.marketAnalyzer.groundedTrendListingIds(candidates)
+                stage("rotation_started")
+                runtime.growthStore.selectForAudience(candidates,audience,trendingListingIds=trends)
+            },
             headline = { candidate ->
+                stage("headline_started")
                 if (bound) co.sanaa.agent.modules.TikTokProductContent.sourceHeadline(item.payload)
                     ?.takeIf { co.sanaa.agent.modules.AdHeadline.validated(candidate.title, it) != null }
                     ?: throw co.sanaa.agent.modules.AdHeadlineUnavailable()
@@ -2124,6 +2128,7 @@ class WorkExecutor(
                 else runtime.evaluation.record("promote_tiktok_headline_rejected", item.dedupeKey,
                     org.json.JSONObject().put("listing_id", candidate.id).put("dispatch_started", false)) },
             mediaReady = { candidate ->
+                stage("photo_check_started")
                 val version = if (!bound) co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION else
                     item.payload.optJSONObject("ad")?.optJSONObject("motion")?.optString("version")
                         ?: co.sanaa.agent.modules.AmaraMotionPlan.LEGACY_VERSION

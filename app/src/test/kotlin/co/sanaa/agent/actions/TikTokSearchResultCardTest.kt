@@ -45,5 +45,34 @@ class TikTokSearchResultCardTest {
             f.copy(nodes=f.nodes+q.copy(path="draft",editable=false,text=label)),"printing Kampala",caption))
         assertNull(TikTokSearchResultCard.control(f.copy(nodes=f.nodes+c.copy(path="duplicate",parent=null)),"printing Kampala",caption))
     }
+    @Test fun tabletBindsCreatorAndCellToCurrentPublicGrid() {
+        val original=captured()
+        val f=original.copy(nodes=original.nodes.map { n -> n.copy(id=when(n.id.substringAfter(":id/")) {
+            "hvg" -> "${original.packageName}:id/i3_"
+            "bse" -> "${original.packageName}:id/c28"
+            "vqi" -> "${original.packageName}:id/vtt"
+            "bgj" -> "${original.packageName}:id/br7"
+            else -> n.id
+        },className=when(n.id.substringAfter(":id/")) {
+            "desc" -> "android.widget.Button"
+            "vqi" -> "android.widget.FrameLayout"
+            else -> n.className
+        }) })
+        val cell=f.nodes.first { it.id.endsWith("/vtt") }
+        val parent=f.parent(cell)!!
+        val grid=parent.copy(id="${f.packageName}:id/njx",className="android.widget.GridView",
+            bounds=TikTokSoundSelection.Bounds(0,cell.bounds.top,720,1600))
+        val tablet=f.copy(nodes=f.nodes-parent+grid)
+        val query="printing Kampala"
+        val choice=TikTokSearchResultCard.select(tablet,query)!!
+        assertEquals(cell,choice.control)
+        assertSame(grid,TikTokSearchResultCard.scroll(tablet,query))
+        assertEquals(cell,TikTokSearchResultCard.rebind(tablet,query,choice))
+        assertNull(TikTokSearchResultCard.rebind(tablet,"different",choice))
+        assertNull(TikTokSearchResultCard.rebind(tablet,query,choice.copy(creator="changed creator")))
+        assertNull(TikTokSearchResultCard.select(tablet,query){false})
+        assertNull(TikTokSearchResultCard.select(tablet.copy(nodes=tablet.nodes-grid),query))
+        assertNull(TikTokSearchResultCard.select(tablet.copy(nodes=tablet.nodes.filterNot{it.id.endsWith("/br7")}),query))
+    }
     private fun TikTokSoundSelection.Bounds.heightForTest()=bottom-top
 }
