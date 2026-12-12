@@ -1374,14 +1374,29 @@ class WorkExecutor(
             if(campaignScope.isBlank() || payload.optString("group_id")!=groupId || payload.optString("shop_scope")!=campaignScope) return false
             return runtime.groupReconciliation.provesDelivered(effect,groupId,campaignScope,payload.optString("message"))
         }
-        val historical = previousEffects.isNotEmpty() && !item.payload.optBoolean("owner_command") &&
-            item.payload.optString("promote_campaign_id").isBlank() &&
-            ArchivedGroupSchedule(context).historical(groupId, target, campaignScope, previousEffects,
-                item.dedupeKey, item.createdAt)
-        val unresolvedDispatch = !historical && previousEffects.any {
-            !reconciled(it) && !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(campaign, groupId, campaignScope, campaignWorkAt, it)
-        }
         val recoveryRow = runtime.groupSettings.row(groupEntry)
+        if (item.payload.optBoolean("read_only") && item.payload.optBoolean("recovery_check") &&
+            item.dedupeKey.startsWith("wa-group-recovery:") && recoveryRow["paused"] == true) {
+            previousEffects.singleOrNull { it.idempotencyKey == recoveryRow["lastWorkKey"] }?.let { prior ->
+                try {
+                    RecentGroupReceiptRecovery(context).inspect(runtime, actions, groupEntry, campaignScope, prior, ::allowed)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (error: Exception) {
+                    runtime.evaluation.record("whatsapp_group_late_receipt_held", item.dedupeKey, org.json.JSONObject()
+                        .put("error_class", error.javaClass.simpleName).put("dispatch_started", false))
+                }
+            }
+        }
+        // A later proof for a new receipt must not invalidate an older archive signature.
+        // Keep the entire receipt list for same-creative suppression below.
+        val outstanding = previousEffects.filterNot(::reconciled)
+        val historical = outstanding.isNotEmpty() && !item.payload.optBoolean("owner_command") &&
+            item.payload.optString("promote_campaign_id").isBlank() &&
+            ArchivedGroupSchedule(context).historical(groupId, target, campaignScope, outstanding,
+                item.dedupeKey, item.createdAt)
+        val unresolvedDispatch = !historical && outstanding.any {
+            !co.sanaa.agent.core.OwnerGroupCampaignRestart.permits(campaign, groupId, campaignScope, campaignWorkAt, it)
+        }
         if (recoveryRow["paused"] == true || unresolvedDispatch || item.payload.optBoolean("schedule_reassessment")) {
             if (unresolvedDispatch) runtime.groupSettings.retainUnresolvedHold(groupEntry)
             val lastWorkKey = recoveryRow["lastWorkKey"].toString()
@@ -1598,7 +1613,7 @@ class WorkExecutor(
         IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
         if(media==null) return WorkResult(item,WorkStatus.FAILED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Group photo could not be prepared; no text-only ad was sent",false))
-        if ((historical || campaign != null && campaign.scope == shop.scope) &&
+        if ((historical || outstanding.size != previousEffects.size || campaign != null && campaign.scope == shop.scope) &&
             (co.sanaa.agent.core.ContentHashing.hash(message) in campaign?.excludedCaptions.orEmpty() ||
                 previousEffects.any { it.contentHash == co.sanaa.agent.core.ContentHashing.hash("$message\nphoto-sha256:${media.second}") }))
             return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,

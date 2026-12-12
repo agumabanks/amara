@@ -2215,7 +2215,33 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     private suspend fun locatePhotoCaptionInChat(target: String, caption: String): Boolean {
         val query = caption.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.split(Regex("\\s+"))?.take(3)?.joinToString(" ")?.take(48) ?: return false
-        if (query.length < 12 || snapshot().packageName != "com.whatsapp") return false
+        fun permitted() = co.sanaa.agent.core.OwnerPower(context).isOn() &&
+            !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()
+        if (query.length < 12 || !permitted() || !isExactWhatsAppConversation(target, requireComposer = false)) return false
+        val chatWindow = foregroundRoot()?.windowId ?: return false
+        // Search can fail while WhatsApp mounts the overflow popup. Leave only
+        // the exact group menu we just opened, then read the chat again.
+        fun popup(): AccessibilityNodeInfo? {
+            val root = foregroundRoot()?.takeIf { it.packageName?.toString() == "com.whatsapp" &&
+                it.windowId != chatWindow } ?: return null
+            val titles = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/title")
+                .filter { it.isVisibleToUser && it.windowId == root.windowId }.distinct()
+            if (!WhatsAppGroupReceipt.groupMenu(titles.map { it.text.toString() },
+                    findFirst(root) { it.isVisibleToUser && it.isEditable } != null)) return null
+            return titles.singleOrNull { it.text.toString() == "Search" }?.parent?.parent?.parent
+                ?.takeIf { it.windowId == root.windowId && it.className?.toString() == "android.widget.Button" &&
+                    it.isVisibleToUser && it.isClickable && it.isEnabled }
+        }
+        suspend fun leavePopup() {
+            val first = popup() ?: return
+            delay(180)
+            if (permitted() && first == popup() && globalBack()) {
+                delay(400)
+                co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_receipt_menu_return",
+                    fields = org.json.JSONObject().put("exact_conversation", isExactWhatsAppConversation(target, false))
+                        .put("resend_attempted", false))
+            }
+        }
         fun tapControl(label: String): Boolean {
             val current = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
             if (current.packageName?.toString() != "com.whatsapp") return false
@@ -2225,9 +2251,17 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val window = Rect().also(current::getBoundsInScreen)
             return !bounds.isEmpty && window.contains(bounds) && tapByPosition(bounds.centerX(), bounds.centerY())
         }
-        if (!tapControl("More options")) return false
+        if (!permitted() || !tapControl("More options")) return false
         delay(600)
-        if (!tapControl("Search")) return false
+        val menu = popup()
+        if (!permitted()) return false
+        val opened = if (menu == null) tapControl("Search")
+            else menu == popup() && menu.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (!opened) {
+            delay(400)
+            leavePopup()
+            return false
+        }
         var search: AccessibilityNodeInfo? = null
         for (attempt in 0 until 12) {
             delay(250)
@@ -2237,16 +2271,22 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 .singleOrNull { it.isVisibleToUser && it.isEditable }
             if (search != null) break
         }
-        val editor = search ?: return false
+        if (search == null) {
+            leavePopup()
+            return false
+        }
+        val editor = search
+        if (!permitted() || editor.text?.isNotEmpty() == true && !editor.isShowingHintText) return false
         val arguments = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query) }
         if (!editor.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) return false
         delay(1500)
         // Hide the keyboard before navigating: its arrival otherwise consumes the first result tap.
+        if (!permitted() || foregroundRoot()?.windowId != editor.windowId) return false
         globalBack()
         delay(600)
-        val earlier = tapControl("Earlier")
+        val earlier = permitted() && tapControl("Earlier")
         delay(1200)
-        val later = tapControl("Later")
+        val later = permitted() && tapControl("Later")
         delay(1200)
         // Search replaces the normal conversation header. Leave the observed
         // search mode before checking the selected message and its delivery marker.
@@ -2254,7 +2294,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val current = AccessibilityAgentService.instance?.rootInActiveWindow
             if (current?.packageName?.toString() == "com.whatsapp" &&
                 current.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_view_edit_text")
-                    .any { it.isVisibleToUser && it.isEditable } && co.sanaa.agent.core.OwnerPower(context).isOn()) {
+                    .any { it.isVisibleToUser && it.isEditable } && permitted()) {
                 globalBack()
                 delay(300)
             }
