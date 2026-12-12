@@ -984,12 +984,14 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                 if (g['listen'] == true &&
                                     (g['directoryMatchCount'] as num? ?? 1) ==
                                         1)
-                                  TextButton.icon(
-                                    onPressed: () => openGroupStatus(id),
-                                    icon: const Icon(Icons.photo_outlined),
-                                    label: const Text('Open Group Status'),
-                                    tooltip:
+                                  Tooltip(
+                                    message:
                                         'Choose media and publish in WhatsApp',
+                                    child: TextButton.icon(
+                                      onPressed: () => openGroupStatus(id),
+                                      icon: const Icon(Icons.photo_outlined),
+                                      label: const Text('Open Group Status'),
+                                    ),
                                   ),
                                 Text(
                                   g['promote'] != true
