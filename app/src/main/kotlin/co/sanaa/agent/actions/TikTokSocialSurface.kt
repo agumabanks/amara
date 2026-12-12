@@ -1294,14 +1294,24 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         if (!tap(boundEditor)) return held("comment_editor_focus_failed")
         // The native composer can replace the comment reader altogether. Bind
         // the empty native window that appears once the keyboard and footer settle.
-        val nativeComposer = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
-            repeat(18) {
-                delay(150)
-                val frame = root()?.let(actions::tikTokSoundFrame) ?: return@repeat
-                if (TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) && nodes("eg4").singleOrNull {
-                        it.isEditable && it.isEnabled && it.isClickable && it.windowId == frame.windowId &&
-                            it.viewIdResourceName in TikTokPhotoCommentComposer.editorIds && emptyEditor(it)
-                    } != null) return@withTimeoutOrNull frame
+        var nativeReason = "not_observed"
+        val nativeComposer = kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+            repeat(24) { attempt ->
+                delay(200)
+                if (attempt % 3 == 0) AccessibilityAgentService.instance?.refreshScreenObservation()
+                val live = root() ?: return@repeat
+                val editorNode = TikTokPhotoCommentComposer.editorIds.flatMap(live::findAccessibilityNodeInfosByViewId)
+                    .distinct().singleOrNull { it.isVisibleToUser && it.isEditable && it.isEnabled &&
+                        it.isClickable && it.windowId == live.windowId }
+                if (editorNode == null) { nativeReason = "editor_not_unique"; return@repeat }
+                if (!emptyEditor(editorNode)) { nativeReason = "hint_not_proven"; return@repeat }
+                val frame = actions.tikTokSoundFrame(live)
+                if (frame == null) { nativeReason = "tree_not_ready"; return@repeat }
+                nativeReason = "layout_not_bound"
+                if (TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) && editorNode.refresh() &&
+                    editorNode.isVisibleToUser && editorNode.isEnabled && editorNode.isClickable &&
+                    editorNode.isEditable && editorNode.windowId == frame.windowId && emptyEditor(editorNode))
+                    return@withTimeoutOrNull frame
             }
             null
         }
@@ -1368,6 +1378,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             AccessibilityAgentService.instance?.applicationContext?.let { context ->
                 EvaluationJournal(context).record("tiktok_comment_input_check", fields=JSONObject()
                     .put("reason",stageReason).put("native_bound",nativeComposer!=null)
+                    .put("native_observation",if(nativeComposer==null) nativeReason else "bound")
                     .put("sheet_proven",sheetProvenBeforeTyping).put("publication_attempted",false))
             }
             return heldAfterStaging("comment_text_not_staged")

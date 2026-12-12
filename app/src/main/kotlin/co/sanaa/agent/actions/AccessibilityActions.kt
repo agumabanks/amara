@@ -2203,6 +2203,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     // the tick. Move only this exact, complete photo row forward;
                     // the next observation must independently prove all three facts.
                     if (complete && photoSeen && delivery == null) {
+                        if (!video && markerReveals == 0 && attempt >= 3 && revealClippedReceipt(target,caption)) {
+                            markerReveals++
+                            break
+                        }
                         val marker=markers.singleOrNull()
                         val list=root.findAccessibilityNodeInfosByViewId("android:id/list")
                             .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isScrollable }
@@ -2367,24 +2371,88 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (!permitted() || foregroundRoot()?.windowId != editor.windowId) return false
         globalBack()
         delay(600)
-        val earlier = permitted() && tapControl("Earlier")
+        fun navigate(id:String, title:String):Boolean {
+            if (!permitted()) return false
+            val live = foregroundRoot() ?: return false
+            if (live.packageName?.toString() != "com.whatsapp" || live.windowId != chatWindow) return false
+            val toolbar = live.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_view_toolbar")
+                .singleOrNull { it.isVisibleToUser && it.windowId == chatWindow } ?: return false
+            val field = toolbar.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_view_edit_text")
+                .singleOrNull { it.isVisibleToUser && it.isEditable && it.windowId == chatWindow } ?: return false
+            if (!WhatsAppPickerSearch.matches(field.text?.toString(),query)) return false
+            val control = toolbar.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id")
+                .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable &&
+                    it.windowId == chatWindow && it.contentDescription?.toString() == title } ?: return false
+            return permitted() && control.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        val earlier = navigate("action_search_up","Earlier")
         delay(1200)
-        val later = permitted() && tapControl("Later")
+        val later = navigate("action_search_down","Later")
         delay(1200)
-        // Search replaces the normal conversation header. Leave the observed
-        // search mode before checking the selected message and its delivery marker.
-        repeat(2) {
-            val current = AccessibilityAgentService.instance?.rootInActiveWindow
-            if (current?.packageName?.toString() == "com.whatsapp" &&
-                current.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_view_edit_text")
-                    .any { it.isVisibleToUser && it.isEditable } && permitted()) {
-                globalBack()
-                delay(300)
+        // A system Back can just dismiss the keyboard. Leave the observed
+        // in-chat search through its own Back button, bound to our query.
+        fun exitButton() = foregroundRoot()?.let(::tikTokSoundFrame)?.let {
+            WhatsAppReceiptNavigation.back(it, chatWindow, query)
+        }
+        val exit = exitButton()
+        if (exit != null) {
+            delay(180)
+            val live = foregroundRoot() ?: return false
+            if (tikTokSoundFrame(live)?.let { WhatsAppReceiptNavigation.back(it,chatWindow,query) } != exit)
+                return false
+            val button = live.findAccessibilityNodeInfosByViewId(exit.id).singleOrNull {
+                it.refresh() && it.windowId == chatWindow && it.isVisibleToUser && it.isClickable && it.isEnabled &&
+                    it.contentDescription?.toString() == "Back" && Rect().also(it::getBoundsInScreen) ==
+                    Rect(exit.bounds.left,exit.bounds.top,exit.bounds.right,exit.bounds.bottom)
+            } ?: return false
+            if (!permitted() || !button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
+            delay(550)
+        } else {
+            // Retain the previous exit for other layouts only while our query is present.
+            for (attempt in 0..1) {
+                val live = foregroundRoot() ?: return false
+                if (live.packageName?.toString() != "com.whatsapp" || live.windowId != chatWindow) return false
+                val field = live.findAccessibilityNodeInfosByViewId("com.whatsapp:id/search_view_edit_text")
+                    .singleOrNull { it.isVisibleToUser && it.isEditable } ?: break
+                if (!WhatsAppPickerSearch.matches(field.text?.toString(), query) || !permitted() || !globalBack()) return false
+                delay(450)
             }
         }
-        val exact = ensureExactWhatsAppConversation(target, requireComposer = false)
-        Log.i(TAG, "Photo history search: earlier=$earlier later=$later exact=$exact")
+        val exact = permitted() && ensureExactWhatsAppConversation(target, requireComposer = false)
+        if (exact) revealClippedReceipt(target,caption)
+        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_receipt_search_return",
+            fields=org.json.JSONObject().put("toolbar",exit!=null).put("exact_conversation",exact)
+                .put("resend_attempted",false))
         return (earlier || later) && exact
+    }
+
+    internal suspend fun revealClippedReceipt(target:String, caption:String):Boolean {
+        fun permitted() = co.sanaa.agent.core.OwnerPower(context).isOn() &&
+            !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+            isExactWhatsAppConversation(target, requireComposer=false)
+        if (!permitted()) return false
+        fun clipped(root:AccessibilityNodeInfo) = tikTokSoundFrame(root)?.let {
+            WhatsAppReceiptNavigation.clippedList(it,target,caption)
+        }
+        val first = foregroundRoot()?.let(::clipped) ?: return false
+        delay(180)
+        val current = foregroundRoot() ?: return false
+        if (clipped(current) != first) return false
+        val list = current.findAccessibilityNodeInfosByViewId(first.id).singleOrNull {
+            it.refresh() && it.isVisibleToUser && it.isEnabled && it.isScrollable && it.windowId == first.windowId
+        } ?: return false
+        val rect = Rect().also(list::getBoundsInScreen)
+        if (rect != Rect(first.bounds.left,first.bounds.top,first.bounds.right,first.bounds.bottom) || !permitted()) return false
+        val path = Path().apply {
+            moveTo(rect.exactCenterX(),rect.top + rect.height() * .78f)
+            lineTo(rect.exactCenterX(),rect.top + rect.height() * .57f)
+        }
+        val accepted = AccessibilityAgentService.instance?.dispatchGesture(GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path,0,650)).build(),null,null) == true
+        if (accepted) delay(950)
+        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_receipt_scroll",
+            fields=org.json.JSONObject().put("accepted",accepted).put("resend_attempted",false))
+        return accepted
     }
 
     private fun recoverWhatsAppSearchControl(role: WhatsAppSearchControl.Role): Boolean {

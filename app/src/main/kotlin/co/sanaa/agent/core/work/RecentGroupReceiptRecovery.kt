@@ -72,6 +72,8 @@ internal class RecentGroupReceiptRecovery(private val context: Context) {
         repeat(8) { observation ->
             delay(450)
             val proof = read()
+            if (observation == 1 && previous == null && proof == null && eligible())
+                actions.revealClippedReceipt(target, caption)
             if (observation == 3 && previous == null && proof == null && eligible()) {
                 // In busy groups the original ad may already be above the viewport.
                 // A search result is a locator only. Re-read all proof on the chat.

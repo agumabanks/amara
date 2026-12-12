@@ -269,7 +269,7 @@ class HumanConversationEngine(
                 // openWhatsAppOrigin already proved the exact notification route.
                 // Reopening a phone-number target here loses that proof and fails on
                 // WhatsApp builds whose contact-info screen hides the raw number.
-                originSurface.read(chatKey,message)
+                originSurface.readForPreparation(chatKey,message)
             } else actions.readWhatsAppConversation(
                 chatKey, maxScrolls = 0, inboundMessage = message,
             )
@@ -602,8 +602,18 @@ class HumanConversationEngine(
                 co.sanaa.agent.core.ClientInquiryCoverage(actions.contextForSalesPilot()).use {it.stop(scopedKey,"OWNER_HANDLED")}
                 return ReplyResult.AlreadyAnswered("The owner answered while Amara prepared the reply")
             }
-            if (!ConversationContextWindow.unchangedBeforeSend(visibleConversation.beforeSendEvidence(), beforeSend.beforeSendEvidence()))
+            if (!ConversationContextWindow.unchangedBeforeSend(visibleConversation.beforeSendEvidence(), beforeSend.beforeSendEvidence())) {
+                val difference = co.sanaa.agent.actions.WhatsAppThreadDifference.compare(
+                    visibleConversation.beforeSendEvidence(), beforeSend.beforeSendEvidence())
+                trace(inboundWorkKey,"preparation_thread_changed",JSONObject()
+                    .put("difference_readable",difference.readable)
+                    .put("message_content_changed",difference.messageContentChanged)
+                    .put("other_content_changed",difference.otherContentChanged)
+                    .put("structure_changed",difference.structureChanged)
+                    .put("expected_nodes",difference.expectedNodes).put("observed_nodes",difference.observedNodes)
+                    .put("send_attempted",false))
                 return ReplyResult.Failed("WhatsApp thread changed during reply preparation; stale draft held without sending",recoverable=true)
+            }
             trace(inboundWorkKey,"pre_send_verified")
             val outcome = sendMessage(chatKey, completeReply, draftKey, if(routed) message else null,conversationIdentity,shop.scope,inboundWorkKey,visibleConversation.beforeSendEvidence())
             trace(inboundWorkKey,"send_outcome",JSONObject().put("type",outcome.javaClass.simpleName))
