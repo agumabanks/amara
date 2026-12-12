@@ -65,6 +65,13 @@ internal object TikTokOwnStorySurface {
         if (!photo.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second)) return null
         return point
     }
+    /** An older Story may finish before the newest upload attaches to the ring.
+     * Permit one more read only on the same account's already open profile. */
+    fun canRecheckRing(frame:TikTokSoundSelection.Frame?,account:String,viewerOpened:Boolean,
+        sawFresh:Boolean,reopened:Boolean,advances:Int,accountAge:Long,dispatchAge:Long):Boolean =
+        viewerOpened && !sawFresh && !reopened && advances in 1..23 &&
+            accountAge in 0L..50_000L && dispatchAge in 0L..110_000L && openPoint(frame,account)!=null
+
     /** On the phone profile, the actual Story ring is a distinct clickable image.
      * Its profile container also includes the Create action. Never click the parent. */
     fun phoneRing(frame: TikTokSoundSelection.Frame, account: String): TikTokSoundSelection.Node? {

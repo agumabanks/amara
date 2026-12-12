@@ -45,6 +45,19 @@ class TikTokSearchResultCardTest {
             f.copy(nodes=f.nodes+q.copy(path="draft",editable=false,text=label)),"printing Kampala",caption))
         assertNull(TikTokSearchResultCard.control(f.copy(nodes=f.nodes+c.copy(path="duplicate",parent=null)),"printing Kampala",caption))
     }
+    @Test fun returningFromVideoRequiresAnUnvisitedResultOnTheSamePublicGrid() {
+        val frame=captured()
+        val query="printing Kampala"
+        val first=TikTokSearchResultCard.select(frame,query)!!
+        val seen=frame.nodes.filter { it.id.endsWith("/desc") }.map {
+            co.sanaa.agent.core.ContentHashing.normalize(it.text)
+        }.toSet()
+        assertNull(TikTokSearchResultCard.select(frame,query,seen))
+        assertNull(TikTokSearchResultCard.select(frame,"changed",emptySet()))
+        assertNull(TikTokSearchResultCard.select(frame,query,emptySet()){false})
+        assertNotEquals(first,TikTokSearchResultCard.select(frame,query,setOf(
+            co.sanaa.agent.core.ContentHashing.normalize(first.caption))))
+    }
     @Test fun tabletBindsCreatorAndCellToCurrentPublicGrid() {
         val original=captured()
         val f=original.copy(nodes=original.nodes.map { n -> n.copy(id=when(n.id.substringAfter(":id/")) {

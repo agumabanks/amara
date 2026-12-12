@@ -36,6 +36,40 @@ internal object TikTokAdaptiveNavigation {
         return labels.zip(tabs).toMap()
     }
 
+    /** TPS450M can keep Profile highlighted over the public For You feed.
+     * This permits one Home refresh only. Search still needs selected Home. */
+    fun staleTabletHome(frame:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
+        if(!safe(frame))return null
+        val nodes=frame.nodes.filter(frame::usable)
+        fun tab(id:String,name:String)=nodes.singleOrNull { it.id=="$PKG:id/$id" &&
+            it.clickable && label(it)==name && it.className=="android.widget.FrameLayout" }
+        val home=tab("osc","Home") ?: return null
+        val profile=tab("ose","Profile") ?: return null
+        val friends=tab("osb","Friends") ?: return null
+        val view=frame.bounds
+        if(home.selected || !profile.selected || friends.selected || home.parent==null ||
+            friends.parent!=home.parent || profile.parent!=home.parent ||
+            home.bounds.top<view.top+(view.bottom-view.top)*3/4 || home.bounds.left!=view.left ||
+            profile.bounds.right!=view.right || home.bounds.right!=friends.bounds.left ||
+            friends.bounds.right>=profile.bounds.left ||
+            listOf(friends,profile).any { it.bounds.top!=home.bounds.top || it.bounds.bottom!=home.bounds.bottom })
+            return null
+        val header=nodes.singleOrNull { it.id=="$PKG:id/v2v" && it.bounds.left==view.left &&
+            it.bounds.right==view.right && it.bounds.bottom<=view.top+(view.bottom-view.top)/6 } ?: return null
+        val icon=nodes.singleOrNull { it.id=="$PKG:id/kfv" } ?: return null
+        if(!icon.clickable || label(icon).isNotBlank() || icon.parent!=header.path ||
+            icon.className!="android.widget.ImageView" || !header.bounds.contains(icon.bounds) ||
+            icon.bounds.left<view.left+(view.right-view.left)*3/4)return null
+        fun heading(name:String)=nodes.singleOrNull { it.id=="android:id/text1" && it.text==name &&
+            frame.inside(it,header) && header.bounds.contains(it.bounds) }
+        val feed=heading("For You") ?: return null
+        val following=heading("Following") ?: return null
+        if(!feed.selected || following.selected || following.bounds.right>feed.bounds.left ||
+            feed.bounds.right>icon.bounds.left || nodes.any { label(it) in
+                setOf("Profile menu","Edit profile","Business Suite","Followers") })return null
+        return home
+    }
+
     fun target(frame: TikTokSoundSelection.Frame?, role: Role): TikTokSoundSelection.Node? {
         if (frame == null) return null
         val tabs = tabs(frame) ?: return null

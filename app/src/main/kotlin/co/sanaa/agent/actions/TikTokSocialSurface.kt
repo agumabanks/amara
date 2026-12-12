@@ -953,11 +953,45 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         return homeVisible()
     }
+    private suspend fun refreshStaleTabletHome():Boolean {
+        val root=root() ?: return false
+        if(root.findAccessibilityNodeInfosByViewId("$PACKAGE:id/kfv").none { it.isVisibleToUser })return true
+        val before=actions.tikTokSoundFrame(root) ?: return false
+        val home=TikTokAdaptiveNavigation.staleTabletHome(before) ?: return true
+        val context=AccessibilityAgentService.instance?.applicationContext ?: return false
+        fun allowed()=OwnerPower(context).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
+        if(!allowed())return false
+        val current=actions.foregroundRoot() ?: return false
+        val frame=actions.tikTokSoundFrame(current) ?: return false
+        if(!before.sameWindow(frame) || TikTokAdaptiveNavigation.staleTabletHome(frame)!=home)return false
+        val tab=current.findAccessibilityNodeInfosByViewId(home.id).singleOrNull { it.isVisibleToUser } ?: return false
+        val b=home.bounds
+        if(!tab.refresh() || tab.windowId!=home.windowId || tab.isSelected || label(tab)!="Home" ||
+            !tab.isClickable || !tab.isEnabled || !tab.isVisibleToUser || tab.viewIdResourceName!=home.id ||
+            Rect().also(tab::getBoundsInScreen)!=Rect(b.left,b.top,b.right,b.bottom) ||
+            !allowed() || !tab.performAction(AccessibilityNodeInfo.ACTION_CLICK))return false
+        discoveryStage("tablet_home_reselected")
+        repeat(5) {
+            delay(350)
+            if(!allowed())return false
+            if(!refreshProfileTree())return@repeat
+            val live=actions.foregroundRoot() ?: return@repeat
+            if(live.windowId!=home.windowId || live.packageName?.toString()!=PACKAGE)return false
+            val ready=live.findAccessibilityNodeInfosByViewId(home.id).singleOrNull { it.isVisibleToUser }
+            if(ready!=null && ready.isSelected && label(ready)=="Home" &&
+                live.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ose").none { it.isVisibleToUser && it.isSelected } &&
+                homeVisible() && !profileNavigationHeld(visible()))return true
+        }
+        discoveryStage("tablet_home_unconfirmed")
+        return false
+    }
+
     suspend fun search(query: String): Boolean {
         discoveryStage("home_requested")
         if(query.isBlank() || query.length>80 || !home()) return false
         discoveryStage("home_bound")
         if(profileNavigationHeld(visible())) return false
+        if(!refreshStaleTabletHome())return false
         // The feed also has a contextual Search label near the caption. Use the
         // observed global search control, never the first matching label.
         val searchRoot = root() ?: return false
@@ -1091,6 +1125,22 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         acceptCreator: ((String) -> Boolean)? = null,
     ): Boolean {
         if(!search(query)) return false
+        return openSearchResult(query,visitedCaptions,acceptCreator)
+    }
+
+    /** Reuse the exact previous results after a skip. Do not lose most of the
+     * decision budget by returning through Home and typing a second query. */
+    internal suspend fun anotherSearchResult(query:String,visited:Set<String>,acceptCreator:(String)->Boolean):Boolean {
+        if(visited.isEmpty() || query.isBlank() || !leaveObservedPublicVideo())return false
+        delay(700)
+        if(DeviceActivityMonitor.isUserLikelyActive() || !refreshProfileTree())return false
+        val frame=root()?.let(actions::tikTokSoundFrame) ?: return false
+        if(TikTokSearchResultCard.select(frame,query,visited,acceptCreator)==null)return false
+        discoveryStage("bound_grid_reused")
+        return openSearchResult(query,visited,acceptCreator)
+    }
+
+    private suspend fun openSearchResult(query:String,visitedCaptions:Set<String>,acceptCreator:((String)->Boolean)?):Boolean {
         var resultScrolls=0
         for(attempt in 0 until 12) {
             if(!co.sanaa.agent.core.OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn() ||

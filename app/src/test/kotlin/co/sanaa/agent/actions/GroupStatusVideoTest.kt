@@ -8,6 +8,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GroupStatusVideoTest {
+    @Test fun cameraAndOriginalInSameMinuteAreSkippedWithoutGuessing() {
+        val master=GroupStatusGallery.Companion.GalleryRow("a",15,1797113468000L/60000)
+        val camera=master.copy(sokoDigest=null,minute=1797113519000L/60000)
+        val next=master.copy(sokoDigest="b",minute=master.minute+1)
+        assertEquals(setOf("a"),GroupStatusGallery.collisions(listOf(master,camera,next)))
+        assertTrue(GroupStatusGallery.collisions(listOf(master,camera.copy(seconds=16),next)).isEmpty())
+        assertEquals(setOf("a","b"),GroupStatusGallery.collisions(listOf(master,next.copy(minute=master.minute))))
+    }
+    @Test fun alternateOnlyForCompletedUnclaimedCollisionInSameSlotAndScope() {
+        val p=JSONObject().put("group_status_video",true).put("shop_scope","1:2").put("group_id","one")
+            .put("group_target","Example").put("status_minutes",180).put("video_digest","a")
+        fun allowed(done:Boolean=true,claimed:Boolean=false,scope:String="1:2",id:String="one",
+            target:String="Example",interval:Int=180,collisions:Set<String> = setOf("a")) =
+            GroupStatusDistribution.canReplaceCollision(p,scope,id,target,interval,collisions,done,claimed)
+        assertTrue(allowed())
+        assertFalse(allowed(done=false))
+        assertFalse(allowed(claimed=true))
+        assertFalse(allowed(scope="1:3"))
+        assertFalse(allowed(id="two"))
+        assertFalse(allowed(target="Other"))
+        assertFalse(allowed(interval=120))
+        assertFalse(allowed(collisions=emptySet()))
+        assertEquals("base",GroupStatusDistribution.preparationKey("base",0))
+        assertEquals(4,(0..3).map { GroupStatusDistribution.preparationKey("base",it) }.distinct().size)
+        assertTrue(runCatching { GroupStatusDistribution.preparationKey("base",4) }.isFailure)
+    }
+
     @Test fun exactVerifiedVideoOnly() {
         val digest="2".repeat(64)
         val row=SideEffectTransaction("key",CapabilityIds.POST_TIKTOK,"@store",

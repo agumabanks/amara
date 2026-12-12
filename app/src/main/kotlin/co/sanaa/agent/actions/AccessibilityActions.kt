@@ -4009,6 +4009,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if (!openExistingOwnStory(target, account)) return@withTimeoutOrNull null
             val ocr = LocalScreenText(this@AccessibilityActions)
             var advances = 0
+            var reopened=false
+            var sawFresh=false
             var viewerOpened = false
             var reads = 0
             var missing = 0
@@ -4019,6 +4021,21 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 val frame = observeTikTokSound()
                 if (frame != null && frame.packageName != TikTokSoundSelection.PACKAGE) return@withTimeoutOrNull null
                 if (!TikTokOwnStorySurface.isOwnViewer(frame)) {
+                    if(missing>=1 && frame!=null && TikTokOwnStorySurface.canRecheckRing(frame,account,
+                            viewerOpened,sawFresh,reopened,advances,now-accountAt,now-started)) {
+                        reopened=true
+                        delay(1000)
+                        if(!ownerAllowsReading() || System.currentTimeMillis()-accountAt !in 0L..60_000L ||
+                            System.currentTimeMillis()-started !in 0L..120_000L ||
+                            !openExistingOwnStory(frame,account))return@withTimeoutOrNull null
+                        co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_own_story_ring_recheck",
+                            fields=org.json.JSONObject().put("publication_attempted",false))
+                        viewerOpened=false
+                        missing=0
+                        reads=0
+                        delay(500)
+                        return@repeat
+                    }
                     if (++missing >= (if (viewerOpened) 4 else 12)) return@withTimeoutOrNull null
                     delay(350)
                     return@repeat
@@ -4026,6 +4043,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 viewerOpened = true
                 missing = 0
                 val candidate = TikTokOwnStorySurface.freshSlide(frame, started, now)
+                if(candidate)sawFresh=true
                 val text = if (candidate) ocr.read(TikTokSoundSelection.PACKAGE).map { it.text } else emptyList()
                 val after = observeTikTokSound()
                 if (!ownerAllowsReading()) return@withTimeoutOrNull null

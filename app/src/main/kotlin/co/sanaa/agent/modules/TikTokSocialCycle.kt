@@ -267,11 +267,15 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
                 }
             }
             if(index==3) break
-            query = queries[Math.floorMod(step + index + 1, queries.size)]
             val navigationBudget = minOf(50_000L, budget.remaining(android.os.SystemClock.elapsedRealtime()) - 5_000L)
             if (navigationBudget <= 0L) { outcome=TikTokCommunityObservation.budgetOutcome(modelDecisions,modelFailureKind); break }
             if (kotlinx.coroutines.withTimeoutOrNull(navigationBudget) {
-                    surface.discover(query, visitedCaptions, ::otherCreator)
+                    if(surface.anotherSearchResult(query,visitedCaptions,::otherCreator))true
+                    else if(priorityReady())false
+                    else {
+                        query=queries[Math.floorMod(step + index + 1, queries.size)]
+                        surface.discover(query, visitedCaptions, ::otherCreator)
+                    }
                 } != true) {
                 if(outcome=="NO_RELEVANT_POST") outcome="DISCOVERY_STALLED"
                 break

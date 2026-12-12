@@ -16,6 +16,17 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             require(minutes in co.sanaa.agent.modules.WhatsAppGroupSettings.STATUS_MINUTES && minutes>0)
             return "wa-group-status:v3:$minutes:${now/(minutes*60000L)}:"+identity(scope,groupId)
         }
+        fun preparationKey(base:String,round:Int):String {
+            require(round in 0..3)
+            return if(round==0)base else "$base:gallery:$round"
+        }
+        fun canReplaceCollision(prior:JSONObject,scope:String,id:String,target:String,minutes:Int,
+            collisions:Set<String>,completed:Boolean,claimed:Boolean):Boolean =
+            completed && !claimed && prior.optBoolean("group_status_video") &&
+                prior.optString("shop_scope")==scope && prior.optString("group_id")==id &&
+                prior.optString("group_target")==target && prior.optInt("status_minutes")==minutes &&
+                prior.optString("video_digest") in collisions
+
         // Preserve the actual reviewed ad, including promotion and studio revision.
         // A source key by itself looks like legacy media to the executor.
         fun payload(scope:String,id:String,target:String,video:GroupStatusVideo,alwaysOn:Boolean):JSONObject =
@@ -65,6 +76,23 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             runCatching { GroupStatusVideo.original(runtime,row,scope) }.getOrNull()
         }.distinctBy { it.digest }
 
+    /** Keep every original queue record. Only move to another creative after
+     * a completed preparation with a proven gallery collision and no claim. */
+    private fun slot(scope:String,entry:DirectoryEntry,minutes:Int,now:Long,collisions:Set<String>):Int? {
+        val base=key(scope,entry.id,now,minutes)
+        for(round in 0..3) {
+            val k=preparationKey(base,round)
+            val prior=runtime.workQueue.boundPayload(k) ?: return round
+            if(prior.optString("video_digest") !in collisions)return null
+            val completed=runtime.workQueue.readableDatabase.rawQuery(
+                "SELECT 1 FROM work_items WHERE dedupe_key=? AND domain='WHATSAPP' AND kind='WA_BROADCAST' AND status='COMPLETED'",
+                arrayOf(k)).use { it.moveToFirst() }
+            if(!canReplaceCollision(prior,scope,entry.id,entry.displayName,minutes,collisions,completed,
+                    runtime.memory.findSideEffectTransaction(k)!=null))return null
+        }
+        return null
+    }
+
     override suspend fun propose(snapshot:WorldSnapshot):List<WorkItem> {
         if(!snapshot.networkAvailable || snapshot.ownerActive || snapshot.quietHours && !runtime.config.whatsAppAlwaysOn ||
             !runtime.config.whatsAppGroupsEnabled || !runtime.config.whatsAppStatusEnabled)return emptyList()
@@ -74,22 +102,28 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
         val now=System.currentTimeMillis()
         val groups=runtime.contacts.listAll().filter { it.isGroup && it.canSend && it.canMonitor }.mapNotNull { entry ->
             val minutes=runtime.groupSettings.statusInterval(entry)
-            if(minutes==0 || runtime.workQueue.boundPayload(key(scope,entry.id,now,minutes))!=null)return@mapNotNull null
+            if(minutes==0)return@mapNotNull null
             val history=GroupStatusSchedule.read(runtime.memory,identity(scope,entry.id))
             if(now<history.next(minutes) || !permitted(scope,entry))return@mapNotNull null
             Triple(entry,minutes,history)
         }
         if(groups.isEmpty())return emptyList()
-        val sources=sources(scope,now)
+        val collisions=GroupStatusGallery(context).collisions()
+        val available=groups.mapNotNull { group ->
+            slot(scope,group.first,group.second,now,collisions)?.let { round -> group to round }
+        }
+        if(available.isEmpty())return emptyList()
+        val sources=sources(scope,now).filterNot { it.digest in collisions }
         runtime.evaluation.record("whatsapp_group_status_sources",fields=JSONObject()
-            .put("eligible_groups",groups.size).put("studio_originals",sources.size).put("send_attempted",false))
-        return groups.mapNotNull { (entry,minutes,history) ->
+            .put("eligible_groups",available.size).put("collisions",collisions.size).put("studio_originals",sources.size).put("send_attempted",false))
+        return available.mapNotNull { (group,round) ->
+            val (entry,minutes,history)=group
             val used=history.attempts.map { it.hash }.toSet()
             val video=sources.firstOrNull { ContentHashing.hash("video-sha256:"+it.digest) !in used &&
                 runtime.groupSettings.acceptsUploadedOffer(entry,it.payload.optString("caption")) }
                 ?: return@mapNotNull null
-            WorkItem(key(scope,entry.id,now,minutes),domain,WorkKind.WA_BROADCAST,
-                payload(scope,entry.id,entry.displayName,video,runtime.config.whatsAppAlwaysOn).put("status_minutes",minutes),
+            WorkItem(preparationKey(key(scope,entry.id,now,minutes),round),domain,WorkKind.WA_BROADCAST,
+                payload(scope,entry.id,entry.displayName,video,runtime.config.whatsAppAlwaysOn).put("status_minutes",minutes).put("gallery_round",round),
                 baseValueKes=180.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=80,
                 requires=setOf(Capability.NETWORK,Capability.SCREEN,Capability.CONSENT_TIER_2),
                 riskTier=RiskTier.MEDIUM,createdAt=now)
@@ -109,8 +143,9 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
         val now=System.currentTimeMillis()
         val entry=runtime.contacts.byId(id) ?: return held("Group Status destination unavailable")
         val minutes=runtime.groupSettings.statusInterval(entry)
-        if(id.isBlank() || entry.displayName!=target || minutes<=0 || p.optInt("status_minutes")!=minutes ||
-            key(scope,id,item.createdAt,minutes)!=item.dedupeKey || now-item.createdAt !in 0L until minutes*60000L ||
+        val round=p.optInt("gallery_round",0)
+        if(round !in 0..3 || id.isBlank() || entry.displayName!=target || minutes<=0 || p.optInt("status_minutes")!=minutes ||
+            preparationKey(key(scope,id,item.createdAt,minutes),round)!=item.dedupeKey || now-item.createdAt !in 0L until minutes*60000L ||
             !permitted(scope,entry) || now<GroupStatusSchedule.read(runtime.memory,destination).next(minutes))
             return held("Group Status permission or cadence changed")
         if(runtime.currentShopScope()!=scope || !SokoSharedFolder(context).hasSokoTree())
@@ -131,7 +166,15 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             "SELECT 1 FROM side_effect_transactions WHERE capability=? AND target=? AND content_hash=? AND state NOT IN ('FAILED','CANCELLED','EXPIRED') LIMIT 1",
             arrayOf(CapabilityIds.POST_WHATSAPP_GROUP_STATUS,destination,ContentHashing.hash(content))).use { it.moveToFirst() }
         if(duplicate)return held("Group Status already attempted for this video")
-        val clip=GroupStatusGallery(context).stage(video) ?: return held("Gallery cannot uniquely identify the original Soko ad",true)
+        val gallery=GroupStatusGallery(context)
+        val clip=gallery.stage(video) ?: run {
+            if(video.digest in gallery.collisions() && runtime.memory.findSideEffectTransaction(item.dedupeKey)==null) {
+                runtime.evaluation.record("whatsapp_group_status_collision",fields=JSONObject()
+                    .put("gallery_round",round).put("send_attempted",false))
+                return held("Soko original shares a gallery label. Select another eligible ad before Send.")
+            }
+            return held("Gallery cannot uniquely identify the original Soko ad",true)
+        }
         fun allowed()=runtime.contacts.byId(id)?.let { live ->
             live.displayName==target && permitted(scope,live) && runtime.groupSettings.acceptsOffer(live,listing) &&
                 runtime.groupSettings.acceptsUploadedOffer(live,caption) && runtime.groupSettings.statusInterval(live)==minutes &&

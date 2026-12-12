@@ -86,6 +86,23 @@ class TikTokOwnStorySurfaceTest {
             assertNull(TikTokOwnStorySurface.openPoint(compact.copy(nodes = nodes.filterNot { it.path == path }), "@sanaamedia"))
         }
     }
+    @Test fun lateStoryRingOnlyAllowsOneReadOnExactProfileAfterOlderSlide() {
+        val profile=captured("own-story-profile")
+        fun allowed(f:TikTokSoundSelection.Frame=profile,account:String="@sanaamedia",opened:Boolean=true,
+            fresh:Boolean=false,reopened:Boolean=false,count:Int=1,accountAge:Long=9000,dispatchAge:Long=43000)=
+            TikTokOwnStorySurface.canRecheckRing(f,account,opened,fresh,reopened,count,accountAge,dispatchAge)
+        assertTrue(allowed())
+        assertFalse(allowed(account="@other"))
+        assertFalse(allowed(f=captured("own-story")))
+        assertFalse(allowed(opened=false))
+        assertFalse(allowed(reopened=true))
+        assertFalse(allowed(fresh=true))
+        assertFalse(allowed(count=0))
+        assertFalse(allowed(count=24))
+        assertFalse(allowed(accountAge=51_000))
+        assertFalse(allowed(dispatchAge=111_000))
+        assertFalse(allowed(f=profile.copy(nodes=profile.nodes.filterNot { it.description.startsWith("storyring") })))
+    }
     @Test fun currentProfileAliasesKeepTheSameBoundOpeningPoint() {
         val f=captured("own-story-profile")
         val updated=f.copy(nodes=f.nodes.map { node -> node.copy(id=node.id.replace("/oms","/opj").replace("/bni","/bnr")) })

@@ -7,6 +7,32 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class TikTokSearchNavigationTest {
+    @Test fun staleTabletHighlightAllowsOnlyTheExactHomeRefresh() {
+        val pkg=TikTokSoundSelection.PACKAGE
+        fun node(path:String,id:String,name:String,box:TikTokSoundSelection.Bounds,selected:Boolean=false,
+            klass:String="android.widget.FrameLayout")=TikTokSoundSelection.Node(path,path.substringBeforeLast("/"),
+                pkg,42,if(id.startsWith("android:"))id else "$pkg:id/$id",klass,name,"",box,clickable=true,selected=selected)
+        val home=node("0/2/0","osc","Home",TikTokSoundSelection.Bounds(0,1151,160,1216))
+        val profile=node("0/2/4","ose","Profile",TikTokSoundSelection.Bounds(640,1151,800,1216),true)
+        val friends=node("0/2/1","osb","Friends",TikTokSoundSelection.Bounds(160,1151,320,1216))
+        val header=node("0/1","v2v","",TikTokSoundSelection.Bounds(0,32,800,109))
+        val icon=node("0/1/1","kfv","",TikTokSoundSelection.Bounds(725,33,800,108),klass="android.widget.ImageView")
+        val following=node("0/1/2/0","android:id/text1","Following",TikTokSoundSelection.Bounds(331,32,449,109))
+        val feed=node("0/1/2/1","android:id/text1","For You",TikTokSoundSelection.Bounds(449,32,551,109),true)
+        val all=listOf(home,profile,friends,header,icon,following,feed)
+        val f=TikTokSoundSelection.Frame(pkg,42,TikTokSoundSelection.Bounds(0,0,800,1280),all)
+        fun permits(nodes:List<TikTokSoundSelection.Node>)=TikTokAdaptiveNavigation.staleTabletHome(f.copy(nodes=nodes))==home
+        assertTrue(permits(all))
+        for(node in all)assertFalse(permits(all-node))
+        assertFalse(permits(all+feed.copy(path="0/5",text="Edit profile")))
+        assertFalse(permits(all+feed.copy(path="0/6",editable=true)))
+        assertFalse(permits(all-icon+icon.copy(parent="foreign")))
+        assertFalse(permits(all-feed+feed.copy(selected=false)))
+        assertFalse(permits(all-home+home.copy(selected=true)))
+        assertFalse(permits(all+icon))
+        assertFalse(permits(all-profile+profile.copy(windowId=52)))
+    }
+
     @Test fun tabletSearchNeedsTheObservedHomeIconAndBoundHeader() {
         val pkg=TikTokSoundSelection.PACKAGE
         val screen=TikTokSoundSelection.Bounds(0,0,800,1216)

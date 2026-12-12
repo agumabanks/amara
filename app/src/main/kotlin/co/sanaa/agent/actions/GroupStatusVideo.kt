@@ -69,12 +69,37 @@ internal class GroupStatusGallery(private val context:Context) {
                 .matchEntire(expected)?.groupValues ?: return false
             return observed==parts[1]+parts[3]+" "+parts[2]+", "+parts[4]
         }
+        data class GalleryRow(val sokoDigest:String?,val seconds:Long,val minute:Long)
+        fun collisions(rows:List<GalleryRow>):Set<String> {
+            val counts=rows.groupingBy { it.seconds to it.minute }.eachCount()
+            return rows.mapNotNull { row ->
+                row.sokoDigest?.takeIf { counts[row.seconds to row.minute]!=1 }
+            }.toSet()
+        }
         fun onlyMatch(labels:List<String>, expected:String):Boolean = expected.isNotBlank() && labels.count { it==expected }==1
     }
 
     private fun readable():Boolean = Build.VERSION.SDK_INT>=29 && context.checkSelfPermission(
         if(Build.VERSION.SDK_INT>=33) "android.permission.READ_MEDIA_VIDEO" else "android.permission.READ_EXTERNAL_STORAGE"
     )==android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** WhatsApp Recents uses duration and minute. A TikTok camera save may
+     * collide with the studio master even when both files have different bytes. */
+    fun collisions():Set<String> {
+        if(!readable())return emptySet()
+        val name=Regex("amara-([0-9a-f]{64})[.]mp4")
+        return resolver.query(videos,arrayOf("duration","datetaken","date_modified","date_added",
+            "_display_name","relative_path"),"is_pending=0",null,null)?.use { c ->
+            val rows=buildList {
+                while(c.moveToNext()) {
+                    val at=c.getLong(1).takeIf { it>0 } ?: c.getLong(2).takeIf { it>0 }?.times(1000L) ?: c.getLong(3)*1000L
+                    val digest=if(c.getString(5)=="Soko/")name.matchEntire(c.getString(4).orEmpty())?.groupValues?.get(1) else null
+                    add(GalleryRow(digest,c.getLong(0)/1000,at/60000))
+                }
+            }
+            collisions(rows)
+        }.orEmpty()
+    }
 
     private fun index(uri:Uri,digest:String):Clip? {
         if(!readable())return null

@@ -18,6 +18,31 @@ internal object TikTokProfileFeedNavigation {
         // OPPO 48.0.4 retains the selected Home bar and changes the action IDs.
         Layout(listOf("ose" to "Home","osd" to "Friends","osa" to "Create","osf" to "Inbox","osg" to "Profile"),"gfl","psj",true)
     )
+    private fun tabletFeed(frame:TikTokSoundSelection.Frame,nodes:List<TikTokSoundSelection.Node>):Boolean {
+        val p=frame.packageName+":id/"
+        val edit=frame.nodes.singleOrNull { it.visible && it.editable } ?: return false
+        if(!frame.usable(edit) || edit.id.isNotBlank() || edit.className!="android.widget.EditText" ||
+            edit.text.isNotBlank() || edit.description.isNotBlank())return false
+        val tabs=listOf("osc" to "Home","osb" to "Friends","os9" to "Create","osd" to "Inbox","ose" to "Profile")
+            .map { (id,name) -> nodes.singleOrNull { it.id==p+id && it.description==name && it.clickable } ?: return false }
+        val home=tabs.first()
+        if(home.parent==null || !home.selected || tabs.drop(1).any { it.selected } ||
+            home.bounds.left!=frame.bounds.left || tabs.last().bounds.right!=frame.bounds.right ||
+            home.bounds.top<frame.bounds.top+(frame.bounds.bottom-frame.bounds.top)*3/4 ||
+            tabs.any { it.parent!=home.parent || it.bounds.top!=home.bounds.top || it.bounds.bottom!=home.bounds.bottom } ||
+            tabs.zipWithNext().any { (a,b)->a.bounds.right!=b.bounds.left })return false
+        val video=nodes.singleOrNull { it.id==p+"long_press_layout" && it.description=="Video" && it.clickable } ?: return false
+        val icon=nodes.singleOrNull { it.id==p+"kfv" && it.clickable && it.className=="android.widget.ImageView" } ?: return false
+        val view=frame.bounds
+        val width=view.right-view.left
+        return video.bounds.contains(edit.bounds) && edit.bounds.bottom<home.bounds.top &&
+            edit.bounds.left>=view.left+width/3 && edit.bounds.right<=view.right-width/3 &&
+            icon.bounds.left>=view.left+width*3/4 && icon.bounds.bottom<=view.top+(view.bottom-view.top)/6 &&
+            nodes.count { it.id=="android:id/text1" && it.text=="For You" && it.selected }==1 &&
+            nodes.count { it.id=="android:id/text1" && it.text=="Following" && !it.selected }==1 &&
+            nodes.count { it.id==p+"user_avatar" && it.description.endsWith(" profile") }==1 &&
+            nodes.count { it.id==p+"psc" && it.description.startsWith("Sound: ") }==1
+    }
     fun canLeave(frame:TikTokSoundSelection.Frame?, fields:List<Field>):Boolean {
         if(frame?.packageName!=TikTokSoundSelection.PACKAGE || frame.windowId<0 || fields.isEmpty()) return false
         val nodes=frame.nodes.filter(frame::usable)
@@ -29,6 +54,9 @@ internal object TikTokProfileFeedNavigation {
                 it.description.trim() in setOf("Post","Next","Your Story") }) return false
         if(!nodes.any { it.id=="${frame.packageName}:id/long_press_layout" && it.description=="Video" } ||
             !nodes.any { it.id=="${frame.packageName}:id/title" && it.text.isNotBlank() }) return false
+        // TPS450M photo feed at 01:15 on 13 December. The empty overlay sits
+        // inside the media, with the five public tabs in one row below it.
+        if(fields.size==1 && !fields.single().showingHint && tabletFeed(frame,nodes))return true
         // Match a complete captured resource bundle; do not combine unrelated variants.
         return layouts.count { layout ->
             if (fields.any { it.showingHint } && !layout.coherentSelectedHome) return@count false
