@@ -32,6 +32,8 @@ void main() {
               'statusReceipt': 'UNCERTAIN',
               'statusLastAt': 123000,
               'statusUnknown': 1,
+              'statusMissing': 'viewer',
+              'statusReference': '12345678-abcd',
               'statusConfirmed': 2,
             },
           ];
@@ -55,6 +57,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('Unconfirmed. This video'), findsOneWidget);
+      expect(find.textContaining('published update in your viewer'), findsOneWidget);
+      expect(find.text('Reference 12345678-abcd'), findsOneWidget);
       await tester.tap(find.text('Every 3 hours'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Every 5 hours').last);

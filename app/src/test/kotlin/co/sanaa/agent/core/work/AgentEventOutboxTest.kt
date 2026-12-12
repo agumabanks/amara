@@ -95,6 +95,24 @@ class AgentEventOutboxTest {
         outbox.close()
     }
 
+    @Test fun groupReferenceMatchesTheEffectButDoesNotPostOrClaimVerification() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding",0).edit().clear().commit()
+        val shop=TerminalShopIdentity(254,24,"A",Long.MAX_VALUE,"signed")
+        val key="wa-group-status:v3:180:1234:abc123:gallery:1"
+        AgentEventOutbox(context) {shop}.use { store ->
+            store.bindShop(shop.scope,1)
+            assertEquals("",store.groupStatusReference(shop.scope,key))
+            assertTrue(store.enqueueEffect("UNCERTAIN",co.sanaa.agent.core.CapabilityIds.POST_WHATSAPP_GROUP_STATUS,key))
+            val effect=store.pending().single().second.getString("effect_id")
+            assertEquals(effect.take(13),store.groupStatusReference(shop.scope,key))
+            assertEquals("",store.groupStatusReference("319:37",key))
+            assertEquals("",store.groupStatusReference(shop.scope,"another-operation"))
+            assertEquals("effect.uncertain",store.pending().single().second.getString("event_type"))
+        }
+    }
+
     @Test fun effectTransitionsLinkToWorkWithoutExportingTarget() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)

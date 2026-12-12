@@ -28,6 +28,20 @@ class TikTokCommentEntryChoiceTest {
         assertFalse(TikTokCommentEntryChoice.observedCommentButton("${TikTokSoundSelection.PACKAGE}:id/unknown","android.widget.Button","Read or add comments. 22 comments"))
         assertTrue("eqn" in TikTokCommentEntryChoice.OBSERVED_BUTTON_IDS)
     }
+    @Test fun tabletPublicCommentRequiresTheSpecificButtonAndFreshSemanticLabel() {
+        val id = TikTokSoundSelection.PACKAGE+":id/exn"
+        val label = "Read or add comments. 1 comment"
+        val button="android.widget.Button"
+        assertTrue(TikTokCommentEntryChoice.observedCommentButton(id,button,label))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id,button,"Reply to comment"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id,button,"Add comment..."))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id,button,"Share video"))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(id,"android.widget.EditText",label))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton("other:id/exn",button,label))
+        assertFalse(TikTokCommentEntryChoice.observedCommentButton(TikTokSoundSelection.PACKAGE+":id/es8",button,label))
+        assertEquals(TikTokCommentEntryChoice.Choice.NONE,TikTokCommentEntryChoice.choose(2,0))
+    }
+
     @Test fun current4804CommentButtonKeepsExactRoleAndLabelChecks() {
         val id = "${TikTokSoundSelection.PACKAGE}:id/ex0"
         assertTrue(TikTokCommentEntryChoice.observedCommentButton(id, "android.widget.Button", "Read or add comments. 674 comments"))

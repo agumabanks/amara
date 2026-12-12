@@ -199,6 +199,17 @@ class AgentEventOutbox(private val context: Context,
         }
     }
 
+    private fun effectId(salt:String,capability:String,key:String)=
+        UUID.nameUUIDFromBytes("$salt:effect:$capability:$key".toByteArray()).toString()
+
+    /** Stable support reference only. Does not enqueue, create a binding or assert sync. */
+    internal fun groupStatusReference(scope:String,key:String):String {
+        if(scope.isBlank() || binding.getString("scope",null)!=scope ||
+            !key.matches(Regex("wa-group-status:[a-z0-9:-]+")))return ""
+        val salt=binding.getString("id_salt",null)?.takeIf { it.isNotBlank() } ?: return ""
+        return effectId(salt,CapabilityIds.POST_WHATSAPP_GROUP_STATUS,key).take(13)
+    }
+
     /** Mirror durable effect transitions without exporting target, caption or customer content. */
     @Synchronized fun enqueueEffect(state: String, capability: String, effectKey: String, attemptNumber: Int = 0, workKey: String = effectKey): Boolean {
         val type = when (state) {
@@ -222,7 +233,7 @@ class AgentEventOutbox(private val context: Context,
         }
         val job = UUID.nameUUIDFromBytes("$idSalt:work:$workKey".toByteArray()).toString()
         val attempt = UUID.nameUUIDFromBytes("$idSalt:attempt:$workKey:$attemptNumber".toByteArray()).toString()
-        val effect = UUID.nameUUIDFromBytes("$idSalt:effect:$capability:$effectKey".toByteArray()).toString()
+        val effect = effectId(idSalt,capability,effectKey)
         val eventId = UUID.randomUUID().toString()
         db.beginTransaction()
         try {

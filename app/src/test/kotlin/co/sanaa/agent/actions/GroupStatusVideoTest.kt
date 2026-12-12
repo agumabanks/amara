@@ -35,6 +35,19 @@ class GroupStatusVideoTest {
         assertTrue(runCatching { GroupStatusDistribution.preparationKey("base",4) }.isFailure)
     }
 
+    @Test fun missingReceiptReasonNeverLeaksContentOrChangesOutcome() {
+        val raw="blocker=Group Status receipt missing (no_viewer). Do not replay. private"
+        assertEquals("viewer",GroupStatusSchedule.reason("UNCERTAIN",raw))
+        assertEquals("",GroupStatusSchedule.reason("VERIFIED",raw))
+        assertEquals("",GroupStatusSchedule.reason("UNCERTAIN",raw.replace("no_viewer","private")))
+        val entry=GroupStatusSchedule.Entry(100L,"UNCERTAIN","digest","private","viewer")
+        val ui=GroupStatusSchedule.Window(listOf(entry),entry).display(180,120L)
+        assertFalse(ui.toString().contains("private"))
+        assertEquals("viewer",ui["statusMissing"])
+        assertEquals(0,ui["statusConfirmed"])
+        assertEquals(1,ui["statusUnknown"])
+    }
+
     @Test fun exactVerifiedVideoOnly() {
         val digest="2".repeat(64)
         val row=SideEffectTransaction("key",CapabilityIds.POST_TIKTOK,"@store",

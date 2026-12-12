@@ -103,6 +103,15 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
       'NONE' || null => 'No Group Status attempts yet',
       _ => 'Waiting for evidence',
     };
+    final missing = switch (g['statusMissing']) {
+      'viewer' => 'WhatsApp did not show a published update in your viewer.',
+      'audience' => 'The viewer did not confirm this group as the audience.',
+      'caption' => 'The full caption could not be matched.',
+      'time' => 'The posting time could not be matched.',
+      'upload' => 'WhatsApp did not confirm that the upload finished.',
+      _ => '',
+    };
+    final reference = g['statusReference']?.toString() ?? '';
     final hold = g['statusFolderReady'] != true
         ? 'Select the Soko folder in Settings to use original videos.'
         : g['statusEnabled'] != true
@@ -143,6 +152,9 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
           '${g['statusConfirmed'] ?? 0} confirmed · ${g['statusUnknown'] ?? 0} unconfirmed in 24 hours',
         ),
         Text(last > 0 ? '${shortDate(last)} · $receipt' : receipt),
+        if (g['statusReceipt'] == 'UNCERTAIN' && missing.isNotEmpty)
+          Text(missing),
+        if (reference.isNotEmpty) SelectableText('Reference $reference'),
         if (minutes > 0 && hold == null)
           Text(
             next > DateTime.now().millisecondsSinceEpoch

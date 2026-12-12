@@ -7,7 +7,20 @@ import co.sanaa.agent.modules.WhatsAppGroupSettings
 internal object GroupStatusSchedule {
     const val DAY = 86_400_000L
     const val LIMIT = 10
-    data class Entry(val at:Long,val state:String,val hash:String)
+    data class Entry(val at:Long,val state:String,val hash:String,val key:String="",val reason:String="")
+    // Only fixed codes leave the ledger. Never expose raw diagnostics, captions or keys.
+    fun reason(state:String,evidence:String):String {
+        if(state!="UNCERTAIN")return ""
+        val code=Regex("Group Status receipt missing [(]([a-z_]+)[)]").find(evidence)?.groupValues?.get(1)
+        return when(code) {
+            "no_viewer","owner_missing" -> "viewer"
+            "audience_missing","different_audience" -> "audience"
+            "caption_missing","caption_mismatch" -> "caption"
+            "date_missing","wrong_time" -> "time"
+            "upload_incomplete" -> "upload"
+            else -> ""
+        }
+    }
     data class Window(val attempts:List<Entry>,val latest:Entry?) {
         fun next(minutes:Int):Long {
             if(minutes !in WhatsAppGroupSettings.STATUS_MINUTES || minutes==0)return Long.MAX_VALUE
@@ -19,6 +32,7 @@ internal object GroupStatusSchedule {
             "statusNextAt" to (next(minutes).takeUnless { it==Long.MAX_VALUE } ?: 0L),
             "statusLastAt" to (latest?.at ?: 0L),
             "statusReceipt" to (latest?.state ?: "NONE"),
+            "statusMissing" to (latest?.reason ?: ""),
             "statusConfirmed" to attempts.count { it.at > now-DAY && it.state=="VERIFIED" },
             "statusUnknown" to attempts.count { it.at > now-DAY && it.state=="UNCERTAIN" }
         )
@@ -26,9 +40,10 @@ internal object GroupStatusSchedule {
 
     fun read(memory:AmaraMemory,target:String):Window {
         val rows=memory.readableDatabase.rawQuery(
-            "SELECT updated_at,state,content_hash FROM side_effect_transactions WHERE capability=? AND target=? ORDER BY updated_at DESC",
+            "SELECT updated_at,state,content_hash,idempotency_key,evidence FROM side_effect_transactions WHERE capability=? AND target=? ORDER BY updated_at DESC",
             arrayOf(CapabilityIds.POST_WHATSAPP_GROUP_STATUS,target)).use { c -> buildList {
-                while(c.moveToNext()) add(Entry(c.getLong(0),c.getString(1),c.getString(2)))
+                while(c.moveToNext()) add(Entry(c.getLong(0),c.getString(1),c.getString(2),
+                    c.getString(3),reason(c.getString(1),c.getString(4).orEmpty())))
             } }
         return Window(rows.filterNot { it.state in setOf("FAILED","CANCELLED","EXPIRED") },rows.firstOrNull())
     }

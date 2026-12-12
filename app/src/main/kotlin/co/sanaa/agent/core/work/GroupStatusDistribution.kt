@@ -54,8 +54,11 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
         val now=System.currentTimeMillis()
         return { entry ->
             val assigned=enrolled && excluded!=null && ContentHashing.hash(entry.displayName) !in excluded
-            val details=if(enrolled && entry.canSend)GroupStatusSchedule.read(runtime.memory,identity(scope,entry.id))
-                .display(runtime.groupSettings.statusInterval(entry),now) else emptyMap()
+            val details=if(enrolled && entry.canSend) {
+                val ledger=GroupStatusSchedule.read(runtime.memory,identity(scope,entry.id))
+                val ref=ledger.latest?.let { runtime.backend.eventOutbox.groupStatusReference(scope,it.key) }.orEmpty()
+                ledger.display(runtime.groupSettings.statusInterval(entry),now)+mapOf("statusReference" to ref)
+            } else emptyMap()
             details+mapOf("statusAssigned" to assigned,"statusFolderReady" to folder,
                 "statusEnabled" to (runtime.config.whatsAppGroupsEnabled && runtime.config.whatsAppStatusEnabled))
         }

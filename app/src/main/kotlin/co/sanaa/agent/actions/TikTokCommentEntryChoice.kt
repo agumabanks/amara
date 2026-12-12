@@ -3,7 +3,7 @@ package co.sanaa.agent.actions
 /** Specific observed comment controls take precedence over an inline prompt.
  * A generic touch area is only usable when its own text says Add comment. */
 internal object TikTokCommentEntryChoice {
-    val OBSERVED_BUTTON_IDS = setOf("eq2", "eqn", "ex0")
+    val OBSERVED_BUTTON_IDS = setOf("eq2", "eqn", "ex0", "exn")
     enum class Choice { SPECIFIC, INLINE, NONE }
     fun choose(specificCount: Int, inlineCommentCount: Int): Choice = when {
         specificCount == 1 -> Choice.SPECIFIC
