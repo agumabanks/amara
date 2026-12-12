@@ -884,37 +884,43 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val header = chat.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact")
             .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable } ?: return observed("header_unavailable")
         if (!permitted() || !header.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return observed("header_unavailable")
-        repeat(20) {
-            if (!permitted()) return false
+        val control = WhatsAppGroupInfoAwait.StatusControl(target)
+        var stage = "group_title_unavailable"
+        var attempts = 0
+        repeat(40) {
+            if (!permitted()) return observed("permission_changed")
             val info = whatsAppStatusRoot()
             val title = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_title")
                 .orEmpty().filter { it.isVisibleToUser }
             val fullName = WhatsAppGroupInfoAwait.uniqueFullName(title.mapNotNull {
                 WhatsAppGroupInfoAwait.titleValue(it.text?.toString(), it.contentDescription?.toString())
             })
-            if (fullName != null) {
-                if (!WhatsAppTargetMatching.matches(fullName, target)) return observed("group_title_changed")
-                val groupDetails = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_details_card_subtitle")
-                    .orEmpty().any { it.isVisibleToUser && WhatsAppGroupInfoAwait.isGroupDetails(it.text?.toString().orEmpty()) }
-                if (groupDetails) {
-                    val button = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/action_add_group_status")
-                        .orEmpty().singleOrNull { it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable }
-                    if (button != null) {
-                        if (!permitted() || !button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return observed("status_control_unavailable")
-                        repeat(20) {
-                            if (!permitted()) return false
-                            val picker = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
-                            if (picker != null && picker.nodes.any { picker.usable(it) && it.text.trim() == "Add group status" })
-                                return observed("picker_open")
-                            delay(250)
-                        }
-                        return observed("picker_unavailable")
+            val details = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_details_card_subtitle")
+                .orEmpty().any { it.isVisibleToUser && WhatsAppGroupInfoAwait.isGroupDetails(it.text?.toString().orEmpty()) }
+            // Read a fresh root on every pass. Refreshing individual virtual tiles can lose the
+            // node even though the same enabled Status control is visible in the new tree.
+            val buttons = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/action_add_group_status")
+                .orEmpty().filter { it.windowId == info?.windowId && it.isVisibleToUser && it.isEnabled && it.isClickable }
+            stage = control.observe(info?.windowId ?: -1, fullName, details, buttons.size)
+            if (stage == "group_title_changed" || stage == "status_control_ambiguous") return observed(stage)
+            if (stage == "ready" && info != null) {
+                if (!permitted()) return observed("permission_changed")
+                attempts++
+                if (clickPolicyChecked(info, buttons.single())) {
+                    repeat(20) {
+                        if (!permitted()) return observed("permission_changed")
+                        val picker = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
+                        if (picker != null && picker.nodes.any { picker.usable(it) && it.text.trim() == "Add group status" })
+                            return observed("picker_open")
+                        delay(250)
                     }
+                    return observed("picker_unavailable")
                 }
+                if (attempts >= 2) return observed("status_control_click_rejected")
             }
             delay(250)
         }
-        return observed("status_control_unavailable")
+        return observed(stage)
     }
     private fun statusPreparationFailed(stage:String,expected:String):Boolean {
         val frame=foregroundRoot()?.let(::tikTokSoundFrame)
@@ -1703,21 +1709,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if (!ensureWhatsAppHome()) return emptyList()
         clickExactLabel("Chats")
         delay(400)
-        var groupFilterAvailable = !groupsOnly
-        if (groupsOnly) {
-            val groupFilterClicked = clickViewId("com.whatsapp:id/conversations_filter_debug_view_id_groups") ||
-                clickExactLabel("Groups filter", "Groups")
-            groupFilterAvailable = groupFilterClicked
-            if (!groupFilterClicked) android.util.Log.w("SanaaA11y", "WhatsApp group filter not found")
-            delay(350)
-        } else {
-            // A preceding group discovery leaves WhatsApp's Groups filter selected.
-            // Explicitly return to All so unified discovery does not silently omit
-            // one-to-one chats from the canonical directory.
-            val allFilterClicked = clickViewId("com.whatsapp:id/conversations_filter_debug_view_id_all") ||
-                clickExactLabel("All filter", "All")
-            if (!allFilterClicked) android.util.Log.w("SanaaA11y", "WhatsApp all filter not found")
-            delay(350)
+        val filterId = "com.whatsapp:id/conversations_filter_debug_view_id_groups"
+        fun groupsSelected(): Boolean {
+            val root = foregroundRoot() ?: return false
+            if (root.packageName?.toString() != "com.whatsapp") return false
+            val chip = root.findAccessibilityNodeInfosByViewId(filterId).singleOrNull { it.isVisibleToUser }
+                ?: return false
+            return WhatsAppKnownGroupNames.selected(chip.contentDescription?.toString().orEmpty(), chip.isSelected || chip.isChecked)
         }
         // Scroll the chat rows, not a filter chip strip or another scrollable overlay.
         fun chatList(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -1729,17 +1727,27 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 it.isScrollable || it.className?.toString() in setOf("android.widget.ListView", "androidx.recyclerview.widget.RecyclerView")
             }
         }
-        // A previous scan can leave the list at the bottom. Read from the top again.
-        var topReached=false
-        for (page in 0 until 15) {
-            if (!co.sanaa.agent.core.OwnerPower(context).isOn() || snapshot().packageName != "com.whatsapp") return emptyList()
-            val list=chatList(AccessibilityAgentService.instance?.rootInActiveWindow)
-            if(list==null) break
-            val canScrollBack=list.isScrollable && list.actionList.any { it.id==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD }
-            if(!canScrollBack) { topReached=true; break }
-            if(!list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) break
-            delay(150)
+        // A previous scan may leave the filter strip off screen. Reveal it before selecting a filter.
+        suspend fun returnToTop(): Boolean {
+            repeat(15) {
+                if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
+                val list = chatList(foregroundRoot()) ?: return false
+                if (!list.isScrollable || list.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD })
+                    return true
+                if (!list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return false
+                delay(180)
+            }
+            return false
         }
+        val initialTop = returnToTop()
+        if (groupsOnly) {
+            if (!groupsSelected() && (clickViewId(filterId) || clickExactLabel("Groups filter"))) delay(450)
+        } else {
+            if (clickViewId("com.whatsapp:id/conversations_filter_debug_view_id_all") || clickExactLabel("All filter"))
+                delay(350)
+        }
+        val topReached = if (groupsOnly) returnToTop() else initialTop
+        val groupFilterAvailable = groupsOnly && groupsSelected()
         val all = linkedSetOf<String>()
         val duplicates = linkedSetOf<String>()
         val knownNamesSeen = linkedSetOf<String>()
@@ -1755,8 +1763,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             // Repeated rows on ONE visible page prove a name collision. Seeing the
             // same group again after scrolling does not prove a second group.
             if (groupsOnly) {
-                duplicates.addAll(groupNames.groupingBy { it.lowercase(java.util.Locale.ROOT) }
-                    .eachCount().filterValues { it>1 }.keys)
+                val rows = if (groupFilterAvailable && groupsSelected()) {
+                    root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contact_row_container")
+                        .filter { it.isVisibleToUser }.mapNotNull { row ->
+                            fun field(id: String) = row.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id")
+                                .singleOrNull { it.isVisibleToUser }
+                            val label = field("conversations_row_contact_name")?.text?.toString() ?: return@mapNotNull null
+                            val avatar = field("contact_photo")?.contentDescription?.toString() ?: return@mapNotNull null
+                            label to avatar
+                        }
+                } else emptyList()
+                val filtered = WhatsAppKnownGroupNames.reviewRows(groupFilterAvailable, rows)
+                knownNamesSeen.addAll(filtered)
+                duplicates.addAll(WhatsAppGroupNameRepair.collisionsOnPage(groupNames))
+                duplicates.addAll(WhatsAppGroupNameRepair.collisionsOnPage(filtered))
                 lastWhatsAppGroupDiscoveryDuplicates=duplicates.toSet()
                 // Tablet avatars say only "name picture". They can locate an already
                 // saved name, but cannot establish a new group or repair its identity.

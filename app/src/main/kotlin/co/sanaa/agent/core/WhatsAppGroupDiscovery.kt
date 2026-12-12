@@ -36,7 +36,7 @@ internal class WhatsAppGroupDiscovery(context:Context, private val now:()->Long=
             val entries=matches(saved,name)
             val entry=entries.singleOrNull()
             val state=when {
-                name !in observed && entry==null -> "review"
+                name !in observed && (entry==null || entry.revocationEvidence==REMOVED) -> "review"
                 duplicates.any { WhatsAppTargetMatching.matches(it,name) } || entries.size>1 ||
                     entry?.ambiguity?.let { it!=Ambiguity.UNIQUE }==true -> "review"
                 entry?.revocationEvidence==REMOVED -> "removed"

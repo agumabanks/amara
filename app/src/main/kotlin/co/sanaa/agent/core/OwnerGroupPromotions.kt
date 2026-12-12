@@ -19,6 +19,9 @@ internal object OwnerGroupPromotions {
                 ?.entry?.id == entry.id
 
     internal fun canRecheck(entry:DirectoryEntry,row:Map<String,Any>,receipt:SideEffectTransaction?):Boolean {
+        // The latest attempt may be verified or pre-send while an older receipt
+        // still holds this group. Keep that check on the read-only recovery path.
+        if (row["priorDeliveryHold"] == true || row["needsRecoveryReview"] == true) return false
         val workKey = (row["lastWorkKey"] as? String).orEmpty()
         val verified = receipt?.let { it.idempotencyKey == workKey && it.state == SideEffectState.VERIFIED &&
             it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP && it.target in (entry.aliases + entry.displayName) } == true
@@ -68,7 +71,11 @@ internal object OwnerGroupPromotions {
             val row = runtime.groupSettings.row(entry)
             if (!request.reset && row["paused"] == true &&
                 !canRecheck(entry,row,runtime.memory.findSideEffectTransaction(row["lastWorkKey"].toString()))) {
-                held++; note(entry,"held","Earlier delivery needs review before another ad"); continue
+                held++
+                note(entry,"held", if (row["needsRecoveryReview"] == true)
+                    "Four attempts failed. Review the group and run a read-only check."
+                    else "Earlier delivery needs review before another ad")
+                continue
             }
             val pending = pendingRequests[entry.id] in setOf("PENDING", "IN_FLIGHT")
             if (pending) { existing++; note(entry,"pending","A request for this group is already waiting or running"); continue }

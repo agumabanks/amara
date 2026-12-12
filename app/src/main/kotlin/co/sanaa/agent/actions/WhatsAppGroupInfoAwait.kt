@@ -12,6 +12,26 @@ internal object WhatsAppGroupInfoAwait {
         val first = full.firstOrNull() ?: return null
         return first.takeIf { full.all { WhatsAppTargetMatching.matches(it, first) } }
     }
+    /** A status action may mount before the group card has finished changing windows. */
+    class StatusControl(private val target: String) {
+        private var lastWindow: Int? = null
+        fun observe(window: Int, name: String?, groupDetails: Boolean, controls: Int): String {
+            val previous = lastWindow
+            lastWindow = null
+            return when {
+                window < 0 || name == null -> "group_title_unavailable"
+                !WhatsAppTargetMatching.matches(name, target) -> "group_title_changed"
+                !groupDetails -> "group_details_unavailable"
+                controls > 1 -> "status_control_ambiguous"
+                controls != 1 -> "status_control_unavailable"
+                else -> {
+                    lastWindow = window
+                    if (previous == window) "ready" else "status_control_settling"
+                }
+            }
+        }
+    }
+
     data class Info(val fullName: String?, val groupDetails: Boolean)
     suspend fun await(read: () -> Info, settle: suspend () -> Unit, attempts: Int = 40): Info {
         var last = Info(null, false)

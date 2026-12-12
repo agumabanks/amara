@@ -40,6 +40,9 @@ class OwnerGroupPromotionsTest {
         val verified=SideEffectTransaction("prior",CapabilityIds.BROADCAST_GROUP_WHATSAPP,group.displayName,
             "hash",null,SideEffectState.VERIFIED,1L,2L,"Observed sent bubble")
         assertTrue(OwnerGroupPromotions.canRecheck(group,row("VERIFIED"),verified))
+        assertFalse(OwnerGroupPromotions.canRecheck(group,row("VERIFIED") + ("priorDeliveryHold" to true),verified))
+        assertFalse(OwnerGroupPromotions.canRecheck(group,row("NOT_STARTED") + ("priorDeliveryHold" to true),null))
+        assertFalse(OwnerGroupPromotions.canRecheck(group,row("NOT_STARTED") + ("needsRecoveryReview" to true),null))
         assertFalse(OwnerGroupPromotions.canRecheck(group,row("VERIFIED"),verified.copy(target="Another group")))
         assertFalse(OwnerGroupPromotions.canRecheck(group,row("VERIFIED"),verified.copy(state=SideEffectState.UNCERTAIN)))
         assertFalse(OwnerGroupPromotions.canRecheck(group,row("UNCERTAIN"),verified))

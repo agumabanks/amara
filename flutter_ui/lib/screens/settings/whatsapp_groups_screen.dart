@@ -988,6 +988,8 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                     onPressed: () => openGroupStatus(id),
                                     icon: const Icon(Icons.photo_outlined),
                                     label: const Text('Open Group Status'),
+                                    tooltip:
+                                        'Choose media and publish in WhatsApp',
                                   ),
                                 Text(
                                   g['promote'] != true

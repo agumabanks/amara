@@ -63,6 +63,10 @@ class WhatsAppGroupDiscoveryTest {
             val first=discovery.add(directory,"Trade group",false)
             directory.authorizeLevel(first.id,ContactPermission.FULL)
             directory.revokeAll(first.id,WhatsAppGroupDiscovery.REMOVED)
+            discovery.record(emptyList(),emptySet(),false,listOf("Trade group"))
+            val possible = discovery.snapshot(directory)["groups"] as List<*>
+            assertEquals("review",(possible.single() as Map<*,*>)["state"])
+            assertThrows(IllegalStateException::class.java) { discovery.add(directory,"Trade group",true) }
             discovery.record(listOf("Trade group"),emptySet(),true)
             assertEquals(WhatsAppGroupDiscovery.REMOVED,directory.byId(first.id)!!.revocationEvidence)
             val restored=discovery.add(directory,"Trade group",true)

@@ -225,7 +225,9 @@ class _WhatsAppGroupDiscoveryPanelState
                   'removed' =>
                     'Previously removed · restore with permissions off',
                   'review' =>
-                    'Same name or changed identity · review before use',
+                    row['observedGroup'] == false
+                        ? 'Name only · check the group in WhatsApp before adding by name'
+                        : 'Same name or changed identity · review before use',
                   'revoked' => 'Access revoked · review permissions',
                   _ => 'New group · permissions start off',
                 }),

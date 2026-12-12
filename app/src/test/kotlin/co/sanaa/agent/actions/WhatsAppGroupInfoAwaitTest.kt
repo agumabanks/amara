@@ -5,6 +5,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppGroupInfoAwaitTest {
+    @Test fun statusRequiresStableGroupInfoAndOneLiveControl() {
+        val control = WhatsAppGroupInfoAwait.StatusControl("Market")
+        assertEquals("group_title_unavailable", control.observe(1, null, false, 1))
+        assertEquals("group_title_changed", control.observe(1, "Other", true, 1))
+        assertEquals("group_details_unavailable", control.observe(1, "Market", false, 1))
+        assertEquals("status_control_ambiguous", control.observe(1, "Market", true, 2))
+        assertEquals("status_control_unavailable", control.observe(1, "Market", true, 0))
+        assertEquals("status_control_settling", control.observe(1, "Market", true, 1))
+        assertEquals("status_control_settling", control.observe(2, "Market", true, 1))
+        assertEquals("ready", control.observe(2, "Market", true, 1))
+        assertEquals("group_title_changed", control.observe(2, "Other", true, 1))
+        assertEquals("status_control_settling", control.observe(2, "Market", true, 1))
+    }
     @Test fun explicitGroupTitleDescriptionCanExposeTheFullNameWhenTextIsShortened() {
         assertEquals("Complete Group Name", WhatsAppGroupInfoAwait.titleValue("Complete…", "Complete Group Name, Edit name"))
         assertEquals("Complete Group Name", WhatsAppGroupInfoAwait.titleValue(null, "Complete Group Name, Edit name"))

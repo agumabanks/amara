@@ -1212,8 +1212,22 @@ class ProofOfConceptReceiver internal constructor(
             val pending = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 val groupsOnly = intent.getBooleanExtra(EXTRA_GROUPS_ONLY, false)
-                val chats = runCatching { AccessibilityActions(context).discoverWhatsAppChats(groupsOnly = groupsOnly) }.getOrDefault(emptyList())
-                Log.i(TAG, "WhatsApp read-only discovery groupsOnly=$groupsOnly count=${chats.size} labels=${chats.joinToString(" | ")}")
+                val actions = AccessibilityActions(context)
+                val names = runCatching {
+                    val runtime = AgentRuntime.get(context).awaitReady()
+                    runtime.queue.tryWithExclusiveDeviceAction {
+                        if (!runtime.config.ownerAllowsWork()) return@tryWithExclusiveDeviceAction emptyList<String>()
+                        val saved = if (groupsOnly) runtime.contacts.listAll().filter {
+                            it.isGroup && it.revocationEvidence == null && it.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE
+                        }.map { it.displayName } else emptyList()
+                        actions.discoverWhatsAppChats(groupsOnly = groupsOnly, knownGroupNames = saved)
+                    }
+                }.getOrNull()
+                val hints = actions.lastWhatsAppGroupDiscoveryKnownNames.count { hint ->
+                    names.orEmpty().none { co.sanaa.agent.actions.WhatsAppTargetMatching.matches(it, hint) }
+                }
+                Log.i(TAG, "WhatsApp read-only discovery groupsOnly=$groupsOnly count=${names?.size} " +
+                    "reviewRows=$hints complete=${actions.lastWhatsAppGroupDiscoveryComplete && hints == 0}")
                 pending.finish()
             }
             return

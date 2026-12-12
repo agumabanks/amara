@@ -1618,8 +1618,7 @@ class MainActivity : FlutterActivity() {
                                     check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Amara was paused during discovery." }
                                     val discovery=co.sanaa.agent.core.WhatsAppGroupDiscovery(applicationContext)
                                     val duplicates=runtime.actions.lastWhatsAppGroupDiscoveryDuplicates
-                                    val repaired=repairObservedGroupNames(runtime,names.filter { name -> duplicates.none {
-                                        co.sanaa.agent.actions.WhatsAppTargetMatching.matches(it,name) } })
+                                    val repaired=repairObservedGroupNames(runtime,names)
                                     discovery.record(names,duplicates,runtime.actions.lastWhatsAppGroupDiscoveryComplete,
                                         runtime.actions.lastWhatsAppGroupDiscoveryKnownNames)
                                     discovery.snapshot(runtime.contacts)+("namesRepaired" to repaired)
@@ -2781,11 +2780,14 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun repairObservedGroupNames(runtime: AgentRuntime, observed: List<String>): Int {
+        val candidates = co.sanaa.agent.actions.WhatsAppGroupNameRepair.repairCandidates(observed,
+            runtime.actions.lastWhatsAppGroupDiscoveryDuplicates, runtime.actions.lastWhatsAppGroupDiscoveryComplete)
+        if (candidates.isEmpty()) return 0
         val saved = runtime.contacts.listAll().filter { it.isGroup }
         var repaired = 0
         for (entry in saved) {
             val full = co.sanaa.agent.actions.WhatsAppGroupNameRepair.resolve(entry.displayName,
-                saved.map { it.displayName }, observed) ?: continue
+                saved.map { it.displayName }, candidates) ?: continue
             runtime.contacts.upsert(entry.copy(displayName = full, aliases = entry.aliases + entry.displayName,
                 lastVerifiedAt = System.currentTimeMillis(), whatsappSurfaceEvidence = "Complete group name observed on WhatsApp group profile icon"))
             repaired++
