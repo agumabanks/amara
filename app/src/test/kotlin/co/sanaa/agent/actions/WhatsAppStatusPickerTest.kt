@@ -19,6 +19,16 @@ class WhatsAppStatusPickerTest {
             node("recipients","My status",TikTokSoundSelection.Bounds(30,900,550,960)),
             node("send","",TikTokSoundSelection.Bounds(590,890,700,990),true,"Send")))
     }
+    @Test fun additionalAudienceIsNotToggledOrAccepted() = runBlocking {
+        val base = selectedStatus()
+        val frame = base.copy(nodes = base.nodes.map {
+            if (it.id.endsWith("/recipients")) it.copy(text = "Status (4 excluded) +      ") else it
+        })
+        assertTrue(WhatsAppStatusPicker.extraAudience(frame))
+        assertNull(WhatsAppStatusPicker.selected(frame))
+        assertFalse(WhatsAppStatusPicker.ensureSelected({ frame }, { fail("unexpected tap"); true }, {}))
+    }
+
     @Test fun selectedStatusIsReusedWithoutTogglingItOff() = runBlocking {
         assertTrue(WhatsAppStatusPicker.ensureSelected({ selectedStatus() },
             { fail("Already selected recipient must not be toggled"); false }, {}))

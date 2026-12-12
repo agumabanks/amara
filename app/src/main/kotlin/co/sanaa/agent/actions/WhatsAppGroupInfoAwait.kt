@@ -19,8 +19,11 @@ internal object WhatsAppGroupInfoAwait {
     /** A status action may mount before the group card has finished changing windows. */
     class StatusControl(private val target: String) {
         private var lastWindow: Int? = null
-        fun observe(window: Int, name: String?, groupDetails: Boolean, controls: Int): String {
+        private var lastBounds: String? = null
+        fun observe(window: Int, name: String?, groupDetails: Boolean, controls: Int, bounds: String = ""): String {
             val previous = lastWindow
+            val previousBounds = lastBounds
+            lastBounds = null
             lastWindow = null
             return when {
                 window < 0 || name == null -> "group_title_unavailable"
@@ -30,7 +33,8 @@ internal object WhatsAppGroupInfoAwait {
                 controls != 1 -> "status_control_unavailable"
                 else -> {
                     lastWindow = window
-                    if (previous == window) "ready" else "status_control_settling"
+                    lastBounds = bounds
+                    if (previous == window && previousBounds == bounds) "ready" else "status_control_settling"
                 }
             }
         }

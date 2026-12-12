@@ -788,7 +788,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val selected = WhatsAppStatusPicker.ensureSelected(
                 read = { pickerFrame().takeIf { co.sanaa.agent.core.OwnerPower(context).isOn() } },
                 choose = { clickSearchResult("My status") }, settle = { delay(250) })
-            if (!selected) return statusPreparationFailed("status_selection_unconfirmed", caption)
+            if (!selected) return statusPreparationFailed(
+                if (WhatsAppStatusPicker.extraAudience(pickerFrame())) "additional_status_audience_unverified"
+                else "status_selection_unconfirmed", caption)
         }
         delay(500)
         val result=WhatsAppMediaStatusFlow.publish(
@@ -901,8 +903,16 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             // node even though the same enabled Status control is visible in the new tree.
             val buttons = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/action_add_group_status")
                 .orEmpty().filter { it.windowId == info?.windowId && it.isVisibleToUser && it.isEnabled && it.isClickable }
-            stage = control.observe(info?.windowId ?: -1, fullName, details, buttons.size)
-            if (stage == "group_title_changed" || stage == "status_control_ambiguous") return observed(stage)
+                // Android can return the same virtual node repeatedly during layout.
+                // Node equality preserves distinct source IDs even for overlapping controls.
+                .distinct()
+            val tile = buttons.singleOrNull()
+            val location = tile?.let { Rect().also(it::getBoundsInScreen) }
+            val valid = tile?.contentDescription?.toString() == "Status" &&
+                tile.packageName?.toString() == "com.whatsapp" && location?.isEmpty == false
+            stage = control.observe(info?.windowId ?: -1, fullName, details,
+                if (buttons.size == 1 && !valid) 0 else buttons.size, location?.flattenToString().orEmpty())
+            if (stage == "group_title_changed") return observed(stage)
             if (stage == "ready" && info != null) {
                 if (!permitted()) return observed("permission_changed")
                 attempts++

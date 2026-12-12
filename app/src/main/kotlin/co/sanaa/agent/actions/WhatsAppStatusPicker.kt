@@ -23,7 +23,7 @@ internal object WhatsAppStatusPicker {
         frame?.takeIf(::permitted)?.nodes?.singleOrNull { it.visible && it.editable }
     /** A label is insufficient: require the single selected Status summary. */
     fun selected(frame:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
-        if(!permitted(frame) || filter(frame)?.text?.isNotEmpty()==true)return null
+        if(!permitted(frame) || extraAudience(frame) || filter(frame)?.text?.isNotEmpty()==true)return null
         val nodes=frame.nodes.filter(frame::usable)
         val layout=nodes.single {it.id=="com.whatsapp:id/contact_picker_layout"}
         val row=nodes.singleOrNull {it.id=="com.whatsapp:id/contactpicker_row_name" &&
@@ -34,12 +34,20 @@ internal object WhatsAppStatusPicker {
         return send.takeIf {it.bounds.left>=frame.bounds.right/2 && recipients.bounds.right<=it.bounds.left &&
             recipients.bounds.top>=row.bounds.bottom && recipients.bounds.top<it.bounds.bottom && recipients.bounds.bottom>it.bounds.top}
     }
+    // A trailing plus on the tablet may represent an additional sharing destination.
+    // Preserve the selection and leave it for review without toggling or advancing.
+    fun extraAudience(frame: TikTokSoundSelection.Frame?): Boolean =
+        frame != null && permitted(frame) && frame.nodes.any {
+            frame.usable(it) && it.id == "com.whatsapp:id/recipients" && it.text.contains('+')
+        }
+
     suspend fun ensureSelected(read: () -> TikTokSoundSelection.Frame?, choose: () -> Boolean,
         settle: suspend () -> Unit): Boolean {
         var selectionTapped = false
         repeat(30) {
             val current = read()
             if (!permitted(current)) return false
+            if (extraAudience(current)) return false
             if (selected(current!!) != null) return true
             if (!selectionTapped) selectionTapped = choose()
             settle()

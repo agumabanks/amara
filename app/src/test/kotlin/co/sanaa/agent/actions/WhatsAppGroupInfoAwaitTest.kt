@@ -14,6 +14,15 @@ class WhatsAppGroupInfoAwaitTest {
         }
     }
 
+    @Test fun transientDuplicatesAndMovingControlRestartSettlement() {
+        val c = WhatsAppGroupInfoAwait.StatusControl("Market")
+        assertEquals("status_control_settling", c.observe(1, "Market", true, 1, "A"))
+        repeat(5) { assertEquals("status_control_ambiguous", c.observe(1, "Market", true, 2)) }
+        assertEquals("status_control_settling", c.observe(1, "Market", true, 1, "A"))
+        assertEquals("status_control_settling", c.observe(1, "Market", true, 1, "B"))
+        assertEquals("ready", c.observe(1, "Market", true, 1, "B"))
+    }
+
     @Test fun statusRequiresStableGroupInfoAndOneLiveControl() {
         val control = WhatsAppGroupInfoAwait.StatusControl("Market")
         assertEquals("group_title_unavailable", control.observe(1, null, false, 1))
