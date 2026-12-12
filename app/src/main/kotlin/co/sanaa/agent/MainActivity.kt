@@ -1044,17 +1044,22 @@ class MainActivity : FlutterActivity() {
                 }
                 "openWhatsappGroupStatus" -> CoroutineScope(Dispatchers.IO).launch {
                     val id = call.argument<String>("id").orEmpty()
+                    val draft = call.argument<String>("draft")
                     val entry = runtime.contacts.byId(id)
                     fun allowed(): Boolean = entry != null && runtime.contacts.byId(id)?.let {
                         it.id == id && it.isGroup && it.canMonitor && it.displayName == entry.displayName &&
+                            (draft == null || (draft.isNotBlank() && draft.length <= 700 &&
+                                call.argument<String>("name") == it.displayName && runtime.config.whatsAppGroupsEnabled &&
+                                co.sanaa.agent.core.OwnerGroupPromotions.eligible(it, runtime.contacts) &&
+                                runtime.groupSettings.row(it)["paused"] == false)) &&
                             it.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE &&
                             !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(it.displayName)
                     } == true
                     val opened = runCatching {
                         entry != null && allowed() && runtime.queue.withExclusiveDeviceAction {
-                            runtime.actions.openWhatsAppGroupStatus(id, entry.displayName, ::allowed).also {
-                                if (it) runtime.workLoop.pauseForInspection(30_000)
-                            }
+                            val picker = runtime.actions.openWhatsAppGroupStatus(id, entry.displayName, ::allowed)
+                            if (picker) runtime.workLoop.pauseForInspection(if (draft == null) 30_000L else 120_000L)
+                            picker && (draft == null || runtime.actions.draftGroupStatus(entry.displayName, draft, ::allowed))
                         }
                     }.getOrDefault(false)
                     withContext(Dispatchers.Main) { result.success(opened) }

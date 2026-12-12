@@ -33,10 +33,21 @@ internal object TikTokOwnStorySurface {
         val selectedProfile = TikTokAdaptiveNavigation.target(frame,TikTokAdaptiveNavigation.Role.PROFILE)?.selected == true ||
             nodes.count { it.id in TikTokProfileTab.OBSERVED_IDS && it.selected &&
                 it.text.ifBlank { it.description }.trim() == "Profile" } == 1
-        if (!selectedProfile ||
-            nodes.count { it.text.trim().equals(account, true) } != 1 ||
-            nodes.none { it.text.trim() == "Business Suite" || it.description == "Edit profile" }) return null
-        val photo = nodes.singleOrNull { it.id in setOf("$PKG:id/bni", "$PKG:id/bnr", "$PKG:id/bpn") && it.description == "Profile photo" } ?: return null
+        if (!selectedProfile || nodes.count { it.text.trim().equals(account, true) } != 1) return null
+        val photo = nodes.singleOrNull { it.description == "Profile photo" } ?: return null
+        when (photo.id) {
+            "$PKG:id/by_" -> {
+                // 48.1.4 compact header. A generic Edit label alone is insufficient.
+                fun button(n: TikTokSoundSelection.Node) = n.clickable && n.className == "android.widget.Button"
+                if (!button(photo) || nodes.count { button(it) && it.description == "Profile menu" } != 1 ||
+                    nodes.count { button(it) && it.text == "Edit" } != 1 ||
+                    nodes.count { button(it) && it.id == "$PKG:id/tgm" && it.text.equals(account, true) } != 1)
+                    return null
+            }
+            "$PKG:id/bni", "$PKG:id/bnr", "$PKG:id/bpn" ->
+                if (nodes.none { it.text.trim() == "Business Suite" || it.description == "Edit profile" }) return null
+            else -> return null
+        }
         val create = nodes.singleOrNull { it.description == "Create a Story" } ?: return null
         if (!photo.bounds.contains(create.bounds)) return null
         if (nodes.none { it.description in setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true") &&

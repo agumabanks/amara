@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppGroupInfoAwaitTest {
+    @Test fun groupStatusBindsOnlyOneExactAudience() {
+        val label = "Group status (Market)"
+        assertTrue(WhatsAppGroupInfoAwait.exactStatusAudience("Market", listOf(label)))
+        for (titles in listOf(emptyList(), listOf("My status"), listOf(label, label),
+            listOf("Group status (Market Plus)"), listOf("Group status (Mar…)"), listOf(label, "Status"))) {
+            assertFalse(WhatsAppGroupInfoAwait.exactStatusAudience("Market", titles))
+        }
+    }
+
     @Test fun statusRequiresStableGroupInfoAndOneLiveControl() {
         val control = WhatsAppGroupInfoAwait.StatusControl("Market")
         assertEquals("group_title_unavailable", control.observe(1, null, false, 1))

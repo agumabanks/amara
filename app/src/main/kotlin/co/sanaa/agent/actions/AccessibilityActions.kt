@@ -922,6 +922,52 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         return observed(stage)
     }
+    /** Owner handoff only. The group audience appears only after entering the draft. */
+    internal suspend fun draftGroupStatus(target: String, message: String, permitted: () -> Boolean): Boolean {
+        fun live() = if (permitted() && co.sanaa.agent.core.OwnerPower(context).isOn()) whatsAppStatusRoot() else null
+        fun AccessibilityNodeInfo.visible(id: String) = findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id")
+            .filter { it.windowId == windowId && it.isVisibleToUser }
+        fun editor(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (root.visible("status_composer_layout").size != 1 || root.visible("conversation_contact_name").isNotEmpty() ||
+                root.visible("recipients_scroller").isNotEmpty()) return null
+            return root.visible("entry").singleOrNull()?.takeIf { it.isEditable && it.isEnabled && it.isFocused }
+        }
+        if (message.isBlank() || message.length > 700) return false
+        val picker = live() ?: return false
+        val controls = picker.findAccessibilityNodeInfosByText("Text")
+            .filter { it.windowId == picker.windowId && it.isVisibleToUser && it.isEnabled &&
+                it.isClickable && it.contentDescription?.toString() == "Text" }
+        if (picker.findAccessibilityNodeInfosByText("Add group status").count {
+                it.isVisibleToUser && it.text?.toString() == "Add group status" } != 1 ||
+            !permitted() || !clickPolicyChecked(picker, controls.singleOrNull() ?: return false)) return false
+        repeat(24) {
+            delay(250)
+            val root = live() ?: return@repeat
+            val field = editor(root) ?: return@repeat
+            if (!field.isShowingHintText && !field.text.isNullOrEmpty()) return false
+            fun replace(value: String, entry: AccessibilityNodeInfo) = entry.performAction(
+                AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                })
+            if (!permitted() || !replace(message, field)) return false
+            delay(600)
+            val fresh = live()?.takeIf { it.windowId == root.windowId } ?: return false
+            val current = editor(fresh)?.takeIf { it.text?.toString() == message } ?: return false
+            val recipients = fresh.visible("media_recipients").singleOrNull()
+            val titles = fresh.visible("recipients_title").map { it.text.toString() }
+            val bound = recipients?.visible("recipients_title")?.size == 1 &&
+                WhatsAppGroupInfoAwait.exactStatusAudience(target, titles) &&
+                fresh.visible("send").singleOrNull()?.let { it.isEnabled && it.isClickable &&
+                    it.contentDescription?.toString() == "Send" } == true
+            if (!bound && permitted() && current.refresh() && current.text?.toString() == message)
+                replace("", current)
+            co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_draft",
+                fields = org.json.JSONObject().put("audience_verified", bound).put("send_attempted", false))
+            return bound
+        }
+        return false
+    }
+
     private fun statusPreparationFailed(stage:String,expected:String):Boolean {
         val frame=foregroundRoot()?.let(::tikTokSoundFrame)
         val nodes=frame?.nodes.orEmpty()

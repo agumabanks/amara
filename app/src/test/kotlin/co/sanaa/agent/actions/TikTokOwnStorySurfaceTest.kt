@@ -55,6 +55,28 @@ class TikTokOwnStorySurfaceTest {
         assertFalse(match(f=fresh().copy(packageName="other.app")))
         assertFalse(match(f=fresh().let { it.copy(nodes=it.nodes+it.nodes.first().copy(text="Post",editable=true)) }))
     }
+    @Test fun compact4814HeaderRequiresAllOwnerControlsAndAccount() {
+        val original = captured("own-story-profile")
+        val prefix = TikTokSoundSelection.PACKAGE + ":id/"
+        val base = original.nodes.single { it.description == "Profile photo" }
+            .copy(className = "android.widget.Button", clickable = true)
+        val nodes = original.nodes.filterNot { it.description in setOf("Profile menu", "Edit profile") ||
+            it.text in setOf("Edit", "Business Suite") }.map {
+            when {
+                it.description == "Profile photo" -> base.copy(id = prefix + "by_")
+                it.text == "@sanaamedia" -> it.copy(id = prefix + "tgm", clickable = true, className = base.className)
+                it.id.endsWith("/oms") -> it.copy(id = prefix + "ose")
+                else -> it
+            }
+        } + base.copy(path = "menu", id = "", description = "Profile menu") +
+            base.copy(path = "edit", id = "", description = "", text = "Edit")
+        val compact = original.copy(nodes = nodes)
+        assertNotNull(TikTokOwnStorySurface.openPoint(compact, "@sanaamedia"))
+        assertNull(TikTokOwnStorySurface.openPoint(compact, "@other"))
+        for (path in listOf("menu", "edit")) {
+            assertNull(TikTokOwnStorySurface.openPoint(compact.copy(nodes = nodes.filterNot { it.path == path }), "@sanaamedia"))
+        }
+    }
     @Test fun currentProfileAliasesKeepTheSameBoundOpeningPoint() {
         val f=captured("own-story-profile")
         val updated=f.copy(nodes=f.nodes.map { node -> node.copy(id=node.id.replace("/oms","/opj").replace("/bni","/bnr")) })

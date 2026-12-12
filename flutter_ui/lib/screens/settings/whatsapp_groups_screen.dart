@@ -577,12 +577,49 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     }
   }
 
-  Future<void> openGroupStatus(String id) async {
+  Future<void> draftGroupStatus(String id, String name) async {
+    var message = '';
+    final draft = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Group Status for $name'),
+        content: SingleChildScrollView(
+          child: TextField(
+            maxLines: 5,
+            maxLength: 700,
+            onChanged: (value) => message = value,
+            decoration: const InputDecoration(
+              labelText: 'Status text',
+              helperText: 'Check the audience and tap Send in WhatsApp.',
+              helperMaxLines: 3,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, message.trim()),
+            child: const Text('Prepare draft'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && draft != null && draft.isNotEmpty) {
+      await openGroupStatus(id, name: name, draft: draft);
+    }
+  }
+
+  Future<void> openGroupStatus(String id, {String? name, String? draft}) async {
     var opened = false;
     try {
       opened =
           await channel.invokeMethod<bool>('openWhatsappGroupStatus', {
             'id': id,
+            if (draft != null) 'draft': draft,
+            if (draft != null) 'name': name,
           }) ==
           true;
     } on PlatformException {
@@ -590,8 +627,12 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
     }
     if (!opened && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Couldn’t open Group Status for this WhatsApp group.'),
+        SnackBar(
+          content: Text(
+            draft == null
+                ? 'Couldn’t open Group Status for this WhatsApp group.'
+                : 'Couldn’t verify the draft. Check WhatsApp before sending.',
+          ),
         ),
       );
     }
@@ -992,6 +1033,20 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen> {
                                       icon: const Icon(Icons.photo_outlined),
                                       label: const Text('Open Group Status'),
                                     ),
+                                  ),
+                                if (g['listen'] == true &&
+                                    g['promote'] == true &&
+                                    g['promotionsReady'] == true &&
+                                    g['paused'] == false &&
+                                    (g['directoryMatchCount'] as num? ?? 1) ==
+                                        1)
+                                  TextButton.icon(
+                                    onPressed: () => draftGroupStatus(
+                                      id,
+                                      g['name'] as String,
+                                    ),
+                                    icon: const Icon(Icons.edit_note),
+                                    label: const Text('Draft Group Status'),
                                   ),
                                 Text(
                                   g['promote'] != true
