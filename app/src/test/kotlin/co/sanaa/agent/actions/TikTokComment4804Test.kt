@@ -120,4 +120,54 @@ class TikTokComment4804Test {
         assertFalse(TikTokCommentEntryChoice.observedCommentButton("${TikTokSoundSelection.PACKAGE}:id/ex0",
             "android.widget.Button","Read or add comments. Add 2nd comments"))
     }
+    private fun phone(staged: Boolean = false, keyboard: Boolean = true): TikTokSoundSelection.Frame {
+        val f = captured(if (staged) "comment-composer-staged" else "comment-composer-empty")
+        val prefix = TikTokSoundSelection.PACKAGE + ":id/"
+        fun one(id: String) = f.nodes.single { it.id == prefix + id }
+        val header = one("eu5")
+        val panel = f.nodes.single { it.id == prefix + "ofm" && f.inside(header, it) }
+        val body = f.nodes.single { it.id == prefix + "ofm" && it.path != panel.path }
+        val hostPath = requireNotNull(panel.parent)
+        val host = panel.copy(id = prefix + "is3", path = hostPath, parent = hostPath.substringBeforeLast('/'))
+        val overlay = one("eqg").copy(path = host.path + "/overlay", parent = host.path, className = "android.widget.RelativeLayout")
+        val close = one("c09").copy(path = overlay.path + "/close", parent = overlay.path)
+        val row = body.copy(id = prefix + "erh", path = body.path + "/row", parent = body.path,
+            bounds = TikTokSoundSelection.Bounds(0, 1100, 800, 1216))
+        val passive = one("erj").copy(path = row.path + "/editor", parent = row.path, clickable = false,
+            text = "Add comment...", bounds = TikTokSoundSelection.Bounds(120, 1120, 440, 1200))
+        val keyboardPanel = one("i73")
+        return f.copy(nodes = f.nodes.filterNot {
+            it.id == prefix + "c09" || it.id == prefix + "eqg" || !keyboard && f.inside(it, keyboardPanel)
+        } + listOf(host, overlay, close, row, passive))
+    }
+
+    @Test fun phoneOverlayClosesOnlyOnSameHostAndProvenEmptyHint() {
+        val f = phone(keyboard = false)
+        assertEquals("Close", TikTokCommentSheetReturn.close(f, true)?.description)
+        assertNull(TikTokCommentSheetReturn.close(f, false))
+        for (id in listOf("eqg", "is3", "erh", "eu6")) {
+            assertNull(TikTokCommentSheetReturn.close(f.copy(nodes = f.nodes.map {
+                if (it.id.endsWith("/" + id)) it.copy(id = "foreign") else it
+            }), true))
+        }
+        val close = f.nodes.single { it.description == "Close" }
+        assertNull(TikTokCommentSheetReturn.close(f.copy(nodes = f.nodes + close.copy(path = "other")), true))
+        assertNull(TikTokCommentSheetReturn.close(f.copy(nodes = f.nodes.map {
+            if (it.editable) it.copy(text = "draft") else it
+        }), true))
+    }
+
+    @Test fun keyboardOverEmptyPhoneReaderBindsOnlyExactResponseToActiveField() {
+        val empty = phone()
+        val staged = phone(staged = true)
+        assertTrue(TikTokPhotoCommentComposer.canLeaveEmpty(empty, true))
+        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(staged, true))
+        assertNotNull(TikTokPhotoCommentComposer.boundSend(empty, staged, "Example response"))
+        assertNull(TikTokPhotoCommentComposer.boundSend(empty, staged, "Wrong response"))
+        assertNull(TikTokCommentSheetReturn.close(empty, true))
+        val passive = empty.nodes.single { it.editable && !it.clickable }
+        for (other in listOf(passive.copy(text = "draft"), passive.copy(clickable = true), passive.copy(parent = "foreign"))) {
+            assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(empty.copy(nodes = empty.nodes - passive + other), true))
+        }
+    }
 }

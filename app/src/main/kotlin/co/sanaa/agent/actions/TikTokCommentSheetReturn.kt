@@ -75,7 +75,7 @@ internal object TikTokCommentSheetReturn {
         if (frame.nodes.count { it.visible && it.editable } != 1) return null
         val nodes = frame.nodes.filter(frame::usable)
         val editor = nodes.singleOrNull { it.editable }?.takeIf {
-            it.id == "$PACKAGE:id/erj" && it.className == "android.widget.EditText" && it.clickable &&
+            it.id == "$PACKAGE:id/erj" && it.className == "android.widget.EditText" &&
                 (it.text.isBlank() || it.text == "Add comment..." && placeholderShown)
         } ?: return null
         val header = nodes.singleOrNull { it.id == "$PACKAGE:id/eu5" } ?: return null
@@ -100,13 +100,26 @@ internal object TikTokCommentSheetReturn {
         } ?: return null
         val count = nodes.singleOrNull { frame.inside(it, header) &&
             commentCount(it.text) } ?: return null
-        val close = nodes.singleOrNull { it.id == "$PACKAGE:id/c09" && frame.inside(it, header) &&
-            it.description == "Close" && it.text.isBlank() && it.className == "android.widget.ImageView" && it.clickable } ?: return null
-        val closeContainer = frame.parent(close)?.takeIf {
-            (it.path == header.path || it.parent == header.path) && frame.usable(it) && header.bounds.contains(it.bounds) &&
-                it.bounds.contains(close.bounds)
-        } ?: return null
-        return close.takeIf { header.bounds.contains(close.bounds) && frame.inside(closeContainer, header) &&
+        val close = nodes.singleOrNull { it.id == "$PACKAGE:id/c09" && it.description == "Close" }
+            ?.takeIf { it.text.isBlank() && it.className == "android.widget.ImageView" && it.clickable }
+            ?: return null
+        val container = frame.parent(close)?.takeIf { frame.usable(it) && it.bounds.contains(close.bounds) }
+            ?: return null
+        val inHeader = (container.path == header.path || container.parent == header.path) &&
+            frame.inside(container, header) && frame.inside(close, header) &&
+            header.bounds.contains(container.bounds) && editor.clickable
+        // OPPO renders a non-interactive placeholder at the bottom of the sheet.
+        // Its Close button lives in a sibling overlay attached to the same host.
+        val host = frame.parent(panel)
+        val overlay = host != null && host.id == "$PACKAGE:id/is3" && frame.usable(host) &&
+            host.bounds.contains(panel.bounds) && host.bounds.contains(container.bounds) &&
+            container.id == "$PACKAGE:id/eqg" && container.className == "android.widget.RelativeLayout" &&
+            container.parent == host.path && frame.inside(close, container) &&
+            container.bounds.top == header.bounds.top && container.bounds.left == header.bounds.left &&
+            frame.inside(header, panel) && frame.inside(editor, panel) && panel.bounds.contains(editor.bounds) &&
+            !editor.clickable && placeholderShown && editor.text == "Add comment..." &&
+            frame.parent(editor)?.id == "$PACKAGE:id/erh"
+        return close.takeIf { (inHeader || overlay) && header.bounds.contains(close.bounds) &&
             header.bounds.contains(count.bounds) && close.bounds.left > count.bounds.right &&
             close.bounds.left >= panel.bounds.left + (panel.bounds.right-panel.bounds.left)*3/4 &&
             editor.bounds.top >= header.bounds.bottom }

@@ -36,6 +36,14 @@ internal object TikTokOwnStorySurface {
         if (!selectedProfile || nodes.count { it.text.trim().equals(account, true) } != 1) return null
         val photo = nodes.singleOrNull { it.description == "Profile photo" } ?: return null
         when (photo.id) {
+            "$PKG:id/bw8" -> {
+                // OPPO 48.0.4 shows the business profile photo on the right, with a
+                // separate handle on the left. The tab and account checks still apply.
+                if (photo.className != "android.widget.Button" || !photo.clickable ||
+                    nodes.count { it.id == "$PKG:id/taw" && it.text.equals(account, true) &&
+                        it.bounds.right <= photo.bounds.left } != 1 ||
+                    nodes.count { it.id == "$PKG:id/aqz" && it.text.trim() == "Business Suite" } != 1) return null
+            }
             "$PKG:id/by_" -> {
                 // 48.1.4 compact header. A generic Edit label alone is insufficient.
                 fun button(n: TikTokSoundSelection.Node) = n.clickable && n.className == "android.widget.Button"

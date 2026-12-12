@@ -25,4 +25,22 @@ class WhatsAppKnownGroupNamesTest {
             listOf("Saved trade group picture","Saved trade group picture","Another… picture"),
             listOf("Saved trade group","Another full group")).isEmpty())
     }
+    @Test fun hiddenFilterPagesRequireProvenContinuityAndASelectedReturn() {
+        val rows = listOf("Market" to "Market picture", "Short…" to "Short… picture", "Unmatched" to "Other picture")
+        val scan = WhatsAppKnownGroupNames.FilteredPages(true)
+        scan.page(true, true, rows)
+        scan.page(true, null, rows)
+        scan.page(true, null, rows + rows)
+        assertNull(scan.confirmed(false, true))
+        assertNull(scan.confirmed(true, false))
+        assertEquals(listOf(listOf("Market"), listOf("Market", "Market")), scan.confirmed(true, true))
+        for ((same, selected) in listOf(false to null, true to false)) {
+            val changed = WhatsAppKnownGroupNames.FilteredPages(true)
+            changed.page(true, null, rows)
+            changed.page(same, selected, rows)
+            changed.page(true, true, rows)
+            assertNull(changed.confirmed(true, true))
+        }
+        assertNull(WhatsAppKnownGroupNames.FilteredPages(false).confirmed(true, true))
+    }
 }

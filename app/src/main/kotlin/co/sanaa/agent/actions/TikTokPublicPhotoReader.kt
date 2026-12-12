@@ -57,6 +57,26 @@ internal object TikTokPhotoCommentComposer {
     )
     val editorIds = layouts.map { "$P:id/${it.editor}" }.toSet()
     private fun layout(editor:TikTokSoundSelection.Node) = layouts.singleOrNull { editor.id == "$P:id/${it.editor}" }
+    /** The phone screen can retain a disabled-for-input copy of the sheet under
+     * the keyboard. Reject any second writable editor, different text or other host. */
+    private fun activeEditor(frame: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {
+        val fields = frame.nodes.filter { it.visible && it.editable }
+        val active = fields.singleOrNull { it.clickable && frame.usable(it) } ?: return null
+        if (fields.size == 1) return active
+        val inactive = fields.singleOrNull { !it.clickable } ?: return null
+        if (fields.size != 2 || !frame.usable(inactive) || active.id != "$P:id/erj" ||
+            inactive.id != active.id || inactive.className != "android.widget.EditText" ||
+            inactive.text != "Add comment..." || frame.parent(inactive)?.id != "$P:id/erh") return null
+        val composer = frame.nodes.singleOrNull { frame.usable(it) && it.id == "$P:id/i73" &&
+            frame.inside(active,it) && it.bounds.contains(active.bounds) } ?: return null
+        val sheet = frame.nodes.singleOrNull { frame.usable(it) && it.id == "$P:id/ofm" &&
+            frame.inside(inactive,it) && it.bounds.contains(inactive.bounds) &&
+            frame.nodes.any { h -> frame.usable(h) && h.id == "$P:id/eu5" && frame.inside(h,it) } } ?: return null
+        if (frame.inside(active, sheet) || frame.inside(inactive, composer) ||
+            inactive.bounds.top < composer.bounds.bottom) return null
+        return active
+    }
+
     /** Only an empty, observed native comment window may be dismissed with Back.
      * This grants neither a Send control nor permission to discard a typed draft. */
     fun canLeaveEmpty(frame:TikTokSoundSelection.Frame?,placeholderShown:Boolean):Boolean {
@@ -65,7 +85,7 @@ internal object TikTokPhotoCommentComposer {
         val labels=nodes.flatMap {listOf(it.text,it.description)}
         if(PostingAccountWarning.reason(labels)!=null || co.sanaa.agent.core.ProtectedScreenClassifier.classify(labels)!=null ||
             labels.any {it.trim().lowercase() in setOf("post","next","discard","save draft")})return false
-        val editor=nodes.singleOrNull {it.editable} ?: return false
+        val editor=activeEditor(frame) ?: return false
         val layout = layout(editor) ?: return false
         if(editor.className!="android.widget.EditText" || !editor.clickable ||
             !(editor.text.isBlank() || editor.text=="Add comment..." && placeholderShown))return false
@@ -77,7 +97,7 @@ internal object TikTokPhotoCommentComposer {
     fun send(frame:TikTokSoundSelection.Frame?,response:String):TikTokSoundSelection.Node? {
         if(frame?.packageName!=P || response.isBlank())return null
         val nodes=frame.nodes.filter(frame::usable)
-        val editor=nodes.singleOrNull {it.editable} ?: return null
+        val editor=activeEditor(frame) ?: return null
         val layout = layout(editor) ?: return null
         if(editor.className!="android.widget.EditText" || editor.text!=response || !editor.clickable)return null
         val panel=nodes.singleOrNull {it.id=="$P:id/${layout.panel}" && frame.inside(editor,it)} ?: return null
@@ -92,8 +112,8 @@ internal object TikTokPhotoCommentComposer {
     fun boundSend(before:TikTokSoundSelection.Frame, after:TikTokSoundSelection.Frame,
                   response:String):TikTokSoundSelection.Node? {
         if (!before.sameWindow(after) || !canLeaveEmpty(before, true)) return null
-        val original = before.nodes.singleOrNull { before.usable(it) && it.editable } ?: return null
-        val staged = after.nodes.singleOrNull { after.usable(it) && it.editable } ?: return null
+        val original = activeEditor(before) ?: return null
+        val staged = activeEditor(after) ?: return null
         if (original.id != staged.id || original.path != staged.path || original.parent != staged.parent) return null
         return send(after, response)
     }

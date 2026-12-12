@@ -1280,7 +1280,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 delay(150)
                 val frame = root()?.let(actions::tikTokSoundFrame) ?: return@repeat
                 if (TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) && nodes("eg4").singleOrNull {
-                        it.isEditable && it.isEnabled && it.windowId == frame.windowId &&
+                        it.isEditable && it.isEnabled && it.isClickable && it.windowId == frame.windowId &&
                             it.viewIdResourceName in TikTokPhotoCommentComposer.editorIds && emptyEditor(it)
                     } != null) return@withTimeoutOrNull frame
             }

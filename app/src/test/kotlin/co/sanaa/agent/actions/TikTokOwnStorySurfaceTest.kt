@@ -91,4 +91,23 @@ class TikTokOwnStorySurfaceTest {
         assertNull(TikTokOwnStorySurface.openPoint(f,"@other"))
         assertNull(TikTokOwnStorySurface.openPoint(f.copy(nodes=f.nodes.filterNot { it.description.startsWith("storyring") }),"@sanaamedia"))
     }
+    @Test fun phoneBusinessProfileRequiresBothHandleAndSuiteAndAvoidsCreate() {
+        val f = captured("own-story-profile")
+        val prefix = TikTokSoundSelection.PACKAGE + ":id/"
+        val phone = f.copy(nodes = f.nodes.map {
+            when {
+                it.description == "Profile photo" -> it.copy(id = prefix + "bw8", className = "android.widget.Button", clickable = true)
+                it.text == "@sanaamedia" -> it.copy(id = prefix + "taw")
+                it.text == "Business Suite" -> it.copy(id = prefix + "aqz")
+                it.id.endsWith("/oms") -> it.copy(id = prefix + "osg")
+                else -> it
+            }
+        })
+        val point = requireNotNull(TikTokOwnStorySurface.openPoint(phone, "@sanaamedia"))
+        assertFalse(phone.nodes.single { it.description == "Create a Story" }.bounds.contains(point.first, point.second))
+        assertNull(TikTokOwnStorySurface.openPoint(phone, "@other"))
+        for (control in listOf("taw", "aqz", "bw8")) {
+            assertNull(TikTokOwnStorySurface.openPoint(phone.copy(nodes = phone.nodes.filterNot { it.id == prefix + control }), "@sanaamedia"))
+        }
+    }
 }
