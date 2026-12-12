@@ -1235,8 +1235,10 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             TikTokCommentEntryChoice.Choice.NONE -> null
         }
     }
+    private var dispatchedCommentWindow: Pair<String,Int>? = null
     @RequiresTransaction(reason = "public TikTok comment")
     suspend fun comment(post: Post, response: String): Boolean {
+        dispatchedCommentWindow = null
         fun held(stage: String, stagedTextCleared: Boolean = false): Boolean {
             android.util.Log.i("SanaaAgentSocial", "Comment held before dispatch: stage=$stage")
             AccessibilityAgentService.instance?.applicationContext?.let { context ->
@@ -1269,7 +1271,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     it.creator==post.creator && it.caption==post.caption } == true
             }
         }
-        if(text("f15").any { ContentHashing.normalize(it)==ContentHashing.normalize(response) }) return held("matching_comment_already_visible")
+        if((text("f15") + text("fbx")).any { ContentHashing.normalize(it)==ContentHashing.normalize(response) }) return held("matching_comment_already_visible")
         val entry=commentEntry() ?: return held("comment_entry_unavailable_or_ambiguous")
         if (!entry.refresh() || !samePost(post)) return held("post_changed_before_comment_open")
         if(!tap(entry)) return held("comment_entry_tap_failed")
@@ -1400,10 +1402,32 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             if(!target.refresh() || target.windowId!=send.windowId ||
                 Rect().also(target::getBoundsInScreen)!=Rect(send.bounds.left,send.bounds.top,send.bounds.right,send.bounds.bottom))
                 return heldAfterStaging("comment_send_control_changed")
-            return tap(target)
+            return tap(target).also { accepted ->
+                if (accepted) dispatchedCommentWindow = post.key to sheetWindow
+            }
         }
         val send=nodes("cz_").singleOrNull()?.takeIf { it.isEnabled } ?: return heldAfterStaging("comment_send_control_unavailable_or_ambiguous")
         return tap(send)
+    }
+    // The OPPO reader now exposes fbx and ew6. Bind the row twice, then use
+    // the existing profile-handle check. A display name alone cannot verify it.
+    private fun currentCommentAuthor(post: Post, response: String): AccessibilityNodeInfo? {
+        val window = dispatchedCommentWindow?.takeIf { it.first == post.key }?.second ?: return null
+        val initial = root()?.takeIf { it.windowId == window } ?: return null
+        if (initial.findAccessibilityNodeInfosByViewId("$PACKAGE:id/fbx").none { it.isVisibleToUser }) return null
+        fun author(r: AccessibilityNodeInfo) = actions.tikTokSoundFrame(r)?.let {
+            TikTokRecentComment.author(it, window, response, emptyCommentPlaceholder(r))
+        }
+        val expected = author(initial) ?: return null
+        val live = root() ?: return null
+        if (author(live) != expected) return null
+        val context = AccessibilityAgentService.instance?.applicationContext ?: return null
+        if (!OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive()) return null
+        return live.findAccessibilityNodeInfosByViewId(expected.id).singleOrNull {
+            it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable && it.windowId == window &&
+                it.text?.toString() == expected.text &&
+                Rect().also(it::getBoundsInScreen) == Rect(expected.bounds.left,expected.bounds.top,expected.bounds.right,expected.bounds.bottom)
+        }
     }
     private var exactCommentAuthor: AccessibilityNodeInfo? = null
     private fun exactCommentVisible(response: String, ownName: String): Boolean {
@@ -1480,7 +1504,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             // TikTok can append an unread badge to the accessibility profile name.
             // Resolve the exact comment author by its live profile handle instead of trimming names.
             if(ownHandle.matches(Regex("@[A-Za-z0-9._]{2,40}"))) {
-                val author=exactCommentAuthor
+                val author=exactCommentAuthor ?: currentCommentAuthor(post,response)
                 if(author!=null && tap(author)) {
                     var matched=false
                     var observedHandle: String? = null

@@ -111,15 +111,31 @@ internal object TikTokCommentSheetReturn {
         // OPPO renders a non-interactive placeholder at the bottom of the sheet.
         // Its Close button lives in a sibling overlay attached to the same host.
         val host = frame.parent(panel)
-        val overlay = host != null && host.id == "$PACKAGE:id/is3" && frame.usable(host) &&
+        val boundOverlay = host != null && host.id == "$PACKAGE:id/is3" && frame.usable(host) &&
             host.bounds.contains(panel.bounds) && host.bounds.contains(container.bounds) &&
             container.id == "$PACKAGE:id/eqg" && container.className == "android.widget.RelativeLayout" &&
             container.parent == host.path && frame.inside(close, container) &&
-            container.bounds.top == header.bounds.top && container.bounds.left == header.bounds.left &&
+            container.bounds.left == header.bounds.left &&
             frame.inside(header, panel) && frame.inside(editor, panel) && panel.bounds.contains(editor.bounds) &&
             !editor.clickable && placeholderShown && editor.text == "Add comment..." &&
             frame.parent(editor)?.id == "$PACKAGE:id/erh"
-        return close.takeIf { (inHeader || overlay) && header.bounds.contains(close.bounds) &&
+        // The OPPO can insert a summary strip above the count while the overlay
+        // remains anchored at the top of the original sheet. The nested body is
+        // separate from the header and contains the passive editor.
+        val insetOverlay = boundOverlay && panel.bounds == host.bounds &&
+            container.bounds.top == panel.bounds.top && container.bounds.bottom <= header.bounds.bottom &&
+            close.bounds.top < header.bounds.top && header.bounds.top - panel.bounds.top in
+                1..(header.bounds.bottom - header.bounds.top) &&
+            wrapper?.id == "$PACKAGE:id/eu6" && wrapper.parent == panel.path &&
+            header.bounds.left == panel.bounds.left && header.bounds.right == panel.bounds.right &&
+            nodes.singleOrNull { it.id == "$PACKAGE:id/ofm" && it.path != panel.path }?.let { body ->
+                frame.inside(body,panel) && frame.inside(editor,body) && body.bounds.contains(editor.bounds) &&
+                    body.bounds.top == header.bounds.bottom && panel.bounds.contains(body.bounds) &&
+                    frame.parent(body)?.id == "$PACKAGE:id/is3"
+            } == true
+        val inHeaderBounds = (inHeader || boundOverlay && container.bounds.top == header.bounds.top) &&
+            header.bounds.contains(close.bounds)
+        return close.takeIf { (inHeaderBounds || insetOverlay) &&
             header.bounds.contains(count.bounds) && close.bounds.left > count.bounds.right &&
             close.bounds.left >= panel.bounds.left + (panel.bounds.right-panel.bounds.left)*3/4 &&
             editor.bounds.top >= header.bounds.bottom }
