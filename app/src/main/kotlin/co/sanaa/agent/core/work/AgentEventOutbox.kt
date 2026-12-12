@@ -260,7 +260,7 @@ class AgentEventOutbox(private val context: Context,
 
     @Synchronized fun pending(limit: Int = 25): List<Pair<String, JSONObject>> {
         val result = mutableListOf<Pair<String, JSONObject>>()
-        readableDatabase.rawQuery("SELECT event_id,payload FROM events WHERE state='PENDING' ORDER BY sequence LIMIT ?", arrayOf(limit.coerceIn(1, 50).toString())).use { c ->
+        readableDatabase.rawQuery("SELECT event_id,payload FROM events WHERE state='PENDING' ORDER BY CASE WHEN instr(payload,'\"distribution_history_1\"')>0 THEN 1 ELSE 0 END, sequence LIMIT ?", arrayOf(limit.coerceIn(1, 50).toString())).use { c ->
             while (c.moveToNext()) result += c.getString(0) to JSONObject(c.getString(1))
         }
         return result

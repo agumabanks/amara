@@ -645,8 +645,12 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
 
     private suspend fun readOwnProfile(allowDraftRecovery:Boolean,allowWindowRefresh:Boolean):JSONObject? {
-        val launched = actions.openTikTok()
-        recordProfileTransition("launch", launched)
+        // Relaunching between account observations can open TikTok's draft prompt.
+        // Refresh the foreground tree and repeat every account check in place.
+        val foregroundProfile = root()?.let { it.refresh() && it.packageName?.toString()==PACKAGE } == true &&
+            profileTab(visible())?.isSelected == true
+        val launched = foregroundProfile || actions.openTikTok()
+        recordProfileTransition(if(foregroundProfile) "profile_in_place" else "launch", launched)
         if (!launched) return null
         val foreground = actions.waitForForegroundPackage(PACKAGE)
             ?: if (leaveUnreadableVideoAnalytics()) actions.waitForForegroundPackage(PACKAGE) else null

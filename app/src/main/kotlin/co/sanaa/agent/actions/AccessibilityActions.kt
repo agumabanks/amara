@@ -979,13 +979,18 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val frame=tikTokSoundFrame(root) ?: continue
             if(stagedWindow==null) {
                 if(GroupStatusComposer.send(frame,target,duration)==null)continue
+                log("single_group_preview")
                 val field=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption").distinct()
-                    .singleOrNull { it.isVisibleToUser && it.isEditable && it.isEnabled } ?: return false
-                if(!field.refresh() || (!field.text.isNullOrEmpty() && !field.isShowingHintText) ||
-                    field.windowId!=frame.windowId || !allowed())return false
+                    .singleOrNull { it.isVisibleToUser && it.isEditable && it.isEnabled } ?: continue
+                if (!field.refresh() || field.windowId!=frame.windowId || !allowed())return false
+                if (!field.text.isNullOrEmpty() && !(android.os.Build.VERSION.SDK_INT>=26 && field.isShowingHintText)) {
+                    log("caption_not_empty")
+                    return false
+                }
                 if(!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,caption)
-                }))return false
+                })) { log("caption_input_rejected");return false }
+                log("caption_staged")
                 stagedWindow=frame.windowId
                 continue
             }
@@ -998,7 +1003,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if(GroupStatusComposer.send(fresh,target,duration,caption)!=proof)return false
             val field=live.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption").distinct()
                 .singleOrNull { it.isVisibleToUser } ?: return false
-            if(field.text?.toString()!=caption || field.isShowingHintText)return false
+            if(field.text?.toString()!=caption || (android.os.Build.VERSION.SDK_INT>=26 && field.isShowingHintText))return false
             val button=live.findAccessibilityNodeInfosByViewId(proof.id).distinct()
                 .singleOrNull { it.isVisibleToUser } ?: return false
             if(!button.refresh() || !button.isClickable || !button.isEnabled || button.windowId!=proof.windowId ||

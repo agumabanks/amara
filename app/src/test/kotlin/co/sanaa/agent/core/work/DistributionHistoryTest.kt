@@ -67,6 +67,23 @@ class DistributionHistoryTest {
         }
     }
 
+    @Test fun currentWorkReportsPrecedeHistoricalBackfill() {
+        val ctx=ApplicationProvider.getApplicationContext<Context>()
+        ctx.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        val shop=TerminalShopIdentity(2,3,"shop",Long.MAX_VALUE,"signed")
+        AgentEventOutbox(ctx){ shop }.use {
+            it.bindShop(shop.scope,1)
+            assertEquals(1,it.enqueueHistory(shop.scope,listOf(HistorySignal("id","wa_broadcast",1,4,"receipt_review",true))))
+            val job=WorkItem("current",Domain.WHATSAPP,WorkKind.WA_BROADCAST,JSONObject(),
+                baseValueKes=180.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=80)
+            assertTrue(it.enqueueOutcome(WorkResult(job,WorkStatus.DONE)))
+            val batch=it.pending(1)
+            assertEquals("work.outcome",batch.single().second.getString("event_type"))
+            it.acknowledge(batch.map { row -> row.first })
+            assertEquals("learning.candidate",it.pending().single().second.getString("event_type"))
+        }
+    }
+
     @Test fun serverAdviceExpiresAndOnlyAffectsTheSameBackendAndScope() {
         var now=1000L
         val cache=FleetConversationLearning(ApplicationProvider.getApplicationContext()) {now}

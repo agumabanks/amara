@@ -14,12 +14,35 @@ class GroupStatusVideoTest {
             ContentHashing.hash("Offer\nmedia-sha256:$digest"),null,SideEffectState.VERIFIED,100,200,"")
         val p=JSONObject().put("caption","Offer").put("listing_id","product").put("shop_scope","1:2")
             .put("posting_account","@store").put("ad",JSONObject().put("format","video"))
+        assertFalse(GroupStatusVideo.matches(row,p,"1:2","@store",digest))
+        p.getJSONObject("ad").put("version",co.sanaa.agent.modules.AmaraAdSpec.VERSION)
         assertTrue(GroupStatusVideo.matches(row,p,"1:2","@store",digest))
         assertFalse(GroupStatusVideo.matches(row,p,"1:3","@store",digest))
         assertFalse(GroupStatusVideo.matches(row,p,"1:2","@other",digest))
         assertFalse(GroupStatusVideo.matches(row,p,"1:2","@store","3".repeat(64)))
         assertFalse(GroupStatusVideo.matches(row.copy(state=SideEffectState.UNCERTAIN),p,"1:2","@store",digest))
         assertFalse(GroupStatusVideo.matches(row.copy(capability=CapabilityIds.POST_TIKTOK_STORY),p,"1:2","@store",digest))
+    }
+
+    @Test fun queuedSourceCarriesExactCreativeThroughExecutorGuard() {
+        val ad=JSONObject().put("format","video").put("version",co.sanaa.agent.modules.AmaraAdSpec.VERSION)
+            .put("studio",JSONObject().put("revision",7))
+        val video=GroupStatusVideo("verified",JSONObject().put("ad",ad).put("listing_id","product"),
+            java.io.File("unused.mp4"),"2".repeat(64))
+        val p=GroupStatusDistribution.payload("1:2","group","Market",video,true)
+        val job=WorkItem(GroupStatusDistribution.key("1:2","group",123),Domain.WHATSAPP,WorkKind.WA_BROADCAST,
+            JSONObject(p.toString()),baseValueKes=180.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=80)
+        assertNull(co.sanaa.agent.modules.CreativeRevision.blocker(job))
+        assertEquals(ad.toString(),job.payload.getJSONObject("ad").toString())
+        assertEquals("product",job.payload.getString("listing_id"))
+        val chat=job.copy(payload=JSONObject(p.toString()).put("group_status_video",false))
+        assertNotEquals(WorkBlockers.scope(chat),WorkBlockers.scope(job))
+        ad.put("version","retired")
+        assertNull(co.sanaa.agent.modules.CreativeRevision.blocker(job))
+        job.payload.put("ad",ad)
+        assertNotNull(co.sanaa.agent.modules.CreativeRevision.blocker(job))
+        job.payload.remove("ad")
+        assertNotNull(co.sanaa.agent.modules.CreativeRevision.blocker(job))
     }
 
     @Test fun pickerRejectsDuplicateMinuteAndDuration() {

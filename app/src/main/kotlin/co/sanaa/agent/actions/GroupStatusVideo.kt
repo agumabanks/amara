@@ -22,7 +22,8 @@ internal data class GroupStatusVideo(val source: String, val payload: JSONObject
                 receipt.state==SideEffectState.VERIFIED && receipt.capability==CapabilityIds.POST_TIKTOK &&
                 receipt.target==account && payload.optString("posting_account")==account &&
                 payload.optString("shop_scope")==scope && payload.optString("listing_id").isNotBlank() &&
-                payload.optJSONObject("ad")?.optString("format")=="video" &&
+                payload.optJSONObject("ad")?.optString("format")=="video" && caption.length<=700 &&
+                payload.optJSONObject("ad")?.optString("version")==co.sanaa.agent.modules.AmaraAdSpec.VERSION &&
                 digest.matches(Regex("[a-f0-9]{64}")) &&
                 ContentHashing.hash("$caption\nmedia-sha256:$digest")==receipt.contentHash
         }

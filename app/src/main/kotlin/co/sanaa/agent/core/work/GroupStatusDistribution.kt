@@ -12,7 +12,17 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
     companion object {
         const val DAY=86_400_000L
         fun identity(scope:String,groupId:String)=ContentHashing.hash("$scope:$groupId")
-        fun key(scope:String,groupId:String,now:Long)="wa-group-status:${now/DAY}:"+identity(scope,groupId)
+        fun key(scope:String,groupId:String,now:Long)="wa-group-status:v2:${now/DAY}:"+identity(scope,groupId)
+        // Preserve the actual reviewed ad, including promotion and studio revision.
+        // A source key by itself looks like legacy media to the executor.
+        fun payload(scope:String,id:String,target:String,video:GroupStatusVideo,alwaysOn:Boolean):JSONObject =
+            JSONObject().put("group_status_video",true).put("group_id",id)
+                .put("group_target",target).put("shop_scope",scope)
+                .put("source_post_key",video.source).put("video_digest",video.digest)
+                .put("listing_id",video.payload.getString("listing_id"))
+                .put("ad",JSONObject(video.payload.getJSONObject("ad").toString()))
+                .put("owner_always_on",alwaysOn)
+
         fun due(now:Long,last:Long,intervalMinutes:Int)=last==0L ||
             now-last>=maxOf(DAY,intervalMinutes.coerceIn(10,10080)*60000L)
     }
@@ -51,10 +61,7 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             val video=sources.firstOrNull { runtime.groupSettings.acceptsUploadedOffer(entry,it.payload.optString("caption")) }
                 ?: return@mapNotNull null
             WorkItem(key(scope,entry.id,now),domain,WorkKind.WA_BROADCAST,
-                JSONObject().put("group_status_video",true).put("group_id",entry.id)
-                    .put("group_target",entry.displayName).put("shop_scope",scope)
-                    .put("source_post_key",video.source).put("video_digest",video.digest)
-                    .put("owner_always_on",runtime.config.whatsAppAlwaysOn),
+                payload(scope,entry.id,entry.displayName,video,runtime.config.whatsAppAlwaysOn),
                 baseValueKes=180.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=80,
                 requires=setOf(Capability.NETWORK,Capability.SCREEN,Capability.CONSENT_TIER_2),
                 riskTier=RiskTier.MEDIUM,createdAt=now)
@@ -82,6 +89,9 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             ?: return held("No recent TikTok feed receipt")
         val video=GroupStatusVideo.read(runtime,receipt,scope,account)?.takeIf { it.digest==p.optString("video_digest") }
             ?: return held("TikTok video is unavailable or has changed")
+        if (p.optString("listing_id")!=video.payload.optString("listing_id") ||
+            p.optJSONObject("ad")?.toString()!=video.payload.getJSONObject("ad").toString())
+            return held("Source creative changed after scheduling")
         val caption=video.payload.getString("caption")
         val listing=runtime.soko.promotableOfferings().singleOrNull {
             it.id==video.payload.optString("listing_id") && it.raw.optString("shop_scope")==scope }
@@ -126,7 +136,11 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             WorkStatus.DONE -> WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Group Status publication verified"))
             WorkStatus.ESCALATED -> WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
                 "Group Status delivery unknown. The same video cannot replay.",false))
-            else -> held("Group Status preparation stopped before Send",outcome is SideEffectOutcome.Failed)
+            else -> {
+                runtime.evaluation.record("whatsapp_group_status_preparation",fields=JSONObject()
+                    .put("stage",outcome.javaClass.simpleName).put("send_attempted",false))
+                held("Group Status preparation stopped before Send",outcome is SideEffectOutcome.Failed)
+            }
         }
     }
 }

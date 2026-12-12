@@ -260,7 +260,9 @@ class WorkBlockers(private val context: Context) {
             val fields = listOf("group_target", "chat_key", "contact_id", "target", "conversation_identity", "manager_report", "manager_command_candidate")
             val destination = (if(item.kind == WorkKind.WA_BROADCAST && item.payload.optString("group_id").isNotBlank())
                 listOf("group_id") + fields else fields).joinToString(":") { item.payload.optString(it) }
-            return "${item.kind}:${co.sanaa.agent.core.ContentHashing.hash(destination)}"
+            val channel = if (item.kind==WorkKind.WA_BROADCAST && item.payload.optBoolean("group_status_video"))
+                "group-status:${item.payload.optString("shop_scope")}:" else ""
+            return "${item.kind}:${co.sanaa.agent.core.ContentHashing.hash(channel+destination)}"
         }
         private fun notificationId(key: String) = 0x40000000 or (key.hashCode() and 0x0fffffff)
         private fun label(kind: WorkKind) = kind.name.lowercase().split('_').joinToString(" ").replaceFirstChar { it.uppercase() }
