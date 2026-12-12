@@ -1,9 +1,15 @@
 package co.sanaa.agent.actions
 
 internal object WhatsAppGroupInfoAwait {
-    fun exactStatusAudience(target: String, titles: List<String>): Boolean =
-        target.isNotBlank() && !WhatsAppTargetMatching.isTruncated(target) &&
-            titles.singleOrNull() == "Group status ($target)"
+    fun exactStatusAudience(target: String, titles: List<String>): Boolean {
+        val label = titles.singleOrNull() ?: return false
+        if (!label.startsWith("Group status (") || !label.endsWith(')')) return false
+        // WhatsApp retains trailing spaces inside the group label. The saved
+        // full title is trimmed. Never strip a second audience or a suffix.
+        val name = label.removePrefix("Group status (").dropLast(1).trimEnd(' ')
+        return target.isNotBlank() && !WhatsAppTargetMatching.isTruncated(target) &&
+            name == target.trimEnd(' ')
+    }
 
     fun isGroupDetails(value: String): Boolean = Regex("^Group[\\s\\u00a0]*[·•][\\s\\u00a0]*").containsMatchIn(value)
     fun titleValue(text: String?, description: String?): String? =

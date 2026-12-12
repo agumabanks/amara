@@ -14,6 +14,16 @@ class WhatsAppGroupInfoAwaitTest {
         }
     }
 
+    @Test fun groupStatusAcceptsTrailingSpaceOnlyInsideOneExactGroupLabel() {
+        fun accepts(vararg titles: String) = WhatsAppGroupInfoAwait.exactStatusAudience("Market", titles.toList())
+        val padded = "Group status (Market )"
+        assertTrue(accepts(padded))
+        assertFalse(accepts(padded, "My status"))
+        for (invalid in listOf("Group status (Market ) +", "Group status (Market ) (Other)",
+            "Group status ( Market)", "Group status (MARKET )", "Group status (Mark… )", "Group status (Market\n)"))
+            assertFalse(accepts(invalid))
+    }
+
     @Test fun transientDuplicatesAndMovingControlRestartSettlement() {
         val c = WhatsAppGroupInfoAwait.StatusControl("Market")
         assertEquals("status_control_settling", c.observe(1, "Market", true, 1, "A"))

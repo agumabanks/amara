@@ -2,6 +2,12 @@ package co.sanaa.agent.actions
 
 /** Generic avatars locate saved names only; they never establish group membership. */
 internal object WhatsAppKnownGroupNames {
+    const val MANAGEMENT_PAGES = 60
+
+    // Reserve time to return to the filter before the management screen's 80s timeout.
+    fun canAdvance(pagesRead: Int, limit: Int, elapsedMs: Long): Boolean =
+        pagesRead < limit.coerceIn(1, MANAGEMENT_PAGES) && elapsedMs in 0L..45_000L
+
     // On OPPO the state is in the accessibility description, even when isSelected is false.
     fun selected(description: String, selected: Boolean): Boolean {
         val fields = description.split(',').map(String::trim)

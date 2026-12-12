@@ -1619,7 +1619,7 @@ class MainActivity : FlutterActivity() {
                                     val knownNames=runtime.contacts.listAll().filter { it.isGroup &&
                                         it.ambiguity==co.sanaa.agent.core.Ambiguity.UNIQUE && it.revocationEvidence==null }
                                         .map { it.displayName }
-                                    val names=runtime.actions.discoverWhatsAppGroups(15,knownNames)
+                                    val names=runtime.actions.discoverWhatsAppGroups(co.sanaa.agent.actions.WhatsAppKnownGroupNames.MANAGEMENT_PAGES, knownNames)
                                     check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn()) { "Amara was paused during discovery." }
                                     val discovery=co.sanaa.agent.core.WhatsAppGroupDiscovery(applicationContext)
                                     val duplicates=runtime.actions.lastWhatsAppGroupDiscoveryDuplicates

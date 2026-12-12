@@ -43,4 +43,11 @@ class WhatsAppKnownGroupNamesTest {
         }
         assertNull(WhatsAppKnownGroupNames.FilteredPages(false).confirmed(true, true))
     }
+    @Test fun managementCanContinuePastFifteenPagesAndStopsBeforeAnUnobservedScroll() {
+        val limit = WhatsAppKnownGroupNames.MANAGEMENT_PAGES
+        assertTrue(WhatsAppKnownGroupNames.canAdvance(15, limit, 12_000))
+        assertFalse(WhatsAppKnownGroupNames.canAdvance(limit, limit, 20_000))
+        assertFalse(WhatsAppKnownGroupNames.canAdvance(8, 8, 20_000))
+        assertFalse(WhatsAppKnownGroupNames.canAdvance(32, limit, 45_001))
+    }
 }

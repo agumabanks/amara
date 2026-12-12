@@ -1764,6 +1764,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         private set
 
     suspend fun discoverWhatsAppChats(maxScrolls: Int = 8, groupsOnly: Boolean = false, knownGroupNames: Collection<String> = emptyList()): List<String> {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val limit = maxScrolls.coerceIn(1, if (groupsOnly) WhatsAppKnownGroupNames.MANAGEMENT_PAGES else 15)
+        var pagesRead = 0
         if(groupsOnly) {
             lastWhatsAppGroupDiscoveryComplete=false
             lastWhatsAppGroupDiscoveryDuplicates=emptySet()
@@ -1799,7 +1802,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         // A previous scan may leave the filter strip off screen. Reveal it before selecting a filter.
         suspend fun returnToTop(): Boolean {
-            repeat(20) {
+            repeat(maxOf(20, limit + 5)) {
                 if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
                 val list = chatList(foregroundRoot()) ?: return false
                 if (!list.isScrollable || list.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD })
@@ -1829,7 +1832,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val all = linkedSetOf<String>()
         val duplicates = linkedSetOf<String>()
         val knownNamesSeen = linkedSetOf<String>()
-        for (page in 0 until maxScrolls.coerceIn(1, 15)) {
+        for (page in 0 until limit) {
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) break
             dismissCommonWhatsAppObstruction()
             val root = AccessibilityAgentService.instance?.rootInActiveWindow
@@ -1872,12 +1875,15 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     .filter { it.isNotBlank() && it != "WhatsApp" && !WhatsAppTargetMatching.isTruncated(it) } + groupNames
                 ).toSet()
             all.addAll(found)
+            pagesRead = page + 1
             val list=chatList(root) ?: break
             val canScroll=list.isScrollable && list.actionList.any { it.id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD }
             if (!canScroll) {
                 reachedEnd = true
                 break
             }
+            if (groupsOnly && !WhatsAppKnownGroupNames.canAdvance(pagesRead, limit,
+                    android.os.SystemClock.elapsedRealtime() - startedAt)) break
             // A failed advertised scroll is incomplete discovery, not proof of the end.
             if(!list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) break
             delay(300)
@@ -1896,6 +1902,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 knownNamesSeen.all { known -> all.any { WhatsAppTargetMatching.matches(it, known) } }
             co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_scan",
                 fields = org.json.JSONObject().put("end_seen", reachedEnd).put("filter_rechecked", laterPages != null)
+                    .put("pages_read", pagesRead).put("review_names", knownNamesSeen.size)
                     .put("later_page_rows", laterPages.orEmpty().sumOf { it.size })
                     .put("explicit_groups", all.size).put("complete", lastWhatsAppGroupDiscoveryComplete))
         }
