@@ -94,18 +94,26 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
         var query=queries[Math.floorMod(step, queries.size)]
         runtime.evaluation.record("tiktok_community_stage", fields = JSONObject().put("stage", "discovery_started"))
         // Never drift into an unrelated general feed. Refine the offering's next topic on an unreadable result.
+        val timing = runtime.applicationContext.getSharedPreferences("community_navigation",0)
+        val timingKey = ContentHashing.hash(shopScope+":"+profile.optString("handle"))
         var targeted = false
         for (offset in 0 until minOf(2, queries.size)) {
             if (priorityReady()) return JSONObject().put("interaction_outcome", "YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle", 0)
             query = queries[Math.floorMod(step + offset, queries.size)]
             val discoveryStarted = android.os.SystemClock.elapsedRealtime()
-            val discoveryResult=when(val read=IncomingReplyRead.await(45_000L,{runtime.workQueue.hasReadyIncomingReply()}) {surface.discover(query, acceptCreator = ::otherCreator)}) {
+            val allowance=budget.discoveryAllowance(discoveryStarted,timing.getBoolean(timingKey,true) ||
+                runtime.fleetConversationLearning.slowSearch(shopScope,runtime.config.backendUrl))
+            if(allowance<15_000L)break
+            val discoveryResult=when(val read=IncomingReplyRead.await(allowance,{runtime.workQueue.hasReadyIncomingReply()}) {surface.discover(query, acceptCreator = ::otherCreator)}) {
                 is IncomingReplyRead.Result.Ready -> read.value
                 IncomingReplyRead.Result.Yielded -> return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle",0)
                 IncomingReplyRead.Result.TimedOut -> null
             }
             val readable = if (discoveryResult == true)
                 kotlinx.coroutines.withTimeoutOrNull(8_000L) { surface.readPost() } != null else false
+            val elapsed=android.os.SystemClock.elapsedRealtime()-discoveryStarted
+            if (discoveryResult == null || readable) timing.edit()
+                .putBoolean(timingKey,discoveryResult==null || elapsed>=40_000L).apply()
             runtime.evaluation.record("tiktok_community_discovery_attempt", fields = JSONObject()
                 .put("navigation", if (discoveryResult == null) "timeout" else if (discoveryResult) "opened" else "unavailable")
                 .put("post_readable", readable)

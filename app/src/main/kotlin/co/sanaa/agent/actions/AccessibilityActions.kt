@@ -872,7 +872,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     /** Open the selected group's native status composer for the owner. */
-    internal suspend fun openWhatsAppGroupStatus(groupId: String, target: String, allowed: () -> Boolean): Boolean {
+    internal suspend fun openWhatsAppGroupStatus(groupId: String, target: String, allowed: () -> Boolean, ownerRequested:Boolean=true): Boolean {
         val owner = co.sanaa.agent.core.OwnerPower(context)
         fun permitted() = owner.isOn() && allowed()
         fun observed(stage: String): Boolean {
@@ -880,7 +880,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 fields = org.json.JSONObject().put("stage", stage))
             return stage == "picker_open"
         }
-        if (!permitted() || !openWhatsAppGroup(groupId, target, ownerRequested = true))
+        if (!permitted() || !openWhatsAppGroup(groupId, target, ownerRequested = ownerRequested))
             return observed("conversation_unavailable")
         val chat = whatsAppStatusRoot() ?: return observed("conversation_unavailable")
         val header = chat.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact")
@@ -932,6 +932,107 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         return observed(stage)
     }
+    @RequiresTransaction(reason = "publish the verified video to one exact group Status audience")
+    private suspend fun publishGroupVideo(id:String,target:String,uri:Uri,digest:String,duration:String,
+        description:String,caption:String,permitted:()->Boolean):Boolean {
+        val gallery=GroupStatusGallery(context)
+        val clip=GroupStatusGallery.Clip(uri,digest,duration,description)
+        fun allowed()=co.sanaa.agent.core.OwnerPower(context).isOn() &&
+            !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() && permitted()
+        fun log(stage:String) {
+            co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_video",
+                fields=org.json.JSONObject().put("stage",stage))
+        }
+        if(!allowed() || !openWhatsAppGroupStatus(id,target,::allowed,ownerRequested=false))return false
+        fun tile(root:AccessibilityNodeInfo):AccessibilityNodeInfo? {
+            if (root.findAccessibilityNodeInfosByText("Add group status").count {
+                    it.isVisibleToUser && it.text?.toString()=="Add group status" }!=1)return null
+            return root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/media_item_view")
+                .distinct().singleOrNull { it.isVisibleToUser && it.contentDescription?.toString()==description }
+                ?.takeIf { it.isEnabled && it.isClickable && it.windowId==root.windowId }
+        }
+        groupVideoAttempt=0L
+        if(caption.isBlank() || caption.length>700)return false
+        var selected=false
+        for(i in 0 until 12) {
+            if(!allowed())return false
+            delay(300)
+            val root=whatsAppStatusRoot() ?: continue
+            val before=tile(root) ?: continue
+            if(!gallery.current(clip))return false
+            val live=whatsAppStatusRoot() ?: return false
+            val current=tile(live) ?: continue
+            if(root.windowId!=live.windowId || before!=current || !allowed())return false
+            if(!current.refresh() || current.contentDescription?.toString()!=description ||
+                !current.performAction(AccessibilityNodeInfo.ACTION_CLICK))return false
+            selected=true
+            break
+        }
+        if(!selected) { log("verified_tile_missing");return false }
+        log("verified_tile_selected")
+        var previous:TikTokSoundSelection.Node?=null
+        var stagedWindow:Int?=null
+        for(i in 0 until 24) {
+            delay(300)
+            if(!allowed())return false
+            val root=whatsAppStatusRoot() ?: continue
+            val frame=tikTokSoundFrame(root) ?: continue
+            if(stagedWindow==null) {
+                if(GroupStatusComposer.send(frame,target,duration)==null)continue
+                val field=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption").distinct()
+                    .singleOrNull { it.isVisibleToUser && it.isEditable && it.isEnabled } ?: return false
+                if(!field.refresh() || (!field.text.isNullOrEmpty() && !field.isShowingHintText) ||
+                    field.windowId!=frame.windowId || !allowed())return false
+                if(!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,caption)
+                }))return false
+                stagedWindow=frame.windowId
+                continue
+            }
+            if(frame.windowId!=stagedWindow)return false
+            val proof=GroupStatusComposer.send(frame,target,duration,caption)
+            if(proof==null || proof!=previous) { previous=proof;continue }
+            if(!gallery.current(clip) || !allowed())return false
+            val live=whatsAppStatusRoot() ?: return false
+            val fresh=tikTokSoundFrame(live) ?: return false
+            if(GroupStatusComposer.send(fresh,target,duration,caption)!=proof)return false
+            val field=live.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption").distinct()
+                .singleOrNull { it.isVisibleToUser } ?: return false
+            if(field.text?.toString()!=caption || field.isShowingHintText)return false
+            val button=live.findAccessibilityNodeInfosByViewId(proof.id).distinct()
+                .singleOrNull { it.isVisibleToUser } ?: return false
+            if(!button.refresh() || !button.isClickable || !button.isEnabled || button.windowId!=proof.windowId ||
+                button.contentDescription?.toString()!="Send" || !allowed())return false
+            log("single_group_audience_bound")
+            // Once Android has received a click request its acknowledgement cannot prove non-delivery.
+            groupVideoAttempt=System.currentTimeMillis()
+            val accepted=button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            log(if(accepted)"send_accepted" else "send_result_unknown")
+            return true
+        }
+        log("audience_or_video_unavailable")
+        return false
+    }
+
+    private var groupVideoAttempt=0L
+    internal suspend fun verifyGroupVideo(target:String,caption:String):co.sanaa.agent.core.VerificationEvidence {
+        repeat(12) {
+            delay(600)
+            val root=whatsAppStatusRoot() ?: return@repeat
+            val frame=tikTokSoundFrame(root) ?: return@repeat
+            val nodes=frame.nodes.filter(frame::usable)
+            val labels=nodes.flatMap { listOf(it.text,it.description) }
+            val group=nodes.filter { it.id=="com.whatsapp:id/recipients_title" }.map { it.text }
+            if(WhatsAppGroupInfoAwait.exactStatusAudience(target,group) &&
+                nodes.any { it.id=="com.whatsapp:id/status_container" } &&
+                nodes.any { it.id=="com.whatsapp:id/name" && it.text=="My status" } &&
+                nodes.none { it.editable || it.description=="Send" } &&
+                nodes.any { it.text==caption } && MediaStatusFreshness.matches(labels,groupVideoAttempt,System.currentTimeMillis()))
+                return co.sanaa.agent.core.VerificationEvidence(true,0.95,"com.whatsapp","published",System.currentTimeMillis())
+        }
+        return co.sanaa.agent.core.VerificationEvidence.impossible("No fresh group-bound viewer receipt. Do not replay.","com.whatsapp")
+    }
+
     /** Owner handoff only. The group audience appears only after entering the draft. */
     internal suspend fun draftGroupStatus(target: String, message: String, permitted: () -> Boolean): Boolean {
         fun live() = if (permitted() && co.sanaa.agent.core.OwnerPower(context).isOn()) whatsAppStatusRoot() else null
@@ -4374,6 +4475,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         suspend fun sendInCurrentChat(message: String): Boolean
         suspend fun postWhatsAppTextStatus(message: String): Boolean
         suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String): Boolean
+        suspend fun publishGroupVideo(id:String,target:String,uri:Uri,digest:String,duration:String,
+            description:String,caption:String,permitted:()->Boolean):Boolean=false
         suspend fun postScheduledWhatsAppStatus(uri: Uri, mimeType: String, caption: String, canSend: () -> Boolean): Boolean = false
         suspend fun publishInstagram(account:String,caption:String):Boolean
         suspend fun publishYouTubeShort(channel: String, title: String, description: String): Boolean
@@ -4407,6 +4510,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             this@AccessibilityActions.sendInCurrentChat(message)
         override suspend fun postWhatsAppTextStatus(message: String): Boolean =
             this@AccessibilityActions.postWhatsAppTextStatus(message)
+        override suspend fun publishGroupVideo(id:String,target:String,uri:Uri,digest:String,duration:String,
+            description:String,caption:String,permitted:()->Boolean):Boolean =
+            this@AccessibilityActions.publishGroupVideo(id,target,uri,digest,duration,description,caption,permitted)
         override suspend fun postScheduledWhatsAppStatus(uri: Uri, mimeType: String, caption: String, canSend: () -> Boolean): Boolean =
             this@AccessibilityActions.postWhatsAppMediaStatus(uri,mimeType,caption,canSend)
         override suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String): Boolean =

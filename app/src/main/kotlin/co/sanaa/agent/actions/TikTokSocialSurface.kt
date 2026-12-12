@@ -197,9 +197,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return index?.let(candidates::get)?.takeIf { it.viewIdResourceName in TikTokProfileTab.OBSERVED_IDS }
             ?: adaptiveNode(TikTokAdaptiveNavigation.Role.PROFILE)
     }
-    private fun adaptiveNode(role: TikTokAdaptiveNavigation.Role): AccessibilityNodeInfo? {
+    private fun adaptiveNode(role: TikTokAdaptiveNavigation.Role, observed:TikTokSoundSelection.Frame?=null): AccessibilityNodeInfo? {
         val r = root() ?: return null
-        val frame = actions.tikTokSoundFrame(r) ?: return null
+        val frame = observed ?: actions.tikTokSoundFrame(r) ?: return null
         val expected = TikTokAdaptiveNavigation.target(frame,role) ?: return null
         return r.findAccessibilityNodeInfosByViewId(expected.id).singleOrNull { node ->
             node.refresh() && node.isVisibleToUser && node.isEnabled && node.isClickable &&
@@ -208,10 +208,10 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 Rect().also(node::getBoundsInScreen) == Rect(expected.bounds.left,expected.bounds.top,expected.bounds.right,expected.bounds.bottom)
         }
     }
-    private fun tapAdaptive(role: TikTokAdaptiveNavigation.Role): Boolean {
-        val before = root()?.let(actions::tikTokSoundFrame) ?: return false
+    private fun tapAdaptive(role: TikTokAdaptiveNavigation.Role, observed:TikTokSoundSelection.Frame?=null): Boolean {
+        val before = observed ?: root()?.let(actions::tikTokSoundFrame) ?: return false
         val expected = TikTokAdaptiveNavigation.target(before,role) ?: return false
-        val target = adaptiveNode(role) ?: return false
+        val target = adaptiveNode(role,before) ?: return false
         val live = root()?.let(actions::tikTokSoundFrame) ?: return false
         if (!before.sameWindow(live) || TikTokAdaptiveNavigation.target(live,role) != expected ||
             !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
@@ -871,8 +871,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return observed?.takeIf {restored!=null}
     }
 
-    private fun homeVisible(): Boolean {
-        val visibleNodes=visible()
+    private fun homeVisible(visibleNodes:List<AccessibilityNodeInfo> = visible()): Boolean {
         val home=visibleNodes.filter { label(it).equals("Home",true) }
         return TikTokFeedReadiness.ready(
             homeTabPresent=home.isNotEmpty(),homeSelected=home.any { it.isSelected },
@@ -884,6 +883,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             uniqueCreatorPresent=TikTokSocialText.creator(::text)!=null)
     }
 
+    private fun discoveryStage(stage:String) {
+        AccessibilityAgentService.instance?.applicationContext?.let {
+            EvaluationJournal(it).record("tiktok_discovery_navigation",fields=JSONObject()
+                .put("stage",stage).put("publication_attempted",false))
+        }
+    }
+
     suspend fun home(): Boolean {
         if(!actions.openTikTok() || actions.waitForForegroundPackage(PACKAGE)==null) return false
         var readerDismissals = 0
@@ -891,10 +897,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         for(attempt in 0 until 6) {
             refreshProfileTree()
             val current = visible()
-            if(nativeComposerDismissals<2 && dismissEmptyNativeCommentComposer()) {
+            // The profile grid on slower devices can take several seconds per traversal.
+            // Reuse the one observed tree to skip unrelated video/composer probes.
+            val ownerProfile=current.none { it.isEditable } && ownerHeaderHandle(current)!=null
+            if(!ownerProfile && nativeComposerDismissals<2 && dismissEmptyNativeCommentComposer()) {
                 nativeComposerDismissals++;delay(250);refreshProfileTree();continue
             }
-            if(leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
+            if(!ownerProfile && leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
             // The exact empty reader can remain attached when Home is selected.
             // A typed comment or publication editor must never be left by this path.
             if (commentReaderNeedsRecovery(current)) {
@@ -903,18 +912,18 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 continue
             }
             if (profileNavigationHeld(current)) return false
-            if (TikTokSearchNavigation.publicSearch(root()?.let(actions::tikTokSoundFrame))) {
+            if (!ownerProfile && TikTokSearchNavigation.publicSearch(root()?.let(actions::tikTokSoundFrame))) {
                 if (!leaveObservedPublicSearch()) return false
                 continue
             }
-            if(homeVisible()) return true
-            val recoveredHome = adaptiveNode(TikTokAdaptiveNavigation.Role.HOME)
-            if (recoveredHome != null) {
-                if (!tapAdaptive(TikTokAdaptiveNavigation.Role.HOME)) return false
+            if(!ownerProfile && homeVisible(current)) return true
+            val original = root()?.let(actions::tikTokSoundFrame)
+            if (original != null && TikTokAdaptiveNavigation.target(original,TikTokAdaptiveNavigation.Role.HOME) != null) {
+                if (!tapAdaptive(TikTokAdaptiveNavigation.Role.HOME,original)) return false
                 delay(800)
                 continue
             }
-            val tab=visible().firstOrNull { label(it).equals("Home",true) && !Rect().also(it::getBoundsInScreen).isEmpty }
+            val tab=current.firstOrNull { label(it).equals("Home",true) && !Rect().also(it::getBoundsInScreen).isEmpty }
             if(tab != null) {
                 val bounds=Rect().also(tab::getBoundsInScreen)
                 actions.tapByPosition(bounds.centerX(),bounds.centerY())
@@ -924,7 +933,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return homeVisible()
     }
     suspend fun search(query: String): Boolean {
+        discoveryStage("home_requested")
         if(query.isBlank() || query.length>80 || !home()) return false
+        discoveryStage("home_bound")
         if(profileNavigationHeld(visible())) return false
         // The feed also has a contextual Search label near the caption. Use the
         // observed global search control, never the first matching label.
@@ -974,6 +985,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             }
             null
         } ?: return false
+        discoveryStage("search_header_bound")
         val queryWindow = original.windowId
         val queryId = original.viewIdResourceName
         val oldText = original.text?.toString().orEmpty()
@@ -1318,7 +1330,12 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         // Focus can replace the inline editor with a separate native composer.
         // Use the unique focused editor when both trees are visible during the switch.
         fun liveEditor(): AccessibilityNodeInfo? {
-            val candidates = nodes("eg4").filter {
+            val live = root() ?: return null
+            val candidates = (if (nativeComposer != null) {
+                if (live.windowId != nativeComposer.windowId) return null
+                TikTokPhotoCommentComposer.editorIds.flatMap(live::findAccessibilityNodeInfosByViewId).distinct()
+                    .filter { it.isClickable && it.windowId == nativeComposer.windowId }
+            } else nodes("eg4")).filter {
                 it.refresh() && it.isVisibleToUser && it.isEditable && it.isEnabled &&
                     (it.isFocused || it.isClickable)
             }
@@ -1332,7 +1349,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         } == true
         var stageReason = "binding_unavailable"
         fun stageResponse(): Boolean {
+            stageReason = "editor_changed"
             val current = liveEditor()?.takeIf(::emptyEditor) ?: return false
+            stageReason = "composer_changed"
             val controlId = current.viewIdResourceName ?: return false
             if (nativeComposer != null) {
                 val frame = root()?.let(actions::tikTokSoundFrame) ?: return false
@@ -1342,7 +1361,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 (!sheetProvenBeforeTyping || current.windowId != sheetWindow)) {
                 return false
             }
+            stageReason = "owner_or_package_changed"
             if (current.packageName?.toString() != PACKAGE || !ownerAllowsEditing()) return false
+            stageReason = "editor_refresh_failed"
             if (!current.refresh() || !current.isVisibleToUser || !current.isEditable || !current.isEnabled ||
                 !emptyEditor(current) || current.windowId != root()?.windowId || !ownerAllowsEditing()) return false
             val accepted = current.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, value)
@@ -1359,6 +1380,15 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
                 })
             return held(stage, cleared)
+        }
+        // The keyboard may reattach after the empty-composer proof. Wait for the
+        // exact editor to return without typing, changing focus or touching Send.
+        if (nativeComposer != null) {
+            for (attempt in 0 until 6) {
+                if (liveEditor()?.let(::emptyEditor) == true) break
+                delay(200)
+                AccessibilityAgentService.instance?.refreshScreenObservation()
+            }
         }
         val staged = TikTokReadOnlyTransition.await(
             owned = { liveEditor()!=null && (originalPhotoWindow==null || photoStillBound() || nativeComposer != null) },

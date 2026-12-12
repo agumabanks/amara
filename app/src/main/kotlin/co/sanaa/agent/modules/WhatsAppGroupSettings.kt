@@ -128,6 +128,21 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         return true
     }
 
+    /** Separate the next slot from an archived receipt without writing lastSuccess. */
+    @Synchronized internal fun resumeAfterArchive(entry:DirectoryEntry, expected:String):Boolean {
+        val data=JSONObject(prefs.getString(entry.id,"{}")!!)
+        if (!entry.isGroup || !entry.canSend || entry.ambiguity!=Ambiguity.UNIQUE ||
+            !data.optBoolean("paused") || !priorDeliveryHold(data) || !data.optBoolean("promote",true) ||
+            expected.isBlank() || data.optString("lastWorkKey")!=expected ||
+            data.optString("lastDispatchState")!="UNCERTAIN") return false
+        val interval=data.optInt("intervalMinutes",1440).coerceIn(10,10080)*60_000L
+        data.put("nextDue",maxOf(now()+60_000L,data.optLong("lastAttempt")+interval))
+            .put("paused",false).put("priorDeliveryHold",false).put("consecutiveFailures",0)
+            .put("failedRounds",0).put("recoveryBackoffIndex",0)
+        data.remove("recoveryRequestedAt")
+        return prefs.edit().putString(entry.id,data.toString()).commit()
+    }
+
     /** Skip a cancelled occurrence while keeping the next regular slot and all prior receipts. */
     @Synchronized
     fun advancePastCancelledSchedule(entry: DirectoryEntry, expectedDue: Long): Boolean {
@@ -283,6 +298,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
             GroupRecoveryState.isPermissionBlock(reasonCode) ||
             reasonCode in setOf(GroupRecoveryState.ReasonCode.DEVICE_NOT_READY,
                 GroupRecoveryState.ReasonCode.DESTINATION_NOT_FOUND, GroupRecoveryState.ReasonCode.DESTINATION_AMBIGUOUS))
+        if (hold && dispatchState=="UNCERTAIN") data.put("priorDeliveryHold",true)
         data.put("consecutiveFailures",failures).put("paused",hold).put("lastReason",reason.take(500))
         data.put("lastOutcome",status).put("lastAttempt",now()).put("nextDue",now()+interval(entry)*60_000L)
         if(success) {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import co.sanaa.agent.BuildConfig
+import co.sanaa.agent.core.CapabilityIds
 import co.sanaa.agent.core.TerminalShopIdentity
 import org.json.JSONObject
 import java.time.Instant
@@ -142,7 +143,9 @@ class AgentEventOutbox(private val context: Context,
             WorkStatus.ESCALATED -> "escalated"
         }
         val category = result.failure?.klass?.name?.lowercase()?.takeIf { it.matches(Regex("[a-z0-9_]+")) }
-        val reasonCode = safeReasonCode(result.failure?.summary)
+        val reasonCode = if (item.kind == WorkKind.TIKTOK_COMMENT_REPLY && result.outcomeFacts.singleOrNull()?.let {
+                runCatching { JSONObject(it).optString("interaction_outcome")=="DISCOVERY_STALLED" }.getOrDefault(false)
+            }==true) "search_navigation_unavailable" else safeReasonCode(result.failure?.summary)
         val facts = JSONObject().apply {
             if (category != null) put("failure_category", category)
             runCatching { promoteFacts(item, idSalt) }.getOrNull()?.let { values -> values.keys().forEach { put(it, values.get(it)) } }
@@ -357,6 +360,52 @@ class AgentEventOutbox(private val context: Context,
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         return true
+    }
+
+    /** Durable dedupe survives acknowledgements, process death and repeat history scans. */
+    @Synchronized internal fun enqueueHistory(scope: String, reports: List<HistorySignal>): Int {
+        if (scope.isBlank() || reports.isEmpty() || runCatching { signedShop().scope }.getOrNull() != scope) return 0
+        val revision = binding.getLong("revision",0).takeIf { binding.getString("scope",null)==scope } ?: 0L
+        fun identity(key:String) = binding.getString(key,null) ?: UUID.randomUUID().toString().also {
+            check(binding.edit().putString(key,it).commit())
+        }
+        val salt=identity("id_salt")
+        val installation=identity("installation_id")
+        val db=writableDatabase
+        db.execSQL("CREATE TABLE IF NOT EXISTS history_seen (event_id TEXT PRIMARY KEY)")
+        val count=db.rawQuery("SELECT COUNT(*) FROM events",null).use { it.moveToFirst();it.getInt(0) }
+        val limit=minOf(200,MAX_PENDING/2-count)
+        if(limit<=0)return 0
+        val seen=db.rawQuery("SELECT event_id FROM history_seen",null).use { c ->
+            buildSet { while(c.moveToNext()) add(c.getString(0)) }
+        }
+        val batch=reports.asSequence().map { row ->
+            UUID.nameUUIDFromBytes("$salt:history-v1:$scope:${row.key}".toByteArray()).toString() to row
+        }.filter { it.first !in seen }.distinctBy { it.first }.take(limit).toList()
+        if(batch.isEmpty())return 0
+        db.beginTransaction()
+        try {
+            for ((id,row) in batch) {
+                val operation = row.operation.takeIf { it in WorkKind.values().map { kind -> kind.name.lowercase() } ||
+                    it in setOf(CapabilityIds.POST_TIKTOK,CapabilityIds.POST_TIKTOK_STORY,CapabilityIds.TIKTOK_PUBLIC_COMMENT,
+                        CapabilityIds.POST_WHATSAPP_GROUP_STATUS,CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,
+                        CapabilityIds.BROADCAST_GROUP_WHATSAPP,CapabilityIds.NOTIFY_OWNER_WHATSAPP,
+                        CapabilityIds.REPLY_WHATSAPP,CapabilityIds.POST_YOUTUBE_SHORT,CapabilityIds.POST_INSTAGRAM) } ?: "other_operation"
+                val event=JSONObject().put("schema_version",1).put("event_id",id).put("installation_id",installation)
+                    .put("sequence",nextSequence(db)).put("occurred_at",Instant.now().toString())
+                    .put("event_type","learning.candidate").put("binding_revision",revision)
+                    .put("platform",row.platform).put("operation",operation).put("status","escalated")
+                    .put("reason_code",row.reason).put("recipe_version","distribution_history_1")
+                    .put("app_build",BuildConfig.VERSION_CODE).put("facts",row.facts())
+                db.insertOrThrow("events",null,ContentValues().apply {
+                    put("event_id",id);put("payload",event.toString());put("local_scope",scope)
+                    put("state",if(revision>0)"PENDING" else "WAITING_SHOP")
+                })
+                db.insertOrThrow("history_seen",null,ContentValues().apply { put("event_id",id) })
+            }
+            db.setTransactionSuccessful()
+            return batch.size
+        } finally { db.endTransaction() }
     }
 
     private fun nextSequence(db: SQLiteDatabase): Long = db.rawQuery("SELECT IFNULL((SELECT seq FROM sqlite_sequence WHERE name='events'),0)+1", null)

@@ -19,10 +19,13 @@ object TikTokCommunityWork {
             riskTier = RiskTier.MEDIUM,
         )
     }
-    fun next(item: WorkItem, outcome:String=""): WorkItem? = from(item.payload.optString("community_post"),
+    fun stalled(outcome:String)=outcome in setOf("DISCOVERY_STALLED","MODEL_DEFERRED")
+    fun exhausted(item:WorkItem,outcome:String)=stalled(outcome) && item.payload.optInt("community_failures")>=3
+    fun next(item: WorkItem, outcome:String=""): WorkItem? = if(exhausted(item,outcome)) null else from(item.payload.optString("community_post"),
         item.payload.optInt("community_step") + 1, item.payload.optLong("community_started"),
         item.payload.optJSONObject("community_context"))?.let { next ->
-            if(outcome in setOf("DISCOVERY_STALLED","MODEL_DEFERRED")) next.copy(payload=JSONObject(next.payload.toString())
+            if(stalled(outcome)) next.copy(payload=JSONObject(next.payload.toString())
+                .put("community_failures",item.payload.optInt("community_failures")+1)
                 .put("community_not_before",System.currentTimeMillis()+3*60_000L)) else next
         }
     fun canContinue(outcome: String, blocker: String): Boolean = blocker.isBlank() && outcome in setOf(

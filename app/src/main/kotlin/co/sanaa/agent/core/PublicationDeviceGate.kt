@@ -24,7 +24,7 @@ class PublicationDeviceGate(private val context: Context) {
     companion object {
         val publications = setOf(CapabilityIds.POST_TIKTOK, CapabilityIds.POST_TIKTOK_STORY,
             CapabilityIds.POST_YOUTUBE_SHORT, CapabilityIds.POST_INSTAGRAM, CapabilityIds.BROADCAST_GROUP_WHATSAPP,
-            CapabilityIds.POST_WHATSAPP_STATUS, CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,
+            CapabilityIds.POST_WHATSAPP_STATUS, CapabilityIds.POST_WHATSAPP_GROUP_STATUS, CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,
             CapabilityIds.SHARE_SOKO_STUDIO_AD)
         fun reason(percent: Int, online: Boolean, held: Boolean = false): String? = when {
             percent in 0..15 || held -> "publication_battery_at_or_below_15"

@@ -53,6 +53,29 @@ class ConversationLearningTest extends TestCase
         $this->assertSame([], $learning->searchRefocus(1));
     }
 
+    public function test_distribution_history_requires_distinct_recent_shop_failures(): void
+    {
+        $event = fn () => array_merge($this->event('search_navigation_unavailable'), [
+            'platform'=>'tiktok','operation'=>'tiktok_comment_reply','status'=>'escalated',
+            'recipe_version'=>'distribution_history_1','facts'=>['trace_step'=>'shop_history',
+                'outcome'=>'unresolved','elapsed_ms'=>12000,'retry_count'=>4]]);
+        $one=$event();
+        $old=$event();
+        $old['facts']['elapsed_ms']=86400001;
+        $unbound=$event();
+        $unbound['facts']['trace_step']='device_history';
+        $this->submit('a',[$one,$event(),$old,$unbound])->assertJsonCount(4,'accepted');
+        $this->submit('a',[$one])->assertJsonCount(1,'duplicates');
+        $learning=new AmaraConversationLearning;
+        $this->assertFalse($learning->slowCommunitySearch(1,2));
+        $this->submit('a',[$event()])->assertJsonCount(1,'accepted');
+        $this->assertTrue($learning->slowCommunitySearch(1,2));
+        $this->assertFalse($learning->slowCommunitySearch(1,3));
+        $this->assertFalse($learning->slowCommunitySearch(2,2));
+        $this->getJson('/_test/insights?device_id=a&shop_scope=1:2',['Authorization'=>'Bearer token-a'])
+            ->assertJsonPath('slow_community_search',true);
+    }
+
     public function test_authentication_and_current_shop_binding_are_required(): void
     {
         $this->getJson('/_test/insights?device_id=a&shop_scope=1:2')->assertUnauthorized();

@@ -551,6 +551,19 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     }
     val businessCycleIntervalMinutes get()=tikTokCadence.effectiveIntervalMinutes(config.tikTokPostIntervalMinutes)
     val activityCycle=co.sanaa.agent.core.work.BusinessActivityCycle(context) { businessCycleIntervalMinutes }
+    private val distributionHistory by lazy { co.sanaa.agent.core.work.DistributionHistory(this) }
+    private val observingHistory = java.util.concurrent.atomic.AtomicBoolean()
+    private fun observeHistory() {
+        if (!observingHistory.compareAndSet(false,true)) return
+        initScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try { distributionHistory.observe(System.currentTimeMillis()) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { evaluation.record("distribution_history_deferred",
+                fields = org.json.JSONObject().put("error_class",e.javaClass.simpleName)) }
+            finally { observingHistory.set(false) }
+        }
+    }
+
     private val workSources: List<WorkSource> = listOf(
         co.sanaa.agent.core.work.TikTokActiveProfileSource(
             enabled={config.tikTokTestMode},alwaysOn={config.tikTokAlwaysOn},
@@ -589,6 +602,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             }
         },
         co.sanaa.agent.core.shorts.ShortsWorkSource(context),
+        co.sanaa.agent.core.work.GroupStatusDistribution(this),
         co.sanaa.agent.core.work.sources.WhatsAppStatusSource(
             enabled = { config.whatsAppStatusEnabled },
             intervalMinutes = { config.whatsAppStatusIntervalMinutes },
@@ -743,6 +757,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             learningLoop.appliedDecision(item.dedupeKey,item.kind.name,hour)
         },
         refreshInboundAdmission = {
+            observeHistory()
             // Live notifications still enter intake. Only sweep active chats for
             // missed replies inside the enabled branch below.
             WhatsAppIntakeStore(context).use { intake ->
@@ -834,7 +849,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                     evaluation.record("learning_intake_${intake.name.lowercase()}", result.item.dedupeKey)
             }.onFailure { evaluation.record("learning_intake_unavailable", result.item.dedupeKey) }
             learningLoop.decisionOutcome(result.item.dedupeKey,result.status.name)
-            if(result.item.kind==co.sanaa.agent.core.work.WorkKind.WA_BROADCAST && result.item.payload.optString("group_target").isNotBlank()) {
+            if(result.item.kind==co.sanaa.agent.core.work.WorkKind.WA_BROADCAST && !result.item.payload.optBoolean("group_status_video") && result.item.payload.optString("group_target").isNotBlank()) {
                 contacts.byId(result.item.payload.optString("group_id"))
                     ?.takeIf { it.isGroup && it.displayName == result.item.payload.optString("group_target") }?.let {
                     groupSettings.recordWorkOutcome(it, result,

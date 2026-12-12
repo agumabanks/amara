@@ -1621,6 +1621,13 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
         }
     }
 
+    @Synchronized internal fun unknownReceipts(): List<SideEffectTransaction> =
+        querySideEffectTransactions("state='UNCERTAIN'",null)
+
+    @Synchronized internal fun recentTikTokVideos(account:String, since:Long): List<SideEffectTransaction> =
+        querySideEffectTransactions("capability=? AND state='VERIFIED' AND target=? AND updated_at>=?",
+            arrayOf(CapabilityIds.POST_TIKTOK,account,since.toString())).sortedByDescending { it.updatedAt }
+
     fun allSideEffectTransactions(): List<SideEffectTransaction> = querySideEffectTransactions(null, null)
 
     fun hasInFlightPublication(capability: String, target: String): Boolean = readableDatabase.rawQuery(

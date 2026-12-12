@@ -8,6 +8,32 @@ use Illuminate\Support\Facades\DB;
  * authorize actions, exchange owner voice or expose another shop's messages. */
 class AmaraConversationLearning
 {
+    /** Repeated navigation trouble changes only the split of the existing read budget. */
+    public function slowCommunitySearch(int $sellerId, int $shopId): bool
+    {
+        $rows = DB::table('agent_events')->where('seller_id', $sellerId)->where('shop_id', $shopId)
+            ->where('platform', 'tiktok')->where('operation', 'tiktok_comment_reply')
+            ->where('reason_code', 'search_navigation_unavailable')
+            ->whereBetween('occurred_at', [now()->subDay(), now()])
+            ->where(function ($query) {
+                $query->where('event_type', 'work.outcome')->orWhere(function ($history) {
+                    $history->where('event_type', 'learning.candidate')
+                        ->where('recipe_version', 'distribution_history_1');
+                });
+            })->orderByDesc('id')->limit(30)->get(['event_type', 'facts', 'job_id', 'event_id']);
+        $observed = [];
+        foreach ($rows as $row) {
+            if ($row->event_type === 'learning.candidate') {
+                $facts = json_decode($row->facts, true);
+                if (($facts['trace_step'] ?? '') !== 'shop_history' ||
+                    !is_int($facts['elapsed_ms'] ?? null) || $facts['elapsed_ms'] < 0 ||
+                    $facts['elapsed_ms'] > 86400000) continue;
+            }
+            $observed[$row->job_id ?: $row->event_id] = true;
+        }
+        return count($observed) >= 3;
+    }
+
     public function searchRefocus(int $sellerId): array
     {
         $rows = DB::table('agent_events')->where('seller_id', $sellerId)

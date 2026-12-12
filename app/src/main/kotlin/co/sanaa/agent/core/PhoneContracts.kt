@@ -426,6 +426,11 @@ object CapabilityCatalog {
             VerifierKind.TARGET_CONTENT_DELIVERY, setOf("com.whatsapp"),
         ),
         internalPublicationSpec(
+            CapabilityIds.POST_WHATSAPP_GROUP_STATUS, "Post group Status",
+            "Share a verified TikTok video with one permitted WhatsApp group Status audience.",
+            setOf("com.whatsapp"),
+        ),
+        internalPublicationSpec(
             CapabilityIds.POST_WHATSAPP_MEDIA_STATUS, "Post media Status",
             "Publish one photo/video Status (only when the owner explicitly asks).",
             setOf("com.whatsapp"),

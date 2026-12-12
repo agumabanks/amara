@@ -1,0 +1,70 @@
+package co.sanaa.agent.actions
+
+import co.sanaa.agent.core.*
+import co.sanaa.agent.core.work.*
+import co.sanaa.agent.modules.TikTokCommunityBudget
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class GroupStatusVideoTest {
+    @Test fun exactVerifiedVideoOnly() {
+        val digest="2".repeat(64)
+        val row=SideEffectTransaction("key",CapabilityIds.POST_TIKTOK,"@store",
+            ContentHashing.hash("Offer\nmedia-sha256:$digest"),null,SideEffectState.VERIFIED,100,200,"")
+        val p=JSONObject().put("caption","Offer").put("listing_id","product").put("shop_scope","1:2")
+            .put("posting_account","@store").put("ad",JSONObject().put("format","video"))
+        assertTrue(GroupStatusVideo.matches(row,p,"1:2","@store",digest))
+        assertFalse(GroupStatusVideo.matches(row,p,"1:3","@store",digest))
+        assertFalse(GroupStatusVideo.matches(row,p,"1:2","@other",digest))
+        assertFalse(GroupStatusVideo.matches(row,p,"1:2","@store","3".repeat(64)))
+        assertFalse(GroupStatusVideo.matches(row.copy(state=SideEffectState.UNCERTAIN),p,"1:2","@store",digest))
+        assertFalse(GroupStatusVideo.matches(row.copy(capability=CapabilityIds.POST_TIKTOK_STORY),p,"1:2","@store",digest))
+    }
+
+    @Test fun pickerRejectsDuplicateMinuteAndDuration() {
+        val label=GroupStatusGallery.description(15000,1797087509000)
+        assertTrue(label.startsWith("Video, 0:15, date "))
+        assertTrue(GroupStatusGallery.onlyMatch(listOf(label,"another"),label))
+        assertFalse(GroupStatusGallery.onlyMatch(listOf(label,label),label))
+        assertFalse(GroupStatusGallery.onlyMatch(emptyList(),label))
+    }
+
+    @Test fun audienceMustRemainSingularAndVideoAndCaptionMustMatch() {
+        val bounds=TikTokSoundSelection.Bounds(0,0,720,1544)
+        fun node(id:String,path:String,text:String="")=TikTokSoundSelection.Node(path,null,"com.whatsapp",1,
+            "com.whatsapp:id/$id","android.widget.TextView",text,"",bounds)
+        val title=node("recipients_title","0/1/1","Group status (Market )")
+        val nodes=listOf(node("media_composer_layout","0"),node("media_recipients","0/1"),title,
+            node("duration","0/2","0:15"),node("timeline_view","0/3"),node("video_player","0/4"),
+            node("caption","0/5","Ad").copy(editable=true),
+            node("send","0/6").copy(className="android.widget.ImageButton",clickable=true,description="Send"))
+        val f=TikTokSoundSelection.Frame("com.whatsapp",1,bounds,nodes)
+        assertNotNull(GroupStatusComposer.send(f,"Market","0:15","Ad"))
+        assertNull(GroupStatusComposer.send(f,"Other","0:15","Ad"))
+        assertNull(GroupStatusComposer.send(f,"Market","0:15","Edited"))
+        assertNull(GroupStatusComposer.send(f,"Market","0:10","Ad"))
+        assertNull(GroupStatusComposer.send(f.copy(nodes=nodes+title),"Market","0:15","Ad"))
+        assertNull(GroupStatusComposer.send(f.copy(nodes=nodes+node("other","0/7","My status")),"Market","0:15","Ad"))
+    }
+
+    @Test fun groupSlotsAreSeparateAndRespectLongerCadence() {
+        assertNotEquals(GroupStatusDistribution.key("1:2","a",10),GroupStatusDistribution.key("1:2","b",10))
+        assertFalse(GroupStatusDistribution.due(86000000,1,10))
+        assertTrue(GroupStatusDistribution.due(86400001,1,10))
+        assertFalse(GroupStatusDistribution.due(86400001,1,2880))
+        assertTrue(CapabilityIds.POST_WHATSAPP_GROUP_STATUS in PublicationDeviceGate.publications)
+    }
+
+    @Test fun slowSearchKeepsDecisionAndDispatchReserveAndStopsRepeatedStalls() {
+        val budget=TikTokCommunityBudget(1000)
+        assertEquals(80000L,budget.discoveryAllowance(1000,true))
+        assertEquals(20000L,budget.discoveryAllowance(91000,true))
+        assertEquals(0L,budget.discoveryAllowance(111000,true))
+        var item=TikTokCommunityWork.from("post")!!
+        repeat(3) { item=TikTokCommunityWork.next(item,"DISCOVERY_STALLED")!! }
+        assertNull(TikTokCommunityWork.next(item,"MODEL_DEFERRED"))
+        val fresh=TikTokCommunityWork.next(item,"VERIFIED")!!
+        assertNotNull(TikTokCommunityWork.next(fresh,"DISCOVERY_STALLED"))
+    }
+}

@@ -1126,6 +1126,12 @@ class WorkExecutor(
     }
 
     private suspend fun executeWhatsAppBroadcast(item: WorkItem): WorkResult {
+        if (item.payload.optBoolean("group_status_video") || item.dedupeKey.startsWith("wa-group-status:")) {
+            if (!item.payload.optBoolean("group_status_video") || !item.dedupeKey.startsWith("wa-group-status:"))
+                return WorkResult(item, WorkStatus.SKIPPED, noExternalAction=true)
+            recoverTerminalShop(item.payload.optString("shop_scope"))
+            return GroupStatusDistribution(co.sanaa.agent.core.AgentRuntime.get(context)).publish(item,sideEffects,actions)
+        }
         if (item.payload.optString("group_target").isNotBlank()) return executeWhatsAppGroup(item)
         if (item.payload.optBoolean("status_media", false)) return executeWhatsAppMediaStatus(item)
         if (item.payload.optBoolean("run_module", false)) {
@@ -1421,7 +1427,11 @@ class WorkExecutor(
             val unclaimedCancellation = scheduleDisposition == WorkQueue.SettledGroupSchedule.UNCLAIMED_CANCELLATION &&
                 !unresolvedDispatch && (noRecordedAttempt || preDispatch || verifiedReceiptMatches || reconciledDelivery) &&
                 runtime.memory.findSideEffectTransaction(scheduleOriginalKey) == null
-            val canResumeFuture = unclaimedCancellation ||
+            val archivedOccurrence = historical && !scheduleReassessment && recoveryRow["priorDeliveryHold"] == true &&
+                lastDispatchState == "UNCERTAIN" && outstanding.any { it.idempotencyKey == lastWorkKey } &&
+                item.payload.optBoolean("read_only") && item.payload.optBoolean("recovery_check") &&
+                DistributionHistory.enabled(context,campaignScope)
+            val canResumeFuture = archivedOccurrence || unclaimedCancellation ||
                 ((!scheduleReassessment || verifiedReceiptMatches || reconciledDelivery) && (co.sanaa.agent.modules.GroupRecoveryPolicy.canResumeFuture(
                 lastWorkKey, lastDispatchState, unresolvedDispatch, verifiedReceiptMatches) ||
                 (lastWorkKey.isNotBlank() && !unresolvedDispatch && reconciledDelivery)))
@@ -1449,6 +1459,14 @@ class WorkExecutor(
                     runtime.groupSettings.recordCheck(freshEntry, true,
                         "Exact group and catalogue verified. The cancelled slot stays closed and the next regular slot is scheduled.")
                     return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts = listOf("Future group schedule advanced past the cancelled slot"))
+                } else if (archivedOccurrence) {
+                    if (runtime.currentShopScope()!=campaignScope ||
+                        runtime.memory.groupRecoveryCandidates(groupEntry.aliases + target).toSet()!=previousEffects.toSet() ||
+                        !runtime.groupSettings.resumeAfterArchive(groupEntry,lastWorkKey))
+                        return WorkResult(item, WorkStatus.SKIPPED, outcomeFacts=listOf("Group changed during observation"))
+                    runtime.groupSettings.recordCheck(groupEntry,true,"Group and catalogue checked. Old delivery stays unknown. Only a new scheduled ad is eligible.")
+                    return WorkResult(item,WorkStatus.SKIPPED,noExternalAction=true,
+                        outcomeFacts=listOf("Group rechecked for future distinct work"))
                 } else if (preDispatch) {
                     runtime.groupSettings.update(runtime.contacts, groupEntry.id, "resume", true, afterInspection = true)
                 } else {
@@ -1811,7 +1829,12 @@ class WorkExecutor(
             return WorkResult(item, if (continuation && outcome != "VERIFIED") WorkStatus.SKIPPED else co.sanaa.agent.modules.TikTokCommunityObservation.status(outcome,blocked),
                 screenSecondsUsed = 90, outcomeFacts = listOf(result.toString()),
                 discoveredWork = listOfNotNull(next),
-                failure = if (continuation) null else co.sanaa.agent.modules.TikTokCommunityObservation.failure(outcome, blocked, result.optString("model_failure_kind")))
+                failure = when {
+                    continuation -> null
+                    TikTokCommunityWork.exhausted(item,outcome) -> FailureInfo(FailureClass.UI_MISMATCH,
+                        "Community preparation exhausted four rounds. No comment dispatched",false)
+                    else -> co.sanaa.agent.modules.TikTokCommunityObservation.failure(outcome, blocked, result.optString("model_failure_kind"))
+                })
         }
         val comments = (dependencies?.tiktokSkill ?: co.sanaa.agent.core.AgentRuntime.get(context).tiktok)
             .readComments(item.payload.optString("post_hint", ""))

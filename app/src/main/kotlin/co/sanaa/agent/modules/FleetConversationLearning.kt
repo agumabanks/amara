@@ -20,9 +20,17 @@ class FleetConversationLearning(context: Context, private val clock: () -> Long 
         require(accepted.all { it in setOf("explicit_correction","identity_question") })
         val row=JSONObject().put("at",clock()).put("ttl",value.getLong("ttl_seconds")*1000)
             .put("backend",ContentHashing.hash(backend)).put("signals",codes)
+            .put("slow_search",value.opt("slow_community_search")==true)
             .put("refocus",value.optJSONArray("search_refocus") ?: org.json.JSONArray())
         check(prefs.edit().putString(ContentHashing.hash(scope),row.toString()).commit())
     }
+    fun slowSearch(scope:String,backend:String):Boolean=runCatching {
+        val row=JSONObject(prefs.getString(ContentHashing.hash(scope),null) ?: return false)
+        val ttl=row.getLong("ttl")
+        ttl in 1..21600000L && clock()-row.getLong("at") in 0 until ttl &&
+            row.getString("backend")==ContentHashing.hash(backend) && row.optBoolean("slow_search")
+    }.getOrDefault(false)
+
     fun suggestsRefocus(scope: String, backend: String, platform: String, version: String): Boolean = runCatching {
         val row = JSONObject(prefs.getString(ContentHashing.hash(scope), null) ?: return false)
         val ttl = row.getLong("ttl")

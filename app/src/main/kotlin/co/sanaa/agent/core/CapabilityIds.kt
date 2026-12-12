@@ -50,6 +50,7 @@ object CapabilityIds {
     const val BROADCAST_GROUP_WHATSAPP = "broadcast_group_whatsapp"
     const val SEND_WHATSAPP_ATTACHMENT = "send_whatsapp_attachment"
     const val POST_WHATSAPP_STATUS = "post_whatsapp_status"
+    const val POST_WHATSAPP_GROUP_STATUS = "post_whatsapp_group_status"
     const val POST_WHATSAPP_MEDIA_STATUS = "post_whatsapp_media_status"
     const val MONITOR_WHATSAPP = "monitor_whatsapp"
     const val STOP_MONITORING_WHATSAPP = "stop_monitoring_whatsapp"

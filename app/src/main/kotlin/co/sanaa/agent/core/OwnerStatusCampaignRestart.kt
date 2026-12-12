@@ -13,6 +13,15 @@ internal class OwnerStatusCampaignRestart(private val context:Context) {
         fun values(key:String)=row.getJSONArray(key).let { a -> (0 until a.length()).map {a.getString(it)}.toSet() }
         return values("listings") to values("captions")
     }
+    fun exclude(scope:String,payloads:List<JSONObject>) {
+        if(payloads.isEmpty())return
+        val old=exclusions(scope)
+        val row=JSONObject(prefs.getString("scope:$scope","{}")!!)
+        val listings=old.first + payloads.map { it.optString("listing_id") }.filter(String::isNotBlank)
+        val captions=old.second + payloads.map { it.optString("message") }.filter(String::isNotBlank).map(ContentHashing::hash)
+        row.put("listings",JSONArray(listings.toList())).put("captions",JSONArray(captions.toList()))
+        check(prefs.edit().putString("scope:$scope",row.toString()).commit())
+    }
     suspend fun start(runtime:AgentRuntime,requestKey:String, approved:JSONArray?) {
         require(requestKey.isNotBlank() && runtime.config.ownerAllowsWork() &&
             runtime.config.whatsAppStatusEnabled)

@@ -21,7 +21,7 @@ class CreativeQualityHold(context: Context) {
         const val REASON = "Ad publishing paused for artwork review. Review the improved images before resuming. Customer replies remain available."
         private val publications = setOf(CapabilityIds.POST_TIKTOK, CapabilityIds.POST_TIKTOK_STORY,
             CapabilityIds.POST_YOUTUBE_SHORT, CapabilityIds.POST_INSTAGRAM, CapabilityIds.BROADCAST_GROUP_WHATSAPP,
-            CapabilityIds.POST_WHATSAPP_MEDIA_STATUS, CapabilityIds.POST_WHATSAPP_STATUS,
+            CapabilityIds.POST_WHATSAPP_GROUP_STATUS, CapabilityIds.POST_WHATSAPP_MEDIA_STATUS, CapabilityIds.POST_WHATSAPP_STATUS,
             CapabilityIds.SHARE_SOKO_STUDIO_AD)
         /** Only the existing bound group recovery route can be read-only; other flags cannot bypass publication admission. */
         fun isReadOnlyGroupRecovery(item:WorkItem):Boolean = item.kind==WorkKind.WA_BROADCAST &&
