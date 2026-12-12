@@ -61,6 +61,12 @@ class TikTokRecentCommentTest {
         assertNull(author(change("ew6") { it.copy(windowId=1) }))
         assertNull(author(change("erj") { it.copy(text="draft") }))
     }
+    @Test fun oppoRelativeTimeSuffixStillRequiresAnExactRecentRow() {
+        for(value in listOf("1s ago","59s ago","1m ago","2s","Just now"))
+            assertNotNull(author(change("ew6") { it.copy(text=value) }))
+        for(value in listOf("60s ago","2m ago","1h ago","1s ago Retry","abc1s ago"))
+            assertNull(author(change("ew6") { it.copy(text=value) }))
+    }
     @Test fun duplicatePendingOldAndDetachedRowsCannotLocateAnAuthor() {
         val f = observed()
         for (id in listOf("fbx","ew6","title")) {

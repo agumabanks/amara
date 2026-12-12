@@ -20,7 +20,7 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
     private fun permitted(scope:String,entry:DirectoryEntry):Boolean =
         runtime.config.ownerAllowsWork() && runtime.config.whatsAppGroupsEnabled && runtime.config.whatsAppStatusEnabled &&
             DistributionHistory.enabled(context,scope) && !CreativeQualityHold(context).active &&
-            runtime.contacts.listAll().singleOrNull { it.isGroup && it.displayName==entry.displayName }?.id==entry.id &&
+            // eligible resolves the full current directory, including aliases, and requires this exact id.
             entry.canMonitor && OwnerGroupPromotions.eligible(entry,runtime.contacts) &&
             runtime.groupSettings.allows(entry,"promote") && runtime.groupSettings.row(entry)["paused"]==false &&
             File(context.noBackupFilesDir,"group-status-exclusions").let { exclusions ->
@@ -38,13 +38,15 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
         if(!DistributionHistory.enabled(context,scope))return emptyList()
         val account=runtime.dailyPosting.tikTokHandle().takeIf(String::isNotBlank) ?: return emptyList()
         val now=System.currentTimeMillis()
-        val groups=runtime.contacts.listAll().filter { it.isGroup && permitted(scope,it) &&
+        val groups=runtime.contacts.listAll().filter { it.isGroup && it.canSend && it.canMonitor &&
             due(now,last(identity(scope,it.id)),runtime.groupSettings.interval(it)) &&
-            runtime.workQueue.boundPayload(key(scope,it.id,now))==null }
+            runtime.workQueue.boundPayload(key(scope,it.id,now))==null && permitted(scope,it) }
         if(groups.isEmpty())return emptyList()
         val sources=runtime.memory.recentTikTokVideos(account,now-DAY).mapNotNull { receipt ->
             runCatching { GroupStatusVideo.read(runtime,receipt,scope,account) }.getOrNull()
         }
+        runtime.evaluation.record("whatsapp_group_status_sources",fields=JSONObject()
+            .put("eligible_groups",groups.size).put("verified_videos",sources.size).put("send_attempted",false))
         return groups.mapNotNull { entry ->
             val video=sources.firstOrNull { runtime.groupSettings.acceptsUploadedOffer(entry,it.payload.optString("caption")) }
                 ?: return@mapNotNull null

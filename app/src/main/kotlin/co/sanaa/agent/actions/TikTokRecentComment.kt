@@ -5,7 +5,7 @@ import co.sanaa.agent.core.ContentHashing
 /** Read-only author locator on the observed OPPO comment sheet. */
 internal object TikTokRecentComment {
     private const val P = TikTokSoundSelection.PACKAGE
-    private val age = Regex("just now|[0-9]s|[1-5][0-9]s|1m|1 min ago", RegexOption.IGNORE_CASE)
+    private val age = Regex("just now|(?:[0-9]|[1-5][0-9])s(?: ago)?|1m(?: ago)?|1 min ago", RegexOption.IGNORE_CASE)
 
     fun author(frame: TikTokSoundSelection.Frame, window: Int, response: String,
                placeholder: Boolean): TikTokSoundSelection.Node? {
