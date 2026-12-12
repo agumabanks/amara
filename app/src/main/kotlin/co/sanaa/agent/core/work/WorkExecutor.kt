@@ -2003,7 +2003,11 @@ class WorkExecutor(
             val mayPreserveDraft = runtime.memory.findSideEffectTransaction(item.dedupeKey) == null
             val first=surface.profile(allowDraftRecovery=mayPreserveDraft)?.optString("handle").orEmpty()
             val second = TikTokActiveProfilePolicy.confirm(first, ::mayObserve) {
-                surface.profile(allowDraftRecovery=false)?.optString("handle").orEmpty()
+                // A late resume prompt may first appear during confirmation.
+                // Keep the original reservation check and both handle reads.
+                val preserve=mayPreserveDraft && mayObserve() &&
+                    runtime.memory.findSideEffectTransaction(item.dedupeKey)==null
+                surface.profile(allowDraftRecovery=preserve)?.optString("handle").orEmpty()
             }
             if(second.isNotEmpty() && mayObserve() &&
                 recoverTerminalShop().scope==initialShop && mayObserve()) {

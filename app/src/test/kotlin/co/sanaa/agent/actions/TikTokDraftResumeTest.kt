@@ -9,6 +9,20 @@ class TikTokDraftResumeTest {
         return TikTokSoundSelection.Frame(pkg,1,TikTokSoundSelection.Bounds(0,0,720,473),listOf(
             n("umo","Continue editing this post?",10),n("v9g","Save draft",180),n("umk","Edit",436)))
     }
+    @Test fun attachedPromptMustBeTheOnlyDirectChildOverTheSameFocusedApp() {
+        fun accepted(parent:Int?=12,active:Boolean=true,focused:Boolean=true,above:Boolean=true,
+                     children:List<Int> = listOf(13),upper:List<Int> = listOf(13)) =
+            TikTokDraftResume.attached(12,13,parent,active,focused,above,children,upper)
+        assertTrue(accepted())
+        assertFalse(accepted(parent=null))
+        assertFalse(accepted(parent=11))
+        assertFalse(accepted(active=false))
+        assertFalse(accepted(focused=false))
+        assertFalse(accepted(above=false))
+        assertFalse(accepted(children=listOf(9)))
+        assertFalse(accepted(upper=listOf(13,14)))
+        assertFalse(accepted(children=listOf(13,14)))
+    }
     @Test fun selectsOnlyExactSaveDraft() { assertEquals("Save draft",TikTokDraftResume.save(frame())?.text) }
     @Test fun currentDraftPromptCanBeReportedWithoutOfferingAnAutomaticSave() {
         val roles = mapOf("umo" to "ur3", "v9g" to "vci", "umk" to "uqz")

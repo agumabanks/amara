@@ -560,23 +560,40 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
     suspend fun saveObservedResumeDraft(): Boolean {
         val service=AccessibilityAgentService.instance ?: return false
+        val appId=root()?.windowId ?: return false
+        fun boundRoot(id:Int):AccessibilityNodeInfo? {
+            val current=root()?.takeIf { it.windowId==appId } ?: return null
+            if (id==appId) return current
+            val windows=service.windows.orEmpty().filter {
+                it.type==android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+            }
+            val app=windows.singleOrNull { it.id==appId } ?: return null
+            val popup=windows.singleOrNull { it.id==id } ?: return null
+            if (!TikTokDraftResume.attached(app.id,popup.id,popup.parent?.id,app.isActive,app.isFocused,
+                    popup.layer>app.layer,(0 until app.childCount).mapNotNull { app.getChild(it)?.id },
+                    windows.filter { it.layer>app.layer }.map { it.id })) return null
+            return popup.root?.takeIf { it.windowId==id && it.packageName?.toString()==PACKAGE }
+        }
         val candidates=service.windows.orEmpty().mapNotNull { window ->
+            if(window.type!=android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION)return@mapNotNull null
             val r=window.root ?: return@mapNotNull null
+            if (r.packageName?.toString()!=PACKAGE ||
+                r.findAccessibilityNodeInfosByText(TikTokDraftResume.PROMPT).none { it.isVisibleToUser })return@mapNotNull null
             val frame=actions.tikTokSoundFrame(r) ?: return@mapNotNull null
             if (TikTokDraftResume.preserveCandidate(frame) == null) return@mapNotNull null
             frame
         }
         val before = candidates.singleOrNull() ?: return false
-        if (root()?.windowId != before.windowId) return false
+        if(boundRoot(before.windowId)==null)return false
         delay(300)
-        val r = root() ?: return false
+        val r = boundRoot(before.windowId) ?: return false
         if(!OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive() || !r.refresh()) return false
         val after = actions.tikTokSoundFrame(r) ?: return false
         val live = TikTokDraftResume.stableSave(before,after) ?: return false
         val node=r.findAccessibilityNodeInfosByViewId(live.id).singleOrNull {
             it.isVisibleToUser && it.isEnabled && it.isClickable && it.text?.toString()=="Save draft"
         } ?: return false
-        if (!node.refresh() || node.windowId != live.windowId || root()?.windowId != live.windowId ||
+        if (!node.refresh() || node.windowId != live.windowId || boundRoot(live.windowId)==null ||
             node.text?.toString() != "Save draft" || !node.isEnabled || !node.isVisibleToUser || !node.isClickable ||
             Rect().also(node::getBoundsInScreen) != Rect(live.bounds.left,live.bounds.top,live.bounds.right,live.bounds.bottom) ||
             !OwnerPower(service.applicationContext).isOn() || DeviceActivityMonitor.isUserLikelyActive()) return false
@@ -950,6 +967,14 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 !node.isClickable || !node.isEnabled ||
                 !TikTokSocialControls.globalSearch(node.viewIdResourceName.orEmpty(), label(node))) {
                 false
+            } else if (node.viewIdResourceName == "$PACKAGE:id/kfv") {
+                val box=Rect().also(node::getBoundsInScreen)
+                val home=searchRoot.findAccessibilityNodeInfosByViewId("$PACKAGE:id/osc").distinct()
+                    .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable && it.windowId==searchRoot.windowId }
+                TikTokSocialControls.tabletSearch(node.viewIdResourceName.orEmpty(),label(node),
+                    node.className?.toString().orEmpty(),home!=null && home.isSelected && label(home)=="Home",
+                    TikTokSoundSelection.Bounds(viewport.left,viewport.top,viewport.right,viewport.bottom),
+                    TikTokSoundSelection.Bounds(box.left,box.top,box.right,box.bottom))
             } else if (node.viewIdResourceName == "$PACKAGE:id/kax" && label(node).isBlank()) {
                 val bounds = Rect().also(node::getBoundsInScreen)
                 node.className?.toString() == "android.widget.ImageView" &&
@@ -960,7 +985,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         if (globalSearch != null) {
             if (!tap(globalSearch)) return false
-        } else if (!tapAdaptive(TikTokAdaptiveNavigation.Role.SEARCH)) return false
+        } else if (!tapAdaptive(TikTokAdaptiveNavigation.Role.SEARCH)) {
+            discoveryStage("search_control_unavailable")
+            return false
+        }
+        discoveryStage("search_control_opened")
         delay(600)
         // ACTION_SET_TEXT acknowledges delivery before Android refreshes the
         // node text. Bind the public Search header and observe fresh nodes;

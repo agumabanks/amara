@@ -7,6 +7,29 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class TikTokSearchNavigationTest {
+    @Test fun tabletSearchNeedsTheObservedHomeIconAndBoundHeader() {
+        val pkg=TikTokSoundSelection.PACKAGE
+        val screen=TikTokSoundSelection.Bounds(0,0,800,1216)
+        val icon=TikTokSoundSelection.Bounds(725,33,800,108)
+        fun accepts(home:Boolean=true,box:TikTokSoundSelection.Bounds=icon,desc:String="") =
+            TikTokSocialControls.tabletSearch("$pkg:id/kfv",desc,"android.widget.ImageView",home,screen,box)
+        assertTrue(TikTokSocialControls.globalSearch("$pkg:id/kfv",""))
+        assertTrue(accepts())
+        assertFalse(accepts(false))
+        assertFalse(accepts(desc="Search sounds"))
+        assertFalse(accepts(box=TikTokSoundSelection.Bounds(725,633,800,708)))
+        val old=frame("/tiktok/20261113/oppo-search-header.xml")
+        val observed=old.copy(nodes=old.nodes.map { when {
+            it.editable -> it.copy(id="$pkg:id/i3_",bounds=TikTokSoundSelection.Bounds(60,40,696,93))
+            it.id.endsWith("/btn") -> it.copy(id="$pkg:id/c28",description="",bounds=TikTokSoundSelection.Bounds(7,37,65,95))
+            it.id.endsWith("/tv_search_textview") -> it.copy(bounds=TikTokSoundSelection.Bounds(696,37,800,95))
+            else -> it
+        } },bounds=screen)
+        assertTrue(TikTokSearchNavigation.queryInput(observed,listOf(field(observed)))!=null)
+        val changed=observed.copy(nodes=observed.nodes.map {if(it.id.endsWith("/c28"))it.copy(parent="foreign") else it})
+        assertFalse(TikTokSearchNavigation.publicSearch(changed))
+    }
+
     @Test fun november13OppoSearchRetainsQueryAndUsesItsBoundUnlabelledBack() {
         val f=frame("/tiktok/20261113/oppo-search-header.xml")
         val q=field(f)

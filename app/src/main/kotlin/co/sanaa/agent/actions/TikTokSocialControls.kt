@@ -4,9 +4,9 @@ package co.sanaa.agent.actions
 internal object TikTokSocialControls {
     private val aliases = mapOf(
         "profile_name" to listOf("t0u", "su7", "t4g", "t7l", "t_3", "t8f", "tbv"),
-        "global_search" to listOf("k9z", "k_8", "vhf", "kap", "k_g", "kax", "kf7"),
-        "hu0" to listOf("hvg", "hvp", "hx4", "hy0", "i2t"),
-        "bs5" to listOf("bse", "bsa", "btv", "btn", "c0_"),
+        "global_search" to listOf("k9z", "k_8", "vhf", "kap", "k_g", "kax", "kf7", "kfv"),
+        "hu0" to listOf("hvg", "hvp", "hx4", "hy0", "i2t", "i3_"),
+        "bs5" to listOf("bse", "bsa", "btv", "btn", "c0_", "c28"),
         // OPPO expanded post/header observed on 30 September 2026.
         // Keep comments in f15 separate from the actual caption control.
         "efv" to listOf("eir", "ej4", "ejj"),
@@ -23,8 +23,17 @@ internal object TikTokSocialControls {
         "skr" to listOf("soa"),
     )
     fun ids(id: String): List<String> = listOf(id) + aliases[id].orEmpty()
+    // Blank search icons need a unique enabled target, selected Home and
+    // top-right geometry. Labelled in-feed suggestions cannot qualify as kfv.
+    fun tabletSearch(id:String, label:String, className:String, selectedHome:Boolean,
+                     view:TikTokSoundSelection.Bounds, icon:TikTokSoundSelection.Bounds):Boolean =
+        id=="${TikTokSoundSelection.PACKAGE}:id/kfv" && label.isBlank() && selectedHome &&
+            className=="android.widget.ImageView" && view.valid && icon.valid && view.contains(icon) &&
+            icon.left >= view.left+(view.right-view.left)*3/4 &&
+            icon.bottom <= view.top+(view.bottom-view.top)/6
+
     fun globalSearch(id: String, label: String): Boolean =
         id.startsWith("${TikTokSoundSelection.PACKAGE}:id/") && id.substringAfter(":id/") in ids("global_search") &&
             (label.equals("Search", true) ||
-                (id.substringAfter(":id/") in setOf("k_8", "kap", "kax") && label.isBlank()))
+                (id.substringAfter(":id/") in setOf("k_8", "kap", "kax", "kfv") && label.isBlank()))
 }

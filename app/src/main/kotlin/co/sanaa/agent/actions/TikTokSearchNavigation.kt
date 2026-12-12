@@ -6,7 +6,7 @@ internal object TikTokSearchNavigation {
                      val focused: Boolean, val packageName: String, val windowId: Int,
                      val bounds: TikTokSoundSelection.Bounds)
 
-    private val headers=mapOf("hu0" to "bs5", "hvg" to "bse", "hvp" to "bsa", "hx4" to "btv", "hy0" to "btn", "i2t" to "c0_")
+    private val headers=mapOf("hu0" to "bs5", "hvg" to "bse", "hvp" to "bsa", "hx4" to "btv", "hy0" to "btn", "i2t" to "c0_", "i3_" to "c28")
     fun isQueryId(id:String)=id in headers.keys.map { "${TikTokSoundSelection.PACKAGE}:id/$it" }
     private fun backId(queryId:String)=headers[queryId.substringAfter(":id/")]?.let { "${TikTokSoundSelection.PACKAGE}:id/$it" }
 
@@ -92,7 +92,8 @@ internal object TikTokSearchNavigation {
         val back=boundBack(frame,search)
             ?: return "search_back_unavailable"
         if(search.id.endsWith(":id/hvg") || search.id.endsWith(":id/hvp") || search.id.endsWith(":id/hx4") ||
-            search.id.endsWith(":id/hy0") || search.id.endsWith(":id/i2t") || !isQueryId(search.id)) {
+            search.id.endsWith(":id/hy0") || search.id.endsWith(":id/i2t") ||
+            search.id.endsWith(":id/i3_") || !isQueryId(search.id)) {
             // OPPO 47.1.4 landing and results captured on 8 October. Results
             // retain the same query/back ancestry and replace submit with tabs.
             if(back.className!="android.widget.ImageView" || button!=null && button.className!="android.widget.Button")

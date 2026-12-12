@@ -33,6 +33,13 @@ internal object TikTokDraftResume {
         return candidate
     }
 
+    /** OPPO puts the resume prompt in an attached, non-focused application
+     * window. The owner app must still be active and directly own that window. */
+    fun attached(app:Int, popup:Int, parent:Int?, active:Boolean, focused:Boolean,
+                 above:Boolean, directChildren:List<Int>, upperWindows:List<Int>):Boolean =
+        app>=0 && popup>=0 && app!=popup && parent==app && active && focused && above &&
+            directChildren.singleOrNull()==popup && upperWindows.singleOrNull()==popup
+
     fun stableSave(before: TikTokSoundSelection.Frame, after: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {
         if (!before.sameWindow(after)) return null
         val original = preserveCandidate(before) ?: return null
