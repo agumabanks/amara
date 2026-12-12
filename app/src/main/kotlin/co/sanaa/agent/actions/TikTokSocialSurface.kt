@@ -327,9 +327,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return accepted
     }
     private fun leaveObservedPublicVideo():Boolean {
-        fun placeholder(r:AccessibilityNodeInfo)=listOf("ejs","eko","snj","ss6","el7").flatMap {
+        fun placeholder(r:AccessibilityNodeInfo)=listOf("ejs","eko","snj","ss6","el7","erj").flatMap {
             r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }.filter { it.isVisibleToUser }
-            .singleOrNull()?.let {TikTokCommentHint.shown(it.isShowingHintText,it.hintText?.toString(),it.text?.toString())} == true
+            .singleOrNull()?.let { !it.isFocused && TikTokCommentHint.shown(it.isShowingHintText,it.hintText?.toString(),it.text?.toString())} == true
         val beforeRoot=root() ?: return false
         val before=actions.tikTokSoundFrame(beforeRoot) ?: return false
         val back=TikTokPublicVideoReturn.back(before,placeholder(beforeRoot))
@@ -342,7 +342,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val target=liveRoot.findAccessibilityNodeInfosByViewId(back.id).singleOrNull { it.isVisibleToUser } ?: return false
         if(!target.refresh() || target.windowId!=back.windowId || !target.isEnabled || !target.isClickable ||
             Rect().also(target::getBoundsInScreen)!=Rect(back.bounds.left,back.bounds.top,back.bounds.right,back.bounds.bottom) ||
-            !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
+            DeviceActivityMonitor.isUserLikelyActive() || !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
         val clicked=target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         AccessibilityAgentService.instance?.applicationContext?.let { EvaluationJournal(it).record("tiktok_public_video_return",fields=JSONObject().put("back_dispatched",clicked).put("publication_attempted",false)) }
         return clicked

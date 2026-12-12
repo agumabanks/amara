@@ -996,6 +996,16 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                     workQueue.recoverSessionLimitGroupDeferrals(evaluation.sessionLimitDeferrals(),
                         hasReceipt = { it in receiptKeys || Redactor.redact(it) in receiptKeys })
                 }.onFailure { android.util.Log.w("AgentRuntime", "Session deferral recovery retained existing delay") }
+                // Observe existing retirements before scheduling. A read-only recovery job
+                // still has to verify the current catalogue and exact destination.
+                runCatching {
+                    co.sanaa.agent.core.work.PreviousDayGroupReceiptRecovery(context)
+                        .checkExistingArchives(this@AgentRuntime, System.currentTimeMillis())
+                }.onFailure { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    evaluation.record("whatsapp_archived_schedule_deferred",
+                        fields = org.json.JSONObject().put("failure_kind", error.javaClass.simpleName))
+                }
                 startWorkLoop()
                 initScope.launch {
                     co.sanaa.agent.api.FinanceOtpWorker(backend, actions, queue,

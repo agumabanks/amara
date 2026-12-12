@@ -9,7 +9,7 @@ internal object TikTokPublicVideoReturn {
         val labels=nodes.flatMap { listOf(it.text,it.description) }
         if(PostingAccountWarning.reason(labels)!=null || ProtectedScreenClassifier.classify(labels)!=null) return null
         val editor=nodes.singleOrNull { it.editable } ?: return null
-        val backId=when(editor.id) { "$P:id/ejs"->"bs4";"$P:id/eko"->"bsd";"$P:id/snj"->"bsj";"$P:id/el7"->"btm";else->return null }
+        val backId=when(editor.id) { "$P:id/ejs"->"bs4";"$P:id/eko"->"bsd";"$P:id/snj"->"bsj";"$P:id/el7"->"btm";"$P:id/erj"->"c09";else->return null }
         if(editor.className!="android.widget.EditText" ||
             !(editor.text.isBlank() || editor.text=="Add comment..." && placeholderShown)) return null
         if(editor.id=="$P:id/snj") {
@@ -28,12 +28,27 @@ internal object TikTokPublicVideoReturn {
         val search=nodes.singleOrNull { it.id=="$P:id/tv_bar_search" && it.text=="Search" } ?: return null
         if(editor.bounds.top<video.bounds.top+(video.bounds.bottom-video.bounds.top)*3/4 ||
             query.bounds.bottom>=editor.bounds.top || search.bounds.bottom>=editor.bounds.top) return null
-        if(editor.id=="$P:id/el7") {
+        if(editor.id=="$P:id/el7" || editor.id=="$P:id/erj") {
             // This ID also exists in a separate native composer. Only the
             // observed full-video search header can authorize leaving this one.
             val queryBox=frame.parent(query) ?: return null
             val searchBox=frame.parent(queryBox) ?: return null
             val header=frame.parent(searchBox) ?: return null
+            if (editor.id == "$P:id/erj") {
+                // 48.0.4 reuses erj on a comments sheet. Only a public video with
+                // the observed search header and a proven empty footer can go back.
+                val viewer = frame.parent(header) ?: return null
+                val footer = frame.parent(editor) ?: return null
+                if (!placeholderShown || !editor.clickable || editor.text != "Add comment..." ||
+                    frame.nodes.count { it.visible && it.editable } != 1 ||
+                    frame.nodes.any { it.visible && it.id in setOf("$P:id/eu5", "$P:id/ofm") } ||
+                    viewer.id != "$P:id/v5x" || !frame.usable(viewer) ||
+                    header.id != "$P:id/j87" || searchBox.id != "$P:id/ocp" || queryBox.id != "$P:id/ocr" ||
+                    !frame.usable(queryBox) || !frame.usable(searchBox) || !frame.usable(footer) ||
+                    !frame.inside(video, viewer) || !frame.inside(footer, viewer) ||
+                    footer.id != "$P:id/erh" || !footer.bounds.contains(editor.bounds) ||
+                    footer.bounds.top < video.bounds.bottom || !search.clickable) return null
+            }
             if(search.parent!=searchBox.path || !frame.usable(header) ||
                 !header.bounds.contains(query.bounds) || !header.bounds.contains(search.bounds) ||
                 header.bounds.bottom>=video.bounds.top+(video.bounds.bottom-video.bounds.top)/4)return null

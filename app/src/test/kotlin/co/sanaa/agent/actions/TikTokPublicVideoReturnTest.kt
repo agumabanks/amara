@@ -73,4 +73,32 @@ class TikTokPublicVideoReturnTest {
   assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=nodes.filterNot { it.id.endsWith("/k3j") }),true))
  }
 
+
+    @Test fun oppo4804VideoFooterIsDistinctFromACommentSheetOrDraft() {
+        val screen = TikTokSoundSelection.Bounds(0,0,720,1544)
+        fun node(path:String,id:String,bounds:TikTokSoundSelection.Bounds = screen, label:String = "",
+            description:String = "", type:String = "android.view.ViewGroup", click:Boolean = false) =
+            TikTokSoundSelection.Node(path, path.substringBeforeLast('/', "").ifEmpty { null },
+                packageName, 1, "$packageName:id/$id", type, label, description, bounds,
+                clickable = click, editable = type == "android.widget.EditText")
+        val nodes = listOf(
+            node("0","v5x"),
+            node("0/0","long_press_layout",TikTokSoundSelection.Bounds(0,0,720,1490),description="Video"),
+            node("0/1","j87",TikTokSoundSelection.Bounds(0,64,720,181)),
+            node("0/1/0","c09",TikTokSoundSelection.Bounds(13,64,130,181),description="Back",type="android.widget.ImageView",click=true),
+            node("0/1/1","ocp",TikTokSoundSelection.Bounds(130,82,684,163)),
+            node("0/1/1/0","ocr",TikTokSoundSelection.Bounds(130,82,519,163)),
+            node("0/1/1/0/0","tv_search_sug_word",TikTokSoundSelection.Bounds(207,101,492,144),"Example"),
+            node("0/1/1/1","tv_bar_search",TikTokSoundSelection.Bounds(520,82,684,163),"Search",click=true),
+            node("0/2","erh",TikTokSoundSelection.Bounds(0,1490,720,1544)),
+            node("0/2/0","erj",TikTokSoundSelection.Bounds(54,1501,412,1544),"Add comment...",type="android.widget.EditText",click=true)
+        )
+        val frame = TikTokSoundSelection.Frame(packageName,1,screen,nodes)
+        assertEquals(nodes[3],TikTokPublicVideoReturn.back(frame,true))
+        assertNull(TikTokPublicVideoReturn.back(frame,false))
+        assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=nodes+node("0/3","eu5")),true))
+        assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=nodes.map { if(it.editable) it.copy(text="Draft") else it }),true))
+        assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=nodes.map { if(it==nodes[3]) it.copy(description="Close") else it }),true))
+        assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=nodes.drop(1)),true))
+    }
 }

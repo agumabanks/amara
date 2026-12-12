@@ -84,6 +84,35 @@ internal class PreviousDayGroupReceiptRecovery(private val context: Context) {
         return result
     }
 
+    /** An update can arrive after the nightly sweep. Observe existing archived evidence only.
+     * No new archiving, campaign authorization, unpause, UI action or send occurs here. */
+    fun checkExistingArchives(runtime: co.sanaa.agent.core.AgentRuntime, now: Long) {
+        if (!runtime.config.ownerAllowsWork() || !runtime.config.whatsAppGroupsEnabled ||
+            runtime.workQueue.activeClaimCount() != 0) return
+        val archive = OwnerBacklogArchive(context)
+        val history = ArchivedGroupSchedule(context)
+        val ledger by lazy { runtime.memory.allSideEffectTransactions() }
+        val scope by lazy { TerminalShopIdentity.readFresh(context).scope }
+        var requested = 0
+        for (entry in runtime.contacts.listAll()) {
+            if (!eligibleDestination(runtime, entry)) continue
+            val row = runtime.groupSettings.row(entry)
+            if (row["paused"] != true || row["priorDeliveryHold"] != true) continue
+            val old = archivedUnknownFor(runtime, entry, archive) ?: continue
+            if (!old.all { OwnerBacklogArchive.eligible(it, now - 86_400_000L) }) continue
+            if (!laterDeliveryProven(entry.id, entry.displayName, row["lastWorkKey"].toString(),
+                    row["lastDispatchState"].toString(), row["lastAttempt"] as? Long ?: 0L, old, ledger)) continue
+            if (!co.sanaa.agent.core.OwnerGroupPromotions.eligible(entry, runtime.contacts)) continue
+            if (!runtime.config.ownerAllowsWork() || !runtime.config.whatsAppGroupsEnabled) break
+            if (history.remember(entry.id, entry.displayName, scope, old, now)) {
+                runtime.groupSettings.requestRecovery(entry)
+                requested++
+            }
+        }
+        runtime.evaluation.record("whatsapp_archived_schedule_inspection",
+            fields = JSONObject().put("requested", requested).put("send_attempted", false))
+    }
+
     private fun recoverGroups(runtime: co.sanaa.agent.core.AgentRuntime, archive: OwnerBacklogArchive,
         scope: String, now: Long, ledger: List<SideEffectTransaction>): RecoveryCounts {
         val rows = JSONArray()
