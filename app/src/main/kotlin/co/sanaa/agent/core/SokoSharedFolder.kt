@@ -15,6 +15,44 @@ class SokoSharedFolder(private val context: Context) {
         context.contentResolver.persistedUriPermissions.any { it.uri.toString() == value && it.isWritePermission }
     } == true
 
+    // Only the owner's persisted, writable Soko tree may receive automatic originals.
+    private fun sokoTree():Uri? {
+        val tree = prefs.getString("tree", null)?.let(Uri::parse) ?: return null
+        if(tree.authority!="com.android.externalstorage.documents" ||
+            DocumentsContract.getTreeDocumentId(tree)!="primary:Soko")return null
+        return tree.takeIf { context.contentResolver.persistedUriPermissions.any { grant ->
+            grant.uri==tree && grant.isReadPermission && grant.isWritePermission } }
+    }
+    fun hasSokoTree() = runCatching { sokoTree()!=null }.getOrDefault(false)
+
+    /** Write one studio master unchanged. Never overwrite an existing owner file. */
+    internal fun exportOriginal(file:java.io.File,digest:String):Boolean {
+        val tree=sokoTree() ?: return false
+        if(!OwnerPower(context).isOn() || !digest.matches(Regex("[0-9a-f]{64}")) ||
+            file.name!="$digest.mp4" || file.canonicalFile.parentFile.parentFile!=context.filesDir.canonicalFile ||
+            file.parentFile?.name !in setOf("tiktok-bound-video","whatsapp-bound-media") ||
+            co.sanaa.agent.actions.BoundTikTokMedia.sha256(file)!=digest)return false
+        val resolver=context.contentResolver
+        val name="amara-$digest.mp4"
+        val id=DocumentsContract.getTreeDocumentId(tree)
+        val column=DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree,id),arrayOf(column),null,null,null)?.use { c ->
+            while(c.moveToNext())if(c.getString(0)==name)return true
+        } ?: return false
+        val parent=DocumentsContract.buildDocumentUriUsingTree(tree,id)
+        val tmp=DocumentsContract.createDocument(resolver,parent,"video/mp4",".partial-"+java.util.UUID.randomUUID()+".mp4")
+            ?: return false
+        var renamed=false
+        try {
+            resolver.openOutputStream(tmp)?.use { output -> file.inputStream().use { it.copyTo(output) } } ?: return false
+            if(sokoTree()!=tree || !OwnerPower(context).isOn())return false
+            renamed=DocumentsContract.renameDocument(resolver,tmp,name)!=null
+            return renamed
+        } finally {
+            if(!renamed)runCatching { DocumentsContract.deleteDocument(resolver,tmp) }
+        }
+    }
+
     /** Export retained prepared media only. Never exports chat, credentials or ledgers. */
     fun exportPreparedMedia(): Int {
         check(OwnerPower(context).isOn()) { "Turn Amara on before exporting files" }

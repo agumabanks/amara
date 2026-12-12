@@ -92,6 +92,67 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
     return '${d.day}/${d.month} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
+  Widget groupStatusSchedule(Map<String, dynamic> g) {
+    final minutes = (g['groupStatusMinutes'] as num?)?.toInt() ?? 180;
+    final next = (g['statusNextAt'] as num?) ?? 0;
+    final last = (g['statusLastAt'] as num?) ?? 0;
+    final receipt = switch (g['statusReceipt']) {
+      'VERIFIED' => 'Confirmed in WhatsApp',
+      'UNCERTAIN' => 'Unconfirmed. This video will not be sent again.',
+      'FAILED' || 'CANCELLED' || 'EXPIRED' => 'Stopped before posting',
+      'NONE' || null => 'No Group Status attempts yet',
+      _ => 'Waiting for evidence',
+    };
+    final hold = g['statusFolderReady'] != true
+        ? 'Select the Soko folder in Settings to use original videos.'
+        : g['statusEnabled'] != true
+        ? 'Enable WhatsApp groups and Status to post.'
+        : g['paused'] == true || g['promotionsReady'] != true
+        ? 'Group posting is on hold.'
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        DropdownButtonFormField<int>(
+          key: ValueKey('status-${g['id']}-$minutes'),
+          initialValue: minutes,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Group Status interval'),
+          items: [
+            for (final m in [0, 120, 180, 240, 300, 360, 720, 1440])
+              DropdownMenuItem(
+                value: m,
+                child: Text(
+                  m == 0
+                      ? 'Off'
+                      : m == 1440
+                      ? 'Daily'
+                      : 'Every ${m ~/ 60} hours',
+                ),
+              ),
+          ],
+          onChanged: (v) {
+            if (v != null) update(g, 'groupStatusMinutes', v);
+          },
+        ),
+        const SizedBox(height: 8),
+        if (minutes > 0)
+          Text(hold ?? 'Original Soko videos · Up to 10 per 24 hours'),
+        Text(
+          '${g['statusConfirmed'] ?? 0} confirmed · ${g['statusUnknown'] ?? 0} unconfirmed in 24 hours',
+        ),
+        Text(last > 0 ? '${shortDate(last)} · $receipt' : receipt),
+        if (minutes > 0 && hold == null)
+          Text(
+            next > DateTime.now().millisecondsSinceEpoch
+                ? 'Next eligible at ${shortDate(next)}'
+                : 'Waiting for an eligible video and a free device',
+          ),
+      ],
+    );
+  }
+
   String savedEntrySummary(Map<String, dynamic> group) {
     final id = group['id'] as String;
     final suffix = id.length > 8 ? id.substring(id.length - 8) : id;
@@ -1213,6 +1274,9 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                                         }
                                       : null,
                                 ),
+                                if (g['promote'] == true &&
+                                    g['statusAssigned'] == true)
+                                  groupStatusSchedule(g),
                                 if (g['promote'] == true &&
                                     g['promotionsReady'] != true)
                                   const Padding(

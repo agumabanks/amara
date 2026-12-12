@@ -1658,6 +1658,7 @@ class MainActivity : FlutterActivity() {
                     val requestDetails=runCatching { co.sanaa.agent.core.ModuleActivityStore(applicationContext).use { store ->
                         requests.mapValues { store.receiptEvidence(it.value.first) to store.receiptOutcome(it.value.first) }
                     } }.getOrDefault(emptyMap())
+                    val statusRows=co.sanaa.agent.core.work.GroupStatusDistribution(runtime).receiptRows()
                     val groups=runtime.contacts.listAll().filter {it.isGroup}
                     val duplicatePairs = co.sanaa.agent.core.OwnerGroupDuplicates.reviewPairs(groups)
                     val destinations=groups.map {co.sanaa.agent.core.work.sources.GroupDestination(it.id,it.displayName)}
@@ -1675,7 +1676,7 @@ class MainActivity : FlutterActivity() {
                             receipt?.second==co.sanaa.agent.core.ModuleActivityStore.Receipt.OUTCOME_FAILED_BEFORE_DISPATCH)
                             co.sanaa.agent.core.OwnerGroupPromotions.canRetryUnsent(it.id,request.first,request.second,
                                 runtime.workQueue.boundPayload(request.first),effect,receipt.second) else false
-                        row + co.sanaa.agent.modules.GroupPromotionReadiness.describe(row,matches,
+                        row + statusRows(it) + co.sanaa.agent.modules.GroupPromotionReadiness.describe(row,matches,
                             co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(it.id,it.displayName,destinations)) +
                             mapOf("requestStatus" to (request?.second ?: ""),
                                 "requestEffectState" to (effect?.state?.name ?: ""),

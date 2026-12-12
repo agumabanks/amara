@@ -6,6 +6,10 @@ import org.json.JSONObject
 
 /** Owner settings keyed by directory/origin ID, never display name. */
 class WhatsAppGroupSettings(context: Context, private val now: () -> Long = System::currentTimeMillis) {
+    companion object {
+        const val STATUS_DEFAULT = 180
+        val STATUS_MINUTES = setOf(0,120,180,240,300,360,720,1440)
+    }
     private val prefs=context.getSharedPreferences("whatsapp_group_settings",Context.MODE_PRIVATE)
 
     private fun rounds(data: JSONObject): Int = data.optInt("failedRounds",
@@ -38,6 +42,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
             "rules" to data.optString("rules"),
             "offerKeywords" to data.optString("offerKeywords"),
             "replyKeywords" to data.optString("replyKeywords"),
+            "groupStatusMinutes" to data.optInt("groupStatusMinutes",STATUS_DEFAULT).let { if (it in STATUS_MINUTES) it else 0 },
             "intervalMinutes" to data.optInt("intervalMinutes",1440),
             "originVerified" to (entry.id.startsWith("wa-origin:") ||
                 entry.whatsappSurfaceEvidence=="Complete group name observed on WhatsApp group profile icon"),
@@ -98,6 +103,10 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
                     .put("recoveryBackoffIndex", 0)
                 data.remove("recoveryRequestedAt")
                 data.remove("lastRecoveryCheck")
+            }
+            "groupStatusMinutes" -> {
+                require(value is Int && value in STATUS_MINUTES)
+                data.put(field,value)
             }
             "intervalMinutes" -> {
                 require(value is Number)
@@ -344,5 +353,6 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
         return "Group purpose: ${data.optString("purpose")}\nOwner group rules: ${data.optString("rules")}\nKeep participation relevant. Never reuse private group messages in public advertising."
     }
     fun allows(entry: DirectoryEntry, field:String): Boolean = row(entry)[field]==true
+    fun statusInterval(entry:DirectoryEntry):Int = row(entry)["groupStatusMinutes"] as Int
     fun interval(entry: DirectoryEntry): Int = row(entry)["intervalMinutes"] as Int
 }

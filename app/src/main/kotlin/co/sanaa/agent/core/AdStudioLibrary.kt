@@ -56,6 +56,13 @@ class AdStudioLibrary(private val context:Context) {
         return file.takeIf {it.isFile && it.extension in setOf("jpg","mp4") && it.parentFile?.name in allowed &&
             it.parentFile?.parentFile?.canonicalFile==context.filesDir.canonicalFile && it.name.matches(Regex("[a-f0-9]{64}\\.(jpg|mp4)"))}
     }
+    /** Newest retained Amara renders, before any social platform import or export. */
+    internal fun originals(scope:String,since:Long):List<JSONObject> = synchronized(lock) {
+        rows(scope).filter { row -> row.optString("format")=="video" && row.optLong("at")>=since &&
+            row.optString("id")==ContentHashing.hash("$scope:"+row.optString("key")) &&
+            safeFile(row)?.extension=="mp4" }.sortedByDescending { it.optLong("at") }
+    }
+
     fun file(scope:String,id:String):File=synchronized(lock) {
         require(id.matches(Regex("[a-f0-9]{64}")))
         safeFile(rows(scope).single {it.getString("id")==id}) ?: error("Artwork is no longer stored; its receipt is retained")

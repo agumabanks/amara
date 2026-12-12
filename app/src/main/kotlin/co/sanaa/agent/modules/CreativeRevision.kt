@@ -14,7 +14,7 @@ object CreativeRevision {
             item.dedupeKey.startsWith("youtube-original:") && item.payload.optString("source_post_key")==item.dedupeKey &&
             ad==null && listOf("image_url","media_uri","prepared_media","bound_media_sha256","upload_media_sha256").all { item.payload.optString(it).isBlank() }
         if(freshCatalogue) return null
-        val savedMedia=listOf("image_url","media_uri","prepared_media","source_post_key").any { item.payload.optString(it).isNotBlank() }
+        val savedMedia=listOf("image_url","media_uri","prepared_media","source_post_key","studio_source").any { item.payload.optString(it).isNotBlank() }
         if(ad==null && !savedMedia) return null
         return if(ad?.optString("version")==AmaraAdSpec.VERSION) null else
             "Saved ad uses retired artwork. Review a new creative for a future scheduled post; the previous record is retained."

@@ -79,6 +79,26 @@ class GroupStatusVideoTest {
         assertTrue(CapabilityIds.POST_WHATSAPP_GROUP_STATUS in PublicationDeviceGate.publications)
     }
 
+    @Test fun groupStatusCapIsRollingAndUnknownAttemptsCount() {
+        val h=3600000L
+        val now=48*h
+        val rows=(0..9).map { GroupStatusSchedule.Entry(now-it*2*h, if(it%2==0)"UNCERTAIN" else "VERIFIED","$it") }
+        val schedule=GroupStatusSchedule.Window(rows,rows.first())
+        assertEquals(now+6*h,schedule.next(120))
+        assertEquals(Long.MAX_VALUE,schedule.next(0))
+        assertEquals(Long.MAX_VALUE,schedule.next(61))
+        val ui=schedule.display(120,now)
+        assertEquals(5,ui["statusConfirmed"])
+        assertEquals(5,ui["statusUnknown"])
+        assertEquals("UNCERTAIN",ui["statusReceipt"])
+        val single=GroupStatusSchedule.Window(rows.take(1),rows.first())
+        for (interval in listOf(120,180,300)) {
+            assertEquals(now+interval*60000L,single.next(interval))
+            assertNotEquals(GroupStatusDistribution.key("1:2","g",now,interval),
+                GroupStatusDistribution.key("1:2","g",now+interval*60000L,interval))
+        }
+    }
+
     @Test fun slowSearchKeepsDecisionAndDispatchReserveAndStopsRepeatedStalls() {
         val budget=TikTokCommunityBudget(1000)
         assertEquals(80000L,budget.discoveryAllowance(1000,true))

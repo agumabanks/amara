@@ -12,6 +12,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class WhatsAppGroupSettingsTest {
+    @Test fun groupStatusCadenceSurvivesReloadWithoutMovingChatOrPermissions() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val directory=ContactDirectory(ContactDirectoryStore(context))
+        val entry=directory.upsert(DirectoryEntry("status-test","Studio group",null,emptySet(),true,
+            EntrySource.WHATSAPP,1L,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,
+            mapOf(Operation.SEND to Permission.ALLOW),null,null))
+        val settings=WhatsAppGroupSettings(context)
+        settings.update(directory,entry.id,"intervalMinutes",60)
+        settings.outcome(entry,"DONE","","receipt","VERIFIED")
+        val chatDue=settings.row(entry)["nextPromotionAt"]
+        assertEquals(180,settings.statusInterval(entry))
+        for (m in listOf(120,180,300,0)) {
+            settings.update(directory,entry.id,"groupStatusMinutes",m)
+            assertEquals(m,WhatsAppGroupSettings(context).statusInterval(entry))
+            assertEquals(60,settings.interval(entry))
+            assertEquals(chatDue,settings.row(entry)["nextPromotionAt"])
+            assertTrue(directory.byId(entry.id)!!.canSend)
+        }
+        assertTrue(runCatching { settings.update(directory,entry.id,"groupStatusMinutes",1) }.isFailure)
+        assertEquals(0,settings.statusInterval(entry))
+    }
+
     @Test fun olderDeliveryHoldSurvivesIdentityChecksAndReloadWithoutChangingTheAttempt() {
         val context=ApplicationProvider.getApplicationContext<Context>()
         val directory=ContactDirectory(ContactDirectoryStore(context))

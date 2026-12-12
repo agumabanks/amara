@@ -1,7 +1,6 @@
 package co.sanaa.agent.actions
 
 import android.content.ContentUris
-import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -13,7 +12,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Source must be the exact original creative of a verified feed publication. */
+/** Only private Amara masters with a matching creative and immutable binding. */
 internal data class GroupStatusVideo(val source: String, val payload: JSONObject, val file: File, val digest: String) {
     companion object {
         fun matches(receipt:SideEffectTransaction, payload:JSONObject, scope:String, account:String, digest:String):Boolean {
@@ -28,20 +27,23 @@ internal data class GroupStatusVideo(val source: String, val payload: JSONObject
                 ContentHashing.hash("$caption\nmedia-sha256:$digest")==receipt.contentHash
         }
 
-        fun read(runtime:AgentRuntime, receipt:SideEffectTransaction, scope:String, account:String):GroupStatusVideo? {
-            val payload=runtime.workQueue.boundPayload(receipt.idempotencyKey)
-                ?: co.sanaa.agent.core.shorts.ShortsQueue(runtime.applicationContext).use { it.sourcePayload(receipt.idempotencyKey) }
-                ?: return null
-            val folder=File(runtime.applicationContext.filesDir,"tiktok-bound-video")
-            val key=BoundTikTokMedia.sha256(receipt.idempotencyKey.toByteArray())
-            val manifest=File(folder,"$key.binding")
-            if (!manifest.isFile || manifest.length()!=64L || File(folder,"$key.reclaimed").exists()) return null
-            val digest=manifest.readText()
-            if(!matches(receipt,payload,scope,account,digest) ||
-                AdStudioSettings(runtime.applicationContext).staleReason(payload)!=null) return null
-            val file=File(folder,"$digest.mp4")
-            if(!file.isFile || file.length() !in 1L..40L*1024*1024)return null
-            return GroupStatusVideo(receipt.idempotencyKey,payload,file,digest)
+        internal fun original(runtime:AgentRuntime,row:JSONObject,scope:String):GroupStatusVideo? {
+            val source=row.getString("key")
+            val payload=runtime.workQueue.boundPayload(source) ?: return null
+            val caption=payload.optString("caption").ifBlank { payload.optString("message") }
+            val ad=payload.optJSONObject("ad") ?: return null
+            if(scope.isBlank() || payload.optString("shop_scope")!=scope || payload.optString("listing_id").isBlank() ||
+                caption.isBlank() || caption.length>700 || caption!=row.optString("caption") ||
+                ad.optString("format")!="video" || ad.optString("version")!=co.sanaa.agent.modules.AmaraAdSpec.VERSION ||
+                AdStudioSettings(runtime.applicationContext).staleReason(payload)!=null)return null
+            val file=AdStudioLibrary(runtime.applicationContext).file(scope,row.getString("id"))
+            if(file.parentFile?.name !in setOf("whatsapp-bound-media","tiktok-bound-video") ||
+                file.extension!="mp4" || file.length() !in 1L..40L*1024*1024)return null
+            val key=BoundTikTokMedia.sha256(source.toByteArray())
+            val manifest=File(file.parentFile,"$key.binding")
+            if (!manifest.isFile || manifest.length()!=64L || manifest.readText()!=file.nameWithoutExtension ||
+                listOf(".reclaimed",".reclaimed.bak",".reclaimed.new").any { File(file.parentFile,key+it).exists() })return null
+            return GroupStatusVideo(source,JSONObject(payload.toString()).put("caption",caption),file,file.nameWithoutExtension)
         }
     }
 }
@@ -58,6 +60,14 @@ internal class GroupStatusGallery(private val context:Context) {
             val seconds=durationMs/1000
             val date=SimpleDateFormat("d MMMM yyyy HH:mm",Locale.ENGLISH).format(Date(takenAt))
             return "Video, "+String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60)+", date "+date
+        }
+        /** Both observed English WhatsApp orders. No fuzzy dates, missing durations or prefix matches. */
+        fun labelMatches(expected:String,observed:String):Boolean {
+            if(expected.isBlank())return false
+            if(observed==expected)return true
+            val parts=Regex("""(Video, [0-9]+:[0-9]{2}, date )([0-9]{1,2}) ([A-Za-z]+) ([0-9]{4} [0-9]{2}:[0-9]{2})""")
+                .matchEntire(expected)?.groupValues ?: return false
+            return observed==parts[1]+parts[3]+" "+parts[2]+", "+parts[4]
         }
         fun onlyMatch(labels:List<String>, expected:String):Boolean = expected.isNotBlank() && labels.count { it==expected }==1
     }
@@ -100,27 +110,21 @@ internal class GroupStatusGallery(private val context:Context) {
 
     fun current(clip:Clip):Boolean = index(clip.uri,clip.digest)==clip
 
-    fun stage(video:GroupStatusVideo):Clip? {
-        if(!readable() || BoundTikTokMedia.sha256(video.file)!=video.digest)return null
-        val name="Amara-${video.digest}.mp4"
-        val existing=resolver.query(videos,arrayOf("_id"),"_display_name=? AND owner_package_name=?",
-            arrayOf(name,context.packageName),null)?.use { c -> buildList<Uri> {
-            while(c.moveToNext())add(ContentUris.withAppendedId(videos,c.getLong(0)))
-        } } ?: return null
-        if(existing.isNotEmpty())return existing.singleOrNull()?.let { index(it,video.digest) }
-        val uri=resolver.insert(videos,ContentValues().apply {
-            put("_display_name",name);put("mime_type","video/mp4")
-            put("relative_path","Movies/Amara");put("is_pending",1)
-        }) ?: return null
-        var ready=false
-        try {
-            resolver.openOutputStream(uri)?.use { out -> video.file.inputStream().use { it.copyTo(out) } } ?: return null
-            if(resolver.update(uri,ContentValues().apply { put("is_pending",0) },null,null)!=1)return null
-            ready=true
-            return index(uri,video.digest)
-        } finally {
-            if(!ready)resolver.delete(uri,null,null)
+    suspend fun stage(video:GroupStatusVideo):Clip? {
+        if(!readable() || !SokoSharedFolder(context).exportOriginal(video.file,video.digest))return null
+        // SAF publishes asynchronously through the media scanner. Match the precise path,
+        // checksum and gallery time, never an adjacent tile or a similarly named duplicate.
+        repeat(12) {
+            val found=resolver.query(videos,arrayOf("_id","width","height"),"_display_name=? AND relative_path=? AND is_pending=0",
+                arrayOf("amara-${video.digest}.mp4","Soko/"),null)?.use { c -> buildList<Uri> {
+                while(c.moveToNext()) {
+                    if(c.getInt(1)>=720 && c.getInt(2)>=1280)add(ContentUris.withAppendedId(videos,c.getLong(0)))
+                }
+            } } ?: return null
+            if(found.isNotEmpty())return found.singleOrNull()?.let { index(it,video.digest) }
+            kotlinx.coroutines.delay(500)
         }
+        return null
     }
 }
 

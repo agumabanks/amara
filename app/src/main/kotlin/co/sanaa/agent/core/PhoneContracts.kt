@@ -427,7 +427,7 @@ object CapabilityCatalog {
         ),
         internalPublicationSpec(
             CapabilityIds.POST_WHATSAPP_GROUP_STATUS, "Post group Status",
-            "Share a verified TikTok video with one permitted WhatsApp group Status audience.",
+            "Share a verified Amara original from Soko with one permitted WhatsApp group Status audience.",
             setOf("com.whatsapp"),
         ),
         internalPublicationSpec(

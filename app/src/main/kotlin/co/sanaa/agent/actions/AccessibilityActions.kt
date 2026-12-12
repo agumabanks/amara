@@ -838,8 +838,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                             it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable &&
                                 it.viewIdResourceName == "com.whatsapp:id/send" && it.contentDescription?.toString() == "Send"
                         } ?: return@publish statusPreparationFailed("final_send_control_unavailable",caption)
-                        val accepted = permitted() && finalButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                        if (accepted) mediaStatusSentAt = System.currentTimeMillis()
+                        if(!permitted())return@publish statusPreparationFailed("permission_changed",caption)
+                        mediaStatusSentAt = System.currentTimeMillis()
+                        val accepted = finalButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                         co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_final_send",
                             fields = org.json.JSONObject().put("acknowledged", accepted).put("publication_confirmed", false))
                         true // A tap without acknowledgment still needs receipt verification.
@@ -932,6 +933,72 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         return observed(stage)
     }
+    /** The rotating banner can emit scroll events continuously. Leave our own picker
+     * within a fixed budget even if the song list never settles. */
+    private suspend fun addGroupMusic(target:String,duration:String,seed:Int,allowed:()->Boolean):Boolean {
+        fun log(stage:String)=co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_music",
+            fields=org.json.JSONObject().put("stage",stage))
+        fun frame()=whatsAppStatusRoot()?.let(::tikTokSoundFrame)
+        fun click(node:TikTokSoundSelection.Node,resolve:(TikTokSoundSelection.Frame)->TikTokSoundSelection.Node?):Boolean {
+            if(!allowed())return false
+            val root=whatsAppStatusRoot() ?: return false
+            val live=tikTokSoundFrame(root) ?: return false
+            if(resolve(live)!=node || root.windowId!=node.windowId)return false
+            var found:AccessibilityNodeInfo?=root
+            for(index in node.path.split('/').drop(1))found=found?.getChild(index.toInt())
+            val current=found ?: return false
+            return current.refresh() && current.windowId==node.windowId && current.isVisibleToUser &&
+                current.isEnabled && current.isClickable && current.viewIdResourceName==node.id &&
+                current.contentDescription?.toString().orEmpty()==node.description &&
+                allowed() && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        fun start(f:TikTokSoundSelection.Frame)=if(GroupStatusComposer.send(f,target,duration)!=null)
+            WhatsAppStatusMusic.open(f) else null
+        val initial=frame() ?: return false
+        val open=start(initial) ?: return false
+        if(!click(open,::start))return false
+        log("opened")
+        var pick:WhatsAppStatusMusic.Pick?=null
+        var confirmed=false
+        val end=android.os.SystemClock.elapsedRealtime()+24000L
+        try {
+            while(allowed() && android.os.SystemClock.elapsedRealtime()<end) {
+                delay(400)
+                val f=frame() ?: continue
+                val selected=pick
+                if(confirmed) {
+                    if(GroupStatusComposer.send(f,target,duration)!=null) {
+                        log("returned_to_group_preview")
+                        return true
+                    }
+                } else if(selected==null) {
+                    val candidate=WhatsAppStatusMusic.pick(f,seed) ?: continue
+                    if(click(candidate.button) { WhatsAppStatusMusic.pick(it,seed)?.takeIf { it==candidate }?.button }) {
+                        pick=candidate
+                        log("track_selected")
+                    }
+                } else {
+                    val done=WhatsAppStatusMusic.done(f,selected) ?: continue
+                    if(!click(done) { WhatsAppStatusMusic.done(it,selected) })return false
+                    confirmed=true
+                    log("done_accepted")
+                }
+            }
+            return false
+        } finally {
+            // Only exit the native music surfaces opened here. Never dismiss a
+            // discard prompt, leave a changed recipient or touch an owner draft.
+            for(i in 0..1) {
+                if(!allowed())break
+                val f=frame() ?: break
+                if(!WhatsAppStatusMusic.browser(f) && f.nodes.none { f.usable(it) &&
+                    it.id=="com.whatsapp:id/music_editor_dialog_container" })break
+                if(!globalBack())break
+                delay(500)
+            }
+        }
+    }
+
     @RequiresTransaction(reason = "publish the verified video to one exact group Status audience")
     private suspend fun publishGroupVideo(id:String,target:String,uri:Uri,digest:String,duration:String,
         description:String,caption:String,permitted:()->Boolean):Boolean {
@@ -948,13 +1015,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if (root.findAccessibilityNodeInfosByText("Add group status").count {
                     it.isVisibleToUser && it.text?.toString()=="Add group status" }!=1)return null
             return root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/media_item_view")
-                .distinct().singleOrNull { it.isVisibleToUser && it.contentDescription?.toString()==description }
+                .distinct().singleOrNull { it.isVisibleToUser && GroupStatusGallery.labelMatches(description,it.contentDescription?.toString().orEmpty()) }
                 ?.takeIf { it.isEnabled && it.isClickable && it.windowId==root.windowId }
         }
         groupVideoAttempt=0L
         if(caption.isBlank() || caption.length>700)return false
         var selected=false
-        for(i in 0 until 12) {
+        for(i in 0 until 40) {
             if(!allowed())return false
             delay(300)
             val root=whatsAppStatusRoot() ?: continue
@@ -963,7 +1030,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val live=whatsAppStatusRoot() ?: return false
             val current=tile(live) ?: continue
             if(root.windowId!=live.windowId || before!=current || !allowed())return false
-            if(!current.refresh() || current.contentDescription?.toString()!=description ||
+            if(!current.refresh() || !GroupStatusGallery.labelMatches(description,current.contentDescription?.toString().orEmpty()) ||
                 !current.performAction(AccessibilityNodeInfo.ACTION_CLICK))return false
             selected=true
             break
@@ -972,6 +1039,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         log("verified_tile_selected")
         var previous:TikTokSoundSelection.Node?=null
         var stagedWindow:Int?=null
+        var musicApplied=false
         for(i in 0 until 24) {
             delay(300)
             if(!allowed())return false
@@ -979,6 +1047,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val frame=tikTokSoundFrame(root) ?: continue
             if(stagedWindow==null) {
                 if(GroupStatusComposer.send(frame,target,duration)==null)continue
+                if(!musicApplied) {
+                    if(!addGroupMusic(target,duration,digest.hashCode(),::allowed)) {
+                        log("music_not_bound")
+                        return false
+                    }
+                    musicApplied=true
+                    continue
+                }
                 log("single_group_preview")
                 val field=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption").distinct()
                     .singleOrNull { it.isVisibleToUser && it.isEditable && it.isEnabled } ?: continue
@@ -1021,21 +1097,54 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     private var groupVideoAttempt=0L
     internal suspend fun verifyGroupVideo(target:String,caption:String):co.sanaa.agent.core.VerificationEvidence {
-        repeat(12) {
-            delay(600)
-            val root=whatsAppStatusRoot() ?: return@repeat
-            val frame=tikTokSoundFrame(root) ?: return@repeat
-            val nodes=frame.nodes.filter(frame::usable)
-            val labels=nodes.flatMap { listOf(it.text,it.description) }
-            val group=nodes.filter { it.id=="com.whatsapp:id/recipients_title" }.map { it.text }
-            if(WhatsAppGroupInfoAwait.exactStatusAudience(target,group) &&
-                nodes.any { it.id=="com.whatsapp:id/status_container" } &&
-                nodes.any { it.id=="com.whatsapp:id/name" && it.text=="My status" } &&
-                nodes.none { it.editable || it.description=="Send" } &&
-                nodes.any { it.text==caption } && MediaStatusFreshness.matches(labels,groupVideoAttempt,System.currentTimeMillis()))
+        var opened=false
+        var attempted=false
+        var ownerChecked=false
+        var expanded=false
+        var reason="no_viewer"
+        val deadline=android.os.SystemClock.elapsedRealtime()+45000L
+        fun allowed()=co.sanaa.agent.core.OwnerPower(context).isOn() &&
+            !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+            co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
+        while(android.os.SystemClock.elapsedRealtime()<deadline && allowed()) {
+            delay(700)
+            val root=whatsAppStatusRoot() ?: continue
+            val frame=tikTokSoundFrame(root) ?: continue
+            reason=WhatsAppStatusProof.proof(frame,caption,groupVideoAttempt,System.currentTimeMillis(),target,opened)
+            if(reason=="published") {
+                co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_receipt",
+                    fields=org.json.JSONObject().put("stage","published").put("viewer_opened",opened))
                 return co.sanaa.agent.core.VerificationEvidence(true,0.95,"com.whatsapp","published",System.currentTimeMillis())
+            }
+            if(reason=="caption_mismatch" && !expanded && allowed()) {
+                expanded=expandOwnStatusCaption(caption,groupVideoAttempt)
+                continue
+            }
+            if(!attempted && reason=="no_viewer") {
+                val control=WhatsAppStatusProof.viewerAction(frame,target)
+                if(control==null) {
+                    // The observed Group Info screen only exposes Add. Look in
+                    // Updates once, and still require an explicit matching audience.
+                    if(!ownerChecked && System.currentTimeMillis()-groupVideoAttempt in 6000L..30000L &&
+                        frame.nodes.any { frame.usable(it) && it.id=="com.whatsapp:id/group_title" &&
+                            WhatsAppGroupInfoAwait.titleValue(it.text,it.description)==target }) {
+                        ownerChecked=true
+                        openOwnWhatsAppStatus(groupVideoAttempt)
+                    }
+                    continue
+                }
+                val fresh=whatsAppStatusRoot() ?: continue
+                if(WhatsAppStatusProof.viewerAction(tikTokSoundFrame(fresh) ?: continue,target)!=control)continue
+                val node=fresh.findAccessibilityNodeInfosByViewId(control.id).distinct()
+                    .singleOrNull { it.isVisibleToUser && it.windowId==control.windowId } ?: continue
+                if(!node.refresh() || node.contentDescription?.toString()!=control.description || !allowed())continue
+                attempted=true
+                opened=node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
         }
-        return co.sanaa.agent.core.VerificationEvidence.impossible("No fresh group-bound viewer receipt. Do not replay.","com.whatsapp")
+        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_receipt",
+            fields=org.json.JSONObject().put("stage",reason).put("viewer_opened",opened))
+        return co.sanaa.agent.core.VerificationEvidence.impossible("Group Status receipt missing ($reason). Do not replay.","com.whatsapp")
     }
 
     /** Owner handoff only. The group audience appears only after entering the draft. */
@@ -1112,12 +1221,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             .put("exact_caption_visible",nodes.any {it.id=="com.whatsapp:id/caption" && WhatsAppPickerSearch.matches(it.text,expected)})
             .put("composer_bound",frame?.let(WhatsAppMediaStatusFlow::composer)!=null)
             .put("picker_bound",frame?.let(WhatsAppStatusPicker::permitted)==true)
-            .put("final_send_acknowledged",mediaStatusSentAt>0).put("publication_confirmed",false))
+            .put("final_send_attempted",mediaStatusSentAt>0).put("publication_confirmed",false))
         return false
     }
 
     /** Navigate only to the owner's published Status; never opens the add-Status composer. */
-    internal suspend fun openOwnWhatsAppStatus(): Boolean {
+    internal suspend fun openOwnWhatsAppStatus(attemptAt:Long=mediaStatusSentAt): Boolean {
         fun blocked(stage:String):Boolean {
             val f=whatsAppStatusRoot()?.let(::tikTokSoundFrame)
             val nodes=f?.nodes.orEmpty()
@@ -1128,10 +1237,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 .put("updates_tab",f?.let(WhatsAppStatusNavigation::updatesTabVisible)==true)
                 .put("date_rows",nodes.count {it.id=="com.whatsapp:id/date_time"})
                 .put("editable_count",nodes.count {it.visible && it.editable})
-                .put("send_acknowledged",mediaStatusSentAt>0).put("publication_confirmed",false))
+                .put("send_attempted",attemptAt>0).put("publication_confirmed",false))
             return false
         }
-        if (mediaStatusSentAt <= 0 || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+        if (attemptAt <= 0 || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
             co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return blocked("owner_or_send_gate")
         if (foregroundPackageName() != "com.whatsapp") return blocked("foreground_unavailable")
         // Verification must leave an unfinished photo preview or discard prompt intact.
@@ -1177,7 +1286,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             delay(250)
             val status = whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
             if(WhatsAppStatusNavigation.ownViewer(status))return true
-            val date = WhatsAppStatusNavigation.recentEntry(status, mediaStatusSentAt, System.currentTimeMillis()) ?: continue
+            val date = WhatsAppStatusNavigation.recentEntry(status, attemptAt, System.currentTimeMillis()) ?: continue
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
             return tapByPosition(date.bounds.left + (date.bounds.right - date.bounds.left) / 2,
                 date.bounds.top + (date.bounds.bottom - date.bounds.top) / 2)
@@ -1186,10 +1295,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     /** Expand only the matching caption's Read more span, never an adjacent URL/control. */
-    internal suspend fun expandOwnStatusCaption(caption: String): Boolean {
+    internal suspend fun expandOwnStatusCaption(caption: String,attempt:Long=mediaStatusSentAt): Boolean {
         val root=foregroundRoot() ?: return false
         val frame=tikTokSoundFrame(root) ?: return false
-        val candidate=WhatsAppStatusCaption.candidate(frame,caption,mediaStatusSentAt,System.currentTimeMillis()) ?: return false
+        val candidate=WhatsAppStatusCaption.candidate(frame,caption,attempt,System.currentTimeMillis()) ?: return false
         val node=root.findAccessibilityNodeInfosByViewId(candidate.id).singleOrNull { it.isVisibleToUser && it.text?.toString()==candidate.text } ?: return false
         if(!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val text=node.text as? android.text.Spanned
@@ -1216,29 +1325,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     internal fun observeOwnMediaStatus(caption: String): co.sanaa.agent.core.VerificationEvidence {
         val root = whatsAppStatusRoot()
             ?: return co.sanaa.agent.core.VerificationEvidence.impossible("WhatsApp Status surface is unavailable")
-        val packageName = root.packageName?.toString().orEmpty()
-        val wanted = co.sanaa.agent.core.ContentHashing.normalize(caption)
-        var ownStatus = false
-        var captionInReadOnly = false
-        var draftVisible = false
-        var sendVisible = false
-        val labels = mutableListOf<String>()
-        fun visit(node: AccessibilityNodeInfo, depth: Int) {
-            if (depth > 35 || !node.isVisibleToUser) return
-            val label = listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).joinToString(" ")
-            labels += listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
-            val normalized = co.sanaa.agent.core.ContentHashing.normalize(label)
-            if (normalized.contains("my status")) ownStatus = true
-            if (wanted.isNotBlank() && normalized.contains(wanted)) {
-                if (node.isEditable) draftVisible = true else captionInReadOnly = true
-            }
-            if (node.isClickable && normalized == "send") sendVisible = true
-            for (index in 0 until node.childCount) node.getChild(index)?.let { visit(it, depth + 1) }
-        }
-        visit(root, 0)
-        return co.sanaa.agent.actions.MediaStatusObservationRule.evaluate(
-            packageName, ownStatus, captionInReadOnly, draftVisible, sendVisible,
-            co.sanaa.agent.actions.MediaStatusFreshness.matches(labels, mediaStatusSentAt, System.currentTimeMillis()))
+        val frame=tikTokSoundFrame(root) ?: return co.sanaa.agent.core.VerificationEvidence.impossible("Status viewer unavailable")
+        val proof=WhatsAppStatusProof.proof(frame,caption,mediaStatusSentAt,System.currentTimeMillis())
+        return if(proof=="published")co.sanaa.agent.core.VerificationEvidence(true,0.95,"com.whatsapp","published",System.currentTimeMillis())
+            else co.sanaa.agent.core.VerificationEvidence.impossible("My Status evidence missing ($proof). Do not replay.","com.whatsapp")
     }
 
     @RequiresTransaction(reason = "group broadcast send")
