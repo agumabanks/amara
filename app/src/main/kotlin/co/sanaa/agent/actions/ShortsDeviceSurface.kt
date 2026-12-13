@@ -309,7 +309,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
     suspend fun verify(title: String, channel: String): VerificationEvidence {
         if(!policyReady()) return VerificationEvidence(false,0.0,PACKAGE,null,System.currentTimeMillis(),"POLICY_STATE_DETECTED_OR_UNKNOWN")
         val visibility=co.sanaa.agent.core.shorts.ShortsSettings(context).visibility
-        val budget=UiProgressBudget(45_000,180_000)
+        val budget=UiProgressBudget(if(actions.extraObservation("shorts_upload")) 60_000 else 45_000,180_000)
         var openedYou=false
         var openedLatest=false
         var ownUploadsAttempts=0

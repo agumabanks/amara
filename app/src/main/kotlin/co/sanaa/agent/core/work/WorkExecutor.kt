@@ -1822,6 +1822,7 @@ class WorkExecutor(
             val result = co.sanaa.agent.modules.TikTokSocialCycle(runtime).run(
                 item.payload.optString("community_post").isNotBlank(), publication,
                 if (item.payload.has("community_step")) item.payload.optInt("community_step") else (item.createdAt / 180_000L).toInt(),
+                workKey = item.dedupeKey,
                 ownerRequested = item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check"))
             runCatching { co.sanaa.agent.core.SalesPilotLedger(context).use { ledger ->
                 val category=if(result.optString("blocked").isNotBlank()) "BLOCKED" else
@@ -1835,7 +1836,7 @@ class WorkExecutor(
                 .put("model_failure_kind", result.optString("model_failure_kind")))
             val outcome = result.optString("interaction_outcome")
             val blocked=result.optString("blocked")
-            val next = if (TikTokCommunityWork.canContinue(outcome, blocked)) TikTokCommunityWork.next(item,outcome) else null
+            val next = if (TikTokCommunityWork.canContinue(outcome, blocked, result.optString("model_failure_kind"))) TikTokCommunityWork.next(item,outcome) else null
             // A checkpoint either resumes once under a new key or retries this key, never both.
             val continuation = next != null
             return WorkResult(item, if (continuation && outcome != "VERIFIED") WorkStatus.SKIPPED else co.sanaa.agent.modules.TikTokCommunityObservation.status(outcome,blocked),

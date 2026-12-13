@@ -9,7 +9,7 @@ import co.sanaa.agent.core.work.IncomingReplyRead
 import org.json.JSONObject
 
 class TikTokSocialCycle(private val runtime: AgentRuntime) {
-    suspend fun run(afterPost: Boolean = false, publication: JSONObject? = null, step: Int = 0, ownerRequested: Boolean = false): JSONObject {
+    suspend fun run(afterPost: Boolean = false, publication: JSONObject? = null, step: Int = 0, ownerRequested: Boolean = false, workKey:String=""): JSONObject {
         val started=android.os.SystemClock.elapsedRealtime()
         val budget=TikTokCommunityBudget(started)
         co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Finding relevant posts for this business", RuntimePhase.OBSERVE)
@@ -270,7 +270,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
                     if(reserved) {
                         RuntimeStatusBus.queueActivity("Commenting on the relevant post")
                         val result=runtime.sideEffects.execute(
-                            capabilityId=CapabilityIds.TIKTOK_PUBLIC_COMMENT,idempotencyKey="tiktok-public:${post.key}",
+                            capabilityId=CapabilityIds.TIKTOK_PUBLIC_COMMENT,workKey=workKey,idempotencyKey="tiktok-public:${post.key}",
                             target=post.key,content=response,inputs=mapOf("target" to post.key,"content" to response,"shop_scope" to shopScope),initiator=Initiator.INTERNAL_RUNTIME,
                             preflight={ when {
                                 !runtime.config.tikTokSocialEnabled || !runtime.config.tikTokCommentsEnabled -> "Owner disabled public interactions"

@@ -109,8 +109,8 @@ internal object TikTokOwnStorySurface {
         val age = usable(frame!!).single { it.id == "$PKG:id/tv_post_time" && it.text.isNotBlank() }
             .text.replace(Regex("[\\p{Cf}]"),"").replace(Regex("[\\s\\p{Z}]+")," ")
             .trim().removePrefix("·").trim().lowercase()
-        val fresh=age == "just now" || (age in setOf("1m ago", "1 minute ago") && now-attemptedAt >= 60_000) ||
-            Regex("([0-9]{1,2})(?:s| seconds?) ago").matchEntire(age)?.groupValues?.get(1)?.toLongOrNull()?.let {
+        val fresh=age == "just now" || (age in setOf("1m ago", "1 min ago", "1 minute ago") && now-attemptedAt >= 60_000) ||
+            Regex("([0-9]{1,2}) ?(?:s|secs?|seconds?) ago").matchEntire(age)?.groupValues?.get(1)?.toLongOrNull()?.let {
                 it <= 59 && kotlin.math.abs((now-attemptedAt)/1000-it) <= 10
             } == true
         return when {

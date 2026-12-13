@@ -60,4 +60,16 @@ class TikTokCommunityWorkTest {
         }
     }
 
+
+    @Test fun priorityYieldPreservesBudgetAndNonrecoverableModelErrorsStopImmediately() {
+        var item=TikTokCommunityWork.from("post")!!
+        for(event in listOf("BUDGET_DEFERRED","DISCOVERY_STALLED","YIELDED_TO_PRIORITY_WORK","MODEL_DEFERRED"))
+            item=TikTokCommunityWork.next(item,event)!!
+        assertNull(TikTokCommunityWork.next(item,"BUDGET_DEFERRED"))
+        assertEquals(0,TikTokCommunityWork.next(item,"VERIFIED")!!.payload.optInt("community_failures"))
+        for(code in listOf("PERMANENT_CLIENT","KEY_NOT_CONFIGURED","POLICY_REJECTED"))
+            assertFalse(TikTokCommunityWork.canContinue("MODEL_DEFERRED","",code))
+        assertTrue(TikTokCommunityWork.canContinue("MODEL_DEFERRED","","TIMEOUT"))
+        assertFalse(TikTokCommunityWork.canContinue("UNCERTAIN",""))
+    }
 }

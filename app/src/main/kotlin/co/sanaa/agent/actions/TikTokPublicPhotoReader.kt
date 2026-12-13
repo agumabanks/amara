@@ -101,7 +101,9 @@ internal object TikTokPhotoCommentComposer {
     }
     private fun sendLabel(node:TikTokSoundSelection.Node) = node.description=="Send" || node.text=="Send"
 
-    fun send(frame:TikTokSoundSelection.Frame?,response:String):TikTokSoundSelection.Node? {
+    fun send(frame:TikTokSoundSelection.Frame?,response:String)=findSend(frame,response,false)
+
+    private fun findSend(frame:TikTokSoundSelection.Frame?,response:String,boundTablet:Boolean):TikTokSoundSelection.Node? {
         if(frame?.packageName!=P || response.isBlank())return null
         val nodes=frame.nodes.filter(frame::usable)
         val editor=activeEditor(frame) ?: return null
@@ -109,8 +111,13 @@ internal object TikTokPhotoCommentComposer {
         if(editor.className!="android.widget.EditText" || editor.text!=response || !editor.clickable)return null
         val panel=nodes.singleOrNull {it.id=="$P:id/${layout.panel}" && frame.inside(editor,it)} ?: return null
         val footer=nodes.singleOrNull {it.id=="$P:id/${layout.footer}" && frame.inside(it,panel) && it.bounds.top>=editor.bounds.bottom} ?: return null
-        for((id,label) in layout.controls)
+        for((id,label) in layout.controls) {
+            // Some keyboards replace the microphone with Send after staging. This
+            // variant is valid only after the complete empty footer was bound.
+            if(boundTablet && editor.id==TikTokCommentSheetReturn.TABLET_EDITOR && label=="Microphone" &&
+                frame.nodes.none { it.visible && (it.id=="$P:id/$id" || it.description==label) })continue
             if(nodes.count {it.id=="$P:id/$id" && it.description==label && it.parent==footer.path}!=1)return null
+        }
         // No guessed obfuscated Send ID. The tablet must expose a unique
         // labelled native button in the same composer after staging.
         if(editor.id==TikTokCommentSheetReturn.TABLET_EDITOR) {
@@ -140,6 +147,6 @@ internal object TikTokPhotoCommentComposer {
             if(PostingAccountWarning.reason(labels)!=null ||
                 co.sanaa.agent.core.ProtectedScreenClassifier.classify(labels)!=null)return null
         }
-        return send(after, response)
+        return findSend(after, response, original.id==TikTokCommentSheetReturn.TABLET_EDITOR)
     }
 }

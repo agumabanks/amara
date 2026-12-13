@@ -153,4 +153,13 @@ class TikTokOwnStorySurfaceTest {
         for(text in listOf("· 33 seconds ago","10 minutes ago","15s ago extra","61 seconds ago"))
             assertFalse(TikTokOwnStorySurface.freshSlide(fresh(text),1000,3000))
     }
+
+    @Test fun abbreviatedAgeNeedsMatchingOwnerAndArtwork() {
+        val slide=fresh("· 15\u202fsecs ago")
+        assertTrue(match(slide,now=16000))
+        assertFalse(match(slide,now=2000))
+        assertFalse(match(slide,lines=listOf("Rubber Stamp"),now=16000))
+        assertFalse(match(slide,observed="@other",now=16000))
+        assertFalse(match(fresh("1 min ago"),now=16000))
+    }
 }

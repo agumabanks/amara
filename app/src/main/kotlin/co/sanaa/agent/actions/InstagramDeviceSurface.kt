@@ -320,7 +320,7 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
         return candidates.singleOrNull()?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)==true
     }
     suspend fun verify(account:String,caption:String):VerificationEvidence {
-        val budget=UiProgressBudget(30_000,120_000)
+        val budget=UiProgressBudget(if(actions.extraObservation("instagram_upload")) 45_000 else 30_000,120_000)
         var lastForegroundAt=android.os.SystemClock.elapsedRealtime()
         var uploadProgressObserved=false
         var expandedCaption=false
@@ -336,9 +336,10 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
             lastForegroundAt=android.os.SystemClock.elapsedRealtime()
             val text=labels()
             if(PostingAccountWarning.reason(text)!=null)break
-            if(InstagramReceiptPolicy.uploading(text))uploadProgressObserved=true
+            val uploading=InstagramReceiptPolicy.uploading(text)
+            if(uploading)uploadProgressObserved=true
             val ownControls=text.any { it in setOf("View insights","Boost reel","Boost post") }
-            if(!expandedCaption && uploadProgressObserved && expandOwnPublishedCaption(account,caption,text)) {
+            if(!expandedCaption && uploadProgressObserved && !uploading && expandOwnPublishedCaption(account,caption,text)) {
                 expandedCaption=true;delay(400);continue
             }
             val completion=text.any { it in setOf("Your reel has been shared","Your post has been shared","Post shared","Reel shared") }
@@ -351,11 +352,12 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
                 .put("editor_visible",editor).put("after_dispatch",afterDispatch)
                 .put("current_upload_progress",uploadProgressObserved).put("own_published_controls",ownControls)
                 .put("unscoped_failure_row",text.any { it in setOf("Not posted yet. Try again.","Couldn't upload. Try again.") }))
-            if(InstagramReceiptPolicy.verified(completion,exactCaption,exactAccount,editor,afterDispatch,uploadProgressObserved,ownControls))
+            if(InstagramReceiptPolicy.verified(completion,exactCaption,exactAccount,editor,afterDispatch,uploadProgressObserved,ownControls,uploading))
                 return VerificationEvidence(true,0.9,PACKAGE,"fresh_matching_instagram_publication",System.currentTimeMillis())
             budget.progress(text.firstOrNull { it.matches(Regex(".*[0-9]{1,3}%.*")) });delay(600)
         }
-        actions.captureScreenshot("instagram_receipt_unconfirmed")
+        if(OwnerPower(context).isOn() && !DeviceActivityMonitor.isUserLikelyActive() &&
+            actions.snapshot().packageName==PACKAGE) actions.captureScreenshot("instagram_receipt_unconfirmed")
         return VerificationEvidence.impossible("Instagram may have published; match the configured account and saved content before retrying")
     }
     companion object { const val PACKAGE="com.instagram.android"

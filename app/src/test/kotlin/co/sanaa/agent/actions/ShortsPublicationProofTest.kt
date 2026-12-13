@@ -53,4 +53,15 @@ class ShortsPublicationProofTest {
         assertFalse(proof.observe(listOf("Home", "Subscriptions")))
         assertFalse(proof.observe(metadata + "Upload complete"))
     }
+
+    @Test fun localizedProgressIsBoundToOneUploadAndValidPercent() {
+        for(label in listOf("Uploading… 52.3%","Uploading\u00a025,1\u202f%","Uploading 100%")) {
+            val p=proof()
+            assertFalse(p.observe(metadata+label))
+            assertTrue(p.observe(metadata+"Upload complete"))
+        }
+        for(label in listOf("Uploading 101%","Uploading 100.1%","22%","Uploading 22% failed","Uploading another")) {
+            assertFalse(ShortsUploadRowProof.uploading(label))
+        }
+    }
 }

@@ -152,4 +152,55 @@ class ConversationLearningTest extends TestCase
         DB::table('agent_events')->update(['occurred_at'=>now(),'recipe_version'=>'unreviewed_rule']);
         $this->assertSame([],(new AmaraConversationLearning)->signals(9,9));
     }
+
+    public function test_distribution_reads_follow_distinct_local_misses_and_stop_on_recovery(): void
+    {
+        $service=new AmaraConversationLearning;
+        $id=AgentDevice::where('device_id','a')->firstOrFail()->id;
+        $event=fn($ok=false)=>array_merge($this->event(),[
+            'event_type'=>$ok?'effect.verified':'effect.uncertain','status'=>$ok?'verified':'uncertain',
+            'platform'=>'tiktok','operation'=>'post_tiktok_story','job_id'=>(string)Str::uuid(),
+            'attempt_id'=>(string)Str::uuid(),'effect_id'=>(string)Str::uuid(),'reason_code'=>null,
+            'recipe_version'=>null,'facts'=>$ok?['verification_method'=>'device_verifier']:[]]);
+        $one=$event();
+        $this->submit('a',[$one,array_merge($one,['event_id'=>(string)Str::uuid()]),$event()])->assertJsonCount(3,'accepted');
+        $this->submit('b',[$event(true),$event(true),$event(true)])->assertJsonCount(3,'accepted');
+        $this->assertSame([],$service->distributionReads(1,2,$id));
+        $this->submit('a',[$event()])->assertJsonCount(1,'accepted');
+        $this->getJson('/_test/insights?device_id=a&shop_scope=1:2',['Authorization'=>'Bearer token-a'])
+            ->assertJsonPath('distribution_reads',['story_ring'])->assertJsonPath('observation_hints',[]);
+        $this->submit('a',[$event(true)])->assertJsonCount(1,'accepted');
+        $this->assertSame([],$service->distributionReads(1,2,$id));
+        $routes=[['whatsapp','post_whatsapp_group_status'],['instagram','post_instagram'],['youtube','post_youtube_short']];
+        foreach ($routes as [$platform,$operation]) {
+            $miss=fn()=>array_merge($event(),['platform'=>$platform,'operation'=>$operation]);
+            $this->submit('a',[$miss(),$miss(),$miss()])->assertJsonCount(3,'accepted');
+        }
+        $this->assertSame(['group_viewer','instagram_upload','shorts_upload'],$service->distributionReads(1,2,$id));
+        DB::table('agent_events')->update(['occurred_at'=>now()->subDays(2)]);
+        $this->assertSame([],$service->distributionReads(1,2,$id));
+    }
+
+    public function test_comment_footer_requires_matching_pre_send_issue_and_reliable_same_shop_peer(): void
+    {
+        DB::table('agent_shop_bindings')->where('seller_id',3)->update(['seller_id'=>1,'shop_id'=>2]);
+        $id=AgentDevice::where('device_id','a')->firstOrFail()->id;
+        $service=new AmaraConversationLearning;
+        $good=fn()=>array_merge($this->event(),[
+            'event_type'=>'effect.verified','status'=>'verified','operation'=>'tiktok_public_comment',
+            'platform'=>'tiktok','job_id'=>(string)Str::uuid(),'attempt_id'=>(string)Str::uuid(),
+            'effect_id'=>(string)Str::uuid(),'reason_code'=>null,'recipe_version'=>null,
+            'facts'=>['verification_method'=>'device_verifier']]);
+        $fail=fn($code)=>array_merge($good(),['event_type'=>'work.outcome','operation'=>'tiktok_comment_reply',
+            'status'=>'partial','reason_code'=>$code,'effect_id'=>null,'facts'=>[]]);
+        $first=$good();
+        $this->submit('c',[$first,$good(),array_merge($first,['event_id'=>(string)Str::uuid()])])->assertJsonCount(3,'accepted');
+        $this->submit('a',[$fail('caption_quote_missing'),$fail('comment_composer_not_bound')])->assertJsonCount(2,'accepted');
+        $this->assertSame([],$service->distributionReads(1,2,$id));
+        $this->submit('c',[$good()])->assertJsonCount(1,'accepted');
+        $this->assertSame(['comment_footer'],$service->distributionReads(1,2,$id));
+        $this->submit('c',[array_merge($first,['event_id'=>(string)Str::uuid(),'event_type'=>'effect.uncertain',
+            'status'=>'uncertain'])])->assertJsonCount(1,'accepted');
+        $this->assertSame([],$service->distributionReads(1,2,$id));
+    }
 }

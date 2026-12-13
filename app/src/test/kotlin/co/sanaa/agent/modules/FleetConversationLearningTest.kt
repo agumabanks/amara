@@ -57,4 +57,23 @@ class FleetConversationLearningTest {
         cache.accept("1:2","a",row)
         assertFalse(cache.extraObservation("1:2","a","profile_settle"))
     }
+
+    @Test fun distributionObservationsExpireAndCannotAuthorizeActionsOrCrossShops() {
+        var now=100000L
+        val cache=FleetConversationLearning(ApplicationProvider.getApplicationContext()) {now}
+        val codes=listOf("comment_footer","story_ring","group_viewer","instagram_upload","shorts_upload")
+        val response=JSONObject().put("schema_version",1).put("shop_scope","1:2").put("ttl_seconds",60)
+            .put("signals",JSONArray()).put("distribution_reads",JSONArray(codes))
+        cache.accept("1:2","backend",response)
+        for(code in codes) {
+            assertTrue(cache.extraObservation("1:2","backend",code))
+            assertFalse(cache.extraObservation("1:3","backend",code))
+            assertFalse(cache.extraObservation("1:2","foreign",code))
+        }
+        now+=60000
+        assertFalse(cache.extraObservation("1:2","backend","group_viewer"))
+        cache.accept("1:2","backend",response.put("distribution_reads",JSONArray(listOf("group_viewer","post"))))
+        assertFalse(cache.extraObservation("1:2","backend","group_viewer"))
+        assertFalse(cache.extraObservation("1:2","backend","post"))
+    }
 }

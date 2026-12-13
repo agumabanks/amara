@@ -35,9 +35,10 @@ internal object MediaStatusFreshness {
         val today=format("yyyyMMdd",now)
         val observedMinutes=generateSequence(attemptedAt/60_000L*60_000L) {it+60_000L}
             .takeWhile {it<=now}.filter {format("yyyyMMdd",it)==today}
-            .map {"today, "+format("HH:mm",it)}.toSet()
+            .flatMap { sequenceOf("today, "+format("HH:mm",it),
+                "today, "+format("h:mm a",it).lowercase(java.util.Locale.ROOT)) }.toSet()
         return labels.any { label ->
-            val clean = label.trim().lowercase(java.util.Locale.ROOT)
+            val clean = label.trim().replace('\u202f',' ').replace('\u00a0',' ').lowercase(java.util.Locale.ROOT)
             clean == "just now" || (clean == "1 minute ago" && now - attemptedAt >= 60_000L) ||
                 clean in observedMinutes
         }

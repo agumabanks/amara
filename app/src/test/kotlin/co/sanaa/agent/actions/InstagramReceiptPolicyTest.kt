@@ -16,7 +16,8 @@ class InstagramReceiptPolicyTest {
     }
     @Test fun ownPublishedReelAfterThisUploadsProgressCanVerifyWithoutToast() {
         assertTrue(InstagramReceiptPolicy.uploading(listOf("Sharing to Reels… • 44.1%")))
-        assertFalse(InstagramReceiptPolicy.uploading(listOf("44 likes","Old upload failed")))
+        assertFalse(InstagramReceiptPolicy.uploading(listOf("44 likes","Old upload failed","Sharing… 101%")))
+        assertTrue(InstagramReceiptPolicy.uploading(listOf("Sharing… 14,5\u202f%")))
         assertTrue(InstagramReceiptPolicy.verified(false,true,true,false,true,true,true))
         assertFalse(InstagramReceiptPolicy.verified(false,true,true,false,true,false,true))
         assertFalse(InstagramReceiptPolicy.verified(false,true,true,false,true,true,false))
@@ -24,4 +25,9 @@ class InstagramReceiptPolicyTest {
         assertFalse(InstagramReceiptPolicy.verified(false,true,false,false,true,true,true))
     }
 
+
+    @Test fun matchingOlderPostWhileUploadIsActiveNeverCounts() {
+        assertFalse(InstagramReceiptPolicy.verified(true,true,true,false,true,true,true,true))
+        assertFalse(InstagramReceiptPolicy.verified(false,true,true,false,true,true,true,true))
+    }
 }

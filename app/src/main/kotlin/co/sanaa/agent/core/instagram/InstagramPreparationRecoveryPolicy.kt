@@ -18,6 +18,9 @@ internal object InstagramPreparationRecoveryPolicy {
         if(episodes.values.any { it!="COMPLETED" })return null
         if(base !in known)return base
         val first=recoveryKey(base,build)
+        // Include the original proposal and all prior cooldown renewals for this creative.
+        // Another creative can still run. An effect record always overrides preparation recovery.
+        if(episodes.size>=4)return null
         if(first !in known)return first
         if(eligibleAt<=0 || now<eligibleAt)return null
         return "$first:retry:$eligibleAt".takeUnless { it in known }

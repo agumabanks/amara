@@ -8,6 +8,10 @@ class InstagramWorkSource(private val context:Context):WorkSource {
     override suspend fun propose(snapshot:WorldSnapshot):List<WorkItem> {
         val settings=InstagramSettings(context)
         if(!settings.enabled || !snapshot.canSendExternal || snapshot.ownerActive)return emptyList()
+        if(context.packageManager.getLaunchIntentForPackage("com.instagram.android")==null) {
+            settings.status("Install Instagram and sign in to the selected account")
+            return emptyList()
+        }
         val runtime=AgentRuntime.get(context)
         if(settings.account.isBlank()) return listOf(WorkItem("instagram-detect:${settings.enabledAt}:${System.currentTimeMillis()/900000}",domain,WorkKind.INSTAGRAM_PUBLISH,
             JSONObject().put("detect_account_only",true),200.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=30,
@@ -59,6 +63,6 @@ class InstagramWorkSource(private val context:Context):WorkSource {
         }
         }
         if(pending.isEmpty())settings.status("Waiting for a new verified public TikTok post or WhatsApp Status from this shop")
-        return pending.take(3)
+        return pending.distinctBy { it.dedupeKey }.take(3)
     }
 }

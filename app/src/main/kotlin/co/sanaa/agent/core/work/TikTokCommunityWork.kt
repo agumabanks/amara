@@ -19,15 +19,22 @@ object TikTokCommunityWork {
             riskTier = RiskTier.MEDIUM,
         )
     }
-    fun stalled(outcome:String)=outcome in setOf("DISCOVERY_STALLED","MODEL_DEFERRED")
+    fun stalled(outcome:String)=outcome in setOf("DISCOVERY_STALLED","MODEL_DEFERRED","BUDGET_DEFERRED")
     fun exhausted(item:WorkItem,outcome:String)=stalled(outcome) && item.payload.optInt("community_failures")>=3
     fun next(item: WorkItem, outcome:String=""): WorkItem? = if(exhausted(item,outcome)) null else from(item.payload.optString("community_post"),
         item.payload.optInt("community_step") + 1, item.payload.optLong("community_started"),
         item.payload.optJSONObject("community_context"))?.let { next ->
-            if(stalled(outcome)) next.copy(payload=JSONObject(next.payload.toString())
-                .put("community_failures",item.payload.optInt("community_failures")+1)
-                .put("community_not_before",System.currentTimeMillis()+3*60_000L)) else next
+            when {
+                stalled(outcome) -> next.copy(payload=JSONObject(next.payload.toString())
+                    .put("community_failures",item.payload.optInt("community_failures")+1)
+                    .put("community_not_before",System.currentTimeMillis()+3*60_000L))
+                outcome=="YIELDED_TO_PRIORITY_WORK" -> next.copy(payload=JSONObject(next.payload.toString())
+                    .put("community_failures",item.payload.optInt("community_failures")))
+                else -> next
+            }
         }
-    fun canContinue(outcome: String, blocker: String): Boolean = blocker.isBlank() && outcome in setOf(
+    fun canContinue(outcome: String, blocker: String, modelFailure:String=""): Boolean = blocker.isBlank() &&
+        !(outcome=="MODEL_DEFERRED" && modelFailure in setOf("KEY_NOT_CONFIGURED","PERMANENT_CLIENT","POLICY_REJECTED")) &&
+        outcome in setOf(
         "VERIFIED", "NO_RELEVANT_POST", "YIELDED_TO_PRIORITY_WORK", "MODEL_DEFERRED", "BUDGET_DEFERRED", "DISCOVERY_STALLED")
 }

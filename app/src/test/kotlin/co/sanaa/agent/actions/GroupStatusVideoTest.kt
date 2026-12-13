@@ -136,6 +136,10 @@ class GroupStatusVideoTest {
             GroupStatusSchedule.Entry(now-age*m,"FAILED","video"+(i%2),"slot"+(i%2))
         }
         val previous=GroupStatusSchedule.Entry(now-200*m,"UNCERTAIN","earlier")
+        val firstSlot=GroupStatusSchedule.window(failures)
+        assertEquals(now+180*m,firstSlot.next(180))
+        assertEquals(0,firstSlot.display(180,now)["statusUnknown"])
+        assertEquals(0L,GroupStatusSchedule.window(failures.take(3)).next(180))
         val held=GroupStatusSchedule.window(failures+previous)
         assertEquals(now+180*m,held.next(180))
         assertEquals(listOf(previous),held.attempts)

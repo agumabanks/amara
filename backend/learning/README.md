@@ -56,3 +56,29 @@ add time for a chat to return and refresh accessibility observations. They
 expire after at most six hours. No suggested action, identity, raw text,
 target, screenshot or observation count is transferred. A peer success
 cannot verify local delivery. Prior transactions are never replayed.
+
+## Distribution observations for build 520
+
+The optional distribution_reads array is independent of the two older hints.
+Each code selects only a compiled read on a new, eligible task. story_ring waits
+for an existing Story, group_viewer refreshes the Status view, comment_footer
+waits for the bound tablet composer, and instagram_upload and shorts_upload
+extend idle observation inside their existing hard deadlines.
+
+The authenticated endpoint checks the device and active seller and shop. In
+the last 24 hours it examines up to 32 recent local results per operation.
+Three distinct local misses since a success can select more observations.
+After one miss, one other device in that shop must have at least three
+distinct verified effects and 75% confirmations in the sample of up to 200
+peer outcomes. An uncertain peer result overrides a conflicting verification.
+Only explicit composer failures qualify for comment recovery. A newer local
+success removes the recommendation at the next successful refresh. The
+client cache expires in six hours. These heuristics do not prove causation.
+
+With existing telemetry and configuration sync consent, distribution_setup
+traces describe setup on changes and at most once per six hours for unchanged
+state. These are readiness observations, never claims, publications or proof
+of delivery. They contain fixed codes only. Existing receipts and historical
+platform labels are untouched. For Instagram before 520, query post_instagram
+and instagram_publish by operation because the platform was recorded as local.
+No database migration, automatic backfill, account change or retry is needed.

@@ -1462,9 +1462,10 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         if (!tap(boundEditor)) return held("comment_editor_focus_failed")
         // The native composer can replace the comment reader altogether. Bind
         // the empty native window that appears once the keyboard and footer settle.
+        val delayedFooter=tablet && actions.extraObservation("comment_footer")
         var nativeReason = "not_observed"
         val nativeComposer = kotlinx.coroutines.withTimeoutOrNull(12_000L) {
-            repeat(24) { attempt ->
+            repeat(if(delayedFooter) 36 else 24) { attempt ->
                 delay(200)
                 if (attempt % 3 == 0) AccessibilityAgentService.instance?.refreshScreenObservation()
                 val live = root() ?: return@repeat
@@ -1592,7 +1593,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             // The editor can acknowledge the draft before the footer finishes relayout.
             // Observe only. Losing the editor, owner, text or window ends the wait.
             if (tablet && nativeComposer!=null) {
-                for (attempt in 0 until 4) {
+                for (attempt in 0 until (if(delayedFooter) 8 else 4)) {
                     if (sendIn(before)!=null) break
                     stagedObservation=before
                     if (!nativeComposer.sameWindow(before) || !ownerAllowsEditing()) break

@@ -195,4 +195,9 @@ class WhatsAppStatusNavigationTest {
         assertNull(WhatsAppStatusNavigation.recentEntry(f.copy(nodes = f.nodes.map {
             if (it.description == "More options") it.copy(bounds = date.bounds) else it }), sent, sent + 20_000, zone))
     }
+
+    @Test fun ownerEntrySupportsMorningWithNarrowSpaceButCannotBorrowEvening() {
+        assertNotNull(WhatsAppStatusNavigation.recentEntry(recent("Today, 5:08\u202fAM"),sent,sent+20000L,zone))
+        assertNull(WhatsAppStatusNavigation.recentEntry(recent("Today, 5:08 PM"),sent,sent+20000L,zone))
+    }
 }

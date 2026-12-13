@@ -977,6 +977,10 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             val scope=TerminalShopIdentity.readFresh(context).scope
             fleetConversationLearning.accept(scope,config.backendUrl,backend.conversationLearning(scope))
         }
+        if(config.telemetryOptIn && config.configSyncEnabled && config.ownerAllowsWork()) attempt {
+            val scope=TerminalShopIdentity.readFresh(context).scope
+            if (co.sanaa.agent.core.work.DistributionSetup.observe(this@AgentRuntime,scope)) requestEventSync()
+        }
         attempt { backend.syncHeartbeats() }
     }
 

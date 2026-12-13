@@ -87,6 +87,38 @@ class AgentEventOutbox(private val context: Context,
         if (platform !in setOf("tiktok", "whatsapp") || !version.matches(Regex("[0-9]+(?:[.][0-9]+){1,4}")) ||
             outcome !in setOf("verified", "refocused", "field_unavailable", "field_changed", "unconfirmed") ||
             runCatching { signedShop().scope }.getOrNull() != scope) return false
+        val facts = JSONObject().put("trace_kind", "device_ui").put("trace_step", "search_typing")
+            .put("package_version", version).put("outcome", outcome)
+        return enqueueTrace(scope,platform,"search_typing",
+            if (outcome in setOf("verified", "refocused")) "verified" else "failed",facts)
+    }
+
+    /** No destination, account, device settings text or customer data. A setup check is never a job. */
+    @Synchronized internal fun enqueueSetup(scope:String, platform:String, state:String):Boolean {
+        val known = when(platform) {
+            "whatsapp" -> setOf("group_status_disabled","group_status_enrollment_missing","group_assignment_missing",
+                "soko_folder_missing","group_status_configured")
+            "tiktok" -> setOf("community_disabled","community_feed_disabled","community_configured")
+            "instagram" -> setOf("disabled","app_missing","account_pending","configured","preparation_cooldown")
+            "youtube" -> setOf("disabled","app_missing","channel_missing","review_required","restriction_detected",
+                "audio_permission_required","schedule_binding_missing","configured")
+            else -> return false
+        }
+        if(state !in known || scope.isBlank() || runCatching { signedShop().scope }.getOrNull()!=scope)return false
+        val key = "setup:"+co.sanaa.agent.core.ContentHashing.hash("$scope:$platform")
+        val now = System.currentTimeMillis()
+        if(binding.getString(key,null)==state && now-binding.getLong("$key:at",0) in 0 until 21600000L)return false
+        val facts=JSONObject().put("trace_kind","device_ui").put("trace_step","distribution_setup").put("outcome",state)
+        val saved=enqueueTrace(scope,platform,"distribution_setup",when(state) {
+            "configured", "group_status_configured", "community_configured" -> "prepared"
+            "disabled", "community_disabled", "group_status_disabled" -> "paused"
+            else -> "deferred"
+        },facts)
+        if(saved) binding.edit().putString(key,state).putLong("$key:at",now).apply()
+        return saved
+    }
+
+    private fun enqueueTrace(scope:String,platform:String,operation:String,status:String,facts:JSONObject):Boolean {
         val revision = binding.getLong("revision", 0).takeIf { binding.getString("scope", null) == scope } ?: 0
         val installation = binding.getString("installation_id", null) ?: UUID.randomUUID().toString().also {
             check(binding.edit().putString("installation_id", it).commit())
@@ -97,13 +129,11 @@ class AgentEventOutbox(private val context: Context,
         try {
             if (db.rawQuery("SELECT COUNT(*) FROM events", null).use { it.moveToFirst(); it.getInt(0) } >= MAX_PENDING / 2)
                 return false
-            val facts = JSONObject().put("trace_kind", "device_ui").put("trace_step", "search_typing")
-                .put("package_version", version).put("outcome", outcome)
             val payload = JSONObject().put("schema_version", 1).put("event_id", id).put("installation_id", installation)
                 .put("sequence", nextSequence(db)).put("occurred_at", Instant.now().toString()).put("event_type", "brain.trace")
-                .put("binding_revision", revision).put("platform", platform).put("operation", "search_typing")
-                .put("status", if (outcome in setOf("verified", "refocused")) "verified" else "failed")
-                .put("recipe_version", "search_typing_1").put("app_build", BuildConfig.VERSION_CODE).put("facts", facts)
+                .put("binding_revision", revision).put("platform", platform).put("operation", operation)
+                .put("status", status)
+                .put("recipe_version", "${operation}_1").put("app_build", BuildConfig.VERSION_CODE).put("facts", facts)
             db.insertOrThrow("events", null, ContentValues().apply {
                 put("event_id", id); put("payload", payload.toString()); put("local_scope", scope)
                 put("state", if (revision > 0) "PENDING" else "WAITING_SHOP")
@@ -173,22 +203,32 @@ class AgentEventOutbox(private val context: Context,
             community?.optString("interaction_outcome"), community?.optString("comment_hold"))
         val groupMissing = if (item.kind == WorkKind.WA_BROADCAST && item.payload.optBoolean("group_status_video") &&
             result.status == WorkStatus.ESCALATED) GroupStatusSchedule.reportCode(result.outcomeFacts.singleOrNull()) else null
+        val storyMissing = if(item.kind==WorkKind.TIKTOK_STORY_PUBLISH && result.status==WorkStatus.ESCALATED)
+            Regex("Story receipt missing [(](profile|account|ring|viewer|time|artwork)[)]")
+                .find(result.failure?.summary.orEmpty())?.let { "story_missing_"+it.groupValues[1] } else null
         val reasonCode = when {
+            storyMissing != null -> storyMissing
             groupMissing != null -> groupMissing
             commentHold != null -> commentHold
             community?.optString("interaction_outcome") == "DISCOVERY_STALLED" -> "search_navigation_unavailable"
             review == "caption_quote_missing" -> review
+            community?.optString("interaction_outcome") == "BUDGET_DEFERRED" -> "community_budget_deferred"
+            community?.optString("interaction_outcome") == "MODEL_DEFERRED" -> "community_model_deferred"
+            community?.optString("interaction_outcome") == "YIELDED_TO_PRIORITY_WORK" -> "community_yielded"
+            community?.optString("interaction_outcome") == "NO_RELEVANT_POST" -> "community_no_relevant_post"
             else -> safeReasonCode(result.failure?.summary)
         }
         val facts = JSONObject().apply {
             if (category != null) put("failure_category", category)
             if (review != null) put("outcome", review)
+            if (community?.has("interaction_outcome")==true) put("trace_step","community_search")
             runCatching { promoteFacts(item, idSalt) }.getOrNull()?.let { values -> values.keys().forEach { put(it, values.get(it)) } }
-            if (reasonCode != null) put("failure_stage", when {
+            if (reasonCode != null && reasonCode !in setOf("community_no_relevant_post","community_yielded"))
+                put("failure_stage", when {
                 reasonCode.startsWith("media_") -> "media"
                 reasonCode == "profile_unavailable" || reasonCode.startsWith("account_") -> "account"
                 reasonCode == "search_navigation_unavailable" -> "navigation"
-                groupMissing != null -> "verification"
+                groupMissing != null || storyMissing != null -> "verification"
                 reasonCode == "draft_needs_owner" -> "owner_review"
                 reasonCode.startsWith("shop_") -> "shop_identity"
                 else -> "execution"
@@ -290,6 +330,7 @@ class AgentEventOutbox(private val context: Context,
                 .put("job_id", job).put("attempt_id", attempt).put("effect_id", effect)
                 .put("platform", when {
                     "tiktok" in capability -> "tiktok"
+                    "instagram" in capability -> "instagram"
                     "youtube" in capability -> "youtube"
                     "whatsapp" in capability -> "whatsapp"
                     else -> "local"
@@ -311,7 +352,8 @@ class AgentEventOutbox(private val context: Context,
             })
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
-        if(state=="CLAIMED" && ("whatsapp" in capability || "tiktok" in capability)) {
+        if(state=="CLAIMED" && ("whatsapp" in capability || "tiktok" in capability ||
+                capability in setOf(CapabilityIds.POST_INSTAGRAM, CapabilityIds.POST_YOUTUBE_SHORT))) {
             claims[effect]=LiveClaim(scope,attempt,android.os.SystemClock.elapsedRealtime())
             trimClaims()
         }
@@ -474,6 +516,7 @@ class AgentEventOutbox(private val context: Context,
     private fun platform(kind: WorkKind): String = when {
         kind.name.startsWith("WA_") -> "whatsapp"
         kind.name.startsWith("TIKTOK_") -> "tiktok"
+        kind.name.startsWith("INSTAGRAM_") -> "instagram"
         kind.name.startsWith("YOUTUBE_") -> "youtube"
         kind.name.startsWith("SOKO_") -> "soko"
         else -> "local"
@@ -490,6 +533,14 @@ class AgentEventOutbox(private val context: Context,
             message.startsWith("originating whatsapp conversation could not be verified:") ->
                 if("remains collapsed" in message) "origin_collapsed" else "origin_route_unverified"
             message.startsWith("whatsapp my status shows additional sharing destinations.") -> "status_extra_audience"
+            message.startsWith("instagram preparation stopped at ") -> "instagram_preparation_held"
+            message.startsWith("instagram account changed") -> "account_changed"
+            message.startsWith("instagram: ") || message=="instagram needs delivery review" -> "instagram_delivery_review"
+            message.startsWith("a previous youtube upload") -> "youtube_prior_upload_unconfirmed"
+            message.startsWith("shorts outcome: ") -> "youtube_delivery_review"
+            message.startsWith("shorts dispatch: ") -> "youtube_dispatch_held"
+            message.startsWith("youtube ") && "could not be verified; no upload dispatched" in message -> "youtube_preparation_held"
+            message.startsWith("channel or soundtrack permission") -> "youtube_permission_required"
             "invalid or oversized tiktok image dimensions" in message -> "media_dimensions_invalid"
             "tiktok image too large" in message -> "media_download_too_large"
             "tiktok image decode failed" in message -> "media_decode_failed"

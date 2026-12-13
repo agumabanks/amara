@@ -99,6 +99,68 @@ class AmaraConversationLearning
         return $hints;
     }
 
+    /** Optional extra reads only. One local miss with strong peer evidence, or three
+     * independent local misses in a row. A newer local success ends the suggestion.
+     * Keep this separate so older phones retain the original two-hint contract. */
+    public function distributionReads(int $sellerId, int $shopId, int $deviceId): array
+    {
+        $routes = [
+            'story_ring' => ['tiktok','post_tiktok_story'],
+            'group_viewer' => ['whatsapp','post_whatsapp_group_status'],
+            'instagram_upload' => ['instagram','post_instagram'],
+            'shorts_upload' => ['youtube','post_youtube_short'],
+            'comment_footer' => ['tiktok','tiktok_public_comment'],
+        ];
+        $base = DB::table('agent_events')->where('seller_id',$sellerId)->where('shop_id',$shopId)
+            ->whereBetween('occurred_at',[now()->subDay(),now()])->whereNotNull('job_id');
+        $hints = [];
+        foreach ($routes as $code => [$platform,$operation]) {
+            $terminal = (clone $base)->where('platform',$platform)->where('operation',$operation)
+                ->whereIn('event_type',['effect.uncertain','effect.verified'])->whereNotNull('effect_id');
+            $local = $code === 'comment_footer'
+                ? (clone $base)->where('platform','tiktok')->where('operation','tiktok_comment_reply')
+                    ->where('event_type','work.outcome')->where(function ($q) {
+                        $q->where('status','completed')->orWhereIn('reason_code',[
+                            'comment_composer_not_bound','tablet_composer_not_bound','comment_composer_unavailable',
+                            'comment_send_control_changed','comment_send_control_unavailable_or_ambiguous']);
+                    })
+                : clone $terminal;
+            $recent = $local->where('agent_device_id',$deviceId)->orderByDesc('occurred_at')->orderByDesc('id')
+                ->limit(32)->get(['job_id','event_type','status','effect_id']);
+            $jobs = $effects = [];
+            foreach ($recent as $row) {
+                if ($row->status === 'completed' || $row->event_type === 'effect.verified') break;
+                if ($code !== 'comment_footer') {
+                    if ($row->status !== 'uncertain' || isset($effects[$row->effect_id])) continue;
+                    $effects[$row->effect_id] = true;
+                } elseif (!in_array($row->status,['partial','failed','escalated','skipped'],true)) continue;
+                $jobs[$row->job_id] = true;
+            }
+            if (!$jobs) continue;
+            if (count($jobs) >= 3) {
+                $hints[] = $code;
+                continue;
+            }
+            $rows = $terminal->where('agent_device_id','<>',$deviceId)->orderByDesc('occurred_at')->orderByDesc('id')
+                ->limit(200)->get(['agent_device_id','effect_id','event_type','status','facts']);
+            $peers = [];
+            foreach ($rows as $row) {
+                $good = $row->event_type === 'effect.verified' && $row->status === 'verified' &&
+                    (json_decode($row->facts,true)['verification_method'] ?? null) === 'device_verifier';
+                $peers[$row->agent_device_id][$row->effect_id] =
+                    $good && ($peers[$row->agent_device_id][$row->effect_id] ?? true);
+            }
+            foreach ($peers as $sample) {
+                $wins = count(array_filter($sample));
+                if ($wins >= 3 && $wins * 4 >= count($sample) * 3) {
+                    $hints[] = $code;
+                    break;
+                }
+            }
+        }
+        return $hints;
+    }
+
     public function signals(int $sellerId, int $shopId): array
     {
         $base = DB::table('agent_events')

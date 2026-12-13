@@ -62,4 +62,11 @@ class InstagramPreparationRecoveryPolicyTest {
         assertEquals(base,InstagramPreparationRecoveryPolicy.publicationKey(base))
         assertTrue(InstagramPreparationRecoveryPolicy.hasPublicationHistory(base,listOf("$first:retry:1000")))
     }
+
+    @Test fun fourPreparationEpisodesStopOnlyThisCreative() {
+        val first=InstagramPreparationRecoveryPolicy.recoveryKey(base,520)
+        val rows=listOf(base,first,"$first:retry:20","$first:retry:30").associateWith { "COMPLETED" }
+        assertNull(InstagramPreparationRecoveryPolicy.renewableProposal(base,rows,false,520,50,40))
+        assertEquals("fresh",InstagramPreparationRecoveryPolicy.renewableProposal("fresh",rows,false,520,50,0))
+    }
 }

@@ -1183,6 +1183,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var bestMissing="no_viewer"
         var expanded=false
         var reason="no_viewer"
+        val refreshViewer=extraObservation("group_viewer")
         val deadline=android.os.SystemClock.elapsedRealtime()+45000L
         fun allowed()=co.sanaa.agent.core.OwnerPower(context).isOn() &&
             !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
@@ -1200,16 +1201,18 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         while(android.os.SystemClock.elapsedRealtime()<deadline && allowed()) {
             delay(700)
+            if(!allowed())break
+            if(refreshViewer && (opened || ownerChecked)) AccessibilityAgentService.instance?.refreshScreenObservation()
             val root=whatsAppStatusRoot() ?: continue
             val frame=tikTokSoundFrame(root) ?: continue
             reason=WhatsAppStatusProof.proof(frame,caption,groupVideoAttempt,System.currentTimeMillis(),target,opened)
             if(!ageObserved && reason in setOf("wrong_time","needs_video_artwork","published")) {
                 ageObserved=true
                 val date=frame.visible("com.whatsapp:id/date").singleOrNull()?.text.orEmpty().trim().removeSuffix("•").trim()
-                val seconds=Regex("([0-9]{1,2})s").matchEntire(date)?.groupValues?.get(1)?.toIntOrNull()
+                val seconds=WhatsAppStatusProof.videoAge(date)
                 co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_age",
                     fields=org.json.JSONObject().put("stage",reason).put("viewer_opened",opened)
-                        .put("age_seconds",seconds ?: -1).put("elapsed_ms",System.currentTimeMillis()-groupVideoAttempt)
+                        .put("age_seconds",seconds ?: -1L).put("elapsed_ms",System.currentTimeMillis()-groupVideoAttempt)
                         .put("send_attempted",false))
             }
             if(reason=="needs_video_artwork" && artworkReads<4 && allowed()) {
@@ -4265,6 +4268,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                                   headline: String = "", price: String = "", brand: String = ""): co.sanaa.agent.core.VerificationEvidence {
         val started = storyDispatchAt
         if (started <= 0 || caption.isBlank()) return co.sanaa.agent.core.VerificationEvidence.impossible("No bound Story dispatch to verify")
+        var missingProof="profile"
+        val delayedRing=extraObservation("story_ring")
         val result = kotlinx.coroutines.withTimeoutOrNull(90_000L) {
             fun ownerAllowsReading() = co.sanaa.agent.core.OwnerPower(context).isOn() &&
                 !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()
@@ -4275,13 +4280,15 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             }
             val profile = TikTokSocialSurface(this@AccessibilityActions).profile(allowDraftRecovery=false)
                 ?: return@withTimeoutOrNull null
+            missingProof="account"
             val observedAccount = profile.optString("handle")
             if (!observedAccount.equals(account,true)) return@withTimeoutOrNull null
             val accountAt = System.currentTimeMillis()
             // TikTok can attach the Story ring after the account header is ready.
             // Wait for the exact account and ring together in a fresh profile tree.
-            val target = kotlinx.coroutines.withTimeoutOrNull(8_000L) ring@{
-                repeat(16) {
+            missingProof="ring"
+            val target = kotlinx.coroutines.withTimeoutOrNull(if(delayedRing) 16000L else 8000L) ring@{
+                repeat(if(delayedRing) 32 else 16) {
                     if (!ownerAllowsReading()) return@ring null
                     val frame = observeTikTokSound()
                     if (frame != null && frame.packageName != TikTokSoundSelection.PACKAGE) return@ring null
@@ -4293,6 +4300,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 null
             } ?: return@withTimeoutOrNull null
             if (!openExistingOwnStory(target, account)) return@withTimeoutOrNull null
+            missingProof="viewer"
             val ocr = LocalScreenText(this@AccessibilityActions)
             var advances = 0
             var reopened=false
@@ -4333,6 +4341,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 missing = 0
                 val candidate = TikTokOwnStorySurface.freshSlide(frame, started, now)
                 if(candidate)sawFresh=true
+                missingProof=if(sawFresh) "artwork" else "time"
                 val text = if (candidate) ocr.read(TikTokSoundSelection.PACKAGE).map { it.text } else emptyList()
                 val after = observeTikTokSound()
                 if (!ownerAllowsReading()) return@withTimeoutOrNull null
@@ -4370,8 +4379,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             null
         }
         if (result != null) return result
-        captureScreenshot("tiktok_story_unconfirmed")
-        return co.sanaa.agent.core.VerificationEvidence.impossible("Story tapped but fresh matching artwork on the selected account’s own Story was not observed; review without reposting")
+        co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_story_receipt_missing",
+            fields=org.json.JSONObject().put("stage",missingProof).put("extra_reads",delayedRing))
+        if(co.sanaa.agent.core.OwnerPower(context).isOn() &&
+            !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+            observeTikTokSound()?.packageName==TikTokSoundSelection.PACKAGE) captureScreenshot("tiktok_story_unconfirmed")
+        return co.sanaa.agent.core.VerificationEvidence.impossible("Story receipt missing ($missingProof). Story tapped but fresh matching artwork on the selected account’s own Story was not observed; review without reposting")
     }
 
     @Volatile var lastTikTokPreparationFailure: String = ""

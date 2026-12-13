@@ -296,4 +296,54 @@ class AgentEventOutboxTest {
             assertNull(store.safeReasonCode("Status may have published"))
         }
     }
+
+    @Test fun socialEffectsAndJobsKeepTheOriginalShopAndChannelEvenWhenTheLeaseDrops() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding",0).edit().clear().commit()
+        val shop=TerminalShopIdentity(254,24,"A",Long.MAX_VALUE,"signed")
+        var valid=true
+        AgentEventOutbox(context) { check(valid);shop }.use { store ->
+            store.bindShop(shop.scope,1)
+            for((channel,capability,kind) in listOf(Triple("instagram","post_instagram",WorkKind.INSTAGRAM_PUBLISH),
+                Triple("youtube","post_youtube_short",WorkKind.YOUTUBE_SHORT_PUBLISH))) {
+                val job=WorkItem("private-job",if(channel=="instagram")Domain.INSTAGRAM else Domain.YOUTUBE,
+                    kind,baseValueKes=1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=1)
+                assertTrue(store.enqueueEffect("CLAIMED",capability,"private-effect",workKey=job.dedupeKey))
+                valid=false
+                assertTrue(store.enqueueEffect("VERIFICATION_PENDING",capability,"private-effect",workKey=job.dedupeKey))
+                assertTrue(store.enqueueEffect("UNCERTAIN",capability,"private-effect",workKey=job.dedupeKey))
+                assertTrue(store.enqueueOutcome(WorkResult(job,WorkStatus.ESCALATED)))
+                assertEquals(1,store.pending().size)
+                valid=true
+                store.bindShop(shop.scope,2)
+                val events=store.pending()
+                assertEquals(4,events.size)
+                assertTrue(events.all { it.second.getString("platform")==channel && "private-" !in it.second.toString() })
+                store.acknowledge(events.map { it.first })
+            }
+        }
+    }
+
+    @Test fun setupHoldsAreDeduplicatedSeparateFromClaimsAndExcludeFreeText() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase(AgentEventOutbox.DATABASE_NAME)
+        context.getSharedPreferences("amara_event_binding",0).edit().clear().commit()
+        val shop=TerminalShopIdentity(254,24,"A",Long.MAX_VALUE,"signed")
+        AgentEventOutbox(context) { shop }.use { store ->
+            store.bindShop(shop.scope,1)
+            assertFalse(store.enqueueSetup("wrong","instagram","disabled"))
+            assertFalse(store.enqueueSetup(shop.scope,"youtube","private account"))
+            assertFalse(store.enqueueSetup(shop.scope,"instagram","channel_missing"))
+            assertTrue(store.enqueueSetup(shop.scope,"youtube","review_required"))
+            assertFalse(store.enqueueSetup(shop.scope,"youtube","review_required"))
+            assertTrue(store.enqueueSetup(shop.scope,"youtube","configured"))
+            assertTrue(store.enqueueSetup(shop.scope,"instagram","disabled"))
+            assertTrue(store.enqueueSetup(shop.scope,"whatsapp","group_assignment_missing"))
+            assertTrue(store.enqueueSetup(shop.scope,"tiktok","community_disabled"))
+            val rows=store.pending().map { it.second }
+            assertEquals(5,rows.size)
+            assertTrue(rows.all { it.getString("event_type")=="brain.trace" && !it.has("effect_id") && !it.has("job_id") })
+        }
+    }
 }

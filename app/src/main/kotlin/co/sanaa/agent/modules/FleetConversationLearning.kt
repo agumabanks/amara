@@ -6,6 +6,7 @@ import org.json.JSONObject
 
 /** Cards can select only compiled context checks, never remotely supplied prompt text. */
 class FleetConversationLearning(context: Context, private val clock: () -> Long = System::currentTimeMillis) {
+    private val reads=setOf("story_ring","group_viewer","instagram_upload","shorts_upload","comment_footer")
     private val prefs=context.getSharedPreferences("fleet_conversation_learning",Context.MODE_PRIVATE)
     private val introducedAt=prefs.getLong("introduced_at",0).takeIf {it>0} ?: clock().also {
         check(prefs.edit().putLong("introduced_at",it).commit())
@@ -21,7 +22,11 @@ class FleetConversationLearning(context: Context, private val clock: () -> Long 
         val hints=value.optJSONArray("observation_hints") ?: org.json.JSONArray()
         val known=hints.length()<=2 && (0 until hints.length()).all {
             (hints.opt(it) as? String) in setOf("group_receipt","profile_settle") }
+        val distribution=value.optJSONArray("distribution_reads") ?: org.json.JSONArray()
+        val safe=distribution.length()<=reads.size && (0 until distribution.length()).all {
+            (distribution.opt(it) as? String) in reads }
         val row=JSONObject().put("at",clock())
+            .put("distribution",if(safe) distribution else org.json.JSONArray())
             .put("observations",if(known) hints else org.json.JSONArray()).put("ttl",value.getLong("ttl_seconds")*1000)
             .put("backend",ContentHashing.hash(backend)).put("signals",codes)
             .put("slow_search",value.opt("slow_community_search")==true)
@@ -29,13 +34,13 @@ class FleetConversationLearning(context: Context, private val clock: () -> Long 
         check(prefs.edit().putString(ContentHashing.hash(scope),row.toString()).commit())
     }
     fun extraObservation(scope:String,backend:String,code:String):Boolean=runCatching {
-        if(scope.isBlank() || backend.isBlank() || code !in setOf("profile_settle","group_receipt"))return false
+        if(scope.isBlank() || backend.isBlank() || (code !in reads && code !in setOf("profile_settle","group_receipt")))return false
         val row=JSONObject(prefs.getString(ContentHashing.hash(scope),null) ?: return false)
         val ttl=row.getLong("ttl")
         if(ttl !in 1..21600000L || clock()-row.getLong("at") !in 0 until ttl ||
             row.getString("backend")!=ContentHashing.hash(backend))return false
-        val hints=row.optJSONArray("observations") ?: return false
-        hints.length()<=2 && (0 until hints.length()).any { hints.opt(it)==code }
+        val hints=row.optJSONArray(if(code in reads) "distribution" else "observations") ?: return false
+        hints.length()<=(if(code in reads) reads.size else 2) && (0 until hints.length()).any { hints.opt(it)==code }
     }.getOrDefault(false)
 
     fun slowSearch(scope:String,backend:String):Boolean=runCatching {

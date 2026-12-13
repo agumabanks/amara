@@ -139,4 +139,11 @@ class WhatsAppGroupReceiptTest {
         assertTrue(budget.renew(17000))
         assertFalse(budget.renew(30000))
     }
+
+    @Test fun groupMinuteCanUseAndroidTwelveHourClockWithoutAcceptingOtherHalfOfDay() {
+        for(label in listOf("10:54 AM","10:54\u202fam","10:54\u00a0am"))
+            assertNotNull(read(nodes.map { if(it.id.endsWith("/date")) it.copy(text=label) else it }))
+        for(label in listOf("10:54 pm","10:52 am","Yesterday 10:54 AM"))
+            assertFalse(WhatsAppGroupReceipt.minuteMatches(label,start,end,now,zone))
+    }
 }

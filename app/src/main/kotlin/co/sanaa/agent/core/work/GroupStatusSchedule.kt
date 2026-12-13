@@ -46,7 +46,7 @@ internal object GroupStatusSchedule {
         }
         fun next(minutes:Int):Long {
             if(minutes !in WhatsAppGroupSettings.STATUS_MINUTES || minutes==0)return Long.MAX_VALUE
-            val last=attempts.firstOrNull()?.at ?: return 0L
+            val last=attempts.firstOrNull()?.at ?: return retryAfter(minutes)
             val limit=attempts.getOrNull(LIMIT-1)?.at?.plus(DAY) ?: 0L
             return maxOf(last+minutes*60_000L,limit,retryAfter(minutes))
         }

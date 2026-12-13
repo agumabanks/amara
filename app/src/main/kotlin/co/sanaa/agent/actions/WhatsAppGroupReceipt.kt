@@ -13,11 +13,16 @@ internal object WhatsAppGroupReceipt {
     private const val ID = "com.whatsapp:id/"
     private val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
+    private val clock12 = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
     fun minuteMatches(label: String, start: Long, end: Long, now: Long, zone: ZoneId): Boolean {
         if (start <= 0 || end !in start..now || end - start > 180_000 || now - start > 4 * 3_600_000L) return false
         fun local(at: Long) = Instant.ofEpochMilli(at).atZone(zone)
         if (local(start).toLocalDate() != local(now).toLocalDate()) return false
-        return (start / 60_000..end / 60_000).any { clock.format(local(it * 60_000)) == label }
+        val displayed = label.replace('\u202f',' ').replace('\u00a0',' ').trim()
+        return (start / 60_000..end / 60_000).any {
+            val at=local(it*60_000)
+            clock.format(at)==displayed || clock12.format(at).equals(displayed,true)
+        }
     }
 
     data class Proof(val window: Int, val path: String, val minute: String, val status: String)
