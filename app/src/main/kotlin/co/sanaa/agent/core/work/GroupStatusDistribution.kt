@@ -79,9 +79,22 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             runCatching { GroupStatusVideo.original(runtime,row,scope) }.getOrNull()
         }.distinctBy { it.digest }
 
+    /** An interval can span two wall-clock buckets. Do not start a parallel
+     * retry chain for a second creative while the earlier job is still valid. */
+    private fun previousActive(scope:String,id:String,minutes:Int,now:Long):Boolean {
+        val interval=minutes*60_000L
+        val base=key(scope,id,now-interval,minutes)
+        val keys=(0..3).map { preparationKey(base,it) }
+        return runtime.workQueue.readableDatabase.rawQuery(
+            "SELECT 1 FROM work_items WHERE dedupe_key IN (?,?,?,?) AND kind='WA_BROADCAST' "+
+                "AND domain='WHATSAPP' AND status IN ('PENDING','IN_FLIGHT') AND created_at>? LIMIT 1",
+            (keys+(now-interval).toString()).toTypedArray()).use { it.moveToFirst() }
+    }
+
     /** Keep every original queue record. Only move to another creative after
      * a completed preparation with a proven gallery collision and no claim. */
     private fun slot(scope:String,entry:DirectoryEntry,minutes:Int,now:Long,collisions:Set<String>):Int? {
+        if(previousActive(scope,entry.id,minutes,now))return null
         val base=key(scope,entry.id,now,minutes)
         for(round in 0..3) {
             val k=preparationKey(base,round)
@@ -151,6 +164,8 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             preparationKey(key(scope,id,item.createdAt,minutes),round)!=item.dedupeKey || now-item.createdAt !in 0L until minutes*60000L ||
             !permitted(scope,entry) || now<GroupStatusSchedule.read(runtime.memory,destination).next(minutes))
             return held("Group Status permission or cadence changed")
+        if(previousActive(scope,id,minutes,item.createdAt))
+            return held("An earlier Group Status is already queued for this group")
         if(runtime.currentShopScope()!=scope || !SokoSharedFolder(context).hasSokoTree())
             return held("Group Status shop or Soko folder changed")
         val video=sources(scope,now).singleOrNull { it.source==source && it.digest==p.optString("video_digest") }
@@ -215,7 +230,12 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             else -> {
                 runtime.evaluation.record("whatsapp_group_status_preparation",fields=JSONObject()
                     .put("stage",outcome.javaClass.simpleName).put("send_attempted",false))
-                held("Group Status preparation stopped before Send",outcome is SideEffectOutcome.Failed)
+                if(outcome is SideEffectOutcome.Failed && GroupStatusSchedule.read(runtime.memory,destination)
+                        .retryAfter(minutes)>System.currentTimeMillis())
+                    WorkResult(item,WorkStatus.ESCALATED,noExternalAction=true,
+                        failure=FailureInfo(FailureClass.APP_STATE,
+                            "Four Group Status preparations failed before Send. Next check after the group interval.",false))
+                else held("Group Status preparation stopped before Send",outcome is SideEffectOutcome.Failed)
             }
         }
     }

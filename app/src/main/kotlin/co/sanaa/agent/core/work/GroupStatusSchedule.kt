@@ -23,12 +23,27 @@ internal object GroupStatusSchedule {
             else -> ""
         }
     }
-    data class Window(val attempts:List<Entry>,val latest:Entry?) {
+    /** Bound failures per destination even when the clock crosses a slot
+     * boundary. Failed preparations are not counted as dispatched ads. */
+    fun window(rows:List<Entry>):Window {
+        val attempts=rows.filterNot { it.state in setOf("FAILED","CANCELLED","EXPIRED") }
+        val failed=rows.takeWhile { it.state in setOf("FAILED","CANCELLED","EXPIRED") }
+            .filter { it.state=="FAILED" }.take(4)
+        return Window(attempts,rows.firstOrNull(),failed)
+    }
+
+    data class Window(val attempts:List<Entry>,val latest:Entry?,val failed:List<Entry> = emptyList()) {
+        fun retryAfter(minutes:Int):Long {
+            val newest=failed.firstOrNull()?.at ?: return 0L
+            val oldest=failed.getOrNull(3)?.at ?: return 0L
+            val interval=minutes*60_000L
+            return if(newest-oldest in 0L until interval) newest+interval else 0L
+        }
         fun next(minutes:Int):Long {
             if(minutes !in WhatsAppGroupSettings.STATUS_MINUTES || minutes==0)return Long.MAX_VALUE
             val last=attempts.firstOrNull()?.at ?: return 0L
             val limit=attempts.getOrNull(LIMIT-1)?.at?.plus(DAY) ?: 0L
-            return maxOf(last+minutes*60_000L,limit)
+            return maxOf(last+minutes*60_000L,limit,retryAfter(minutes))
         }
         fun display(minutes:Int,now:Long):Map<String,Any> = mapOf(
             "statusNextAt" to (next(minutes).takeUnless { it==Long.MAX_VALUE } ?: 0L),
@@ -47,6 +62,6 @@ internal object GroupStatusSchedule {
                 while(c.moveToNext()) add(Entry(c.getLong(0),c.getString(1),c.getString(2),
                     c.getString(3),reason(c.getString(1),c.getString(4).orEmpty())))
             } }
-        return Window(rows.filterNot { it.state in setOf("FAILED","CANCELLED","EXPIRED") },rows.firstOrNull())
+        return window(rows)
     }
 }

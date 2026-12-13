@@ -111,6 +111,29 @@ internal object WhatsAppStatusProof {
             frame.inside(it,header) && header.bounds.contains(it.bounds) }
     }
 
+    private fun titleCandidate(text:String,group:String):Boolean {
+        if(text.trimEnd()==group.trimEnd())return true
+        val prefix=text.removeSuffix("…")
+        return text.endsWith("…") && prefix.length>=4 && prefix.length<group.length && group.startsWith(prefix)
+    }
+
+    /** The two lists have the same Android id. Only the left-hand Chats
+     * list can scroll, and only after returning from the exact group info. */
+    fun chatsPane(frame:TikTokSoundSelection.Frame,group:String):TikTokSoundSelection.Node? {
+        if(unsafeChat(frame,group))return null
+        val nodes=frame.nodes.filter(frame::usable)
+        val host=nodes.singleOrNull { it.id=="$P:id/conversation_list_view_host" } ?: return null
+        val list=nodes.singleOrNull { it.id=="android:id/list" && frame.inside(it,host) } ?: return null
+        val title=nodes.singleOrNull { it.id=="$P:id/conversation_contact_name" } ?: return null
+        val chat=nodes.singleOrNull { it.id=="$P:id/conversation_contact" } ?: return null
+        if(!frame.inside(title,chat) || !titleCandidate(title.text,group) ||
+            !host.bounds.contains(list.bounds) || host.bounds.right>chat.bounds.left ||
+            nodes.none { it.id=="$P:id/contact_row_container" && it.parent==list.path } ||
+            nodes.any { it.id=="$P:id/conversations_row_contact_name" && frame.inside(it,list) &&
+                titleCandidate(it.text,group) })return null
+        return list
+    }
+
     /** The tablet exposes a status on the contact photo in the Chats pane.
      * Never choose a different row or a generic profile photo. */
     private fun chatViewer(frame:TikTokSoundSelection.Frame,group:String):TikTokSoundSelection.Node? {
@@ -118,11 +141,12 @@ internal object WhatsAppStatusProof {
         val host=nodes.singleOrNull { it.id=="$P:id/conversation_list_view_host" } ?: return null
         val list=nodes.singleOrNull { it.id=="android:id/list" && frame.inside(it,host) } ?: return null
         val name=nodes.singleOrNull { it.id=="$P:id/conversations_row_contact_name" &&
-            it.text.trimEnd()==group.trimEnd() && frame.inside(it,list) } ?: return null
+            titleCandidate(it.text,group) && frame.inside(it,list) } ?: return null
         val row=nodes.singleOrNull { it.id=="$P:id/contact_row_container" && it.parent==list.path &&
             frame.inside(name,it) && it.bounds.contains(name.bounds) } ?: return null
         val photo=nodes.singleOrNull { it.id=="$P:id/contact_photo" && it.clickable &&
-            WhatsAppTargetMatching.statusThumbnailMatches(it.description,group) } ?: return null
+            WhatsAppTargetMatching.statusThumbnailMatches(it.description,group) &&
+            it.description.startsWith("$group's status. ") } ?: return null
         return photo.takeIf { frame.inside(it,row) && row.bounds.contains(it.bounds) &&
             frame.parent(it)?.id=="$P:id/contact_selector" }
     }

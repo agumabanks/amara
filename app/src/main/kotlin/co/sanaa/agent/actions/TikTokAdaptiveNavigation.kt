@@ -37,7 +37,7 @@ internal object TikTokAdaptiveNavigation {
     }
 
     /** TPS450M can keep Profile highlighted over the public For You feed.
-     * This permits one Home refresh only. Search still needs selected Home. */
+     * This permits one Home refresh. Search requires separate evidence. */
     fun staleTabletHome(frame:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
         if(!safe(frame))return null
         val nodes=frame.nodes.filter(frame::usable)
@@ -68,6 +68,30 @@ internal object TikTokAdaptiveNavigation {
             feed.bounds.right>icon.bounds.left || nodes.any { label(it) in
                 setOf("Profile menu","Edit profile","Business Suite","Followers") })return null
         return home
+    }
+
+    private fun publicVideoControls(f:TikTokSoundSelection.Frame):List<TikTokSoundSelection.Node>? {
+        val home=staleTabletHome(f) ?: return null
+        val nodes=f.nodes.filter(f::usable)
+        val button=nodes.singleOrNull { it.id=="$PKG:id/exn" && it.clickable &&
+            TikTokCommentEntryChoice.observedCommentButton(it.id,it.className,it.description) } ?: return null
+        val caption=nodes.singleOrNull { it.id=="$PKG:id/desc" && it.text.isNotBlank() } ?: return null
+        val icon=nodes.singleOrNull { it.id=="$PKG:id/kfv" } ?: return null
+        if(caption.bounds.bottom>home.bounds.top || button.bounds.bottom>home.bounds.top ||
+            button.bounds.left<icon.bounds.left-(icon.bounds.right-icon.bounds.left) ||
+            caption.bounds.top<icon.bounds.bottom || button.bounds.top<icon.bounds.bottom)return null
+        return listOf(home,button,caption,icon)
+    }
+
+    fun profileOverPublicVideo(frame:TikTokSoundSelection.Frame)=publicVideoControls(frame)!=null
+
+    /** The TPS can keep the Profile highlight after a Home refresh.
+     * Permit only the global Search icon when two observations still show
+     * the same public video, native comments button and For You header. */
+    fun refreshedFeedSearch(before:TikTokSoundSelection.Frame,after:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
+        if(!before.sameWindow(after))return null
+        val first=publicVideoControls(before) ?: return null
+        return first.last().takeIf { publicVideoControls(after)==first }
     }
 
     fun target(frame: TikTokSoundSelection.Frame?, role: Role): TikTokSoundSelection.Node? {

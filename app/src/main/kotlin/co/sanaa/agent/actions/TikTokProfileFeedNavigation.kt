@@ -26,7 +26,14 @@ internal object TikTokProfileFeedNavigation {
         val tabs=listOf("osc" to "Home","osb" to "Friends","os9" to "Create","osd" to "Inbox","ose" to "Profile")
             .map { (id,name) -> nodes.singleOrNull { it.id==p+id && it.description==name && it.clickable } ?: return false }
         val home=tabs.first()
-        if(home.parent==null || !home.selected || tabs.drop(1).any { it.selected } ||
+        val selectedHome=home.selected && tabs.drop(1).none { it.selected }
+        // Only this one blank, unfocused media overlay has already been
+        // independently checked. No other editor may be ignored.
+        val profileOverFeed=!home.selected && tabs.last().selected &&
+            tabs.drop(1).dropLast(1).none { it.selected } && frame.nodes.none { it.visible &&
+                it.id==p+"tgm" && it.text.startsWith("@") } &&
+            TikTokAdaptiveNavigation.profileOverPublicVideo(frame.copy(nodes=frame.nodes-edit))
+        if(home.parent==null || !(selectedHome || profileOverFeed) ||
             home.bounds.left!=frame.bounds.left || tabs.last().bounds.right!=frame.bounds.right ||
             home.bounds.top<frame.bounds.top+(frame.bounds.bottom-frame.bounds.top)*3/4 ||
             tabs.any { it.parent!=home.parent || it.bounds.top!=home.bounds.top || it.bounds.bottom!=home.bounds.bottom } ||

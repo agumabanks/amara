@@ -42,6 +42,24 @@ class TikTokProfileFeedNavigationTest {
         val f=TikTokSoundSelection.Frame(pkg,1,TikTokSoundSelection.Bounds(0,0,800,1280),nodes)
         fun check(n:List<TikTokSoundSelection.Node>)=TikTokProfileFeedNavigation.canLeave(f.copy(nodes=n),fields(f))
         assertTrue(check(nodes))
+        val bar=node("v2v","",TikTokSoundSelection.Bounds(0,32,800,109))
+        val stale=nodes.map { n -> when(n.id) {
+            "$pkg:id/osc" -> n.copy(selected=false)
+            "$pkg:id/ose" -> n.copy(selected=true)
+            "android:id/text1" -> n.copy(path=bar.path+"/"+n.path,parent=bar.path,
+                bounds=if(n.selected)n.bounds else n.bounds.copy(left=331,right=449))
+            "$pkg:id/kfv" -> n.copy(path=bar.path+"/icon",parent=bar.path)
+            else -> n
+        } }+bar
+        val comments=node("exn","Read or add comments. 25 comments",TikTokSoundSelection.Bounds(720,796,800,882))
+            .copy(className="android.widget.Button")
+        val caption=node("desc","",TikTokSoundSelection.Bounds(20,1041,359,1118)).copy(text="Market tips")
+        val publicFeed=stale+comments+caption
+        assertTrue(check(publicFeed))
+        assertFalse(check(stale))
+        assertFalse(check(publicFeed-comments))
+        assertFalse(check(publicFeed-edit+edit.copy(text="Owner draft")))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(f.copy(nodes=publicFeed),fields(f).map { it.copy(focused=true) }))
         for(item in nodes)assertFalse(check(nodes-item))
         assertFalse(check(nodes-edit+edit.copy(text="draft")))
         assertFalse(check(nodes+edit.copy(path="0/another")))

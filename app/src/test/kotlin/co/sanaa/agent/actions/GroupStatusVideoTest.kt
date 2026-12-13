@@ -122,6 +122,24 @@ class GroupStatusVideoTest {
         assertTrue(CapabilityIds.POST_WHATSAPP_GROUP_STATUS in PublicationDeviceGate.publications)
     }
 
+    @Test fun differentCreativesShareFourPreparationAttemptsAcrossClockSlots() {
+        val m=60000L
+        val now=36*60*m+18*m
+        val failures=listOf(0,2,6,9).mapIndexed { i,age ->
+            GroupStatusSchedule.Entry(now-age*m,"FAILED","video"+(i%2),"slot"+(i%2))
+        }
+        val previous=GroupStatusSchedule.Entry(now-200*m,"UNCERTAIN","earlier")
+        val held=GroupStatusSchedule.window(failures+previous)
+        assertEquals(now+180*m,held.next(180))
+        assertEquals(listOf(previous),held.attempts)
+        assertEquals(1,held.display(180,now)["statusUnknown"])
+        assertEquals(0,held.display(180,now)["statusConfirmed"])
+        assertEquals(now-20*m,GroupStatusSchedule.window(failures.drop(1)+previous).next(180))
+        assertEquals(0L,GroupStatusSchedule.window(failures.take(3)+failures.last().copy(at=now-180*m)).retryAfter(180))
+        assertEquals(0L,GroupStatusSchedule.window(listOf(previous.copy(at=now))+failures).retryAfter(180))
+        assertEquals(0L,GroupStatusSchedule.window(failures.drop(1)+previous.copy(state="CANCELLED")).retryAfter(180))
+    }
+
     @Test fun groupStatusCapIsRollingAndUnknownAttemptsCount() {
         val h=3600000L
         val now=48*h

@@ -109,6 +109,24 @@ class WhatsAppStatusProofTest {
         assertNull(WhatsAppStatusProof.viewerAction(f,"Market"))
     }
 
+    @Test fun tabletReceiptCanOnlyScrollTheSeparateChatsPane() {
+        val left=bounds.copy(right=300)
+        val right=bounds.copy(left=300)
+        val pane=node("list","0/0").copy(id="android:id/list",bounds=left)
+        val host=node("conversation_list_view_host","0").copy(bounds=left)
+        val header=node("conversation_contact","1").copy(bounds=right)
+        val title=node("conversation_contact_name","1/1","Market day…").copy(bounds=right)
+        val messages=pane.copy(path="2/0",parent="2",bounds=right)
+        val f=frame(host,pane,node("contact_row_container","0/0/0").copy(bounds=left),header,title,messages)
+        fun candidate(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.chatsPane(a,"Market day traders")
+        assertEquals(pane,candidate(f))
+        assertNull(candidate(f.copy(nodes=f.nodes-pane)))
+        assertNull(candidate(f.copy(nodes=f.nodes+node("entry","2/1","draft").copy(editable=true))))
+        assertNull(candidate(f.copy(nodes=f.nodes-title+title.copy(text="Other group"))))
+        assertNull(candidate(f.copy(nodes=f.nodes+node("conversations_row_contact_name","0/0/0/0","Market day…"))))
+        assertNull(candidate(f.copy(nodes=f.nodes-header+header.copy(bounds=bounds))))
+    }
+
     @Test fun exactChatsRowCanOpenOnlyItsOwnStatus() {
         val photo=node("contact_photo","0/0/0/1/0","","Market's status. 1 new update",true)
         val f=frame(node("conversation_list_view_host","0"),node("list","0/0").copy(id="android:id/list"),

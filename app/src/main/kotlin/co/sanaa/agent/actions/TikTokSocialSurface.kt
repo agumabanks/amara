@@ -955,7 +955,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         return homeVisible()
     }
-    private suspend fun refreshStaleTabletHome():Boolean {
+    private suspend fun refreshStaleTabletHome(onPublicFeed:(TikTokSoundSelection.Frame)->Unit):Boolean {
         val root=root() ?: return false
         if(root.findAccessibilityNodeInfosByViewId("$PACKAGE:id/kfv").none { it.isVisibleToUser })return true
         val before=actions.tikTokSoundFrame(root) ?: return false
@@ -984,6 +984,16 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 live.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ose").none { it.isVisibleToUser && it.isSelected } &&
                 homeVisible() && !profileNavigationHeld(visible()))return true
         }
+        val first=actions.foregroundRoot()?.let(actions::tikTokSoundFrame)
+        if(first!=null && first.windowId==home.windowId && allowed() && !profileNavigationHeld(visible())) {
+            delay(350)
+            val second=actions.foregroundRoot()?.let(actions::tikTokSoundFrame)
+            if(second!=null && allowed() && TikTokAdaptiveNavigation.refreshedFeedSearch(first,second)!=null) {
+                onPublicFeed(second)
+                discoveryStage("tablet_public_feed_confirmed")
+                return true
+            }
+        }
         discoveryStage("tablet_home_unconfirmed")
         return false
     }
@@ -993,7 +1003,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         if(query.isBlank() || query.length>80 || !home()) return false
         discoveryStage("home_bound")
         if(profileNavigationHeld(visible())) return false
-        if(!refreshStaleTabletHome())return false
+        var refreshedFeed:TikTokSoundSelection.Frame?=null
+        if(!refreshStaleTabletHome { refreshedFeed=it })return false
         // The feed also has a contextual Search label near the caption. Use the
         // observed global search control, never the first matching label.
         val searchRoot = root() ?: return false
@@ -1019,7 +1030,20 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     bounds.bottom <= viewport.top + viewport.height() / 6
             } else true
         }
-        if (globalSearch != null) {
+        val boundFeed=refreshedFeed
+        if(boundFeed!=null) {
+            val context=AccessibilityAgentService.instance?.applicationContext ?: return false
+            val live=actions.foregroundRoot() ?: return false
+            val fresh=actions.tikTokSoundFrame(live) ?: return false
+            val icon=TikTokAdaptiveNavigation.refreshedFeedSearch(boundFeed,fresh) ?: return false
+            val node=live.findAccessibilityNodeInfosByViewId(icon.id).distinct()
+                .singleOrNull { it.isVisibleToUser && it.windowId==icon.windowId } ?: return false
+            val b=icon.bounds
+            if(!node.refresh() || !node.isEnabled || !node.isClickable || label(node).isNotBlank() ||
+                node.viewIdResourceName!=icon.id || Rect().also(node::getBoundsInScreen)!=Rect(b.left,b.top,b.right,b.bottom) ||
+                !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive() ||
+                !node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return false
+        } else if (globalSearch != null) {
             if (!tap(globalSearch)) return false
         } else if (!tapAdaptive(TikTokAdaptiveNavigation.Role.SEARCH)) {
             discoveryStage("search_control_unavailable")

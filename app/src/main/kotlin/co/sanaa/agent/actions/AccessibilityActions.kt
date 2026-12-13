@@ -1126,6 +1126,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var returnedAt=0L
         var returnRequested=false
         var listRequested=false
+        var pagesRead=0
+        var lastScroll=0L
         var artworkReads=0
         val reader=LocalScreenText(this)
         var bestMissing="no_viewer"
@@ -1201,6 +1203,33 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_chat_check",
                             fields=org.json.JSONObject().put("back_accepted",returnedAt!=0L).put("send_attempted",false))
                         continue
+                    }
+                    val elapsed=android.os.SystemClock.elapsedRealtime()
+                    if(returnedAt>0L && elapsed-returnedAt>=1800L && elapsed-lastScroll>=1500L &&
+                        pagesRead<3 && age in 7000L..23000L) {
+                        val pane=WhatsAppStatusProof.chatsPane(frame,target)
+                        if(pane!=null) {
+                            val live=whatsAppStatusRoot() ?: continue
+                            val next=tikTokSoundFrame(live) ?: continue
+                            if(frame.windowId!=next.windowId || frame.bounds!=next.bounds ||
+                                !noDraft(live) || WhatsAppStatusProof.chatsPane(next,target)!=pane ||
+                                WhatsAppStatusProof.viewerAction(next,target)!=null)continue
+                            val b=pane.bounds
+                            val box=Rect(b.left,b.top,b.right,b.bottom)
+                            val list=live.findAccessibilityNodeInfosByViewId(pane.id).distinct()
+                                .singleOrNull { it.isVisibleToUser && it.windowId==pane.windowId &&
+                                    Rect().also(it::getBoundsInScreen)==box } ?: continue
+                            if(!list.refresh() || !list.isScrollable || !list.isEnabled ||
+                                list.viewIdResourceName!=pane.id || Rect().also(list::getBoundsInScreen)!=box ||
+                                !allowed())continue
+                            lastScroll=elapsed
+                            pagesRead++
+                            val moved=list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                            if(!moved)pagesRead=3
+                            co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_list_check",
+                                fields=org.json.JSONObject().put("scroll_accepted",moved).put("send_attempted",false))
+                            continue
+                        }
                     }
                     val chat=returnedAt>0L && android.os.SystemClock.elapsedRealtime()-returnedAt>=2500L &&
                         groupHeader(root).trimEnd()==target.trimEnd() && isExactWhatsAppConversation(target)

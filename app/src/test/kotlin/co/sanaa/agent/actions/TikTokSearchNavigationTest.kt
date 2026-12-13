@@ -31,6 +31,17 @@ class TikTokSearchNavigationTest {
         assertFalse(permits(all-home+home.copy(selected=true)))
         assertFalse(permits(all+icon))
         assertFalse(permits(all-profile+profile.copy(windowId=52)))
+        val comments=node("0/3","exn","",TikTokSoundSelection.Bounds(720,796,800,882),
+            klass="android.widget.Button").copy(description="Read or add comments. 25 comments")
+        val caption=node("0/4","desc","Market tips",TikTokSoundSelection.Bounds(20,1041,359,1118))
+        val video=f.copy(nodes=all+comments+caption)
+        fun search(after:TikTokSoundSelection.Frame)=TikTokAdaptiveNavigation.refreshedFeedSearch(video,after)
+        assertTrue(search(video.copy())==icon)
+        assertTrue(search(f)==null)
+        assertTrue(search(video.copy(windowId=43))==null)
+        for(item in video.nodes)assertTrue(search(video.copy(nodes=video.nodes-item))==null)
+        assertTrue(search(video.copy(nodes=video.nodes-caption+caption.copy(text="Other video")))==null)
+        assertTrue(search(video.copy(nodes=video.nodes+caption.copy(path="0/5",editable=true)))==null)
     }
 
     @Test fun tabletSearchNeedsTheObservedHomeIconAndBoundHeader() {
