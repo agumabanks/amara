@@ -41,6 +41,13 @@ class TikTokCaptionReviewTest {
         assertSame(skip,review.check(draft("unrelated"),caption,{true}) { skip })
         assertEquals("caption_review_skipped",review.observation)
     }
+    @Test fun onlyExplicitPreDispatchFailuresCanReportAComposerHold() {
+        val hold="comment_composer_not_bound"
+        assertEquals(hold,TikTokCaptionReview.holdCode("FAILED",hold))
+        for (outcome in listOf("VERIFIED","UNCERTAIN","DISCOVERY_STALLED",null))
+            assertNull(TikTokCaptionReview.holdCode(outcome,hold))
+        assertNull(TikTokCaptionReview.holdCode("FAILED","comment_"+caption))
+    }
     @Test fun interruptedReviewLeavesNoDraftAndOnlyFixedCodesCanBeExported() = runBlocking {
         val review=TikTokCaptionReview()
         assertTrue(runCatching { review.check(draft("not a match"),caption,{true}) { error("timeout") } }.isFailure)

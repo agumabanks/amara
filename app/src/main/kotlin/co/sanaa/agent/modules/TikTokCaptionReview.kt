@@ -38,6 +38,13 @@ internal class TikTokCaptionReview {
 
     companion object {
         // Only these codes can leave the phone. Keep navigation outcomes independent.
+        fun holdCode(outcome:String?, value:String?):String? = if (outcome != "FAILED") null else value?.takeIf {
+            it in setOf("comment_composer_not_bound","tablet_composer_not_bound","comment_composer_unavailable",
+                "comment_sheet_or_staged_text_not_bound","comment_text_not_staged","comment_editor_unavailable_or_ambiguous",
+                "comment_entry_unavailable_or_ambiguous","comment_editor_contains_draft","post_identity_changed_or_unreadable",
+                "comment_post_or_composer_changed","comment_send_control_changed","comment_send_control_unavailable_or_ambiguous")
+        }
+
         fun reportCode(value: String?): String? = value?.takeIf {
             it in setOf("caption_quote_missing", "caption_quote_matched", "caption_review_skipped", "caption_review_interrupted")
         }

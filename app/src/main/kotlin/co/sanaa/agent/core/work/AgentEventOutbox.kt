@@ -169,7 +169,10 @@ class AgentEventOutbox(private val context: Context,
             runCatching { JSONObject(it) }.getOrNull()
         } else null
         val review = co.sanaa.agent.modules.TikTokCaptionReview.reportCode(community?.optString("caption_review"))
+        val commentHold = co.sanaa.agent.modules.TikTokCaptionReview.holdCode(
+            community?.optString("interaction_outcome"), community?.optString("comment_hold"))
         val reasonCode = when {
+            commentHold != null -> commentHold
             community?.optString("interaction_outcome") == "DISCOVERY_STALLED" -> "search_navigation_unavailable"
             review == "caption_quote_missing" -> review
             else -> safeReasonCode(result.failure?.summary)

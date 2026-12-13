@@ -311,6 +311,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
         }
         val summary=store.summary().put("discovery_query",query).put("observed_this_cycle",observed).put("interaction_outcome",outcome)
             .put("caption_review",captionReview.observation)
+            .put("comment_hold",surface.commentHoldStage)
             .put("model_failure_kind",modelFailureKind)
             .put("model_decisions_this_cycle",modelDecisions)
             .put("elapsed_ms",android.os.SystemClock.elapsedRealtime()-started)

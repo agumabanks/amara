@@ -1375,24 +1375,33 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             TikTokCommentEntryChoice.Choice.NONE -> null
         }
     }
+    internal var commentHoldStage: String? = null
+        private set
     private var dispatchedCommentWindow: Pair<String,Int>? = null
     @RequiresTransaction(reason = "public TikTok comment")
     suspend fun comment(post: Post, response: String): Boolean {
         dispatchedCommentWindow = null
+        commentHoldStage = null
+        var stagedObservation: TikTokSoundSelection.Frame? = null
         fun held(stage: String, stagedTextCleared: Boolean = false): Boolean {
+            commentHoldStage = stage
             android.util.Log.i("SanaaAgentSocial", "Comment held before dispatch: stage=$stage")
             AccessibilityAgentService.instance?.applicationContext?.let { context ->
                 if (stage in setOf("comment_entry_unavailable_or_ambiguous","comment_editor_unavailable_or_ambiguous",
                         "tablet_composer_not_bound","comment_composer_not_bound")) {
-                    val frame = root()?.let(actions::tikTokSoundFrame)
+                    // Capture structure before clearing our draft. Never export its contents.
+                    val frame = stagedObservation ?: root()?.let(actions::tikTokSoundFrame)
                     co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_entry_frame", post.key,
                         org.json.JSONObject().put("package", frame?.packageName.orEmpty())
                             .put("window_id", frame?.windowId ?: -1).put("stage",stage)
+                            .put("before_clear",stagedObservation!=null)
                             .put("nodes", org.json.JSONArray(frame?.nodes.orEmpty().filter { frame?.usable(it) == true }.map { node ->
                                 val label = "${node.text} ${node.description}".lowercase()
                                 org.json.JSONObject().put("id", node.id).put("path", node.path).put("parent", node.parent)
                                     .put("class", node.className).put("clickable", node.clickable).put("editable", node.editable)
-                                    .put("send_label", node.description=="Send").put("comment_label", "comment" in label).put("reply_label", "reply" in label)
+                                    .put("send_label", node.description=="Send").put("send_text",node.text=="Send")
+                                    .put("staged_match",node.editable && node.text==response)
+                                    .put("comment_label", "comment" in label).put("reply_label", "reply" in label)
                                     .put("count_label",TikTokCommentEntryChoice.visibleCommentCount(node.text))
                                     .put("comment_prompt",TikTokCommentEntryChoice.inlineCommentLabel(listOf(node.text)))
                                     .put("left", node.bounds.left).put("top", node.bounds.top)
@@ -1576,10 +1585,28 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             stagedEditorIdentity != (stagedEditor.windowId to stagedEditor.viewIdResourceName))
             return heldAfterStaging("comment_sheet_or_staged_text_not_bound")
         if(nativeComposer != null || originalPhotoWindow != null) {
-            val before=root()?.let(actions::tikTokSoundFrame) ?: return heldAfterStaging("comment_composer_unavailable")
+            var before=root()?.let(actions::tikTokSoundFrame) ?: return heldAfterStaging("comment_composer_unavailable")
             fun sendIn(frame:TikTokSoundSelection.Frame) = if (nativeComposer != null)
                 TikTokPhotoCommentComposer.boundSend(nativeComposer,frame,response)
             else TikTokPhotoCommentComposer.send(frame,response)
+            // The editor can acknowledge the draft before the footer finishes relayout.
+            // Observe only. Losing the editor, owner, text or window ends the wait.
+            if (tablet && nativeComposer!=null) {
+                for (attempt in 0 until 4) {
+                    if (sendIn(before)!=null) break
+                    stagedObservation=before
+                    if (!nativeComposer.sameWindow(before) || !ownerAllowsEditing()) break
+                    delay(300)
+                    if (AccessibilityAgentService.instance?.refreshScreenObservation()!=true) break
+                    val current=liveEditor() ?: break
+                    if (current.windowId!=sheetWindow || current.text?.toString()!=response ||
+                        current.viewIdResourceName!=TikTokCommentSheetReturn.TABLET_EDITOR || !ownerAllowsEditing()) break
+                    val observed=root()?.let(actions::tikTokSoundFrame) ?: break
+                    if (!nativeComposer.sameWindow(observed)) break
+                    before=observed
+                }
+            }
+            stagedObservation=before
             val send=sendIn(before) ?: return heldAfterStaging("comment_composer_not_bound")
             val live=root() ?: return heldAfterStaging("comment_composer_unavailable")
             val fresh=actions.tikTokSoundFrame(live) ?: return heldAfterStaging("comment_composer_unavailable")
@@ -1590,6 +1617,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             val target=live.findAccessibilityNodeInfosByViewId(send.id).singleOrNull {it.isVisibleToUser && it.isEnabled && it.isClickable}
                 ?: return heldAfterStaging("comment_send_control_unavailable_or_ambiguous")
             if(!target.refresh() || target.windowId!=send.windowId ||
+                (tablet && (target.text?.toString().orEmpty()!=send.text ||
+                    target.contentDescription?.toString().orEmpty()!=send.description || !ownerAllowsEditing())) ||
                 Rect().also(target::getBoundsInScreen)!=Rect(send.bounds.left,send.bounds.top,send.bounds.right,send.bounds.bottom))
                 return heldAfterStaging("comment_send_control_changed")
             return tap(target).also { accepted ->

@@ -95,10 +95,12 @@ internal object TikTokPhotoCommentComposer {
         if(editor.id==TikTokCommentSheetReturn.TABLET_EDITOR &&
             (!placeholderShown || frame.parent(editor)?.id!="$P:id/es6" || !panel.bounds.contains(editor.bounds) ||
                 !panel.bounds.contains(footer.bounds) || nodes.any { it.className.endsWith("Dialog") ||
-                    it.description.startsWith("Reply to") || it.description=="Send" }))return false
+                    it.description.startsWith("Reply to") || sendLabel(it) }))return false
         return layout.controls.all {(id,label)->
             nodes.count {it.id=="$P:id/$id" && it.description==label && it.parent==footer.path}==1}
     }
+    private fun sendLabel(node:TikTokSoundSelection.Node) = node.description=="Send" || node.text=="Send"
+
     fun send(frame:TikTokSoundSelection.Frame?,response:String):TikTokSoundSelection.Node? {
         if(frame?.packageName!=P || response.isBlank())return null
         val nodes=frame.nodes.filter(frame::usable)
@@ -115,8 +117,10 @@ internal object TikTokPhotoCommentComposer {
             if(frame.parent(editor)?.id!="$P:id/es6" || !panel.bounds.contains(editor.bounds) ||
                 !panel.bounds.contains(footer.bounds) || nodes.any { it.className.endsWith("Dialog") ||
                     it.description.startsWith("Reply to") || it.text in setOf("Discard","Next","Post","Save draft") })return null
-            return nodes.singleOrNull { it.description=="Send" }?.takeIf {
-                it.id.startsWith("$P:id/") && it.id.length>P.length+4 && it.className=="android.widget.Button" &&
+            return frame.nodes.singleOrNull { it.visible && sendLabel(it) }?.takeIf {
+                frame.usable(it) && (it.text.isBlank() || it.text=="Send") &&
+                    (it.description.isBlank() || it.description=="Send") &&
+                    it.id.startsWith("$P:id/") && it.id.length>P.length+4 && it.className=="android.widget.Button" &&
                     it.clickable && it.parent==footer.path && footer.bounds.contains(it.bounds) &&
                     it.bounds.left>=footer.bounds.left+(footer.bounds.right-footer.bounds.left)*3/4 }
         }
