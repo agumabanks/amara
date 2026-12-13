@@ -165,11 +165,18 @@ class AgentEventOutbox(private val context: Context,
             WorkStatus.ESCALATED -> "escalated"
         }
         val category = result.failure?.klass?.name?.lowercase()?.takeIf { it.matches(Regex("[a-z0-9_]+")) }
-        val reasonCode = if (item.kind == WorkKind.TIKTOK_COMMENT_REPLY && result.outcomeFacts.singleOrNull()?.let {
-                runCatching { JSONObject(it).optString("interaction_outcome")=="DISCOVERY_STALLED" }.getOrDefault(false)
-            }==true) "search_navigation_unavailable" else safeReasonCode(result.failure?.summary)
+        val community = if (item.kind == WorkKind.TIKTOK_COMMENT_REPLY) result.outcomeFacts.singleOrNull()?.let {
+            runCatching { JSONObject(it) }.getOrNull()
+        } else null
+        val review = co.sanaa.agent.modules.TikTokCaptionReview.reportCode(community?.optString("caption_review"))
+        val reasonCode = when {
+            community?.optString("interaction_outcome") == "DISCOVERY_STALLED" -> "search_navigation_unavailable"
+            review == "caption_quote_missing" -> review
+            else -> safeReasonCode(result.failure?.summary)
+        }
         val facts = JSONObject().apply {
             if (category != null) put("failure_category", category)
+            if (review != null) put("outcome", review)
             runCatching { promoteFacts(item, idSalt) }.getOrNull()?.let { values -> values.keys().forEach { put(it, values.get(it)) } }
             if (reasonCode != null) put("failure_stage", when {
                 reasonCode.startsWith("media_") -> "media"

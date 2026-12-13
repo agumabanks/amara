@@ -87,5 +87,19 @@ class TikTokSearchResultCardTest {
         assertNull(TikTokSearchResultCard.select(tablet.copy(nodes=tablet.nodes-grid),query))
         assertNull(TikTokSearchResultCard.select(tablet.copy(nodes=tablet.nodes.filterNot{it.id.endsWith("/br7")}),query))
     }
+    @Test fun anExpandedVideoCannotReopenItsShortenedGridCaption() {
+        val frame=captured()
+        val query="printing Kampala"
+        val first=TikTokSearchResultCard.select(frame,query)!!
+        val expanded=first.caption+" with additional information from the public video"
+        val visits=TikTokDiscoveryTracker()
+        assertTrue(visits.observe("first"))
+        visits.rememberCaptions(expanded, first.caption)
+        assertEquals(2,visits.visitedCaptions.size)
+        assertEquals(1,visits.count)
+        assertNotEquals(first,TikTokSearchResultCard.select(frame,query,visits.visitedCaptions))
+        assertEquals(first,TikTokSearchResultCard.select(frame,query,TikTokDiscoveryTracker().visitedCaptions))
+        assertFalse(visits.observe("first"))
+    }
     private fun TikTokSoundSelection.Bounds.heightForTest()=bottom-top
 }

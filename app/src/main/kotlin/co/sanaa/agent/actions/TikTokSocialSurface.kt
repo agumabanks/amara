@@ -1175,7 +1175,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return openSearchResult(query,visited,acceptCreator)
     }
 
+    // A results tile can abbreviate the caption shown on the video. This
+    // transient preview is only for avoiding a repeat, never for a send.
+    internal var openedCardCaption: String? = null
+        private set
+
     private suspend fun openSearchResult(query:String,visitedCaptions:Set<String>,acceptCreator:((String)->Boolean)?):Boolean {
+        openedCardCaption=null
         var resultScrolls=0
         for(attempt in 0 until 12) {
             if(!co.sanaa.agent.core.OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn() ||
@@ -1216,7 +1222,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                         window.contains(bounds) && co.sanaa.agent.core.OwnerPower(
                             AccessibilityAgentService.instance?.applicationContext ?: return null).isOn() }
                 }
-                return TikTokReadOnlyTransition.await(
+                val opened=TikTokReadOnlyTransition.await(
                     owned={ boundCard()!=null },
                     ready={ root()!=null && nodes("hu0").isEmpty() &&
                         (text("desc").size==1 && (nodes("user_avatar").isNotEmpty() || nodes("eli").isNotEmpty()) ||
@@ -1224,6 +1230,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     semantic={ boundCard()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true },
                     gesture={ boundCard()?.let { actions.tapByPosition(bounds.centerX(),bounds.top+(bounds.height()/3)) }==true },
                     settle={ delay(250) })
+                if(opened) openedCardCaption=selected?.caption
+                discoveryStage(if(opened) "result_video_opened" else "result_transition_held")
+                return opened
             }
             delay(500)
         }

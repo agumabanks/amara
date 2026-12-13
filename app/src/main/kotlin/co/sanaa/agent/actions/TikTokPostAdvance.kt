@@ -22,6 +22,11 @@ internal object TikTokPostAdvance {
 
 internal class TikTokDiscoveryTracker {
     private val seen=mutableSetOf<String>()
+    private val visited=mutableSetOf<String>()
+    val visitedCaptions:Set<String> get()=visited
+    fun rememberCaptions(full:String,preview:String?) {
+        listOfNotNull(full,preview).map(ContentHashing::normalize).filter(String::isNotBlank).forEach(visited::add)
+    }
     val count get()=seen.size
     fun observe(key:String)=key.isNotBlank() && seen.add(key)
 }
