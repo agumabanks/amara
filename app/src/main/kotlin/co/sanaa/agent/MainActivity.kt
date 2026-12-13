@@ -2924,9 +2924,13 @@ class MainActivity : FlutterActivity() {
 
     private fun refreshEmptyUploadPlan(draft: PromoteCampaign): PromoteCampaign {
         val offer = draft.uploadedOffer ?: return draft
-        if (draft.status != PromoteStatus.DRAFT || draft.targets.isNotEmpty()) return draft
+        if (draft.status != PromoteStatus.DRAFT) return draft
         val targets = uploadedTargets(draft.shopScope,offer)
-        return if (targets.isEmpty()) draft else draft.copy(targets=targets,targetAdCount=targets.size)
+        // Destination discovery can finish after the draft is saved. Rebuild the
+        // all-eligible plan on every activation attempt so newly discovered groups
+        // are included and stale groups cannot consume slots.
+        return if (targets.isEmpty()) draft
+        else draft.copy(targets=targets,targetAdCount=targets.size)
     }
 
     private fun uploadedTargets(scope: String, offer: UploadedOffer): List<PromoteTarget> {

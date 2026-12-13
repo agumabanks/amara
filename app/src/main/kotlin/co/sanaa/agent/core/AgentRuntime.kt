@@ -643,6 +643,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                         visibleThreadLabel = entry.displayName, isGroup = true) is DispatchDecision.Allowed &&
                     groupSettings.due(entry) <= System.currentTimeMillis()
             } == true },
+            shopScope = { currentShopScope() },
         ),
         co.sanaa.agent.core.work.sources.WhatsAppGroupSource(
             { config.whatsAppGroupsEnabled },
