@@ -19,8 +19,18 @@ internal object WhatsAppStatusProof {
             frame.parent(it)?.id=="$P:id/playback_pager" } ?: body
         val owner=one("name") ?: return "owner_missing"
         val date=one("date") ?: return "date_missing"
+        val dual=nodes.filter { it.id=="$P:id/wds_dual_profile_photo" }
+        val tablet=group!=null && group.isNotBlank() && !WhatsAppTargetMatching.isTruncated(group) &&
+            fromGroupViewer && owner.text.trimEnd()==group.trimEnd() && viewer!=body &&
+            dual.size==2 && dual.all { frame.inside(it,viewer) } &&
+            dual.map { it.description.trimEnd() }.toSet()==setOf(group.trimEnd(),"You") &&
+            group.trimEnd()!="You" && dual[0].parent!=null && dual[0].parent==dual[1].parent &&
+            frame.parent(dual[0])?.id=="$P:id/wds_profile_picture" &&
+            listOf("views_pill","status_playback_video","group_status_poster_bottom_bar").all { id ->
+                one(id)?.let { frame.inside(it,body) }==true
+            } && one("status_music_wave")?.let { frame.inside(it,viewer) }==true
         if(!frame.inside(owner,viewer) || !frame.inside(date,viewer) ||
-            (owner.text!="My status" && !(group!=null && owner.text=="You" && one("views_pill")!=null)))return "owner_missing"
+            (!tablet && owner.text!="My status" && !(group!=null && owner.text=="You" && one("views_pill")!=null)))return "owner_missing"
         if(nodes.any { n -> listOf(n.text,n.description).any { it.trim().lowercase() in
                 setOf("sending","sending…","sending...","uploading","uploading…","retry","failed to send","couldn't send","tap to retry") } })
             return "upload_incomplete"
@@ -37,20 +47,84 @@ internal object WhatsAppStatusProof {
                         label.id!="$P:id/recipients_title" && label.text.trimEnd()==group.trimEnd()))return "different_audience"
             }
         }
-        if(!MediaStatusFreshness.matches(listOf(date.text),attempt,now))return "wrong_time"
+        val label=if(tablet)date.text.trim().removeSuffix("•").trim() else date.text
+        val seconds=Regex("([0-9]{1,2})s").matchEntire(label)?.groupValues?.get(1)?.toLongOrNull()
+        val recent=tablet && attempt>0 && now-attempt in 0L..60000L && seconds!=null && seconds<=59 &&
+            kotlin.math.abs((now-attempt)/1000-seconds)<=5
+        if(!recent && !MediaStatusFreshness.matches(listOf(label),attempt,now))return "wrong_time"
+        if(tablet && caption.isNotBlank() && frame.visible("$P:id/caption").isEmpty())return "needs_video_artwork"
         val text=one("caption") ?: return "caption_missing"
         if(!frame.inside(text,viewer) || caption.isBlank() || ContentHashing.normalize(text.text)!=ContentHashing.normalize(caption))
             return "caption_mismatch"
         return "published"
     }
 
-    /** Explicit group viewer only. The similarly named Add group status starts a new publication. */
-    fun viewerAction(frame:TikTokSoundSelection.Frame,group:String):TikTokSoundSelection.Node? {
-        if(frame.packageName!=P || frame.windowId<0 || group.isBlank() || frame.nodes.any { it.visible && it.editable })return null
+    /** Group Info may only offer Add. A read-only return to the same group
+     * is permitted only from the known details screen with no draft or overlay. */
+    fun info(frame:TikTokSoundSelection.Frame,group:String):Boolean {
+        if(frame.packageName!=P || frame.windowId<0 || group.isBlank() ||
+            WhatsAppTargetMatching.isTruncated(group) || frame.nodes.any { it.visible &&
+                (it.editable || it.description in setOf("Send","Discard") || it.className.endsWith("Dialog") ||
+                    it.id in setOf("$P:id/media_composer_layout","$P:id/send","$P:id/status_container",
+                        "android:id/button1","android:id/button2")) })return false
         val nodes=frame.nodes.filter(frame::usable)
-        val title=nodes.singleOrNull { it.id=="$P:id/group_title" } ?: return null
-        if(WhatsAppGroupInfoAwait.titleValue(title.text,title.description)!=group ||
-            nodes.none { it.id=="$P:id/group_details_card_subtitle" && WhatsAppGroupInfoAwait.isGroupDetails(it.text) })return null
+        val title=nodes.singleOrNull { it.id=="$P:id/group_title" } ?: return false
+        return WhatsAppGroupInfoAwait.titleValue(title.text,title.description)==group &&
+            nodes.count { it.id=="$P:id/group_details_card_subtitle" && WhatsAppGroupInfoAwait.isGroupDetails(it.text) }==1
+    }
+
+    private fun unsafeChat(frame:TikTokSoundSelection.Frame,group:String):Boolean =
+        frame.packageName!=P || frame.windowId<0 || group.isBlank() ||
+            WhatsAppTargetMatching.isTruncated(group) || frame.nodes.any { it.visible &&
+                (it.id in setOf("$P:id/send","$P:id/media_composer_layout","$P:id/recipient_chips",
+                    "$P:id/status_container","$P:id/group_title") || it.description=="Send" ||
+                    it.className.endsWith("Dialog") || it.editable && (it.id!="$P:id/entry" ||
+                    it.text !in setOf("", "Message"))) }
+
+    fun canReturnToChats(frame:TikTokSoundSelection.Frame,group:String):Boolean {
+        if(unsafeChat(frame,group) || frame.visible("$P:id/conversation_list_view_host").isNotEmpty() ||
+            frame.visible("$P:id/entry").size!=1 || headerViewer(frame,group)!=null)return false
+        val nodes=frame.nodes.filter(frame::usable)
+        val header=nodes.singleOrNull { it.id=="$P:id/conversation_contact" } ?: return false
+        val title=nodes.singleOrNull { it.id=="$P:id/conversation_contact_name" } ?: return false
+        return frame.inside(title,header) && title.text.trimEnd()==group.trimEnd()
+    }
+
+    private fun headerViewer(frame:TikTokSoundSelection.Frame,group:String):TikTokSoundSelection.Node? {
+        if(unsafeChat(frame,group))return null
+        val nodes=frame.nodes.filter(frame::usable)
+        fun one(id:String)=nodes.singleOrNull { it.id=="$P:id/$id" }
+        chatViewer(frame,group)?.let { return it }
+        val header=one("conversation_contact") ?: return null
+        val name=one("conversation_contact_name") ?: return null
+        if(!frame.inside(name,header) || name.text.trimEnd()!=group.trimEnd() ||
+            !header.bounds.contains(name.bounds) || nodes.count { it.id=="$P:id/conversation_contact_status" ||
+                it.id=="$P:id/conversation_contact_status_holder" }==0)return null
+        return nodes.singleOrNull { it.clickable && it.id in setOf("$P:id/action_view_group_status",
+            "$P:id/view_group_status","$P:id/conversation_contact_photo","$P:id/contact_photo") &&
+            it.description in setOf("View group status","View group updates") &&
+            frame.inside(it,header) && header.bounds.contains(it.bounds) }
+    }
+
+    /** The tablet exposes a status on the contact photo in the Chats pane.
+     * Never choose a different row or a generic profile photo. */
+    private fun chatViewer(frame:TikTokSoundSelection.Frame,group:String):TikTokSoundSelection.Node? {
+        val nodes=frame.nodes.filter(frame::usable)
+        val host=nodes.singleOrNull { it.id=="$P:id/conversation_list_view_host" } ?: return null
+        val list=nodes.singleOrNull { it.id=="android:id/list" && frame.inside(it,host) } ?: return null
+        val name=nodes.singleOrNull { it.id=="$P:id/conversations_row_contact_name" &&
+            it.text.trimEnd()==group.trimEnd() && frame.inside(it,list) } ?: return null
+        val row=nodes.singleOrNull { it.id=="$P:id/contact_row_container" && it.parent==list.path &&
+            frame.inside(name,it) && it.bounds.contains(name.bounds) } ?: return null
+        val photo=nodes.singleOrNull { it.id=="$P:id/contact_photo" && it.clickable &&
+            WhatsAppTargetMatching.statusThumbnailMatches(it.description,group) } ?: return null
+        return photo.takeIf { frame.inside(it,row) && row.bounds.contains(it.bounds) &&
+            frame.parent(it)?.id=="$P:id/contact_selector" }
+    }
+
+    fun viewerAction(frame:TikTokSoundSelection.Frame,group:String):TikTokSoundSelection.Node? {
+        if(!info(frame,group))return headerViewer(frame,group)
+        val nodes=frame.nodes.filter(frame::usable)
         return nodes.singleOrNull { it.clickable && it.id in setOf("$P:id/action_view_group_status",
             "$P:id/wds_profile_picture","$P:id/profile_photo_container","$P:id/view_group_status") &&
             it.description in setOf("View group status","View group updates","View status") }

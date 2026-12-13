@@ -23,6 +23,25 @@ internal object TikTokCommentEntryChoice {
     fun visibleCommentCount(text: String): Boolean =
         sheetCountLabel.matches(text.replace(Regex("""\p{Cf}"""), "").replace(' ', ' ').replace(' ', ' ').trim())
 
+    /** This permits focus only. A passive footer in a video is not a sheet. */
+    fun tabletSheet(frame:TikTokSoundSelection.Frame, hint:Boolean):TikTokSoundSelection.Node? {
+        val pkg=TikTokSoundSelection.PACKAGE
+        if(!hint || frame.packageName!=pkg || frame.windowId<0 || frame.nodes.any { it.visible &&
+            (it.className.endsWith("Dialog") || it.description.startsWith("Reply to") ||
+                it.text.trim() in setOf("Discard","Post","Next","Save draft")) })return null
+        val editor=frame.nodes.singleOrNull { it.visible && it.editable } ?: return null
+        if(!frame.usable(editor) || !editor.clickable || editor.id!="$pkg:id/es8" ||
+            editor.className!="android.widget.EditText" || editor.text !in setOf("","Add comment...") ||
+            frame.parent(editor)?.id!="$pkg:id/es6")return null
+        val header=frame.nodes.singleOrNull { frame.usable(it) && it.className=="android.widget.TextView" &&
+            it.id.startsWith("$pkg:id/") && !it.clickable && visibleCommentCount(it.text) &&
+            it.bounds.bottom<=editor.bounds.top } ?: return null
+        val panel=frame.nodes.any { frame.usable(it) && it.parent!=null && it.id.startsWith("$pkg:id/") &&
+            frame.inside(editor,it) && frame.inside(header,it) && it.bounds.contains(header.bounds) &&
+            it.bounds.contains(editor.bounds) && it.bounds.top>frame.bounds.top }
+        return editor.takeIf { panel }
+    }
+
     fun observedCommentButton(id: String, className: String, description: String): Boolean =
         OBSERVED_BUTTON_IDS.any { id == "${TikTokSoundSelection.PACKAGE}:id/$it" } &&
             className == "android.widget.Button" &&

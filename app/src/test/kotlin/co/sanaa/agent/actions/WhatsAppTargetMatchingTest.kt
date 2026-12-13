@@ -102,4 +102,14 @@ class WhatsAppTargetMatchingTest {
         assertTrue(WhatsAppTargetMatching.searchQueries("  ").isEmpty())
     }
 
+
+    @Test fun punctuatedAndLongNamesGetOneContiguousSearchTermAndKeepTheirFullIdentity() {
+        for(name in listOf("A&B Industrial Services Group","The Big Town Industrial")) {
+            assertEquals(listOf(name,"Industrial"),WhatsAppTargetMatching.searchQueries(name))
+            assertFalse(WhatsAppTargetMatching.matches("Industrial",name))
+            assertFalse(WhatsAppTargetMatching.matches(name+" 2",name))
+        }
+        assertEquals(listOf("1234 5678"),WhatsAppTargetMatching.searchQueries("1234 5678"))
+        assertEquals(listOf("Industrial"),WhatsAppTargetMatching.searchQueries("Industrial"))
+    }
 }

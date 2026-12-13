@@ -146,4 +146,11 @@ class TikTokOwnStorySurfaceTest {
             assertNull(TikTokOwnStorySurface.openPoint(phone.copy(nodes = phone.nodes.filterNot { it.id == prefix + control }), "@sanaamedia"))
         }
     }
+
+    @Test fun secondsAndNonbreakingSpacesStillRequireDispatchAgeAgreement() {
+        assertTrue(TikTokOwnStorySurface.freshSlide(fresh("· 33 seconds ago"),1000,34000))
+        assertTrue(TikTokOwnStorySurface.freshSlide(fresh("·\u00a01m\u00a0ago"),1000,65000))
+        for(text in listOf("· 33 seconds ago","10 minutes ago","15s ago extra","61 seconds ago"))
+            assertFalse(TikTokOwnStorySurface.freshSlide(fresh(text),1000,3000))
+    }
 }

@@ -475,6 +475,7 @@ class AgentEventOutbox(private val context: Context,
                     ?: "origin_chat_unverified"
             message.startsWith("originating whatsapp conversation could not be verified:") ->
                 if("remains collapsed" in message) "origin_collapsed" else "origin_route_unverified"
+            message.startsWith("whatsapp my status shows additional sharing destinations.") -> "status_extra_audience"
             "invalid or oversized tiktok image dimensions" in message -> "media_dimensions_invalid"
             "tiktok image too large" in message -> "media_download_too_large"
             "tiktok image decode failed" in message -> "media_decode_failed"

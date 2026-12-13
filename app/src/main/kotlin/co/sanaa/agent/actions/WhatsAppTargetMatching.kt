@@ -32,7 +32,7 @@ internal object WhatsAppTargetMatching {
             (description.endsWith(" picture") && matches(description.removeSuffix(" picture"), requested)) ||
             statusThumbnailMatches(description, requested)
 
-    private fun statusThumbnailMatches(description:String,requested:String):Boolean {
+    fun statusThumbnailMatches(description:String,requested:String):Boolean {
         val label=Regex("(.+)'s status[.] ([1-9][0-9]*) new (update|updates)").matchEntire(description) ?: return false
         val singular=label.groupValues[2]=="1"
         return singular==(label.groupValues[3]=="update") && matches(label.groupValues[1],requested)
@@ -43,8 +43,12 @@ internal object WhatsAppTargetMatching {
 
     fun searchQueries(value: String): List<String> {
         val full = searchQuery(value)
-        val words = Regex("[\\p{L}\\p{N}]+").findAll(full).map { it.value }.filter { it.length >= 2 }.take(3).toList()
-        return listOf(full, words.joinToString(" ")).filter { it.isNotBlank() }.distinct()
+        val words = Regex("[\\p{L}\\p{N}]+").findAll(full).map { it.value }.filter { it.length >= 2 }.toList()
+        // Punctuation and long prefixes often yield no chat rows. Use one
+        // contiguous token for discovery only. Never pass it to the verifier.
+        val locator=words.filter { it.length>=4 && it.any(Char::isLetter) }
+            .maxByOrNull { it.length }
+        return listOfNotNull(full,locator).filter { it.isNotBlank() }.distinct()
     }
 
     fun matches(observed: String, requested: String): Boolean {

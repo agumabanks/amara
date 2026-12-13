@@ -142,6 +142,7 @@ void main() {
             (call) async => {
               'health': {
                 'blockers': [],
+                'historicalInquiryNotices': 12,
                 'nightlyDoctor': {
                   'enabled': true,
                   'quietStart': '22:00',
@@ -161,6 +162,7 @@ void main() {
         MaterialApp(theme: ThemeData.dark(), home: const DoctorScreen()),
       );
       await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Older WhatsApp notices (12)'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Overnight care'),
         150,

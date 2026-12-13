@@ -361,6 +361,7 @@ class _DoctorScreenState extends State<DoctorScreen>
     final operational = (health['blockers'] as List? ?? [])
         .map((e) => e.toString())
         .toList();
+    final historyCount = (health['historicalInquiryNotices'] as num?)?.toInt() ?? 0;
     final ownerAlert = health['ownerAlert'] as Map? ?? {};
     final nightly = health['nightlyDoctor'] as Map? ?? {};
     const nightReasons = {
@@ -422,6 +423,16 @@ class _DoctorScreenState extends State<DoctorScreen>
             const Text(
               'Automatic checks are scheduled every 30 minutes while Amara is on. Android may delay background checks.',
             ),
+            if (historyCount > 0)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('Older WhatsApp notices ($historyCount)'),
+                subtitle: const Text(
+                  'These inquiries are over 24 hours old and still need review. Other work can continue.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open(const WorkScreen()),
+              ),
             if ((health['lastCheckAt'] as num? ?? 0) > 0)
               Text(
                 'Last checked: ${DateTime.fromMillisecondsSinceEpoch((health['lastCheckAt'] as num).toInt()).toLocal()}',

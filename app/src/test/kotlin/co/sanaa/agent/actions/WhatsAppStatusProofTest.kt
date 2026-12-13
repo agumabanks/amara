@@ -60,4 +60,71 @@ class WhatsAppStatusProofTest {
         assertNull(WhatsAppStatusMusic.done(editor,picked.copy(title="Other")))
         assertNull(WhatsAppStatusMusic.done(editor.copy(nodes=editor.nodes+node("send","0/3")),picked))
     }
+
+    @Test fun explicitGroupViewerOnChatHeaderMustBelongToExactChat() {
+        val viewer=node("conversation_contact_photo","0/2","","View group status",true)
+        val f=frame(node("conversation_contact","0"),node("conversation_contact_name","0/0","Market"),
+            node("conversation_contact_status","0/1","Group"),viewer)
+        fun candidate(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.viewerAction(a,"Market")
+        assertEquals(viewer,candidate(f))
+        val chat=f.copy(nodes=f.nodes-viewer+node("entry","1","Message").copy(editable=true))
+        assertTrue(WhatsAppStatusProof.canReturnToChats(chat,"Market"))
+        assertFalse(WhatsAppStatusProof.canReturnToChats(chat,"Market 2"))
+        assertFalse(WhatsAppStatusProof.canReturnToChats(chat.copy(nodes=chat.nodes+node("send","2")),"Market"))
+        assertNull(WhatsAppStatusProof.viewerAction(f,"Another Market"))
+        assertNull(candidate(f.copy(nodes=f.nodes+node("entry","1","My draft").copy(editable=true))))
+        assertNull(candidate(f.copy(nodes=f.nodes+viewer.copy(path="0/3"))))
+        for(other in listOf(viewer.copy(description="View status"),viewer.copy(description="Add group status"),
+            viewer.copy(path="1/2"),viewer.copy(windowId=2),viewer.copy(enabled=false)))
+            assertNull(candidate(f.copy(nodes=f.nodes-viewer+other)))
+    }
+
+    @Test fun groupInfoReturnProtectsOtherDestinationsDialogsAndDrafts() {
+        val f=frame(node("group_title","0/1","Market"),node("group_details_card_subtitle","0/2","Group · 9 members"),
+            node("action_add_group_status","0/3","","Status",true))
+        assertTrue(WhatsAppStatusProof.info(f,"Market"))
+        assertFalse(WhatsAppStatusProof.info(f,"Market 2"))
+        assertFalse(WhatsAppStatusProof.info(f.copy(nodes=f.nodes+node("entry","1").copy(editable=true)),"Market"))
+        assertFalse(WhatsAppStatusProof.info(f.copy(nodes=f.nodes+node("button","1").copy(id="android:id/button1")),"Market"))
+        assertNull(WhatsAppStatusProof.viewerAction(f,"Market"))
+    }
+
+    @Test fun exactChatsRowCanOpenOnlyItsOwnStatus() {
+        val photo=node("contact_photo","0/0/0/1/0","","Market's status. 1 new update",true)
+        val f=frame(node("conversation_list_view_host","0"),node("list","0/0").copy(id="android:id/list"),
+            node("contact_row_container","0/0/0"),node("conversations_row_contact_name","0/0/0/0","Market"),
+            node("contact_selector","0/0/0/1"),photo,node("entry","1","Message").copy(editable=true))
+        fun choice(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.viewerAction(a,"Market")
+        assertEquals(photo,choice(f))
+        assertNull(WhatsAppStatusProof.viewerAction(f,"Market 2"))
+        assertNull(choice(f.copy(nodes=f.nodes+node("conversations_row_contact_name","0/0/1/0","Market"))))
+        assertNull(choice(f.copy(nodes=f.nodes+node("send","1/1"))))
+        assertNull(choice(f.copy(nodes=f.nodes+node("entry","2","draft").copy(editable=true))))
+        for(other in listOf(photo.copy(description="Market picture"),photo.copy(description="Market 2's status. 1 new update"),
+            photo.copy(path="0/0/1/1/0"),photo.copy(windowId=2),photo.copy(enabled=false)))
+            assertNull(choice(f.copy(nodes=f.nodes-photo+other)))
+    }
+
+    @Test fun tabletGroupPosterRequiresOwnFreshVideoAndSeparateArtworkProof() {
+        val f=frame(node("playback_pager","0"),node("root_view","0/1"),node("status_container","0/1/1"),
+            node("name","0/1/2","Market"),node("date","0/1/3","5s •"),node("status_music_wave","0/1/4"),
+            node("wds_profile_picture","0/1/5"),node("wds_dual_profile_photo","0/1/5/1","","Market"),
+            node("wds_dual_profile_photo","0/1/5/2","","You"),node("status_playback_video","0/1/1/1"),
+            node("group_status_poster_bottom_bar","0/1/1/2"),node("views_pill","0/1/1/2/0"))
+        fun result(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.proof(a,"offer",1000,6000,"Market",true)
+        assertEquals("needs_video_artwork",result(f))
+        assertEquals("owner_missing",WhatsAppStatusProof.proof(f,"offer",1000,6000,"Market",false))
+        assertEquals("owner_missing",WhatsAppStatusProof.proof(f,"offer",1000,6000,"Market 2",true))
+        for(id in listOf("views_pill","status_music_wave","group_status_poster_bottom_bar","status_playback_video"))
+            assertEquals("owner_missing",result(f.copy(nodes=f.nodes.filterNot { it.id.endsWith("/"+id) })))
+        for(label in listOf("2h •","20s •","unknown"))
+            assertEquals("wrong_time",result(f.copy(nodes=f.nodes.map { if(it.id.endsWith("/date"))it.copy(text=label) else it })))
+        assertEquals("owner_missing",result(f.copy(nodes=f.nodes.map { if(it.description=="You")it.copy(description="Other") else it })))
+        assertEquals("upload_incomplete",result(f.copy(nodes=f.nodes+node("pending","0/1/8","Sending…"))))
+        assertEquals("caption_mismatch",result(f.copy(nodes=f.nodes+node("caption","0/1/8","Another ad"))))
+        val lines=listOf("Gold basket","45000","Amara")
+        assertTrue(TikTokOwnStorySurface.matchesArtwork(lines,"Gold basket","45000","Amara"))
+        assertFalse(TikTokOwnStorySurface.matchesArtwork(lines,"Gold basket","4500","Amara"))
+        assertFalse(TikTokOwnStorySurface.matchesArtwork(lines,"Gold basket","45000",""))
+    }
 }

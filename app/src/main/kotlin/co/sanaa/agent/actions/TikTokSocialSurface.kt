@@ -1340,16 +1340,19 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         fun held(stage: String, stagedTextCleared: Boolean = false): Boolean {
             android.util.Log.i("SanaaAgentSocial", "Comment held before dispatch: stage=$stage")
             AccessibilityAgentService.instance?.applicationContext?.let { context ->
-                if (stage == "comment_entry_unavailable_or_ambiguous") {
+                if (stage in setOf("comment_entry_unavailable_or_ambiguous","comment_editor_unavailable_or_ambiguous",
+                        "tablet_composer_not_bound")) {
                     val frame = root()?.let(actions::tikTokSoundFrame)
                     co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_entry_frame", post.key,
                         org.json.JSONObject().put("package", frame?.packageName.orEmpty())
-                            .put("window_id", frame?.windowId ?: -1)
+                            .put("window_id", frame?.windowId ?: -1).put("stage",stage)
                             .put("nodes", org.json.JSONArray(frame?.nodes.orEmpty().filter { frame?.usable(it) == true }.map { node ->
                                 val label = "${node.text} ${node.description}".lowercase()
                                 org.json.JSONObject().put("id", node.id).put("path", node.path).put("parent", node.parent)
                                     .put("class", node.className).put("clickable", node.clickable).put("editable", node.editable)
                                     .put("comment_label", "comment" in label).put("reply_label", "reply" in label)
+                                    .put("count_label",TikTokCommentEntryChoice.visibleCommentCount(node.text))
+                                    .put("comment_prompt",TikTokCommentEntryChoice.inlineCommentLabel(listOf(node.text)))
                                     .put("left", node.bounds.left).put("top", node.bounds.top)
                                     .put("right", node.bounds.right).put("bottom", node.bounds.bottom)
                             })).put("publication_attempted", false))
@@ -1373,9 +1376,23 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val entry=commentEntry() ?: return held("comment_entry_unavailable_or_ambiguous")
         if (!entry.refresh() || !samePost(post)) return held("post_changed_before_comment_open")
         if(!tap(entry)) return held("comment_entry_tap_failed")
+        fun tabletEditor():AccessibilityNodeInfo? {
+            val live=root() ?: return null
+            val node=live.findAccessibilityNodeInfosByViewId("$PACKAGE:id/es8").distinct().singleOrNull {
+                it.isVisibleToUser && it.windowId==live.windowId && it.isEnabled && it.isEditable && it.isClickable
+            } ?: return null
+            if(!node.refresh() || node.isFocused || !TikTokCommentHint.shown(node.isShowingHintText,
+                    node.hintText?.toString(),node.text?.toString()))return null
+            val frame=actions.tikTokSoundFrame(live) ?: return null
+            val expected=TikTokCommentEntryChoice.tabletSheet(frame,true) ?: return null
+            val b=expected.bounds
+            return node.takeIf { Rect().also(node::getBoundsInScreen)==Rect(b.left,b.top,b.right,b.bottom) }
+        }
         var editor: AccessibilityNodeInfo? = null
-        for(wait in 0 until 12) {
+        for(wait in 0 until 20) {
+            if(wait%4==3) AccessibilityAgentService.instance?.refreshScreenObservation()
             editor=nodes("eg4").singleOrNull { it.isEditable && it.isEnabled && it.isClickable }
+                ?: tabletEditor()
             if(editor != null) break
             delay(250)
         }
@@ -1389,6 +1406,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         val sheetProvenBeforeTyping = samePost(post) || visibleSheetCount != null ||
             nodes("comment_header").singleOrNull()?.windowId == sheetWindow
+        val tablet=boundEditor.viewIdResourceName=="$PACKAGE:id/es8"
+        if(tablet && tabletEditor()!=boundEditor)return held("comment_editor_unavailable_or_ambiguous")
         if (!tap(boundEditor)) return held("comment_editor_focus_failed")
         // The native composer can replace the comment reader altogether. Bind
         // the empty native window that appears once the keyboard and footer settle.
@@ -1413,6 +1432,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             }
             null
         }
+        if(tablet && nativeComposer==null)return held("tablet_composer_not_bound")
         // Focus can replace the inline editor with a separate native composer.
         // Use the unique focused editor when both trees are visible during the switch.
         fun liveEditor(): AccessibilityNodeInfo? {

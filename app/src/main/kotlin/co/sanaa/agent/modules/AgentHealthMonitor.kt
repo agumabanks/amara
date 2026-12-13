@@ -121,7 +121,7 @@ class AgentHealthMonitor(
                     id.startsWith("failure:YOUTUBE_SHORT_PUBLISH:") &&
                     (reason in setOf("POLICY_STATE_UNKNOWN", "POLICY_STATE_DETECTED") ||
                         reason.startsWith("A previous YouTube upload on this channel is unconfirmed."))
-                if (!duplicatedYouTubeAlert && reason.isNotBlank() && issue["managerReport"] != true)
+                if (!InquiryHealth.historical(issue,now) && !duplicatedYouTubeAlert && reason.isNotBlank() && issue["managerReport"] != true)
                     add("${issue["task"] ?: "Work"}: $reason")
             }
             val permissions = co.sanaa.agent.permissions.SelfHealingPermissionManager(context)
@@ -151,6 +151,7 @@ class AgentHealthMonitor(
         return mapOf(
             "nightlyDoctor" to co.sanaa.agent.core.work.NightlyDoctorCleanup.diagnostics(context),
             "backend" to backendStatus, "issueHistory" to issueHistory.rows(), "lastCheckAt" to healthPrefs.getLong("last_at",0L), "checkIntervalMinutes" to 30,
+            "historicalInquiryNotices" to InquiryHealth.retained(loop,now).size,
             "healthy" to blockers.isEmpty(), "blockers" to blockers, "network" to network.state.name,
             "transport" to network.transportType, "batteryPercent" to batteryPercent, "batteryPaused" to batteryPaused,
             "charging" to charging,
@@ -207,11 +208,11 @@ class AgentHealthMonitor(
             recoveryRequested = runCatching { selfHeal() }.isSuccess
             co.sanaa.agent.core.EvaluationJournal(context).record("health_recovery_requested")
         }
-        issueHistory.observe(blockers, now, recoveryRequested)
+        issueHistory.observe(blockers + InquiryHealth.retained(snapshot["loop"] as? Map<*,*> ?: emptyMap<String,Any>(),now), now, recoveryRequested)
         // Cloud configuration and telemetry are requested after the local sweep.
         val after=snapshot()
         val currentBlockers=(after["blockers"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-        issueHistory.observe(currentBlockers, System.currentTimeMillis())
+        issueHistory.observe(currentBlockers + InquiryHealth.retained(after["loop"] as? Map<*,*> ?: emptyMap<String,Any>(),after["updatedAt"] as Long), System.currentTimeMillis())
         checks["Groq intelligence configured"]=groq.hasConfiguredKey()
         checks["foreground service"]=isServiceRunning()
         val failed = (checks.filterValues { !it }.keys + currentBlockers).distinct()
@@ -223,7 +224,7 @@ class AgentHealthMonitor(
         val distribution = co.sanaa.agent.core.SecureConfig(context)
         co.sanaa.agent.core.EvaluationJournal(context).record("operational_health",
             fields = org.json.JSONObject().put("healthy", failed.isEmpty())
-                .put("blocker_count", currentBlockers.size).put("network", after["network"])
+                .put("historical_inquiry_notices",after["historicalInquiryNotices"]).put("blocker_count", currentBlockers.size).put("network", after["network"])
                 .put("battery_percent", after["batteryPercent"])
                 .put("whatsapp_automation_enabled", distribution.whatsAppAutomationEnabled)
                 .put("whatsapp_inbound_enabled", distribution.whatsAppInboundEnabled)

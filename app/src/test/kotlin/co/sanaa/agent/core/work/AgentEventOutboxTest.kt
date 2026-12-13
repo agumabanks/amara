@@ -288,4 +288,12 @@ class AgentEventOutboxTest {
         restarted.close()
         outbox.close()
     }
+
+    @Test fun additionalAudienceIsDistinctFromDeliveryUncertainty() {
+        AgentEventOutbox(ApplicationProvider.getApplicationContext<Context>()).use { store ->
+            assertEquals("status_extra_audience",store.safeReasonCode(
+                "WhatsApp My Status shows additional sharing destinations. No send attempted."))
+            assertNull(store.safeReasonCode("Status may have published"))
+        }
+    }
 }

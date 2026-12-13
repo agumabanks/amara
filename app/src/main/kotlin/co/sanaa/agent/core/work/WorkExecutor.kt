@@ -1286,6 +1286,7 @@ class WorkExecutor(
         catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
             failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Status creative could not be prepared; no send attempted", false)) }
         IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
+        var additionalAudience=false
         val outcome = sideEffects.execute(
             capabilityId = CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,
             workKey = item.dedupeKey,
@@ -1298,7 +1299,11 @@ class WorkExecutor(
             preflight = { co.sanaa.agent.core.AdStudioSettings(context).publicationReason(runtime.workQueue.boundPayload(item.dedupeKey) ?: item.payload,runtime.soko) ?: if (allowed() && runCatching {
                     co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope == shop.scope
                 }.getOrDefault(false)) null else "Status permission or Terminal shop changed" },
-            act = { actions.transacted { postWhatsAppMediaStatus(media.first, if (ad.format == "photo") "image/jpeg" else "video/mp4", caption) } },
+            act = { actions.transacted {
+                postScheduledWhatsAppStatus(media.first, if (ad.format == "photo") "image/jpeg" else "video/mp4", caption) {
+                    allowed() && runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope==shop.scope }.getOrDefault(false)
+                }.also { accepted -> additionalAudience=!accepted && actions.extraStatusAudience }
+            } },
             verify = { co.sanaa.agent.actions.TargetBoundVerifiers(actions).verifyWhatsAppMediaStatus(caption) },
         )
         runtime.growthStore.outcome(item.dedupeKey, when (outcome) {
@@ -1315,7 +1320,11 @@ class WorkExecutor(
             is SideEffectOutcome.DuplicateBlocked -> duplicateWhatsAppResult(item, outcome)
             is SideEffectOutcome.Rejected -> WorkResult(item, WorkStatus.SKIPPED,
                 failure = FailureInfo(FailureClass.POLICY_BLOCKED, outcome.reason, false))
-            is SideEffectOutcome.Failed -> WorkResult(item, WorkStatus.FAILED,
+            is SideEffectOutcome.Failed -> if(additionalAudience)
+                WorkResult(item,WorkStatus.ESCALATED,noExternalAction=true,
+                    failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                        "WhatsApp My Status shows additional sharing destinations. Review automatic Story sharing in WhatsApp. No send attempted.",false))
+                else WorkResult(item, WorkStatus.FAILED,
                 failure = FailureInfo(FailureClass.UI_MISMATCH, outcome.reason, false))
         }
     }

@@ -99,13 +99,22 @@ internal object TikTokOwnStorySurface {
     /** Ignore older retained slides before doing expensive local OCR. Unknown
      * labels never serve as age evidence, even if the artwork looks identical. */
     fun freshSlide(frame: TikTokSoundSelection.Frame?, attemptedAt: Long, now: Long): Boolean {
-        if (!isOwnViewer(frame) || attemptedAt <= 0 || now - attemptedAt !in 0..120_000) return false
+        return slideAge(frame,attemptedAt,now)=="fresh"
+    }
+    fun slideAge(frame:TikTokSoundSelection.Frame?,attemptedAt:Long,now:Long):String {
+        if (!isOwnViewer(frame) || attemptedAt <= 0 || now - attemptedAt !in 0..120_000) return "outside_window"
         val age = usable(frame!!).single { it.id == "$PKG:id/tv_post_time" && it.text.isNotBlank() }
-            .text.trim().removePrefix("·").trim().lowercase()
-        return age == "just now" || (age in setOf("1m ago", "1 minute ago") && now-attemptedAt >= 60_000) ||
-            Regex("([0-9]{1,2})s ago").matchEntire(age)?.groupValues?.get(1)?.toLongOrNull()?.let {
+            .text.replace(Regex("[\\p{Cf}]"),"").replace(Regex("[\\s\\p{Z}]+")," ")
+            .trim().removePrefix("·").trim().lowercase()
+        val fresh=age == "just now" || (age in setOf("1m ago", "1 minute ago") && now-attemptedAt >= 60_000) ||
+            Regex("([0-9]{1,2})(?:s| seconds?) ago").matchEntire(age)?.groupValues?.get(1)?.toLongOrNull()?.let {
                 it <= 59 && kotlin.math.abs((now-attemptedAt)/1000-it) <= 10
             } == true
+        return when {
+            fresh -> "fresh"
+            Regex("[0-9]+ *(s|m|h|d|seconds?|minutes?|hours?|days?) ago").matches(age) -> "outside_attempt"
+            else -> "unknown_label"
+        }
     }
 
     fun matches(frame: TikTokSoundSelection.Frame?, artworkText: List<String>, headline: String, price: String,
@@ -116,6 +125,10 @@ internal object TikTokOwnStorySurface {
             attemptedAt<=0 || now-attemptedAt !in 0..120_000 ||
             listOf(headline,price,brand).any(String::isBlank)) return false
         if (!freshSlide(frame, attemptedAt, now)) return false
+        return matchesArtwork(artworkText,headline,price,brand)
+    }
+    fun matchesArtwork(artworkText:List<String>,headline:String,price:String,brand:String):Boolean {
+        if(listOf(headline,price,brand).any { ContentHashing.normalize(it).isBlank() }) return false
         val observed=ContentHashing.normalize(artworkText.joinToString(" "))
         fun exactPhrase(value:String)=Regex("(?<![\\p{L}\\p{N}])"+Regex.escape(ContentHashing.normalize(value))+"(?![\\p{L}\\p{N}])")
             .containsMatchIn(observed)

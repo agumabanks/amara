@@ -159,6 +159,7 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             p.optJSONObject("ad")?.toString()!=video.payload.getJSONObject("ad").toString())
             return held("Source creative changed after scheduling")
         val caption=video.payload.getString("caption")
+        val ad=co.sanaa.agent.modules.AmaraAdSpec.fromJson(video.payload.getJSONObject("ad"))
         val listing=runtime.soko.promotableOfferings().singleOrNull {
             it.id==video.payload.optString("listing_id") && it.raw.optString("shop_scope")==scope }
             ?: return held("Group Status listing no longer available")
@@ -206,7 +207,7 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             act={ actions.transacted {
                 publishGroupVideo(id,target,clip.uri,clip.digest,clip.duration,clip.description,caption,::allowed)
             } },
-            verify={ actions.verifyGroupVideo(target,caption) })
+            verify={ actions.verifyGroupVideo(target,caption,ad) })
         return when(WorkExecutor.publicationStatus(outcome)) {
             WorkStatus.DONE -> WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Group Status publication verified"))
             WorkStatus.ESCALATED -> WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
