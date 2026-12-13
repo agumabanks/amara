@@ -44,6 +44,7 @@ class AgentService : Service() {
             // blocked the process main thread, delaying Flutter's first frame
             // and causing Android to mark the accessibility service crashed.
             val runtime = AgentRuntime.get(applicationContext).awaitReady()
+            if (co.sanaa.agent.BuildConfig.DEBUG && scope.isActive) inspectionScope = scope
             RuntimeStatusBus.clear(STARTUP_WORKER_ID)
             restoreDurableRuntimeStatus(runtime)
             AgentWorkScheduler.scheduleAll(applicationContext, runtime.config.broadcastTime)
@@ -303,9 +304,23 @@ class AgentService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    override fun onDestroy() {
+        if (inspectionScope === scope) inspectionScope = null
+        scope.cancel()
+        super.onDestroy()
+    }
 
     companion object {
+        // A shell inspection may outlive the broadcast timeout. Never start a
+        // stopped service for a diagnostic or retain a pending broadcast result.
+        @Volatile private var inspectionScope: CoroutineScope? = null
+        internal fun inspectWhileRunning(block: suspend () -> Unit): Boolean {
+            if (!co.sanaa.agent.BuildConfig.DEBUG) return false
+            val running = inspectionScope?.takeIf { it.isActive } ?: return false
+            running.launch { block() }
+            return true
+        }
+
         internal fun foregroundType(sdk: Int): Int = if (sdk >= 34)
             android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         else 0

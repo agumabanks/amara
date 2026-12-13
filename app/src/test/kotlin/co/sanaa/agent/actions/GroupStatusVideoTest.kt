@@ -8,6 +8,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GroupStatusVideoTest {
+    @Test fun receiptObservationUsesOnlyRecognizedCodes() {
+        val missing=GroupStatusSchedule.reason("UNCERTAIN","Group Status receipt missing (wrong_time). Do not replay.")
+        assertEquals("group_status_missing_time",GroupStatusSchedule.reportCode("group_status_missing_$missing"))
+        assertNull(GroupStatusSchedule.reportCode("group_status_missing_time extra"))
+        assertNull(GroupStatusSchedule.reportCode("group_status_missing_private"))
+        assertNull(GroupStatusSchedule.reportCode(null))
+    }
     @Test fun cameraAndOriginalInSameMinuteAreSkippedWithoutGuessing() {
         val master=GroupStatusGallery.Companion.GalleryRow("a",15,1797113468000L/60000)
         val camera=master.copy(sokoDigest=null,minute=1797113519000L/60000)

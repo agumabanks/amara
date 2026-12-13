@@ -71,7 +71,7 @@ internal object WhatsAppGroupReceipt {
 
     /** The observed WhatsApp group overflow menu is a separate window. */
     fun groupMenu(labels: List<String>, hasEditor: Boolean): Boolean = !hasEditor &&
-        labels in listOf("Mute notifications", "Unmute notifications").map { mute ->
-            listOf("Add members", "Group info", "Group media", "Search", mute, "Chat theme", "More")
-        }
+        labels.size == 7 && labels.take(4) == listOf("Add members", "Group info", "Group media", "Search") &&
+        labels[4] in setOf("Mute notifications", "Unmute notifications") &&
+        labels[5] in setOf("Chat theme", "Wallpaper") && labels[6] == "More"
 }

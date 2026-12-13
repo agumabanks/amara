@@ -23,6 +23,11 @@ internal object GroupStatusSchedule {
             else -> ""
         }
     }
+    fun reportCode(value:String?):String? = value?.takeIf {
+        it in setOf("group_status_missing_viewer","group_status_missing_artwork","group_status_missing_draft",
+            "group_status_missing_audience","group_status_missing_caption","group_status_missing_time","group_status_missing_upload")
+    }
+
     /** Bound failures per destination even when the clock crosses a slot
      * boundary. Failed preparations are not counted as dispatched ads. */
     fun window(rows:List<Entry>):Window {

@@ -1080,6 +1080,15 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if(pickerWindow!=root.windowId)continue
             val before=tile(root)
             if(before==null) {
+                if(i in setOf(8,21,33)) {
+                    val entries=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/media_item_view")
+                        .distinct().filter { it.isVisibleToUser }
+                    co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_picker",
+                        fields=org.json.JSONObject().put("tiles",entries.size)
+                            .put("videos",entries.count { it.contentDescription?.toString()?.startsWith("Video,")==true })
+                            .put("matches",entries.count { GroupStatusGallery.labelMatches(description,it.contentDescription?.toString().orEmpty()) })
+                            .put("send_attempted",false))
+                }
                 if(i==8 && !albumTried) {
                     albumTried=true
                     if(navigate(root,true))log("videos_album_requested")
@@ -1169,6 +1178,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var pagesRead=0
         var lastScroll=0L
         var artworkReads=0
+        var ageObserved=false
         val reader=LocalScreenText(this)
         var bestMissing="no_viewer"
         var expanded=false
@@ -1193,6 +1203,15 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val root=whatsAppStatusRoot() ?: continue
             val frame=tikTokSoundFrame(root) ?: continue
             reason=WhatsAppStatusProof.proof(frame,caption,groupVideoAttempt,System.currentTimeMillis(),target,opened)
+            if(!ageObserved && reason in setOf("wrong_time","needs_video_artwork","published")) {
+                ageObserved=true
+                val date=frame.visible("com.whatsapp:id/date").singleOrNull()?.text.orEmpty().trim().removeSuffix("•").trim()
+                val seconds=Regex("([0-9]{1,2})s").matchEntire(date)?.groupValues?.get(1)?.toIntOrNull()
+                co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_age",
+                    fields=org.json.JSONObject().put("stage",reason).put("viewer_opened",opened)
+                        .put("age_seconds",seconds ?: -1).put("elapsed_ms",System.currentTimeMillis()-groupVideoAttempt)
+                        .put("send_attempted",false))
+            }
             if(reason=="needs_video_artwork" && artworkReads<4 && allowed()) {
                 artworkReads++
                 val lines=reader.read("com.whatsapp")
@@ -2810,10 +2829,20 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 !menu.performAction(AccessibilityNodeInfo.ACTION_CLICK))return false
         } else if (!permitted() || !tapControl("More options")) return false
         delay(600)
-        val menu = popup()
+        var menu = popup()
+        // The tablet sometimes exposes the popup only after a window refresh.
+        for (retry in 0 until 3) {
+            if (menu != null || !permitted()) break
+            delay(250)
+            AccessibilityAgentService.instance?.refreshScreenObservation()
+            menu = popup()
+        }
         if (!permitted()) return false
         val opened = if (menu == null) !split && tapControl("Search")
             else menu == popup() && menu.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_receipt_menu",
+            fields=org.json.JSONObject().put("menu_bound",menu!=null).put("split_pane",split)
+                .put("opened",opened).put("resend_attempted",false))
         if (!opened) {
             delay(400)
             leavePopup()

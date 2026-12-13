@@ -171,7 +171,10 @@ class AgentEventOutbox(private val context: Context,
         val review = co.sanaa.agent.modules.TikTokCaptionReview.reportCode(community?.optString("caption_review"))
         val commentHold = co.sanaa.agent.modules.TikTokCaptionReview.holdCode(
             community?.optString("interaction_outcome"), community?.optString("comment_hold"))
+        val groupMissing = if (item.kind == WorkKind.WA_BROADCAST && item.payload.optBoolean("group_status_video") &&
+            result.status == WorkStatus.ESCALATED) GroupStatusSchedule.reportCode(result.outcomeFacts.singleOrNull()) else null
         val reasonCode = when {
+            groupMissing != null -> groupMissing
             commentHold != null -> commentHold
             community?.optString("interaction_outcome") == "DISCOVERY_STALLED" -> "search_navigation_unavailable"
             review == "caption_quote_missing" -> review
@@ -185,6 +188,7 @@ class AgentEventOutbox(private val context: Context,
                 reasonCode.startsWith("media_") -> "media"
                 reasonCode == "profile_unavailable" || reasonCode.startsWith("account_") -> "account"
                 reasonCode == "search_navigation_unavailable" -> "navigation"
+                groupMissing != null -> "verification"
                 reasonCode == "draft_needs_owner" -> "owner_review"
                 reasonCode.startsWith("shop_") -> "shop_identity"
                 else -> "execution"

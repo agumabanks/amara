@@ -716,16 +716,17 @@ class ProofOfConceptReceiver internal constructor(
         }
         if(intent.action == "co.sanaa.agent.action.TEST_BOUND_GROUP_READ") {
             if(!co.sanaa.agent.BuildConfig.DEBUG) return
-            val pending=goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
+            val app = context.applicationContext
+            val submitted = co.sanaa.agent.services.AgentService.inspectWhileRunning {
                 try {
                     kotlinx.coroutines.withTimeout(95_000) {
-                        val runtime=AgentRuntime.get(context).awaitReady()
-                        runtime.workLoop.pauseForInspection(120_000)
-                        runtime.queue.withExclusiveDeviceAction {
-                            check(runtime.workQueue.activeClaimCount()==0)
+                        val runtime=AgentRuntime.get(app).awaitReady()
+                        check(runtime.workLoop.idleForQuietMaintenance() && !runtime.workLoop.inspectionPauseActive())
+                        checkNotNull(runtime.queue.tryWithExclusiveDeviceAction {
+                            check(runtime.workQueue.activeClaimCount()==0 && co.sanaa.agent.core.OwnerPower(app).isOn() &&
+                                !runtime.workLoop.inspectionPauseActive() && !runtime.config.remoteWorkPaused && !runtime.config.systemLockout)
                             val entry=requireNotNull(runtime.contacts.byId(intent.getStringExtra("group_id").orEmpty()))
-                            check(entry.isGroup)
+                            check(entry.isGroup && entry.canMonitor && runtime.groupSettings.allows(entry,"listen"))
                             val key=runtime.groupSettings.row(entry)["lastWorkKey"].toString()
                             val effect=requireNotNull(runtime.memory.findSideEffectTransaction(key))
                             check(effect.capability==co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP && effect.target==entry.displayName)
@@ -743,24 +744,26 @@ class ProofOfConceptReceiver internal constructor(
                                 .put("caption_hash",co.sanaa.agent.core.ContentHashing.hash(caption))
                                 .put("captioned_photo_row_observed",proof.verified).put("reason",proof.blocker.orEmpty())
                                 .put("original_attempt_at",effect.createdAt).put("receipt_changed",false).put("dispatch_started",false))
-                        }
+                        })
                     }
                 } catch(error: Exception) {
                     Log.i(TAG,"Bound group read held: ${error.javaClass.simpleName}; no dispatch or receipt change")
-                } finally { pending.finish() }
+                }
             }
+            if (!submitted) Log.i(TAG,"Inspection held until the owner service is ready")
             return
         }
         if(intent.action == "co.sanaa.agent.action.TEST_OWN_STORY_PROFILE_READ") {
             if(!co.sanaa.agent.BuildConfig.DEBUG) return
-            val pending=goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
+            val app = context.applicationContext
+            val submitted = co.sanaa.agent.services.AgentService.inspectWhileRunning {
                 try {
                     kotlinx.coroutines.withTimeout(45_000) {
-                        val runtime=AgentRuntime.get(context).awaitReady()
-                        runtime.workLoop.pauseForInspection(120_000)
-                        runtime.queue.withExclusiveDeviceAction {
-                            check(runtime.workQueue.activeClaimCount()==0)
+                        val runtime=AgentRuntime.get(app).awaitReady()
+                        check(runtime.workLoop.idleForQuietMaintenance() && !runtime.workLoop.inspectionPauseActive())
+                        checkNotNull(runtime.queue.tryWithExclusiveDeviceAction {
+                            check(runtime.workQueue.activeClaimCount()==0 && co.sanaa.agent.core.OwnerPower(app).isOn() &&
+                                !runtime.workLoop.inspectionPauseActive() && !runtime.config.remoteWorkPaused && !runtime.config.systemLockout)
                             val profile=requireNotNull(co.sanaa.agent.actions.TikTokSocialSurface(runtime.actions).profile())
                             val handle=profile.optString("handle")
                             check(handle.equals(runtime.dailyPosting.tikTokHandle(),true))
@@ -785,11 +788,11 @@ class ProofOfConceptReceiver internal constructor(
                                     .put("open_accepted", clicked).put("own_viewer_observed", viewer)
                                     .put("dispatch_started", false))
                             }
-                        }
+                        })
                     }
                 } catch(error:Exception) { Log.i(TAG,"Own Story profile inspection held: ${error.javaClass.simpleName}; no dispatch") }
-                finally { pending.finish() }
             }
+            if (!submitted) Log.i(TAG,"Inspection held until the owner service is ready")
             return
         }
         if (intent.action == "co.sanaa.agent.action.TEST_VERIFIED_MEDIA_CLEANUP") {

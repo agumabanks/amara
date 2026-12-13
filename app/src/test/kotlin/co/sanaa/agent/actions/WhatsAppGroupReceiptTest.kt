@@ -48,6 +48,16 @@ class WhatsAppGroupReceiptTest {
         assertFalse(valid("10:54", start + 86_400_000))
         assertFalse(valid("10:54", start + 14_400_001))
     }
+    @Test fun tabletWallpaperMenuRetainsEveryGroupAndSearchCheck() {
+        val titles=listOf("Add members","Group info","Group media","Search","Mute notifications","Wallpaper","More")
+        assertTrue(WhatsAppGroupReceipt.groupMenu(titles,false))
+        assertFalse(WhatsAppGroupReceipt.groupMenu(titles,true))
+        for (index in titles.indices) {
+            assertFalse(WhatsAppGroupReceipt.groupMenu(titles.toMutableList().apply { set(index,"Contact info") },false))
+        }
+        assertFalse(WhatsAppGroupReceipt.groupMenu(titles.reversed(),false))
+        assertFalse(WhatsAppGroupReceipt.groupMenu(titles+"Search",false))
+    }
     @Test fun onlyKnownGroupMenuCanBeDismissed() {
         val titles = listOf("Add members", "Group info", "Group media", "Search", "Unmute notifications", "Chat theme", "More")
         assertTrue(WhatsAppGroupReceipt.groupMenu(titles, false))

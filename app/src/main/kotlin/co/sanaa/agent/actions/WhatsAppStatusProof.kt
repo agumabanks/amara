@@ -49,8 +49,11 @@ internal object WhatsAppStatusProof {
         }
         val label=if(tablet)date.text.trim().removeSuffix("•").trim() else date.text
         val seconds=Regex("([0-9]{1,2})s").matchEntire(label)?.groupValues?.get(1)?.toLongOrNull()
+        // The post can become visible after upload, and the viewer can retain
+        // its opening age throughout OCR. A newer timestamp is admissible only
+        // for the proven own group video, with content proof still required.
         val recent=tablet && attempt>0 && now-attempt in 0L..60000L && seconds!=null && seconds<=59 &&
-            kotlin.math.abs((now-attempt)/1000-seconds)<=5
+            (now-attempt)/1000-seconds in -5L..25L
         if(!recent && !MediaStatusFreshness.matches(listOf(label),attempt,now))return "wrong_time"
         if(tablet && caption.isNotBlank() && frame.visible("$P:id/caption").isEmpty())return "needs_video_artwork"
         val text=one("caption") ?: return "caption_missing"

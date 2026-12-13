@@ -151,6 +151,12 @@ class WhatsAppStatusProofTest {
             node("group_status_poster_bottom_bar","0/1/1/2"),node("views_pill","0/1/1/2/0"))
         fun result(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.proof(a,"offer",1000,6000,"Market",true)
         assertEquals("needs_video_artwork",result(f))
+        // Five seconds old after an upload delay remains only a candidate, never proof alone.
+        assertEquals("needs_video_artwork",WhatsAppStatusProof.proof(f,"offer",1000,31000,"Market",true))
+        assertEquals("wrong_time",WhatsAppStatusProof.proof(f,"offer",1000,32000,"Market",true))
+        assertEquals("wrong_time",WhatsAppStatusProof.proof(f,"offer",6100,6000,"Market",true))
+        val stale=f.copy(nodes=f.nodes.map { if(it.id.endsWith("/date")) it.copy(text="40s •") else it })
+        assertEquals("wrong_time",WhatsAppStatusProof.proof(stale,"offer",1000,31000,"Market",true))
         assertEquals("owner_missing",WhatsAppStatusProof.proof(f,"offer",1000,6000,"Market",false))
         assertEquals("owner_missing",WhatsAppStatusProof.proof(f,"offer",1000,6000,"Market 2",true))
         for(id in listOf("views_pill","status_music_wave","group_status_poster_bottom_bar","status_playback_video"))

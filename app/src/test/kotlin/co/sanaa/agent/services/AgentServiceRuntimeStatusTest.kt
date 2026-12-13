@@ -5,6 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AgentServiceRuntimeStatusTest {
+    @Test fun inspectionCannotWakeAStoppedService() {
+        assertEquals(false,AgentService.inspectWhileRunning { error("must stay stopped") })
+    }
     @Test
     fun legacyIdleWaitingStateRestoresAsBlockedNotReady() {
         assertEquals(

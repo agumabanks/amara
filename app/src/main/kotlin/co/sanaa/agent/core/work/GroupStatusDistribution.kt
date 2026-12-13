@@ -225,8 +225,14 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             verify={ actions.verifyGroupVideo(target,caption,ad) })
         return when(WorkExecutor.publicationStatus(outcome)) {
             WorkStatus.DONE -> WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Group Status publication verified"))
-            WorkStatus.ESCALATED -> WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
-                "Group Status delivery unknown. The same video cannot replay.",false))
+            WorkStatus.ESCALATED -> {
+                val missing = (outcome as? SideEffectOutcome.Uncertain)?.let {
+                    GroupStatusSchedule.reason("UNCERTAIN",it.reason).takeIf(String::isNotBlank)
+                }
+                WorkResult(item,WorkStatus.ESCALATED,outcomeFacts=listOfNotNull(missing?.let { "group_status_missing_$it" }),
+                    failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                        "Group Status delivery unknown. The same video cannot replay.",false))
+            }
             else -> {
                 runtime.evaluation.record("whatsapp_group_status_preparation",fields=JSONObject()
                     .put("stage",outcome.javaClass.simpleName).put("send_attempted",false))
