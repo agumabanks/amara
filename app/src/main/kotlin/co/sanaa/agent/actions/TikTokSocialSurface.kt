@@ -343,8 +343,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         if(!target.refresh() || target.windowId!=back.windowId || !target.isEnabled || !target.isClickable ||
             Rect().also(target::getBoundsInScreen)!=Rect(back.bounds.left,back.bounds.top,back.bounds.right,back.bounds.bottom) ||
             DeviceActivityMonitor.isUserLikelyActive() || !OwnerPower(AccessibilityAgentService.instance?.applicationContext ?: return false).isOn()) return false
-        if(back.id=="$PACKAGE:id/c27" && (target.contentDescription?.toString()!="Back" ||
-            target.viewIdResourceName!=back.id || !target.isVisibleToUser || !placeholder(liveRoot)))return false
+        if(back.id=="$PACKAGE:id/c27" && (!target.contentDescription.isNullOrBlank() || !target.text.isNullOrBlank() ||
+            target.className?.toString()!=back.className || target.viewIdResourceName!=back.id || !target.isVisibleToUser || !placeholder(liveRoot)))return false
         val clicked=target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         AccessibilityAgentService.instance?.applicationContext?.let { EvaluationJournal(it).record("tiktok_public_video_return",fields=JSONObject().put("back_dispatched",clicked).put("publication_attempted",false)) }
         return clicked

@@ -35,8 +35,8 @@ internal object TikTokPublicVideoReturn {
             val searchBox=frame.parent(queryBox) ?: return null
             val header=frame.parent(searchBox) ?: return null
             if (editor.id == "$P:id/es8") {
-                // TPS450M search viewer. A sheet, a draft or an unlabelled
-                // navigation control must not authorize leaving this screen.
+                // TPS450M search viewer. The captured header icon is unlabelled.
+                // Match only the complete viewer and the exact left-hand icon.
                 val footer=frame.parent(editor) ?: return null
                 val comments=nodes.singleOrNull { it.id=="$P:id/exn" } ?: return null
                 if(!placeholderShown || editor.clickable || editor.text!="Add comment..." ||
@@ -70,6 +70,16 @@ internal object TikTokPublicVideoReturn {
             if(search.parent!=searchBox.path || !frame.usable(header) ||
                 !header.bounds.contains(query.bounds) || !header.bounds.contains(search.bounds) ||
                 header.bounds.bottom>=video.bounds.top+(video.bounds.bottom-video.bounds.top)/4)return null
+            if(editor.id=="$P:id/es8") {
+                val icon=nodes.singleOrNull { it.id=="$P:id/c27" } ?: return null
+                return icon.takeIf { it.parent==header.path && it.className=="android.widget.ImageView" &&
+                    it.clickable && it.text.isBlank() && it.description.isBlank() &&
+                    header.bounds.contains(it.bounds) && it.bounds.top==header.bounds.top &&
+                    it.bounds.bottom==header.bounds.bottom && it.bounds.right==searchBox.bounds.left &&
+                    it.bounds.right<=query.bounds.left && it.bounds.right<=header.bounds.left+
+                        (header.bounds.right-header.bounds.left)/6 && searchBox.bounds.contains(search.bounds) &&
+                    searchBox.bounds.contains(queryBox.bounds) && queryBox.bounds.contains(query.bounds) }
+            }
             return nodes.singleOrNull {it.id=="$P:id/$backId" && it.parent==header.path &&
                 it.description=="Back" && it.clickable && it.className=="android.widget.ImageView" &&
                 header.bounds.contains(it.bounds) && it.bounds.right<=query.bounds.left &&
