@@ -1585,7 +1585,10 @@ class MainActivity : FlutterActivity() {
                         val finalPlan = if(status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) promoteAdmission(original) else null
                         check(finalPlan?.blocker==null) { finalPlan?.blocker.orEmpty() }
                         check(campaignMatchesShop(original, runtime.currentShopScope())) { "Open the shop that owns this boost." }
-                        check(runtime.promoteCampaigns.setStatus(id, status, finalPlan?.startsAt, original.targets.takeIf { stored.targets.isEmpty() && it.isNotEmpty() })) { "Campaign status change is not allowed" }
+                        val refreshedTargets = original.targets.takeIf {
+                            original.uploadedOffer != null && it.isNotEmpty() && it != stored.targets
+                        }
+                        check(runtime.promoteCampaigns.setStatus(id, status, finalPlan?.startsAt, refreshedTargets)) { "Campaign status change is not allowed" }
                         runtime.flushPromoteObservations()
                         if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE)
                             runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated", id))

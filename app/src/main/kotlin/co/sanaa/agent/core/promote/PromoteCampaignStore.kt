@@ -91,7 +91,7 @@ class PromoteCampaignStore(context: Context) :
     fun setStatus(id: String, status: PromoteStatus, activationAt: Long? = null, initialTargets: List<PromoteTarget>? = null): Boolean = transaction { db ->
         val stored = campaign(id) ?: return@transaction false
         val campaign = if (initialTargets == null) stored else {
-            if (stored.uploadedOffer == null || stored.status != PromoteStatus.DRAFT || stored.targets.isNotEmpty() ||
+            if (stored.uploadedOffer == null || stored.status != PromoteStatus.DRAFT ||
                 status != PromoteStatus.ACTIVE || initialTargets.isEmpty()) return@transaction false
             stored.copy(targets=initialTargets,targetAdCount=initialTargets.size)
         }
