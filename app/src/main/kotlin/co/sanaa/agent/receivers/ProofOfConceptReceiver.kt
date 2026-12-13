@@ -719,7 +719,7 @@ class ProofOfConceptReceiver internal constructor(
             val pending=goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    kotlinx.coroutines.withTimeout(45_000) {
+                    kotlinx.coroutines.withTimeout(95_000) {
                         val runtime=AgentRuntime.get(context).awaitReady()
                         runtime.workLoop.pauseForInspection(120_000)
                         runtime.queue.withExclusiveDeviceAction {
@@ -734,7 +734,8 @@ class ProofOfConceptReceiver internal constructor(
                             check(payload.optString("group_id")==entry.id && payload.optString("shop_scope")==runtime.currentShopScope())
                             val caption=payload.getString("message")
                             val opened=runtime.actions.openWhatsAppGroup(entry.id,entry.displayName)
-                            val proof=if(opened) runtime.actions.verifyCaptionedPhoto(entry.displayName,caption) else
+                            val proof=if(opened) runtime.actions.verifyCaptionedPhoto(entry.displayName,caption,
+                                priorAttempt=effect.createdAt..effect.updatedAt) else
                                 co.sanaa.agent.core.VerificationEvidence.impossible("Exact group unavailable")
                             runtime.actions.captureScreenshot("bound_group_read")
                             runtime.evaluation.record("bound_group_read",key,org.json.JSONObject()

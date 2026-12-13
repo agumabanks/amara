@@ -77,4 +77,56 @@ class WhatsAppGroupReceiptTest {
             p.put(field, previous)
         }
     }
+    @Test fun truncatedTitleNeedsTheSameFreshGroupInfoProofAndSubtitle() {
+        val group="Market day sales"
+        val proof=WhatsAppGroupHeaderProof.bind(group,group,true,1,"Market…","45 participants",
+            "com.whatsapp",1,"Market…","45 participants",1000)!!
+        val rows=nodes.drop(1)+listOf(node("h","conversation_contact"),
+            node("h/t","conversation_contact_name","Market…"),node("h/s","conversation_contact_status","45 participants"))
+        fun result(items:List<TikTokSoundSelection.Node> = rows,target:String=group,
+            token:WhatsAppGroupHeaderProof?=proof,at:Long=1001)=WhatsAppGroupReceipt.read(
+                TikTokSoundSelection.Frame("com.whatsapp",1,box,items),target,"Full caption",start,end,now,zone,token,at)
+        assertNotNull(result())
+        assertNull(result(target="Market day sellers"))
+        assertNull(result(token=null))
+        assertNull(result(at=31000))
+        assertNull(result(rows.dropLast(1)+rows.last().copy(text="46 participants")))
+        assertNull(result(rows.dropLast(1)+rows.last().copy(path="other")))
+        assertNull(result(rows+node("s","search_view_edit_text")))
+        assertNull(result(rows+node("second","list")))
+    }
+
+    @Test fun onlyChatPaneCanProveReceiptWhenDirectoryAlsoShowsCaptions() {
+        val host=node("d","conversation_list_view_host").copy(bounds=TikTokSoundSelection.Bounds(0,20,280,1300))
+        val directory=node("d/l","list").copy(bounds=TikTokSoundSelection.Bounds(0,80,280,1200))
+        val rows=nodes.map { n -> n.copy(bounds=if(n==nodes.first()) TikTokSoundSelection.Bounds(340,20,600,90)
+            else TikTokSoundSelection.Bounds(280,100,720,1300)) }+listOf(host,directory)
+        assertNotNull(read(rows))
+        assertNull(read(rows.map { if(it.id.endsWith("conversation_row_image"))it.copy(parent="d/l") else it }))
+        assertNull(read(rows-host))
+    }
+
+    @Test fun delayedPollCannotSkipOneLookupAndExistingAdsNeverWaitForANewUpload() {
+        val live=WhatsAppReceiptBudget(false)
+        assertFalse(live.locate(5000,5,false,true))
+        assertFalse(live.locate(32000,11,true,true))
+        assertFalse(live.locate(33000,12,false,false))
+        assertTrue(live.locate(35000,13,false,true))
+        assertFalse(live.locate(55000,60,false,true))
+        val previous=WhatsAppReceiptBudget(true)
+        assertFalse(previous.locate(1500,2,true,true))
+        assertFalse(previous.locate(2000,3,false,false))
+        assertTrue(previous.locate(2500,4,false,true))
+        assertFalse(previous.locate(5000,5,false,true))
+    }
+
+    @Test fun changingSubtitleCannotLoopGroupInfo() {
+        val budget=WhatsAppReceiptBudget(true)
+        assertTrue(budget.renew(0))
+        assertFalse(budget.renew(2000))
+        assertTrue(budget.renew(8000))
+        assertFalse(budget.renew(11000))
+        assertTrue(budget.renew(17000))
+        assertFalse(budget.renew(30000))
+    }
 }

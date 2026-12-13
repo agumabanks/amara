@@ -27,11 +27,12 @@ internal object WhatsAppReceiptNavigation {
 
     /** OPPO sometimes omits the date and marker altogether below the clip line.
      * Move one short distance on the list, then require a fresh, complete proof. */
-    fun clippedList(frame: TikTokSoundSelection.Frame, target: String, caption: String): TikTokSoundSelection.Node? {
+    fun clippedList(frame: TikTokSoundSelection.Frame, target: String, caption: String,
+                    proof:WhatsAppGroupHeaderProof?=null,elapsed:Long=-1L): TikTokSoundSelection.Node? {
         if (frame.packageName != WA || frame.windowId < 0 || caption.isBlank()) return null
         val nodes = frame.nodes.filter { it.visible }
         val header = nodes.singleOrNull { it.id == ID+"conversation_contact_name" } ?: return null
-        if (!frame.usable(header) || !WhatsAppTargetMatching.matches(header.text,target) ||
+        if (!frame.usable(header) || !WhatsAppGroupReceipt.headerMatches(frame,target,proof,elapsed) ||
             nodes.any { it.id in setOf(ID+"send",ID+"search_view_edit_text",ID+"recipients_scroller") }) return null
         val lists=nodes.filter { it.id=="android:id/list" }
         val hosts=nodes.filter { it.id==WhatsAppConversationPane.HOST }

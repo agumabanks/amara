@@ -6,7 +6,6 @@ import co.sanaa.agent.actions.BoundTikTokMedia
 import co.sanaa.agent.actions.WhatsAppGroupReceipt
 import co.sanaa.agent.core.*
 import java.io.File
-import java.time.ZoneId
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -64,10 +63,7 @@ internal class RecentGroupReceiptRecovery(private val context: Context) {
         val file = File(directory, "$digest.jpg")
         if (!file.isFile || file.length() !in 1L..40L*1024*1024 || BoundTikTokMedia.sha256(file) != digest) return
         if (!eligible() || !actions.openWhatsAppGroup(id, target)) return
-        fun read() = actions.foregroundRoot()?.let(actions::tikTokSoundFrame)?.let {
-            WhatsAppGroupReceipt.read(it, target, caption, effect.createdAt, effect.updatedAt,
-                System.currentTimeMillis(), ZoneId.systemDefault())
-        }
+        fun read() = actions.readGroupReceipt(target,caption,effect.createdAt,effect.updatedAt)
         var previous: WhatsAppGroupReceipt.Proof? = null
         repeat(8) { observation ->
             delay(450)
