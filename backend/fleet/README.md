@@ -1,0 +1,5 @@
+# Distribution evidence for Cards
+
+The existing authenticated device inspector includes a read-only breakdown per channel for the current shop binding. The panel groups distinct effects by installation and operation using the time each action occurred. A verification requires a dispatch in the window and the device verifier. Conflicting results remain uncertain. A result without a corresponding dispatch may cross the 24-hour boundary. No result or claim authorizes another publication.
+
+From the Cards checkout, run `vendor/bin/phpunit --do-not-cache-result amara-canonical/backend/fleet/tests`. Deploy the service first, then the inspector and JavaScript to their matching paths under Cards. Keep the existing device administration permissions. The old TikTok and YouTube headline retains its original scope. The additional breakdown uses setup observations only when less than six hours old and understands historical Instagram operation names. The dashboard adds no routes, migrations, control commands or posting permissions.
