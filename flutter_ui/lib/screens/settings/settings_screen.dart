@@ -913,12 +913,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                             ),
                             ListTile(
                               contentPadding: EdgeInsets.zero,
-                              leading: const Icon(CupertinoIcons.device_phone_portrait),
+                              leading: const Icon(
+                                CupertinoIcons.device_phone_portrait,
+                              ),
                               title: const Text('Phone access'),
-                              subtitle: const Text('Screen lock and permissions'),
-                              trailing: const Icon(CupertinoIcons.chevron_right, size: 16),
+                              subtitle: const Text(
+                                'Screen lock and permissions',
+                              ),
+                              trailing: const Icon(
+                                CupertinoIcons.chevron_right,
+                                size: 16,
+                              ),
                               onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(builder: (_) => const PhoneAccessScreen()),
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const PhoneAccessScreen(),
+                                ),
                               ),
                             ),
                             ListTile(
@@ -1590,7 +1599,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                       key: ValueKey('whatsapp-$_category'),
                       title: const Text('WhatsApp Autopilot'),
                       icon: Icons.chat_bubble_outline,
-                      description: 'Autopilot controls replies and follow-ups. Status and group ads have separate switches.',
+                      description:
+                          'Autopilot controls replies and follow-ups. Status and group ads have separate switches.',
                       children: [
                         _buildToggleRow(
                           'Autopilot',
@@ -2107,7 +2117,8 @@ class _SettingsScreenState extends State<SettingsScreen>
             category: 'WhatsApp',
             icon: Icons.groups,
             color: const Color(0xFF248A3D),
-            terms: 'discover scan add management settings broadcast ads duplicates receipts',
+            terms:
+                'discover scan add management settings broadcast ads duplicates receipts',
           ),
           (
             title: 'WhatsApp reply AI',
@@ -2163,7 +2174,8 @@ class _SettingsScreenState extends State<SettingsScreen>
             category: 'Business & system',
             icon: Icons.devices,
             color: const Color(0xFF007AFF),
-            terms: 'phone access screen lock sleep permissions pair copilot consent timezone',
+            terms:
+                'phone access screen lock sleep permissions pair copilot consent timezone',
           ),
           (
             title: 'Soko Access',
@@ -2386,8 +2398,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     padding: const EdgeInsets.only(top: 16, bottom: 10, left: 4),
     child: Text(
       title,
-      style: const TextStyle(
-        color: Colors.white60,
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
         fontSize: 11,
         letterSpacing: 0.3,
         fontWeight: FontWeight.w700,
@@ -2593,15 +2605,48 @@ class _SettingsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final iconBackground = Theme.of(
+      context,
+    ).colorScheme.primary.withValues(alpha: dark ? .16 : .10);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+          child: Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: iconBackground,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  icon,
+                  size: 17,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DefaultTextStyle(
+                  style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                  child: title,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
           child: Text(
             description,
-            style: const TextStyle(
-              color: Color(0xFF98989D),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
               fontSize: 13,
               height: 1.4,
             ),
