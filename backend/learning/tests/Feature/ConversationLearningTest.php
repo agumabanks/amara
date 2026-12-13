@@ -76,6 +76,42 @@ class ConversationLearningTest extends TestCase
             ->assertJsonPath('slow_community_search',true);
     }
 
+    public function test_peer_hints_require_separate_recent_failures_and_same_shop_verified_effects(): void
+    {
+        $learning = new AmaraConversationLearning;
+        $event = fn ($type,$status) => array_merge($this->event(),[
+            'event_type'=>'effect.'.$type,'status'=>$status,'job_id'=>(string)Str::uuid(),
+            'attempt_id'=>(string)Str::uuid(),'effect_id'=>(string)Str::uuid(),
+            'operation'=>'broadcast_group_whatsapp','reason_code'=>null,'recipe_version'=>null,
+            'facts'=>['verification_method'=>'device_verifier']]);
+        $good = fn () => $event('verified','verified');
+        $bad = fn () => $event('uncertain','uncertain');
+        $a=AgentDevice::where('device_id','a')->firstOrFail()->id;
+        $one=$bad();
+        $repeat=array_merge($one,['event_id'=>(string)Str::uuid()]);
+        $this->submit('a',[$one,$repeat,$bad(),$good(),$good(),$good()])->assertJsonCount(6,'accepted');
+        $this->submit('b',[$good(),$good(),$good()])->assertJsonCount(3,'accepted');
+        $this->submit('a',[$bad()])->assertJsonCount(1,'accepted');
+        $this->assertSame([], $learning->observationHints(1,2,$a));
+        DB::table('agent_shop_bindings')->where('seller_id',3)->update(['seller_id'=>1,'shop_id'=>2]);
+        $first=$good();
+        $this->submit('c',[$first,array_merge($first,['event_id'=>(string)Str::uuid()]),$good()])->assertJsonCount(3,'accepted');
+        $this->assertSame([], $learning->observationHints(1,2,$a));
+        $this->submit('c',[$good()])->assertJsonCount(1,'accepted');
+        $this->getJson('/_test/insights?device_id=a&shop_scope=1:2',['Authorization'=>'Bearer token-a'])
+            ->assertJsonPath('observation_hints',['group_receipt']);
+        $this->submit('c',[$bad(),$bad()])->assertJsonCount(2,'accepted');
+        $this->assertSame([], $learning->observationHints(1,2,$a));
+        $fail=fn()=>array_merge($bad(),['event_type'=>'work.outcome','platform'=>'tiktok',
+            'operation'=>'tiktok_post_publish','status'=>'failed','reason_code'=>'profile_unavailable']);
+        $feed=fn()=>array_merge($good(),['operation'=>'post_tiktok','platform'=>'tiktok']);
+        $this->submit('a',[$fail(),$fail(),$fail()])->assertJsonCount(3,'accepted');
+        $this->submit('c',[$feed(),$feed(),$feed()])->assertJsonCount(3,'accepted');
+        $this->assertSame(['profile_settle'], $learning->observationHints(1,2,$a));
+        DB::table('agent_events')->update(['occurred_at'=>now()->subDays(2)]);
+        $this->assertSame([], $learning->observationHints(1,2,$a));
+    }
+
     public function test_authentication_and_current_shop_binding_are_required(): void
     {
         $this->getJson('/_test/insights?device_id=a&shop_scope=1:2')->assertUnauthorized();

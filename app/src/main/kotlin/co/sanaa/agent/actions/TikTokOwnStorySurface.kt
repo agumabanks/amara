@@ -67,6 +67,9 @@ internal object TikTokOwnStorySurface {
     }
     /** An older Story may finish before the newest upload attaches to the ring.
      * Permit one more read only on the same account's already open profile. */
+    fun recheckDelay(accountAge:Long,dispatchAge:Long):Long =
+        minOf(10_000L,45_000L-dispatchAge,55_000L-accountAge).coerceAtLeast(1_000L)
+
     fun canRecheckRing(frame:TikTokSoundSelection.Frame?,account:String,viewerOpened:Boolean,
         sawFresh:Boolean,reopened:Boolean,advances:Int,accountAge:Long,dispatchAge:Long):Boolean =
         viewerOpened && !sawFresh && !reopened && advances in 1..23 &&

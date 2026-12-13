@@ -260,7 +260,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     private val profileCommentEditorIds = TikTokCommentSheetReturn.EDITOR_IDS + TikTokPhotoCommentComposer.editorIds
 
     private fun commentReaderNeedsRecovery(current: List<AccessibilityNodeInfo>): Boolean {
-        val candidates = current.filter { it.viewIdResourceName in profileCommentEditorIds }
+        val candidates = current.filter { it.viewIdResourceName in profileCommentEditorIds &&
+            (it.viewIdResourceName != TikTokCommentSheetReturn.TABLET_EDITOR ||
+                current.any { node -> node.viewIdResourceName=="$PACKAGE:id/eut" }) }
         if (candidates.isEmpty()) return false
         val node = candidates.singleOrNull() ?: return true
         // TikTok also uses lg4 for the non-interactive grid on the selected owner profile.
@@ -273,7 +275,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     private fun emptyCommentPlaceholder(root: AccessibilityNodeInfo): Boolean =
         profileCommentEditorIds.flatMap { root.findAccessibilityNodeInfosByViewId(it) }
             .filter { it.isVisibleToUser }.singleOrNull()?.let {
-                it.isEditable && (it.viewIdResourceName != TikTokCommentSheetReturn.FEED_EDITOR_ID || !it.isFocused) &&
+                it.isEditable && (it.viewIdResourceName !in setOf(TikTokCommentSheetReturn.FEED_EDITOR_ID,
+                    TikTokCommentSheetReturn.TABLET_EDITOR) || !it.isFocused) &&
                     TikTokCommentHint.shown(it.isShowingHintText, it.hintText?.toString(), it.text?.toString())
             } == true
     private fun dismissObservedCommentSheet(): Boolean {
@@ -681,6 +684,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         // original editor, warning and account checks remain below.
         recordProfileTransition("launch_cache_refreshed", refreshProfileTree())
         delay(400)
+        val extraReads=actions.extraObservation("profile_settle")
+        if(extraReads) {
+            delay(400)
+            recordProfileTransition("peer_profile_refresh",refreshProfileTree())
+        }
         // Navigate by the visible tab, with narrowly observed read-only sheet recovery.
         var shareDismissAttempts = 0
         var commentDismissAttempts = 0
@@ -695,7 +703,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             if(nativeComposerDismissAttempts<2 && dismissEmptyNativeCommentComposer()) {
                 nativeComposerDismissAttempts++;delay(250);refreshProfileTree();continue
             }
-            if(leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
+            if(current.none { it.viewIdResourceName=="$PACKAGE:id/eut" } && leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
             // The comments reader exposes an obscured Profile tab beneath its Share
             // button. Close this observed reader first; never tap through its footer.
             if (commentReaderNeedsRecovery(current)) {
@@ -762,6 +770,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 continue
             }
             if (ownerDraftBlocksProfile()) return null
+            if(extraReads && wait%3==2)refreshProfileTree()
             profileNodes=visible()
             if (profileNavigationHeld(profileNodes)) return null
             handle = ownerHeaderHandle(profileNodes)
@@ -926,7 +935,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             if(!ownerProfile && nativeComposerDismissals<2 && dismissEmptyNativeCommentComposer()) {
                 nativeComposerDismissals++;delay(250);refreshProfileTree();continue
             }
-            if(!ownerProfile && leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
+            if(!ownerProfile && current.none { it.viewIdResourceName=="$PACKAGE:id/eut" } && leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
             // The exact empty reader can remain attached when Home is selected.
             // A typed comment or publication editor must never be left by this path.
             if (commentReaderNeedsRecovery(current)) {
@@ -1365,7 +1374,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             android.util.Log.i("SanaaAgentSocial", "Comment held before dispatch: stage=$stage")
             AccessibilityAgentService.instance?.applicationContext?.let { context ->
                 if (stage in setOf("comment_entry_unavailable_or_ambiguous","comment_editor_unavailable_or_ambiguous",
-                        "tablet_composer_not_bound")) {
+                        "tablet_composer_not_bound","comment_composer_not_bound")) {
                     val frame = root()?.let(actions::tikTokSoundFrame)
                     co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_comment_entry_frame", post.key,
                         org.json.JSONObject().put("package", frame?.packageName.orEmpty())
@@ -1374,7 +1383,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                                 val label = "${node.text} ${node.description}".lowercase()
                                 org.json.JSONObject().put("id", node.id).put("path", node.path).put("parent", node.parent)
                                     .put("class", node.className).put("clickable", node.clickable).put("editable", node.editable)
-                                    .put("comment_label", "comment" in label).put("reply_label", "reply" in label)
+                                    .put("send_label", node.description=="Send").put("comment_label", "comment" in label).put("reply_label", "reply" in label)
                                     .put("count_label",TikTokCommentEntryChoice.visibleCommentCount(node.text))
                                     .put("comment_prompt",TikTokCommentEntryChoice.inlineCommentLabel(listOf(node.text)))
                                     .put("left", node.bounds.left).put("top", node.bounds.top)
@@ -1396,7 +1405,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     it.creator==post.creator && it.caption==post.caption } == true
             }
         }
-        if((text("f15") + text("fbx")).any { ContentHashing.normalize(it)==ContentHashing.normalize(response) }) return held("matching_comment_already_visible")
+        if((text("f15") + text("fbx") + text("fcn")).any { ContentHashing.normalize(it)==ContentHashing.normalize(response) }) return held("matching_comment_already_visible")
         val entry=commentEntry() ?: return held("comment_entry_unavailable_or_ambiguous")
         if (!entry.refresh() || !samePost(post)) return held("post_changed_before_comment_open")
         if(!tap(entry)) return held("comment_entry_tap_failed")
@@ -1449,7 +1458,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 val frame = actions.tikTokSoundFrame(live)
                 if (frame == null) { nativeReason = "tree_not_ready"; return@repeat }
                 nativeReason = "layout_not_bound"
-                if (TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) && editorNode.refresh() &&
+                if ((!tablet || frame.windowId==sheetWindow && editorNode.viewIdResourceName==TikTokCommentSheetReturn.TABLET_EDITOR) &&
+                    TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) && editorNode.refresh() &&
                     editorNode.isVisibleToUser && editorNode.isEnabled && editorNode.isClickable &&
                     editorNode.isEditable && editorNode.windowId == frame.windowId && emptyEditor(editorNode))
                     return@withTimeoutOrNull frame
@@ -1585,7 +1595,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     private fun currentCommentAuthor(post: Post, response: String): AccessibilityNodeInfo? {
         val window = dispatchedCommentWindow?.takeIf { it.first == post.key }?.second ?: return null
         val initial = root()?.takeIf { it.windowId == window } ?: return null
-        if (initial.findAccessibilityNodeInfosByViewId("$PACKAGE:id/fbx").none { it.isVisibleToUser }) return null
+        if (listOf("fbx","fcn").none { id -> initial.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$id").any { it.isVisibleToUser } }) return null
         fun author(r: AccessibilityNodeInfo) = actions.tikTokSoundFrame(r)?.let {
             TikTokRecentComment.author(it, window, response, emptyCommentPlaceholder(r))
         }

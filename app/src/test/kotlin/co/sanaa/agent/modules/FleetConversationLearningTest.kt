@@ -38,4 +38,23 @@ class FleetConversationLearningTest {
         assertTrue(runCatching {cache.accept("3:4","a",response)}.isFailure)
         assertEquals("",cache.guidance("3:4","a"))
     }
+    @Test fun peerHintsExpireAndCannotSupplyNewInstructions() {
+        var clock=90000L
+        val cache=FleetConversationLearning(ApplicationProvider.getApplicationContext()) {clock}
+        val row=JSONObject().put("schema_version",1).put("shop_scope","1:2").put("ttl_seconds",60)
+            .put("signals",JSONArray()).put("observation_hints",JSONArray().put("group_receipt").put("profile_settle"))
+        cache.accept("1:2","a",row)
+        assertTrue(cache.extraObservation("1:2","a","group_receipt"))
+        assertTrue(cache.extraObservation("1:2","a","profile_settle"))
+        assertFalse(cache.extraObservation("1:2","b","profile_settle"))
+        assertFalse(cache.extraObservation("1:3","a","group_receipt"))
+        clock+=60000
+        assertFalse(cache.extraObservation("1:2","a","group_receipt"))
+        cache.accept("1:2","a",row.put("observation_hints",JSONArray().put("group_receipt").put("send")))
+        assertFalse(cache.extraObservation("1:2","a","group_receipt"))
+        assertFalse(cache.extraObservation("1:2","a","send"))
+        row.remove("observation_hints")
+        cache.accept("1:2","a",row)
+        assertFalse(cache.extraObservation("1:2","a","profile_settle"))
+    }
 }

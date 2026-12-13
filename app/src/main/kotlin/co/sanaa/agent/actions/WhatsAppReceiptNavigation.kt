@@ -33,7 +33,12 @@ internal object WhatsAppReceiptNavigation {
         val header = nodes.singleOrNull { it.id == ID+"conversation_contact_name" } ?: return null
         if (!frame.usable(header) || !WhatsAppTargetMatching.matches(header.text,target) ||
             nodes.any { it.id in setOf(ID+"send",ID+"search_view_edit_text",ID+"recipients_scroller") }) return null
-        val list = nodes.singleOrNull { it.id == "android:id/list" && frame.usable(it) } ?: return null
+        val lists=nodes.filter { it.id=="android:id/list" }
+        val hosts=nodes.filter { it.id==WhatsAppConversationPane.HOST }
+        if((lists+hosts).any { !frame.usable(it) })return null
+        val selected=WhatsAppConversationPane.select(lists.map { it.bounds },hosts.map { it.bounds },
+            listOf(header.bounds),lists.filter { list -> hosts.any { frame.inside(list,it) } }.map { it.bounds })
+        val list=lists.singleOrNull { it.bounds==selected } ?: return null
         val label = nodes.singleOrNull { it.id == ID+"caption" && !it.editable &&
             ContentHashing.normalize(it.text) == ContentHashing.normalize(caption) } ?: return null
         val row = nodes.singleOrNull { it.id == ID+"main_layout" && frame.inside(label,it) } ?: return null

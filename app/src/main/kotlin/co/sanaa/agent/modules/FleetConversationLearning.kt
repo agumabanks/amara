@@ -18,12 +18,26 @@ class FleetConversationLearning(context: Context, private val clock: () -> Long 
         require(codes.length()<=2)
         val accepted=(0 until codes.length()).map { codes.getString(it) }.toSet()
         require(accepted.all { it in setOf("explicit_correction","identity_question") })
-        val row=JSONObject().put("at",clock()).put("ttl",value.getLong("ttl_seconds")*1000)
+        val hints=value.optJSONArray("observation_hints") ?: org.json.JSONArray()
+        val known=hints.length()<=2 && (0 until hints.length()).all {
+            (hints.opt(it) as? String) in setOf("group_receipt","profile_settle") }
+        val row=JSONObject().put("at",clock())
+            .put("observations",if(known) hints else org.json.JSONArray()).put("ttl",value.getLong("ttl_seconds")*1000)
             .put("backend",ContentHashing.hash(backend)).put("signals",codes)
             .put("slow_search",value.opt("slow_community_search")==true)
             .put("refocus",value.optJSONArray("search_refocus") ?: org.json.JSONArray())
         check(prefs.edit().putString(ContentHashing.hash(scope),row.toString()).commit())
     }
+    fun extraObservation(scope:String,backend:String,code:String):Boolean=runCatching {
+        if(scope.isBlank() || backend.isBlank() || code !in setOf("profile_settle","group_receipt"))return false
+        val row=JSONObject(prefs.getString(ContentHashing.hash(scope),null) ?: return false)
+        val ttl=row.getLong("ttl")
+        if(ttl !in 1..21600000L || clock()-row.getLong("at") !in 0 until ttl ||
+            row.getString("backend")!=ContentHashing.hash(backend))return false
+        val hints=row.optJSONArray("observations") ?: return false
+        hints.length()<=2 && (0 until hints.length()).any { hints.opt(it)==code }
+    }.getOrDefault(false)
+
     fun slowSearch(scope:String,backend:String):Boolean=runCatching {
         val row=JSONObject(prefs.getString(ContentHashing.hash(scope),null) ?: return false)
         val ttl=row.getLong("ttl")

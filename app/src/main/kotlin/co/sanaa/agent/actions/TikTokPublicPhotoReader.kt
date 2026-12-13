@@ -53,6 +53,7 @@ internal object TikTokPhotoCommentComposer {
                               val controls:List<Pair<String,String>>)
     private val layouts = listOf(
         Layout("el7", "i2u", "wq4", "d32", listOf("m5h" to "Stickers", "ly5" to "Mention someone", "mp7" to "Microphone")),
+        Layout("es8", "i8a", "wtb", "", listOf("m61" to "Stickers", "lyo" to "Mention someone", "mpr" to "Microphone")),
         Layout("erj", "i73", "wuo", "d9a", listOf("m5d" to "Stickers", "ly1" to "Mention someone", "mp5" to "Microphone")),
     )
     val editorIds = layouts.map { "$P:id/${it.editor}" }.toSet()
@@ -91,6 +92,10 @@ internal object TikTokPhotoCommentComposer {
             !(editor.text.isBlank() || editor.text=="Add comment..." && placeholderShown))return false
         val panel=nodes.singleOrNull {it.id=="$P:id/${layout.panel}" && frame.inside(editor,it)} ?: return false
         val footer=nodes.singleOrNull {it.id=="$P:id/${layout.footer}" && frame.inside(it,panel) && it.bounds.top>=editor.bounds.bottom} ?: return false
+        if(editor.id==TikTokCommentSheetReturn.TABLET_EDITOR &&
+            (!placeholderShown || frame.parent(editor)?.id!="$P:id/es6" || !panel.bounds.contains(editor.bounds) ||
+                !panel.bounds.contains(footer.bounds) || nodes.any { it.className.endsWith("Dialog") ||
+                    it.description.startsWith("Reply to") || it.description=="Send" }))return false
         return layout.controls.all {(id,label)->
             nodes.count {it.id=="$P:id/$id" && it.description==label && it.parent==footer.path}==1}
     }
@@ -104,6 +109,17 @@ internal object TikTokPhotoCommentComposer {
         val footer=nodes.singleOrNull {it.id=="$P:id/${layout.footer}" && frame.inside(it,panel) && it.bounds.top>=editor.bounds.bottom} ?: return null
         for((id,label) in layout.controls)
             if(nodes.count {it.id=="$P:id/$id" && it.description==label && it.parent==footer.path}!=1)return null
+        // No guessed obfuscated Send ID. The tablet must expose a unique
+        // labelled native button in the same composer after staging.
+        if(editor.id==TikTokCommentSheetReturn.TABLET_EDITOR) {
+            if(frame.parent(editor)?.id!="$P:id/es6" || !panel.bounds.contains(editor.bounds) ||
+                !panel.bounds.contains(footer.bounds) || nodes.any { it.className.endsWith("Dialog") ||
+                    it.description.startsWith("Reply to") || it.text in setOf("Discard","Next","Post","Save draft") })return null
+            return nodes.singleOrNull { it.description=="Send" }?.takeIf {
+                it.id.startsWith("$P:id/") && it.id.length>P.length+4 && it.className=="android.widget.Button" &&
+                    it.clickable && it.parent==footer.path && footer.bounds.contains(it.bounds) &&
+                    it.bounds.left>=footer.bounds.left+(footer.bounds.right-footer.bounds.left)*3/4 }
+        }
         return nodes.singleOrNull {it.id=="$P:id/${layout.send}" && it.className=="android.widget.Button" && it.clickable &&
             it.parent==footer.path && footer.bounds.contains(it.bounds) &&
             it.bounds.left>=footer.bounds.left+(footer.bounds.right-footer.bounds.left)*3/4}
@@ -115,6 +131,11 @@ internal object TikTokPhotoCommentComposer {
         val original = activeEditor(before) ?: return null
         val staged = activeEditor(after) ?: return null
         if (original.id != staged.id || original.path != staged.path || original.parent != staged.parent) return null
+        if(original.id==TikTokCommentSheetReturn.TABLET_EDITOR) {
+            val labels=after.nodes.filter { it.visible }.flatMap {listOf(it.text,it.description)}
+            if(PostingAccountWarning.reason(labels)!=null ||
+                co.sanaa.agent.core.ProtectedScreenClassifier.classify(labels)!=null)return null
+        }
         return send(after, response)
     }
 }

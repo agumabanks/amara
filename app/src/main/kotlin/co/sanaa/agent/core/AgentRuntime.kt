@@ -105,6 +105,20 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             evaluation.record("external_effect", key, org.json.JSONObject().put("status", status).put("capability", capability))
         }
         receiptObserver = { status, capability, key, target, contentHash, workKey ->
+            if (config.telemetryOptIn && config.configSyncEnabled && status in
+                setOf("CLAIMED","VERIFICATION_PENDING","VERIFIED","UNCERTAIN")) {
+                val queued=runCatching {
+                    val receiptWorkKey = workKey.ifBlank { key }
+                    val attempt = workQueue.readableDatabase.rawQuery(
+                        "SELECT attempt FROM work_items WHERE dedupe_key=? ORDER BY id DESC LIMIT 1", arrayOf(receiptWorkKey)
+                    ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+                    backend.eventOutbox.enqueueEffect(status, capability, key, attempt, receiptWorkKey)
+                }.getOrDefault(false)
+                if(!queued)runCatching {
+                    evaluation.record("effect_report_deferred",key,org.json.JSONObject()
+                        .put("status",status).put("capability",capability).put("replay",false))
+                }
+            }
             runCatching { SalesPilotLedger(applicationContext).use { ledger ->
                 val payload=workQueue.boundPayload(workKey.ifBlank { key })
                 val scope=payload?.optString("shop_scope")?.ifBlank { payload.optString("posting_shop") }.orEmpty()
@@ -120,13 +134,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             runCatching {
                 ModuleActivityStore(context).use { it.recordEffect(capability, key, status, target, contentHash) }
             }
-            if (config.telemetryOptIn && config.configSyncEnabled) runCatching {
-                val receiptWorkKey = workKey.ifBlank { key }
-                val attempt = workQueue.readableDatabase.rawQuery(
-                    "SELECT attempt FROM work_items WHERE dedupe_key=? ORDER BY id DESC LIMIT 1", arrayOf(receiptWorkKey)
-                ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-                backend.eventOutbox.enqueueEffect(status, capability, key, attempt, receiptWorkKey)
-            }
+
         }
     }
     val targetVerifiers = TargetBoundVerifiers(actions)

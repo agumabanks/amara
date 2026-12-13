@@ -56,6 +56,49 @@ class AmaraConversationLearning
             fn ($count) => $count[0] >= 3 && $count[0] * 2 > $count[1])), 0, 20);
     }
 
+    /** Recent paired outcomes only. A peer can suggest extra observations,
+     * never another publication, a target, a tap or a reduced proof requirement. */
+    public function observationHints(int $sellerId, int $shopId, int $deviceId): array
+    {
+        $base = DB::table('agent_events')->where('seller_id', $sellerId)->where('shop_id', $shopId)
+            ->whereBetween('occurred_at', [now()->subDay(), now()])->whereNotNull('job_id');
+        $hints = [];
+        foreach ([
+            'group_receipt' => ['whatsapp', 'broadcast_group_whatsapp'],
+            'profile_settle' => ['tiktok', 'post_tiktok'],
+        ] as $hint => [$platform, $operation]) {
+            $local = (clone $base)->where('agent_device_id', $deviceId)->where('platform', $platform);
+            if ($hint === 'group_receipt') {
+                $local->where('operation', $operation)->where('event_type', 'effect.uncertain')
+                    ->where('status', 'uncertain')->whereNotNull('effect_id');
+            } else {
+                $local->where('operation', 'tiktok_post_publish')->where('event_type', 'work.outcome')
+                    ->whereIn('status', ['failed','escalated'])->where('reason_code', 'profile_unavailable');
+            }
+            if ($local->distinct()->count('job_id') < 3) continue;
+
+            $rows = (clone $base)->where('agent_device_id', '<>', $deviceId)
+                ->where('platform', $platform)->where('operation', $operation)
+                ->whereIn('event_type', ['effect.verified','effect.uncertain'])->whereNotNull('effect_id')
+                ->orderByDesc('id')->limit(200)->get(['agent_device_id','event_type','status','facts','effect_id']);
+            $peers = [];
+            foreach ($rows as $row) {
+                $verified = $row->event_type === 'effect.verified' && $row->status === 'verified' &&
+                    (json_decode($row->facts, true)['verification_method'] ?? null) === 'device_verifier';
+                $effects = $peers[$row->agent_device_id] ?? [];
+                $peers[$row->agent_device_id][$row->effect_id] = $verified && ($effects[$row->effect_id] ?? true);
+            }
+            foreach ($peers as $effects) {
+                $confirmed = count(array_filter($effects));
+                if ($confirmed >= 3 && $confirmed * 4 >= count($effects) * 3) {
+                    $hints[] = $hint;
+                    break;
+                }
+            }
+        }
+        return $hints;
+    }
+
     public function signals(int $sellerId, int $shopId): array
     {
         $base = DB::table('agent_events')

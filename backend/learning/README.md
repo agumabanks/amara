@@ -2,7 +2,7 @@
 
 This module adds `GET /api/agent/learning-insights` to the existing Cards agent backend.
 Use the current device bearer token and current signed shop binding. The endpoint
-returns only two versioned codes selecting compiled context checks on the phone.
+returns codes selecting compiled context checks on the phone.
 It does not return chats, owner style, contact identifiers, raw prompts or actions.
 
 Original incoming messages remain in the phone's existing ChatStore. An explicitly
@@ -40,3 +40,19 @@ Run `/var/www/cards.sanaa.ug/vendor/bin/phpunit -c backend/learning/phpunit.xml`
 The canonical release gate runs this suite as well as the existing publication suite.
 
 The insights response also includes search_refocus, a list of platform and installed version pairs. Each pair requires at least three observed focus recoveries and a majority of attempts among the seller's latest 200 search observations in the last day. Receiving phones can shorten the wait before a single focus retry inside a locally verified search editor. The existing authenticated outbox carries the platform, app version and coded outcome. Input text and screenshots stay on the device.
+
+## Peer observations
+
+The optional version 1 response field `observation_hints` uses events from the
+same seller and shop over the past 24 hours. Three distinct local jobs must
+have uncertain WhatsApp group chat receipts or failed TikTok feed profile
+checks. One different device must have at least three distinct confirmations
+from its device verifier and at least 75% confirmed among sampled terminal
+effects for that operation. The sample covers up to 200 recent peer outcomes.
+Conflicting confirmations are counted as uncertain.
+
+The opt-in client recognizes only `group_receipt` and `profile_settle`. These
+add time for a chat to return and refresh accessibility observations. They
+expire after at most six hours. No suggested action, identity, raw text,
+target, screenshot or observation count is transferred. A peer success
+cannot verify local delivery. Prior transactions are never replayed.

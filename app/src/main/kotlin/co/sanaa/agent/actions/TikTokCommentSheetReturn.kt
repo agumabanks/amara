@@ -144,11 +144,39 @@ internal object TikTokCommentSheetReturn {
     private val commentsCount = Regex("[0-9,]+ comments?", RegexOption.IGNORE_CASE)
     private val formattingCharacters = Regex("\\p{Cf}")
 
+    /** TPS exposes two c27 icons at once. The top left one belongs to the
+     * underlying video. Only the labelled one beside this count can close the reader. */
+    const val TABLET_EDITOR = "$PACKAGE:id/es8"
+    private fun tabletClose(frame:TikTokSoundSelection.Frame, hint:Boolean):TikTokSoundSelection.Node? {
+        val visible=frame.nodes.filter { it.visible }
+        if(!hint || visible.any { it.className.endsWith("Dialog") || it.description.startsWith("Reply to") ||
+                it.id=="$PACKAGE:id/i8a" || listOf(it.text,it.description).any { label ->
+                    label.trim() in setOf("Discard","Post","Next","Save draft","Send") } })return null
+        val editor=visible.singleOrNull { it.editable }?.takeIf { frame.usable(it) && it.id==TABLET_EDITOR &&
+            it.className=="android.widget.EditText" && it.text=="Add comment..." } ?: return null
+        fun parent(node:TikTokSoundSelection.Node,id:String)=frame.parent(node)?.takeIf {
+            it.id=="$PACKAGE:id/$id" && frame.usable(it) && it.bounds.contains(node.bounds) }
+        val footer=parent(editor,"es6") ?: return null
+        val count=visible.singleOrNull { it.id=="$PACKAGE:id/wtx" }?.takeIf { frame.usable(it) &&
+            it.className=="android.widget.TextView" && commentCount(it.text) } ?: return null
+        val header=parent(parent(count,"wty") ?: return null,"eut") ?: return null
+        val panel=parent(parent(header,"euu") ?: return null,"ofq") ?: return null
+        if(!frame.inside(footer,panel) || !panel.bounds.contains(footer.bounds) ||
+            footer.bounds.top<header.bounds.bottom || panel.bounds.top<=frame.bounds.top)return null
+        val close=visible.singleOrNull { it.id=="$PACKAGE:id/c27" && it.description=="Close" }
+            ?.takeIf { frame.usable(it) && it.className=="android.widget.ImageView" &&
+                it.clickable && it.text.isBlank() } ?: return null
+        return close.takeIf { parent(parent(it,"er3") ?: return null,"eut")==header &&
+            it.bounds.left>count.bounds.right && it.bounds.left>=header.bounds.left+
+                (header.bounds.right-header.bounds.left)*3/4 }
+    }
+
     fun close(frame: TikTokSoundSelection.Frame?, placeholderShown: Boolean): TikTokSoundSelection.Node? {
         if (frame?.packageName != PACKAGE || frame.windowId < 0) return null
         val visible = frame.nodes.filter { it.visible }
         val labels = visible.flatMap { listOf(it.text, it.description) }
         if (PostingAccountWarning.reason(labels) != null || ProtectedScreenClassifier.classify(labels) != null) return null
+        if (visible.any { it.id == TABLET_EDITOR && it.editable }) return tabletClose(frame,placeholderShown)
         if (visible.any { it.id == "$PACKAGE:id/erj" && it.editable }) return currentCommentsClose(frame, placeholderShown)
         if (visible.any { it.id == FEED_EDITOR_ID && it.editable }) {
             return feedCommentsClose(frame, visible, placeholderShown)

@@ -40,6 +40,7 @@ internal object TikTokPublicVideoReturn {
                 val footer=frame.parent(editor) ?: return null
                 val comments=nodes.singleOrNull { it.id=="$P:id/exn" } ?: return null
                 if(!placeholderShown || editor.clickable || editor.text!="Add comment..." ||
+                    nodes.any { it.id=="$P:id/eut" || it.id=="$P:id/i8a" } ||
                     frame.nodes.count { it.visible && it.editable }!=1 ||
                     frame.nodes.any { it.visible && (it.text in setOf("Discard","Post","Save draft","Next") ||
                         it.description in setOf("Post","Next","Send","Discard")) } ||

@@ -10,8 +10,7 @@ internal object WhatsAppThreadEvidence {
 
     fun read(root: AccessibilityNodeInfo?): String {
         if (root?.packageName?.toString() != "com.whatsapp") return ""
-        val list = root.findAccessibilityNodeInfosByViewId("android:id/list")
-            .filter { it.isVisibleToUser }.singleOrNull() ?: return ""
+        val list = WhatsAppConversationPane.list(root) ?: return ""
         fun copy(node: AccessibilityNodeInfo, depth: Int): Node? {
             if (!node.isVisibleToUser || depth > 40) return null
             return Node(node.viewIdResourceName.orEmpty(), node.text?.toString().orEmpty(),

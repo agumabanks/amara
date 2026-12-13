@@ -1044,11 +1044,51 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         groupVideoAttempt=0L
         if(caption.isBlank() || caption.length>700)return false
         var selected=false
+        var pages=0
+        var albumTried=false
+        var pickerWindow:Int?=null
+        suspend fun navigate(root:AccessibilityNodeInfo,album:Boolean):Boolean {
+            val frame=tikTokSoundFrame(root) ?: return false
+            val control=GroupStatusPicker.navigation(frame,description,album) ?: return false
+            delay(180)
+            val fresh=whatsAppStatusRoot() ?: return false
+            val live=tikTokSoundFrame(fresh) ?: return false
+            if(live.windowId!=frame.windowId || live.bounds!=frame.bounds || tile(fresh)!=null ||
+                GroupStatusPicker.navigation(live,description,album)!=control)return false
+            val node=fresh.findAccessibilityNodeInfosByViewId(control.id).distinct()
+                .singleOrNull { it.isVisibleToUser } ?: return false
+            val b=control.bounds
+            if(!node.refresh() || !node.isEnabled || !node.isVisibleToUser || node.windowId!=frame.windowId ||
+                Rect().also(node::getBoundsInScreen)!=Rect(b.left,b.top,b.right,b.bottom) || !allowed())return false
+            if(!album)return node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            if(!node.isClickable || !node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return false
+            delay(500)
+            val popup=whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
+            val videos=GroupStatusPicker.videos(popup) ?: return false
+            delay(200)
+            val again=whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
+            if(popup.windowId!=again.windowId || popup.bounds!=again.bounds ||
+                GroupStatusPicker.videos(again)!=videos || !allowed())return false
+            val box=videos.bounds
+            return tapByPosition((box.left+box.right)/2,(box.top+box.bottom)/2)
+        }
         for(i in 0 until 40) {
             if(!allowed())return false
             delay(300)
             val root=whatsAppStatusRoot() ?: continue
-            val before=tile(root) ?: continue
+            if(pickerWindow==null)pickerWindow=root.windowId
+            if(pickerWindow!=root.windowId)continue
+            val before=tile(root)
+            if(before==null) {
+                if(i==8 && !albumTried) {
+                    albumTried=true
+                    if(navigate(root,true))log("videos_album_requested")
+                } else if(i in setOf(15,21,27,33) && pages<4) {
+                    pages++
+                    if(navigate(root,false))log("gallery_page_requested")
+                }
+                continue
+            }
             if(!gallery.current(clip))return false
             val live=whatsAppStatusRoot() ?: return false
             val current=tile(live) ?: continue
@@ -2038,12 +2078,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 foregroundRoot()?.takeIf {it.refresh()}?.let {root ->
                     val editors=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry").filter {it.isVisibleToUser && it.isEditable}
                     val titles=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_contact_name").filter {it.isVisibleToUser}
-                    val lists=root.findAccessibilityNodeInfosByViewId("android:id/list").filter {it.isVisibleToUser}
-                    val atLatest=lists.size==1 && lists.single().actionList.none {it.id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD} &&
+                    val list=WhatsAppConversationPane.list(root)
+                    val atLatest=list!=null && list.actionList.none {it.id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD} &&
                         root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/scroll_bottom").none {it.isVisibleToUser}
                     WhatsAppRoutedInspection.Frame(root.windowId,root.packageName?.toString().orEmpty(),
                         titles.size==1 && WhatsAppTargetMatching.matches(titles.single().text?.toString().orEmpty(),label) && editors.size==1,
-                        editors.any {!it.isShowingHintText && !it.text.isNullOrBlank()},atLatest)
+                        editors.any { !WhatsAppStatusProof.emptyChat(it.text?.toString().orEmpty(),it.isShowingHintText,
+                            root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/voice_note_btn").count { n -> n.isVisibleToUser },
+                            root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/send").any { n -> n.isVisibleToUser }) },atLatest)
                 }
             },observe={readCurrentWhatsAppConversation(label,0,null)},settle={delay(200)},
             toLatest={jumpToLatestWhatsAppOrigin(label)})
@@ -2064,7 +2106,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         } ?: false
         val pages = mutableListOf<List<String>>()
         repeat(maxScrolls.coerceIn(0, 8) + 1) { pass ->
-            pages += snapshot().visibleText
+            val page=foregroundRoot()
+            // The left pane contains other customers' previews. Never pass it to a reply.
+            pages += WhatsAppConversationPane.list(page)?.let(::collectVisibleLabels).orEmpty()
             if (pass < maxScrolls) {
                 if (!scrollUp()) return@repeat
                 delay(450)
@@ -2072,11 +2116,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         val all = pages.asReversed().flatten().distinct()
         val lines = all.filterNot(::isWhatsAppChrome)
-        val joined = all.joinToString(" ").lowercase()
-        val group = joined.contains("participants") || joined.contains("group info")
-        val thread = WhatsAppThreadEvidence.read(AccessibilityAgentService.instance?.rootInActiveWindow)
         val root=foregroundRoot()
-        val rows=root?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_text_row").orEmpty()
+        val status=root?.let(::groupStatus).orEmpty().lowercase()
+        val group = status.contains("participants") || status.contains("group info") ||
+            all.any { it.equals("Group info",true) || it.contains("participants",true) }
+        val thread = WhatsAppThreadEvidence.read(root)
+        val rows=WhatsAppConversationPane.list(root)?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversation_text_row").orEmpty()
             .filter { it.isVisibleToUser }.sortedBy { Rect().also(it::getBoundsInScreen).top }
         val last=rows.lastOrNull { row -> row.findAccessibilityNodeInfosByViewId("com.whatsapp:id/message_text").any { it.isVisibleToUser && !it.text.isNullOrBlank() } }
         val lastText=last?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/message_text")?.filter { it.isVisibleToUser }?.singleOrNull()?.text?.toString().orEmpty()
@@ -2120,7 +2165,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val incomingBottom=listOfNotNull(textBottom,mediaBottom,templateBottom).maxOrNull() ?: return false
         // Owner replies can be photos/voice notes, not only conversation_text_row.
         // A later WhatsApp delivery marker in the message list suppresses our send.
-        return root.findAccessibilityNodeInfosByViewId("android:id/list").singleOrNull {it.isVisibleToUser}
+        return WhatsAppConversationPane.list(root)
             ?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status").orEmpty().any {status ->
                 val bounds=Rect().also(status::getBoundsInScreen)
                 status.isVisibleToUser && bounds.top>=incomingBottom &&
@@ -2485,10 +2530,19 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return true
     }
 
+    internal fun extraObservation(code:String):Boolean=runCatching {
+        val runtime=co.sanaa.agent.core.AgentRuntime.get(context)
+        if(!runtime.config.telemetryOptIn || !runtime.config.configSyncEnabled)return false
+        val scope=co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope
+        runtime.fleetConversationLearning.extraObservation(scope,runtime.config.backendUrl,code)
+    }.getOrDefault(false)
+
     suspend fun verifyCaptionedPhoto(target: String, caption: String, video: Boolean = false): co.sanaa.agent.core.VerificationEvidence {
         // Give the just-sent preview time to return to its exact chat. Relaunching immediately
         // loses the newest outgoing row in busy groups before its delivery marker settles.
-        for (attempt in 0 until 16) {
+        val extraReads=extraObservation("group_receipt")
+        for (attempt in 0 until (if(extraReads) 28 else 16)) {
+            if(attempt%4==3)AccessibilityAgentService.instance?.refreshScreenObservation()
             // The message composer can disappear while WhatsApp settles an outgoing photo.
             // Read-only verification needs the exact chat, not a send-ready composer.
             if (isExactWhatsAppConversation(target, requireComposer = false)) break
@@ -2506,6 +2560,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var markerKind = ""
         var markerVisible = false
         var markerBelowViewport = false
+        var returnChecked=false
         repeat(WhatsAppPhotoReceiptWindow.ATTEMPTS) { attempt ->
             // A local photo bubble can precede its upload acknowledgment. Preserve it
             // while it settles; searching after three seconds hid the sent marker on OPPO.
@@ -2514,15 +2569,32 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             matchingRowVisible = false
             // Refresh only the observation; a stale imported-preview tree can
             // outlive the return to this chat on the captured Android 11 device.
-            if (attempt % 3 == 0) AccessibilityAgentService.instance?.refreshScreenObservation()
+            if (attempt % (if(extraReads) 2 else 3) == 0) AccessibilityAgentService.instance?.refreshScreenObservation()
             // A long group header proof expires after 30 seconds; renew that
             // read-only identity proof instead of accepting an unbound conversation.
-            if (!isExactWhatsAppConversation(target, requireComposer = false))
-                ensureExactWhatsAppConversation(target, requireComposer = false)
+            if (!isExactWhatsAppConversation(target, requireComposer = false) &&
+                !ensureExactWhatsAppConversation(target, requireComposer = false) && !returnChecked &&
+                attempt >= 8 && co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) {
+                // A receipt search may return to Chats. Reopen once from a clean
+                // directory only, never from a composer, dialog, or another chat.
+                val live=foregroundRoot()
+                if(live!=null && live.packageName?.toString()=="com.whatsapp" &&
+                    live.findAccessibilityNodeInfosByViewId(WhatsAppConversationPane.HOST).count { it.isVisibleToUser }==1 &&
+                    findFirst(live) { it.isVisibleToUser && (it.isEditable || it.className?.toString()?.endsWith("Dialog")==true ||
+                        it.viewIdResourceName in setOf("com.whatsapp:id/send","com.whatsapp:id/media_composer_layout",
+                            "com.whatsapp:id/conversation_contact_name","com.whatsapp:id/status_container")) }==null) {
+                    returnChecked=true
+                    val returned=openWhatsAppTarget(target,searchChats=true)
+                    co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_receipt_reopen",
+                        fields=org.json.JSONObject().put("exact_conversation",returned).put("resend_attempted",false))
+                }
+            }
             val root = AccessibilityAgentService.instance?.rootInActiveWindow
             if (root?.packageName?.toString() == "com.whatsapp" &&
                 isExactWhatsAppConversation(target, requireComposer = false)) {
-                val captions = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption").filter { it.isVisibleToUser && !it.isEditable }
+                val captions = WhatsAppConversationPane.list(root)?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/caption")
+                    .orEmpty().filter { it.isVisibleToUser && !it.isEditable && it.windowId==root.windowId }
                 for (node in captions) {
                     val observed = co.sanaa.agent.core.ContentHashing.normalize(node.text?.toString().orEmpty())
                     val truncated = observed.replace(Regex("(?:\\.\\.\\.|…)\\s*Read more\\s*$", RegexOption.IGNORE_CASE), "").trim()
@@ -2546,11 +2618,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         val videoRow = "com.whatsapp:id/conversation_row_video"
                         container.parent?.viewIdResourceName == videoRow || container.parent?.parent?.viewIdResourceName == videoRow
                     } else media != null || photoRow || wrappedImageRow
-                    val markers = container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status")
-                    val status = markers
-                        .firstOrNull { it.isVisibleToUser }?.contentDescription?.toString()?.lowercase()
+                    val markers = container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status").distinct()
+                    val status = markers.singleOrNull()?.takeIf { it.isVisibleToUser && it.windowId==root.windowId }
+                        ?.contentDescription?.toString()?.lowercase()
                     delivery = if (status == "seen") "read" else status?.takeIf { it in setOf("sent", "delivered", "read") }
-                    if (photoSeen && completeCaptionSeen && delivery != null)
+                    if (photoSeen && completeCaptionSeen && delivery != null &&
+                        isExactWhatsAppConversation(target,false) && foregroundRoot()?.windowId==root.windowId)
                         return co.sanaa.agent.core.VerificationEvidence(true, 0.9, "com.whatsapp", delivery!!, System.currentTimeMillis())
                     // Expanding a long caption can push its tick below the list's
                     // clipped viewport. Preserving that row forever cannot reveal
@@ -2562,8 +2635,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                             break
                         }
                         val marker=markers.singleOrNull()
-                        val list=root.findAccessibilityNodeInfosByViewId("android:id/list")
-                            .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isScrollable }
+                        val list=WhatsAppConversationPane.list(root)?.takeIf { it.isEnabled && it.isScrollable }
                         fun bounds(n:AccessibilityNodeInfo)=Rect().also(n::getBoundsInScreen).let {
                             WhatsAppPhotoReceiptViewport.Bounds(it.left,it.top,it.right,it.bottom) }
                         markerKind=marker?.contentDescription?.toString()?.lowercase(java.util.Locale.ROOT)
@@ -2628,9 +2700,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 // Preserve the newly outgoing row while its marker settles and re-read
                 // any caption expanded above before moving the viewport. History search
                 // starts only after these immediate, read-only confirmation attempts.
-                if (WhatsAppPhotoReceiptWindow.scroll(attempt, matchingRowVisible)) {
-                    val list = root.findAccessibilityNodeInfosByViewId("android:id/list").firstOrNull { it.isScrollable }
-                    list?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                if (WhatsAppPhotoReceiptWindow.scroll(attempt, matchingRowVisible) && attempt%4==0) {
+                    val list=WhatsAppConversationPane.list(root)
+                    if(list!=null && list.isScrollable && co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                        !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+                        isExactWhatsAppConversation(target,false))list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
                 }
             }
             delay(WhatsAppPhotoReceiptWindow.POLL_MS)
@@ -2692,7 +2766,21 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val window = Rect().also(current::getBoundsInScreen)
             return !bounds.isEmpty && window.contains(bounds) && tapByPosition(bounds.centerX(), bounds.centerY())
         }
-        if (!permitted() || !tapControl("More options")) return false
+        // The tablet can show two overflow menus. Only open a unique control
+        // over the selected conversation, never the directory menu.
+        val current=foregroundRoot() ?: return false
+        if(current.findAccessibilityNodeInfosByViewId(WhatsAppConversationPane.HOST).any { it.isVisibleToUser }) {
+            val pane=WhatsAppConversationPane.list(current) ?: return false
+            val area=Rect().also(pane::getBoundsInScreen)
+            val menu=current.findAccessibilityNodeInfosByText("More options").distinct().singleOrNull {
+                val b=Rect().also(it::getBoundsInScreen)
+                it.windowId==chatWindow && it.isVisibleToUser && it.isClickable && it.isEnabled &&
+                    it.contentDescription?.toString()=="More options" && !b.isEmpty &&
+                    b.left>=area.left && b.right<=area.right && b.bottom<=area.top
+            } ?: return false
+            if(!permitted() || !isExactWhatsAppConversation(target,false) ||
+                !menu.performAction(AccessibilityNodeInfo.ACTION_CLICK))return false
+        } else if (!permitted() || !tapControl("More options")) return false
         delay(600)
         val menu = popup()
         if (!permitted()) return false
@@ -2792,7 +2880,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         delay(180)
         val current = foregroundRoot() ?: return false
         if (clipped(current) != first) return false
-        val list = current.findAccessibilityNodeInfosByViewId(first.id).singleOrNull {
+        val list = WhatsAppConversationPane.list(current)?.takeIf {
             it.refresh() && it.isVisibleToUser && it.isEnabled && it.isScrollable && it.windowId == first.windowId
         } ?: return false
         val rect = Rect().also(list::getBoundsInScreen)
@@ -4160,7 +4248,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     if(missing>=1 && frame!=null && TikTokOwnStorySurface.canRecheckRing(frame,account,
                             viewerOpened,sawFresh,reopened,advances,now-accountAt,now-started)) {
                         reopened=true
-                        delay(1000)
+                        // A fast replay of the cached ring just revisits the old slides.
+                        // Allow the upload to settle while the original identity remains fresh.
+                        delay(TikTokOwnStorySurface.recheckDelay(now-accountAt,now-started))
+                        AccessibilityAgentService.instance?.refreshScreenObservation()
                         if(!ownerAllowsReading() || System.currentTimeMillis()-accountAt !in 0L..60_000L ||
                             System.currentTimeMillis()-started !in 0L..120_000L ||
                             !openExistingOwnStory(frame,account))return@withTimeoutOrNull null
@@ -4207,6 +4298,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_own_story_read_next",
                         fields=org.json.JSONObject().put("read_attempt",advances).put("recent_slide",candidate)
                             .put("age_check",TikTokOwnStorySurface.slideAge(frame,started,now))
+                            .put("elapsed_ms",now-started).put("ring_reopened",reopened)
                             .put("artwork_read",text.isNotEmpty())
                             .put("tap_accepted",accepted).put("publication_attempted",false))
                     if (!accepted) return@withTimeoutOrNull null
