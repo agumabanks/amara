@@ -35,6 +35,9 @@ internal object WhatsAppStatusMusic {
         if(picks.isEmpty())return null
         return picks[Math.floorMod(seed,picks.size)]
     }
+    fun stableDone(previous:TikTokSoundSelection.Node?,current:TikTokSoundSelection.Node?) =
+        current?.takeIf { it==previous }
+
     fun done(frame:TikTokSoundSelection.Frame,pick:Pick):TikTokSoundSelection.Node? {
         if(frame.packageName!=P || frame.windowId<0)return null
         val nodes=frame.nodes.filter(frame::usable)

@@ -38,6 +38,9 @@ class GroupStatusVideoTest {
     @Test fun missingReceiptReasonNeverLeaksContentOrChangesOutcome() {
         val raw="blocker=Group Status receipt missing (no_viewer). Do not replay. private"
         assertEquals("viewer",GroupStatusSchedule.reason("UNCERTAIN",raw))
+        assertEquals("viewer",GroupStatusSchedule.reason("UNCERTAIN",raw.replace("no_viewer","editor")))
+        assertEquals("artwork",GroupStatusSchedule.reason("UNCERTAIN",raw.replace("no_viewer","artwork_unconfirmed")))
+        assertEquals("draft",GroupStatusSchedule.reason("UNCERTAIN",raw.replace("no_viewer","draft_not_excluded")))
         assertEquals("",GroupStatusSchedule.reason("VERIFIED",raw))
         assertEquals("",GroupStatusSchedule.reason("UNCERTAIN",raw.replace("no_viewer","private")))
         val entry=GroupStatusSchedule.Entry(100L,"UNCERTAIN","digest","private","viewer")

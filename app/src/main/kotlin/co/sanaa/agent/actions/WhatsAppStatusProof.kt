@@ -73,6 +73,11 @@ internal object WhatsAppStatusProof {
             nodes.count { it.id=="$P:id/group_details_card_subtitle" && WhatsAppGroupInfoAwait.isGroupDetails(it.text) }==1
     }
 
+    // The tablet exposes literal Message with isShowingHintText=false.
+    // In that case the microphone must still be present instead of Send.
+    fun emptyChat(text:String,hint:Boolean,microphones:Int,sendVisible:Boolean):Boolean =
+        !sendVisible && WhatsAppComposerDraft.isEmpty(text,hint,"",microphones==1,false)
+
     private fun unsafeChat(frame:TikTokSoundSelection.Frame,group:String):Boolean =
         frame.packageName!=P || frame.windowId<0 || group.isBlank() ||
             WhatsAppTargetMatching.isTruncated(group) || frame.nodes.any { it.visible &&

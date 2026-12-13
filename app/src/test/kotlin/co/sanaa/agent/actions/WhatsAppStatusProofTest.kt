@@ -45,6 +45,26 @@ class WhatsAppStatusProofTest {
         assertNull(WhatsAppStatusProof.viewerAction(f.copy(nodes=f.nodes-a+a.copy(id="com.whatsapp:id/action_add_group_status")),"Market"))
     }
 
+    @Test fun tabletStatusCheckDistinguishesLiteralHintFromDraft() {
+        assertTrue(WhatsAppStatusProof.emptyChat("Message",false,1,false))
+        assertTrue(WhatsAppStatusProof.emptyChat("Message",true,0,false))
+        assertTrue(WhatsAppStatusProof.emptyChat("",false,0,false))
+        assertFalse(WhatsAppStatusProof.emptyChat("Message",false,0,false))
+        assertFalse(WhatsAppStatusProof.emptyChat("Message",false,2,false))
+        assertFalse(WhatsAppStatusProof.emptyChat("Message",false,1,true))
+        assertFalse(WhatsAppStatusProof.emptyChat("Owner draft",false,1,false))
+    }
+
+    @Test fun nativeTrackConfirmationWaitsForStableControl() {
+        val done=node("music_editor_dialog_done","0/2","Done","",true)
+        assertNull(WhatsAppStatusMusic.stableDone(null,done))
+        assertNull(WhatsAppStatusMusic.stableDone(done,null))
+        assertNull(WhatsAppStatusMusic.stableDone(done,done.copy(windowId=2)))
+        assertNull(WhatsAppStatusMusic.stableDone(done,done.copy(path="0/3")))
+        assertNull(WhatsAppStatusMusic.stableDone(done,done.copy(bounds=bounds.copy(left=2))))
+        assertEquals(done,WhatsAppStatusMusic.stableDone(done,done.copy()))
+    }
+
     @Test fun musicBindsDirectTrackAndEditorWithoutUsingBannerOrStar() {
         val button=node("music_item_select","0/2/1/4","","Choose",true)
         val f=frame(node("music_search_view","0/1"),node("music_browse_recycler","0/2"),

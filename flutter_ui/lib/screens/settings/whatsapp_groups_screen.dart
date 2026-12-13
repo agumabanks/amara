@@ -107,6 +107,8 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
       'viewer' => 'WhatsApp did not show a published update in your viewer.',
       'audience' => 'The viewer did not confirm this group as the audience.',
       'caption' => 'The full caption could not be matched.',
+      'artwork' => 'The headline, price and brand could not all be confirmed.',
+      'draft' => 'A possible draft prevented Amara from checking the viewer.',
       'time' => 'The posting time could not be matched.',
       'upload' => 'WhatsApp did not confirm that the upload finished.',
       _ => '',

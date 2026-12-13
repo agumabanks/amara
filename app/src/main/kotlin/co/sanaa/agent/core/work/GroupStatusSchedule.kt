@@ -13,7 +13,9 @@ internal object GroupStatusSchedule {
         if(state!="UNCERTAIN")return ""
         val code=Regex("Group Status receipt missing [(]([a-z_]+)[)]").find(evidence)?.groupValues?.get(1)
         return when(code) {
-            "no_viewer","owner_missing" -> "viewer"
+            "no_viewer","owner_missing","editor","viewer_unavailable" -> "viewer"
+            "needs_video_artwork","artwork_unconfirmed" -> "artwork"
+            "draft_not_excluded" -> "draft"
             "audience_missing","different_audience" -> "audience"
             "caption_missing","caption_mismatch" -> "caption"
             "date_missing","wrong_time" -> "time"

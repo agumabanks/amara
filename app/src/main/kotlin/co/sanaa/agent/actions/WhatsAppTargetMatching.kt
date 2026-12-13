@@ -38,6 +38,16 @@ internal object WhatsAppTargetMatching {
         return singular==(label.groupValues[3]=="update") && matches(label.groupValues[1],requested)
     }
 
+    /** After its updates were viewed the tablet changed a full photo label
+     * to zero unread. Only use this for locating the adjacent truncated title
+     * in an already query-bound result panel. It is not proof of an update. */
+    fun seenStatusRow(description:String,title:String,requested:String):Boolean {
+        if(requested.isBlank() || isTruncated(requested) || !title.endsWith("…"))return false
+        val prefix=title.dropLast(1)
+        return prefix.length>=4 && prefix.length<requested.length && requested.startsWith(prefix) &&
+            description=="$requested's status. 0 new updates"
+    }
+
     /** Search text is only a locator. Never use this prefix as delivery identity. */
     fun searchQuery(value: String): String = value.trim().replace(Regex("(?:\\.\\.\\.|…)\\s*$"), "").trimEnd()
 

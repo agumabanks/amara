@@ -6,6 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WhatsAppTargetMatchingTest {
+    @Test fun viewedStatusRequiresFullPhotoAndMatchingTruncatedRowInSearch() {
+        val group="Market day traders"
+        val photo="$group's status. 0 new updates"
+        assertTrue(WhatsAppTargetMatching.seenStatusRow(photo,"Market day…",group))
+        for(title in listOf("Different…","M…","Market day","Market day traders…"))
+            assertFalse(WhatsAppTargetMatching.seenStatusRow(photo,title,group))
+        assertFalse(WhatsAppTargetMatching.seenStatusRow(photo,"Market day…","Market day traders 2"))
+        assertFalse(WhatsAppTargetMatching.seenStatusRow(photo+" other","Market day…",group))
+        assertFalse(WhatsAppTargetMatching.statusThumbnailMatches(photo,group))
+    }
+
     @Test fun statusThumbnailLocatesOnlyTheExactChatAndNeverEstablishesGroupIdentity() {
         val name="Artisan's trade circle"
         val status="$name's status. 1 new update"

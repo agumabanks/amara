@@ -944,7 +944,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         fun log(stage:String)=co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_music",
             fields=org.json.JSONObject().put("stage",stage))
         fun frame()=whatsAppStatusRoot()?.let(::tikTokSoundFrame)
-        fun click(node:TikTokSoundSelection.Node,resolve:(TikTokSoundSelection.Frame)->TikTokSoundSelection.Node?):Boolean {
+        fun click(node:TikTokSoundSelection.Node,onIssue:()->Unit={},
+            resolve:(TikTokSoundSelection.Frame)->TikTokSoundSelection.Node?):Boolean {
             if(!allowed())return false
             val root=whatsAppStatusRoot() ?: return false
             val live=tikTokSoundFrame(root) ?: return false
@@ -955,16 +956,18 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             return current.refresh() && current.windowId==node.windowId && current.isVisibleToUser &&
                 current.isEnabled && current.isClickable && current.viewIdResourceName==node.id &&
                 current.contentDescription?.toString().orEmpty()==node.description &&
-                allowed() && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                allowed() && run { onIssue();current.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
         }
         fun start(f:TikTokSoundSelection.Frame)=if(GroupStatusComposer.send(f,target,duration)!=null)
             WhatsAppStatusMusic.open(f) else null
         val initial=frame() ?: return false
         val open=start(initial) ?: return false
-        if(!click(open,::start))return false
+        if(!click(open,resolve=::start))return false
         log("opened")
         var pick:WhatsAppStatusMusic.Pick?=null
         var confirmed=false
+        var lastDone:TikTokSoundSelection.Node?=null
+        var staleReads=0
         val end=android.os.SystemClock.elapsedRealtime()+24000L
         try {
             while(allowed() && android.os.SystemClock.elapsedRealtime()<end) {
@@ -983,8 +986,23 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         log("track_selected")
                     }
                 } else {
-                    val done=WhatsAppStatusMusic.done(f,selected) ?: continue
-                    if(!click(done) { WhatsAppStatusMusic.done(it,selected) })return false
+                    val done=WhatsAppStatusMusic.done(f,selected)
+                    val stable=WhatsAppStatusMusic.stableDone(lastDone,done)
+                    lastDone=done
+                    if(stable==null)continue
+                    // The native editor can replace its tree while loading the
+                    // preview. Re-read only before an action has been issued.
+                    var issued=false
+                    val accepted=click(stable,{ issued=true }) { WhatsAppStatusMusic.done(it,selected) }
+                    if(!accepted) {
+                        if(issued || !allowed() || ++staleReads>=4) {
+                            log(if(issued)"done_rejected" else "done_unavailable")
+                            return false
+                        }
+                        log("done_tree_changed")
+                        lastDone=null
+                        continue
+                    }
                     confirmed=true
                     log("done_accepted")
                 }
@@ -1117,9 +1135,17 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         fun allowed()=co.sanaa.agent.core.OwnerPower(context).isOn() &&
             !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
-        fun noDraft(root:AccessibilityNodeInfo)=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
-            .filter { it.isVisibleToUser }.all { it.text.isNullOrBlank() ||
-                android.os.Build.VERSION.SDK_INT>=26 && it.isShowingHintText }
+        fun noDraft(root:AccessibilityNodeInfo):Boolean {
+            fun visible(id:String)=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id")
+                .distinct().filter { it.isVisibleToUser && it.windowId==root.windowId }
+            val entries=visible("entry")
+            if(entries.isEmpty())return true
+            val entry=entries.singleOrNull() ?: return false
+            if(!entry.refresh() || entry.windowId!=root.windowId || !entry.isEditable || !entry.isEnabled)return false
+            return WhatsAppStatusProof.emptyChat(entry.text?.toString().orEmpty(),
+                android.os.Build.VERSION.SDK_INT>=26 && entry.isShowingHintText,
+                visible("voice_note_btn").size,visible("send").isNotEmpty())
+        }
         while(android.os.SystemClock.elapsedRealtime()<deadline && allowed()) {
             delay(700)
             val root=whatsAppStatusRoot() ?: continue
@@ -1158,7 +1184,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             }
             if(!attempted && reason in setOf("no_viewer","editor") &&
                 frame.visible("com.whatsapp:id/status_container").isEmpty()) {
-                if(!noDraft(root))continue
+                if(!noDraft(root)) {
+                    if(bestMissing=="no_viewer")bestMissing="draft_not_excluded"
+                    continue
+                }
                 val control=WhatsAppStatusProof.viewerAction(frame,target)
                 if(control==null) {
                     val age=System.currentTimeMillis()-groupVideoAttempt
@@ -3308,8 +3337,23 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val identified=matches.filter { it.viewIdResourceName in nameIds }.ifEmpty {
             // Chat search ellipsizes long names but exposes the complete group name on its icon.
             searchRoot.findAccessibilityNodeInfosByViewId("com.whatsapp:id/contact_photo")
-                .filter { it.isVisibleToUser && WhatsAppTargetMatching.searchThumbnailMatches(it.contentDescription?.toString().orEmpty(), label) }
+                .filter { it.isVisibleToUser && it.windowId==root.windowId }
                 .mapNotNull { icon ->
+                    val description=icon.contentDescription?.toString().orEmpty()
+                    if(!WhatsAppTargetMatching.searchThumbnailMatches(description,label)) {
+                        if(resultPanels.size!=1 || !icon.isEnabled ||
+                            icon.parent?.viewIdResourceName!="com.whatsapp:id/contact_selector")return@mapNotNull null
+                        val container=icon.parent?.parent ?: return@mapNotNull null
+                        if(container.viewIdResourceName!="com.whatsapp:id/contact_row_container" ||
+                            !container.isVisibleToUser || container.windowId!=root.windowId ||
+                            !container.isEnabled || !contained(container))return@mapNotNull null
+                        val title=container.findAccessibilityNodeInfosByViewId("com.whatsapp:id/conversations_row_contact_name")
+                            .singleOrNull { it.isVisibleToUser && it.windowId==root.windowId } ?: return@mapNotNull null
+                        val box=Rect().also(container::getBoundsInScreen)
+                        return@mapNotNull title.takeIf { it.isEnabled && box.contains(Rect().also(it::getBoundsInScreen)) &&
+                            box.contains(Rect().also(icon::getBoundsInScreen)) &&
+                            WhatsAppTargetMatching.seenStatusRow(description,it.text?.toString().orEmpty(),label) }
+                    }
                     var row = icon.parent
                     var found: AccessibilityNodeInfo? = null
                     repeat(6) {
