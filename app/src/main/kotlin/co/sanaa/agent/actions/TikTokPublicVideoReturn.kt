@@ -9,7 +9,7 @@ internal object TikTokPublicVideoReturn {
         val labels=nodes.flatMap { listOf(it.text,it.description) }
         if(PostingAccountWarning.reason(labels)!=null || ProtectedScreenClassifier.classify(labels)!=null) return null
         val editor=nodes.singleOrNull { it.editable } ?: return null
-        val backId=when(editor.id) { "$P:id/ejs"->"bs4";"$P:id/eko"->"bsd";"$P:id/snj"->"bsj";"$P:id/el7"->"btm";"$P:id/erj"->"c09";else->return null }
+        val backId=when(editor.id) { "$P:id/ejs"->"bs4";"$P:id/eko"->"bsd";"$P:id/snj"->"bsj";"$P:id/el7"->"btm";"$P:id/erj"->"c09";"$P:id/es8"->"c27";else->return null }
         if(editor.className!="android.widget.EditText" ||
             !(editor.text.isBlank() || editor.text=="Add comment..." && placeholderShown)) return null
         if(editor.id=="$P:id/snj") {
@@ -28,12 +28,30 @@ internal object TikTokPublicVideoReturn {
         val search=nodes.singleOrNull { it.id=="$P:id/tv_bar_search" && it.text=="Search" } ?: return null
         if(editor.bounds.top<video.bounds.top+(video.bounds.bottom-video.bounds.top)*3/4 ||
             query.bounds.bottom>=editor.bounds.top || search.bounds.bottom>=editor.bounds.top) return null
-        if(editor.id=="$P:id/el7" || editor.id=="$P:id/erj") {
+        if(editor.id=="$P:id/el7" || editor.id=="$P:id/erj" || editor.id=="$P:id/es8") {
             // This ID also exists in a separate native composer. Only the
             // observed full-video search header can authorize leaving this one.
             val queryBox=frame.parent(query) ?: return null
             val searchBox=frame.parent(queryBox) ?: return null
             val header=frame.parent(searchBox) ?: return null
+            if (editor.id == "$P:id/es8") {
+                // TPS450M search viewer. A sheet, a draft or an unlabelled
+                // navigation control must not authorize leaving this screen.
+                val footer=frame.parent(editor) ?: return null
+                val comments=nodes.singleOrNull { it.id=="$P:id/exn" } ?: return null
+                if(!placeholderShown || editor.clickable || editor.text!="Add comment..." ||
+                    frame.nodes.count { it.visible && it.editable }!=1 ||
+                    frame.nodes.any { it.visible && (it.text in setOf("Discard","Post","Save draft","Next") ||
+                        it.description in setOf("Post","Next","Send","Discard")) } ||
+                    header.id!="$P:id/j8x" || searchBox.id!="$P:id/ocz" || queryBox.id!="$P:id/od1" ||
+                    !frame.usable(searchBox) || !frame.usable(queryBox) || !queryBox.clickable || !search.clickable ||
+                    !video.clickable || !frame.usable(footer) || footer.id!="$P:id/es6" ||
+                    !footer.bounds.contains(editor.bounds) || footer.bounds.bottom!=video.bounds.bottom ||
+                    !comments.clickable || !TikTokCommentEntryChoice.observedCommentButton(
+                        comments.id,comments.className,comments.description) ||
+                    !video.bounds.contains(comments.bounds) || comments.bounds.bottom>footer.bounds.top ||
+                    comments.bounds.left<video.bounds.left+(video.bounds.right-video.bounds.left)*3/4)return null
+            }
             if (editor.id == "$P:id/erj") {
                 // 48.0.4 reuses erj on a comments sheet. Only a public video with
                 // the observed search header and a proven empty footer can go back.

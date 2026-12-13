@@ -101,4 +101,46 @@ class TikTokPublicVideoReturnTest {
         assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=nodes.map { if(it==nodes[3]) it.copy(description="Close") else it }),true))
         assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=nodes.drop(1)),true))
     }
+
+    private fun tabletSearchViewer():TikTokSoundSelection.Frame {
+        fun node(path:String,id:String,l:Int,t:Int,r:Int,b:Int,text:String="",description:String="",
+                 type:String="android.view.ViewGroup",click:Boolean=false)=
+            TikTokSoundSelection.Node(path,path.substringBeforeLast('/',"").ifEmpty { null },
+                packageName,1,"$packageName:id/$id",type,text,description,TikTokSoundSelection.Bounds(l,t,r,b),
+                clickable=click,editable=type=="android.widget.EditText")
+        return TikTokSoundSelection.Frame(packageName,1,TikTokSoundSelection.Bounds(0,0,800,1280),listOf(
+            node("0","long_press_layout",0,0,800,1216,description="Video",click=true),
+            node("1","j8x",0,32,800,101),
+            node("1/0","c27",5,32,74,101,description="Back",type="android.widget.ImageView",click=true),
+            node("1/1","ocz",74,43,779,91),
+            node("1/1/0","od1",74,43,684,91,click=true),
+            node("1/1/0/1","tv_search_sug_word",119,54,299,79,"Example"),
+            node("1/1/2","tv_bar_search",685,43,779,91,"Search",click=true),
+            node("2","es6",0,1151,800,1216),
+            node("2/2","es8",32,1157,618,1198,"Add comment...",type="android.widget.EditText"),
+            node("3","exn",720,774,800,860,description="Read or add comments",type="android.widget.Button",click=true)
+        ))
+    }
+
+    @Test fun tabletSearchVideoRequiresEmptyUnfocusedHintAndMatchingBack() {
+        val frame=tabletSearchViewer()
+        assertEquals("$packageName:id/c27",TikTokPublicVideoReturn.back(frame,true)!!.id)
+        assertNull(TikTokPublicVideoReturn.back(frame,false))
+        val editor=frame.nodes.single { it.editable }
+        for(changed in listOf(editor.copy(text="My unsent reply"),editor.copy(clickable=true),editor.copy(text=""))) {
+            assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=frame.nodes-editor+changed),true))
+        }
+        assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=frame.nodes+editor.copy(path="4",enabled=false)),true))
+    }
+
+    @Test fun tabletFooterDoesNotAuthorizeLeavingAnotherScreen() {
+        val frame=tabletSearchViewer()
+        for(n in frame.nodes)assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=frame.nodes-n),true))
+        for(label in listOf("Close","Discard",""))assertNull(TikTokPublicVideoReturn.back(
+            frame.copy(nodes=frame.nodes.map { if(it.id.endsWith("/c27"))it.copy(description=label) else it }),true))
+        assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=frame.nodes+
+            frame.nodes.first().copy(path="extra",id="",text="Save draft")),true))
+        assertNull(TikTokPublicVideoReturn.back(frame.copy(nodes=frame.nodes.map {
+            if(it.id.endsWith("/exn"))it.copy(description="Share video") else it }),true))
+    }
 }
