@@ -16,9 +16,11 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
         val files=java.io.File(applicationContext.filesDir,"youtube-shared-claims").listFiles().orEmpty()
         var pending=false
         val progress=applicationContext.getSharedPreferences("youtube_proof_recovery",Context.MODE_PRIVATE)
+        val reads=YouTubeProofReads(progress)
         val rows=files.mapNotNull { file -> runCatching { file.name to JSONObject(file.readText()) }.getOrNull() }
         val batch=YouTubeIsolationPolicy.recoveryBatch(rows,progress.getString("after",null))
         for((name,row) in batch) {
+            if(!runtime.config.ownerAllowsWork() || !runtime.config.configSyncEnabled)break
             val file=java.io.File(applicationContext.filesDir,"youtube-shared-claims/$name")
             val tx=runtime.memory.findSideEffectTransaction(row.optString("work_key")) ?: continue
             val provenNoDispatch=tx.state in setOf(SideEffectState.FAILED,SideEffectState.CANCELLED,SideEffectState.EXPIRED)
@@ -27,37 +29,63 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
             var stage = "retained_inventory"
             try {
                 val saved = row.optJSONObject("public_before")
-                val canObserve = saved != null && PublicYouTubeProof.windowOpen(saved.optLong("at"), System.currentTimeMillis())
-                if (!verified && tx.state == SideEffectState.UNCERTAIN) {
-                    // Once the original window expires, public reads cannot prove this
-                    // upload. Keep the receipt and still allow missing finish acknowledgements.
-                    if (saved != null && canObserve) {
+                val round=if(!verified && tx.state==SideEffectState.UNCERTAIN && saved!=null)
+                    reads.reserve(row.optString("shop_scope"),row.optString("work_hash"),saved.optLong("at"),
+                        System.currentTimeMillis()) else null
+                val moreReads=round!=null && round<YouTubeProofReads.MAX
+                fun deferred(e:Exception) {
+                    runtime.evaluation.record("youtube_public_recovery_deferred",fields=JSONObject()
+                        .put("stage",stage).put("failure_kind",e.javaClass.simpleName)
+                        .put("round",round).put("publication_attempted",false))
+                }
+                if(saved!=null && round!=null) {
+                    // Public inventory can fail independently of the original shared claim.
+                    // Preserve the unknown result and still try to close the exact V2 claim.
+                    try {
                         val ids=saved.getJSONArray("video_ids")
                         val before=PublicYouTubeProof.Inventory(saved.getString("handle"),saved.getString("channel_id"),
                             (0 until ids.length()).map{ids.getString(it)}.toSet(),saved.getLong("at"))
                         val reader=PublicYouTubeReader()
-                        stage = "public_inventory"
+                        stage="public_inventory"
                         val after=reader.inventory(before.handle)
-                        if(after!=null)for(id in (after.videoIds-before.videoIds).take(5)) {
-                            stage = "public_video"
-                            val video=reader.video(id) ?: continue
-                            stage = "local_reconciliation"
-                            val source=ShortsHistoricalProof.Source(tx.idempotencyKey,row.getString("shop_scope"),row.getString("title"),row.getString("caption"),row.getString("media_sha256"))
-                            if(YouTubeReceiptReconciliation(applicationContext).use { it.recordPublicTransition(tx,source,before,after,video,System.currentTimeMillis()) }) {
-                                verified=true
-                                ShortsQueue(applicationContext).use{it.update(tx.idempotencyKey,"VERIFIED","Original public upload verified independently: ${video.id}; no replay")}
-                                runtime.evaluation.record("youtube_original_reconciled",tx.idempotencyKey,JSONObject()
-                                    .put("video_id",video.id).put("verification_method","new_public_id_after_retained_pre_dispatch_inventory")
-                                    .put("original_transaction_retained",true).put("publication_attempted",false))
-                                break
+                        if(after!=null && after.channelId==before.channelId && after.handle.equals(before.handle,true)) {
+                            val source=ShortsHistoricalProof.Source(tx.idempotencyKey,row.getString("shop_scope"),
+                                row.getString("title"),row.getString("caption"),row.getString("media_sha256"))
+                            reads.visit((after.videoIds-before.videoIds).toList(),{ id ->
+                                stage="public_video"
+                                if(runtime.config.ownerAllowsWork() && runtime.config.configSyncEnabled) reader.video(id) else null
+                            },::deferred) { video ->
+                                stage="local_reconciliation"
+                                val matched=YouTubeReceiptReconciliation(applicationContext).use {
+                                    it.recordPublicTransition(tx,source,before,after,video,System.currentTimeMillis())
+                                }
+                                if(matched) {
+                                    verified=true
+                                    ShortsQueue(applicationContext).use{it.update(tx.idempotencyKey,"VERIFIED","Original public upload verified independently: ${video.id}; no replay")}
+                                    runtime.evaluation.record("youtube_original_reconciled",tx.idempotencyKey,JSONObject()
+                                        .put("video_id",video.id).put("verification_method","new_public_id_after_retained_pre_dispatch_inventory")
+                                        .put("original_transaction_retained",true).put("publication_attempted",false))
+                                }
+                                matched
                             }
                         }
+                    } catch(e:CancellationException) { throw e }
+                    catch(e:Exception) { deferred(e) }
+                    if(!verified && !moreReads) {
+                        runtime.evaluation.record("youtube_proof_reads_exhausted",fields=JSONObject()
+                            .put("round",round).put("publication_attempted",false).put("delivery_verified",false))
+                        if(runtime.config.ownerAllowsWork() && runtime.config.configSyncEnabled && runtime.config.telemetryOptIn)
+                            runCatching {
+                                if(runtime.backend.eventOutbox.enqueueShortsReadLimit(row.optString("shop_scope")))
+                                    runtime.requestEventSync()
+                            }
                     }
                 }
+                if(!runtime.config.ownerAllowsWork() || !runtime.config.configSyncEnabled)break
                 val finishedUncertainty=!verified && !provenNoDispatch && YouTubeIsolationPolicy.bindingMatches(tx,row)
                 if (!verified && YouTubeIsolationPolicy.isolated(tx, row)) {
                     // Already acknowledged as uncertain. Never re-submit the same finish.
-                    if (canObserve) pending = true
+                    if (moreReads) pending = true
                     continue
                 }
                 if(verified || provenNoDispatch || finishedUncertainty) {
@@ -73,14 +101,14 @@ class YouTubeProofRecoveryWorker(context:Context,parameters:WorkerParameters):Co
                         row.put("state",outcome.uppercase());val atomic=android.util.AtomicFile(file);val stream=atomic.startWrite()
                         try{stream.write(row.toString().toByteArray());atomic.finishWrite(stream)}catch(e:Exception){atomic.failWrite(stream);throw e}
                     } else pending=true
-                    if(finishedUncertainty && canObserve)pending=true
-                } else pending=true
+                    if(finishedUncertainty && moreReads)pending=true
+                } else if(moreReads) pending=true
             }catch(e:CancellationException){throw e}
             catch(e:Exception){pending=true;runtime.evaluation.record("youtube_public_recovery_deferred",fields=JSONObject()
                 .put("stage",stage).put("failure_kind",e.javaClass.simpleName).put("publication_attempted",false))}
         }
         batch.lastOrNull()?.let { progress.edit().putString("after",it.first).commit() }
-        return if(pending && runAttemptCount<8)Result.retry() else Result.success()
+        return if(pending && runAttemptCount<3)Result.retry() else Result.success()
     }
     companion object {
         fun enqueue(context:Context) {

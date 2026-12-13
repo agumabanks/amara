@@ -118,6 +118,12 @@ class AgentEventOutbox(private val context: Context,
         return saved
     }
 
+    @Synchronized internal fun enqueueShortsReadLimit(scope:String):Boolean {
+        if(scope.isBlank() || runCatching { signedShop().scope }.getOrNull()!=scope)return false
+        return enqueueTrace(scope,"youtube","shorts_proof_reads","escalated",JSONObject()
+            .put("trace_step","receipt_check").put("retry_count",4).put("outcome","unconfirmed"))
+    }
+
     private fun enqueueTrace(scope:String,platform:String,operation:String,status:String,facts:JSONObject):Boolean {
         val revision = binding.getLong("revision", 0).takeIf { binding.getString("scope", null) == scope } ?: 0
         val installation = binding.getString("installation_id", null) ?: UUID.randomUUID().toString().also {

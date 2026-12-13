@@ -343,6 +343,12 @@ class AgentEventOutboxTest {
             assertTrue(store.enqueueSetup(shop.scope,"tiktok","community_disabled"))
             val rows=store.pending().map { it.second }
             assertEquals(5,rows.size)
+            assertFalse(store.enqueueShortsReadLimit("wrong"))
+            assertTrue(store.enqueueShortsReadLimit(shop.scope))
+            val exhausted=store.pending().last().second
+            assertEquals("shorts_proof_reads",exhausted.getString("operation"))
+            assertEquals(4,exhausted.getJSONObject("facts").getInt("retry_count"))
+            assertFalse(exhausted.has("effect_id"))
             assertTrue(rows.all { it.getString("event_type")=="brain.trace" && !it.has("effect_id") && !it.has("job_id") })
         }
     }
