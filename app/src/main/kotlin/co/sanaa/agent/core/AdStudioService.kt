@@ -59,7 +59,7 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
             AdStudioPolicy.apply(art, listing, channel, scope, settings.getLong("revision"), draft, template), channel,
         ).let { if (channel == "youtube") co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(it) else it }
         val photos=(listOf(listing.imageUrl!!)+ad.gallery).distinct().take(3)
-            .map {runtime.actions.normalizedPhotoBytes(it,8,SanaaPhotoEvidence.sourceHash(ad,it))}
+            .map {runtime.actions.normalizedPhotoBytes(it,8,SanaaPhotoEvidence.sourceHash(ad,it),ProductAdTemplate.studio(ad))}
         shop(scope);check(AdStudioSettings(context).read(scope).getLong("revision")==settings.getLong("revision")) {"Settings changed; regenerate the preview"}
         return Preview(ad,photos,listing.title,AdStudioPolicy.caption(ad,listing,channel),settings.getLong("revision"),
             options.optJSONObject("promotions")?.optJSONObject(listing.id)?.let {AdPromotion.fromJson(it).state()} ?: "none",

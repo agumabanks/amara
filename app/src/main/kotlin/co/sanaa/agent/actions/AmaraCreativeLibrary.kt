@@ -12,8 +12,7 @@ object AmaraCreativeLibrary {
             (if(ad.aspect=="portrait" && !co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template)) co.sanaa.agent.modules.AdTemplateRegistry.PORTRAIT_REVISION else "") +
             (if (co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template)) co.sanaa.agent.modules.AdTemplateRegistry.SANAA_REVISION else "") +
             (co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad)?.let {
-                if (co.sanaa.agent.modules.ProductAdTemplate.current(ad) == null) "product-motion-v6"
-                else co.sanaa.agent.modules.ProductAdTemplate.REVISION
+                co.sanaa.agent.modules.ProductAdTemplate.revision(ad)
             }.orEmpty())
         val key = BoundTikTokMedia.sha256((imageUrl + ad.toJson().toString() + revision).toByteArray())
         val reused=File(root,BoundTikTokMedia.sha256(key.toByteArray())+".binding").exists()

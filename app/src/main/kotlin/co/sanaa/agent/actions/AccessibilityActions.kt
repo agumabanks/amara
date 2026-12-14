@@ -3736,7 +3736,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
     }
 
-    internal fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long = 45L, expectedSha256: String? = null): ByteArray {
+    internal fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long = 45L, expectedSha256: String? = null): ByteArray =
+        normalizedPhotoBytes(imageUrl,timeoutSeconds,expectedSha256,false)
+
+    internal fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long, expectedSha256: String?, studio: Boolean): ByteArray {
         val response = OkHttpClient.Builder().callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
             .build().newCall(Request.Builder().url(imageUrl).build()).execute()
         return response.use { download ->
@@ -3750,15 +3753,30 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
-            val sample = TikTokImageSizing.sampleSize(bounds.outWidth, bounds.outHeight)
-            val bitmap = checkNotNull(BitmapFactory.decodeByteArray(encoded, 0, encoded.size,
+            var sample = TikTokImageSizing.sampleSize(bounds.outWidth, bounds.outHeight)
+            if (studio) {
+                // Three angles plus the output must fit on a handset. Retain at
+                // least 1440 pixels on the long side when downsampling a large photo.
+                while (maxOf(bounds.outWidth,bounds.outHeight)/sample>=2880) sample*=2
+            }
+            val decoded = checkNotNull(BitmapFactory.decodeByteArray(encoded, 0, encoded.size,
                 BitmapFactory.Options().apply { inSampleSize = sample })) { "TikTok image decode failed" }
+            var bitmap=decoded
             try {
+                val orientation=StudioPhotoSignals.orientation(encoded)
+                StudioPhotoSignals.observe(imageUrl,decoded,orientation)
+                if(studio) bitmap=StudioPhotoSignals.upright(decoded,orientation)
+                // Never flatten a transparent catalogue PNG against JPEG black.
+                if (studio && sample==1 && bitmap===decoded) return@use encoded
                 java.io.ByteArrayOutputStream().use { output ->
-                    check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, output))
+                    val format=if(studio && bitmap.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                    check(bitmap.compress(format, 92, output))
                     output.toByteArray()
                 }
-            } finally { bitmap.recycle() }
+            } finally {
+                if(bitmap!==decoded) bitmap.recycle()
+                decoded.recycle()
+            }
         }
     }
 
@@ -3899,7 +3917,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             ensureActive()
             val decodePhoto: (String) -> ByteArray = { url ->
                 ensureActive()
-                normalizedPhotoBytes(url, expectedSha256 = co.sanaa.agent.modules.SanaaPhotoEvidence.sourceHash(ad, url)).also { bytes ->
+                normalizedPhotoBytes(url,45L,co.sanaa.agent.modules.SanaaPhotoEvidence.sourceHash(ad, url),
+                    co.sanaa.agent.modules.ProductAdTemplate.studio(ad)).also { bytes ->
                     ensureActive()
                     if(ad.stampWording.isNotBlank()) {
                         val matches=LocalStampPhotoText.matches(bytes,ad.stampWording)

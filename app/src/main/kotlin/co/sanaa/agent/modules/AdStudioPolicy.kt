@@ -90,6 +90,26 @@ object AdStudioPolicy {
         return java.security.MessageDigest.getInstance("SHA-256").digest(fields.toString().toByteArray())
             .joinToString("") { "%02x".format(it) }
     }
+    /** Bind the visible fields too. A listing digest alone cannot detect an
+     * accidentally swapped gallery, caption or contact in the queued artwork. */
+    private fun artworkDigest(ad:AmaraAdSpec):String {
+        val options=requireNotNull(ad.studio)
+        val fields=JSONArray().put(ad.template).put(ad.headline).put(ad.catalogueTitle)
+            .put(ad.offeringType).put(ad.brand).put(ad.price).put(ad.whatsapp.orEmpty())
+            .put(JSONArray(ad.gallery)).put(ad.aspect).put(ad.format).put(ad.youtubeLinkFree)
+            .put(options.optString("channel")).put(options.optString("product_fact"))
+        optionalFields.forEach { fields.put(options.optBoolean(it,true)) }
+        return java.security.MessageDigest.getInstance("SHA-256").digest(fields.toString().toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    internal fun artworkMatches(ad:JSONObject, imageUrl:String):Boolean = runCatching {
+        val spec=AmaraAdSpec.fromJson(ad)
+        val options=requireNotNull(spec.studio)
+        (imageUrl.isBlank() || imageUrl==spec.gallery.firstOrNull()) &&
+            options.getString("product_artwork")==artworkDigest(spec)
+    }.getOrDefault(false)
+
     fun apply(ad:AmaraAdSpec,listing:SokoListing,channel:String,scope:String,revision:Long,options:JSONObject,template:String,now:Long=System.currentTimeMillis()):AmaraAdSpec {
         require(scope.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")) && revision>=0)
         val row=validate(channel,options)
@@ -149,7 +169,16 @@ object AdStudioPolicy {
             deliveryTerms=if(row.getBoolean("showDelivery")) {
                 if(row.getBoolean("showPrice"))ad.deliveryTerms else ad.deliveryTerms.takeIf(String::isNotBlank)?.let {"Fee confirmed at checkout."}.orEmpty()
             } else "")
-            .also {require(it.headline.isNotBlank() && it.brand.isNotBlank()) {"Business and offering names are required"}}
+            .also { artwork ->
+                require(artwork.headline.isNotBlank() && artwork.brand.isNotBlank()) {"Business and offering names are required"}
+                if (ProductAdTemplate.studio(artwork)) {
+                    val source=AmaraAdSpec.from(listing,artworkTemplate=template)
+                    require(artwork.gallery==source.gallery && artwork.offeringType==source.offeringType &&
+                        artwork.catalogueTitle==source.catalogueTitle) { "Catalogue identity changed. Refresh this creative." }
+                    val final=if(channel=="youtube") co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(artwork) else artwork
+                    metadata.put("product_artwork",artworkDigest(final))
+                }
+            }
     }
     fun caption(ad:AmaraAdSpec,listing:SokoListing,channel:String):String = buildString {
         if(visible(ad,"showHook"))ad.attentionHook.takeIf(String::isNotBlank)?.let {appendLine(it);appendLine()}

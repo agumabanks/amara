@@ -68,6 +68,17 @@ class AdStudioPublicationTest {
             val payload = JSONObject().put("shop_scope","7:8").put("listing_id","17").put("ad",ad.toJson())
             val before = payload.toString()
             assertNull(settings.publicationReason(payload,soko))
+            val wrongPhoto=JSONObject(before).put("image_url","https://example.test/unrelated.jpg")
+            assertNotNull(settings.publicationReason(wrongPhoto,soko))
+            val wrongContact=JSONObject(before)
+            wrongContact.getJSONObject("ad").put("whatsapp","+256700000000")
+            assertNotNull(settings.publicationReason(wrongContact,soko))
+            val previous=JSONObject(before)
+            previous.getJSONObject("ad").getJSONObject("studio").apply {
+                remove("product_artwork")
+                put(ProductAdTemplate.ART_KEY,ProductAdTemplate.PREVIOUS)
+            }
+            assertNull(settings.publicationReason(previous,soko))
             price++
             assertNotNull(settings.publicationReason(payload,soko))
             price--
