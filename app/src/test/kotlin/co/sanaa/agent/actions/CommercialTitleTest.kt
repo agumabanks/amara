@@ -13,7 +13,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CommercialTitleTest {
     @Test fun twoLinesAcrossPlacements() {
-        for(width in listOf(225,418,544,624)) for(text in listOf("Back to school", "Thermal\nMini\nPrinter",
+        for(width in listOf(225,418,544,624)) for(text in listOf("Black Green Swimming Goggles", "Back to school", "Thermal\nMini\nPrinter",
             "Spot UV Business Cards - Raised Gloss Effect (350gsm)",
             "School Branding Pack for printing uniforms stationery and display items")) {
             val layout=CommercialTitle.fit(text,width,128,74f,18f,Color.BLACK)
@@ -27,6 +27,8 @@ class CommercialTitleTest {
         assertTrue(runCatching { CommercialTitle.fit("X".repeat(150),320,115,52f,23f,Color.BLACK) }.isFailure)
     }
     @Test fun preservesNormalNames() {
+        val goggles="Black Green Swimming Goggles"
+        assertEquals(goggles,CommercialTitle.fit(goggles,225,286,58f,18f,Color.BLACK).text.toString())
         assertEquals("Gym Bag",CommercialTitle.fit("Gym   Bag",544,128,62f,24f,Color.BLACK).text.toString())
     }
 }

@@ -69,7 +69,7 @@ internal class SanaaScene(private val ad: AmaraAdSpec, private val photos: List<
                       color: Int = foreground, weight: String = "SemiBold", condensed: Boolean = false): StaticLayout {
         val key = listOf(value,width,height,maximum,minimum,color,weight,condensed).joinToString("|")
         return blockCache.getOrPut(key) {
-            if(value==campaign) return@getOrPut CommercialTitle.fit(value,width.toInt(),height.toInt(),maximum,minimum,color)
+            if(value==campaign) return@getOrPut CommercialTitle.fit(value,width.toInt(),height.toInt(),maximum,if(width<=240f) 18f else minimum,color)
             val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.color=color;typeface=SanaaFonts.face(weight,condensed)
             }
