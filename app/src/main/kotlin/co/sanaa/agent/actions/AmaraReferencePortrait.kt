@@ -50,8 +50,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private val separated=parts.size>1 && parts.first().length<=32 && parts.drop(1).joinToString(" · ").length<=70
     private val headline=if(separated)parts.first() else ad.headline
     private val variant=if(separated)parts.drop(1).joinToString(" · ") else null
-    private val title=type(headline,64f,32f,190,fg,heavy=true,
-        maxLines=if(headline.split(Regex("\\s+")).size in 2..3)2 else Int.MAX_VALUE)
+    private val title=CommercialTitle.fit(headline,width,190,64f,32f,fg)
     private val attention=ad.attentionHook.takeIf { it.isNotBlank() }?.let {
         type(if(video)ad.motion?.hook ?: it else it,if(video)54f else 28f,if(video)30f else 22f,if(video)150 else 72,fg,heavy=video)
     }

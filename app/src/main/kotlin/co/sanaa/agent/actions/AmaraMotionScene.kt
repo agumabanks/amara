@@ -52,7 +52,7 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
         val brief = requireNotNull(plan)
         listOf(
             AdTextLayout.headline(brief.hook, width, 340, 88f, 44f, foreground),
-            AdTextLayout.headline(ad.headline, width, 240, 64f, 36f, foreground),
+            CommercialTitle.fit(ad.headline, width, 240, 64f, 36f, foreground),
             AdTextLayout.headline(brief.detail, width, 250, 62f, 36f, foreground),
             AdTextLayout.headline(brief.question, width, 250, 60f, 36f, foreground)
         )

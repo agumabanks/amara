@@ -37,7 +37,7 @@ internal class AmaraStaticPortraitScene(private val ad:AmaraAdSpec,private val p
         text(c,ad.brand,126f,28f,fg,true)
         p.color=if(dark) GREEN else INK;p.strokeWidth=1.5f
         c.drawLine(54f,145f,666f,145f,p)
-        val title=AdTextLayout.headline(ad.headline,612,if(service) 660 else 280,if(service) 120f else 70f,44f,fg)
+        val title=CommercialTitle.fit(ad.headline,612,if(service) 660 else 280,if(service) 120f else 70f,44f,fg)
         AdTextLayout.draw(c,title,54f,166f)
         val bounds=RectF(54f,maxOf(340f,166f+title.height+30f),666f,874f)
         if(!service) {

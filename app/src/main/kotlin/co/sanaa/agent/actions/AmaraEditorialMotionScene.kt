@@ -19,7 +19,7 @@ internal class AmaraEditorialMotionScene(private val ad: AmaraAdSpec, private va
     private val right = 606f
     private val width = (right-left).toInt()
     private fun block(value: String, height: Int, size: Float, floor: Float = 32f, color: Int = ink) =
-        AdTextLayout.headline(value, width, height, size, floor, color)
+        if(value==ad.headline) CommercialTitle.fit(value,width,height,size,floor,color) else AdTextLayout.headline(value, width, height, size, floor, color)
     private val brand = block(ad.brand, 56, 26f, 18f)
     private val hook = block(brief.hook, 250, 76f, 42f)
     private val title = block(ad.headline, if(service) 400 else 210, if(service) 112f else 68f, 36f)

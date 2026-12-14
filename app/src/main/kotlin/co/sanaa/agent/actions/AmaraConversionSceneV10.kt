@@ -21,7 +21,7 @@ internal class AmaraConversionSceneV10(
     private val left = if(square) 48f else 54f
     private val right = if(square) 672f else 650f
     private val width = (right-left).toInt()
-    private val title = AdTextLayout.headline(ad.headline,width,if(square) 142 else 190,
+    private val title = CommercialTitle.fit(ad.headline,width,if(square) 142 else 190,
         if(square) 57f else 70f,32f,fg)
     private val route = AdTextLayout.headline("soko24.co → ${ad.brand}",width-32,if(square) 70 else 76,27f,20f,
         if(dark) ink else paper)

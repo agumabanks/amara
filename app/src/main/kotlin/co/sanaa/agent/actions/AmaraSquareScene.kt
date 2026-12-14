@@ -64,7 +64,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
         // A narrow title must fit completely at readable type before it can sit beside a portrait.
         // Longer offering names keep a full-width heading above the complete photograph.
         val sideTitle=if(crop.height()>crop.width()*1.2f)try {
-            AdTextLayout.headline(ad.headline,180,240,43f,26f,foreground)
+            CommercialTitle.fit(ad.headline,180,240,43f,26f,foreground)
         } catch (_:IllegalArgumentException) {null} else null
         val tall=sideTitle!=null
         val brand=ad.brand.uppercase(Locale.ROOT)
@@ -96,7 +96,7 @@ internal class AmaraSquareScene(private val ad: AmaraAdSpec, private val photo: 
                 c.drawLine(right-48f,ruleY,right,ruleY,p)
             }
         }
-        val title=sideTitle ?: AdTextLayout.headline(ad.headline,width,128,46f,28f,foreground,
+        val title=sideTitle ?: CommercialTitle.fit(ad.headline,width,128,46f,28f,foreground,
             if(centered)android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL)
         val showPrice=co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice") && displayedPrice.isNotBlank()
         val sidePrice=if(tall)tallPriceLayouts() else emptyList()

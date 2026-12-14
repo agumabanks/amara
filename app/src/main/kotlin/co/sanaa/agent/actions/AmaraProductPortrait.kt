@@ -74,6 +74,8 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
         if (value.isBlank()) return null
         val key = listOf(value, w, h, max, min, color, weight, condensed, centered).joinToString("|")
         val layout = layouts.getOrPut(key) {
+            if(value.equals(title,true)) return@getOrPut CommercialTitle.fit(value,w.toInt(),h.toInt(),max,min,color,
+                if(centered) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.color = color; typeface = SanaaFonts.face(weight, condensed)
             }

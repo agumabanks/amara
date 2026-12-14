@@ -109,14 +109,9 @@ internal class ProductAdScene(
     private val barHeight = if (square) 86f else 111f
     private val titleTop = if (square) 75f else 156f
     private val titleText = if (template == ProductAdTemplate.SPORT) ad.headline.uppercase(java.util.Locale.ROOT) else ad.headline
-    private val title = if (sideTitle) {
-        val column = 222f
-        val measure = Paint().apply { typeface = heavy; textSize = 68f }
-        val longest = titleText.split(' ').maxOf { measure.measureText(it) }
-        layout(titleText, column, 68f * min(1f, column / longest).coerceAtLeast(.47f), 436f, palette.ink, heavy)
-    } else layout(titleText, width, if (glassSquare) 68f else if (square) 78f else 105f,
-        if (template == ProductAdTemplate.SPORT) barTop - titleTop - 14f else if (square) 142f else 204f,
-        palette.ink, heavy)
+    private val title = CommercialTitle.fit(titleText,if(sideTitle) 222 else width.toInt(),
+        if(sideTitle) 436 else if(template==ProductAdTemplate.SPORT) (barTop-titleTop-14f).toInt() else if(square) 142 else 204,
+        if(glassSquare) 68f else if(square) 78f else 105f,if(square) 19f else 23f,palette.ink)
     private val hasPrice = ad.price.isNotBlank() && AdStudioPolicy.visible(ad, "showPrice")
     private val offer = RectF(left, barTop, right, barTop + barHeight)
     private val photoTop = if (sideTitle) 80f else maxOf(titleTop + title.height + if (square) 19f else 32f,

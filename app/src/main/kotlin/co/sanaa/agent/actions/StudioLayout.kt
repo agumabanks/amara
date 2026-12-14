@@ -73,7 +73,7 @@ internal class StudioLayout(
     private val subtitle = label.takeIf(String::isNotEmpty)?.let {
         fit(it,typeWidth-4,if(square) 46f else 64f,if(square) 21f else 26f,if(square) 17f else 20f,medium,ink,2)
     }
-    private val title = fit(slogan,typeWidth-5,if(compact) 48f else if(square) (if(slogan.length>90)139f else 84f) else 157f,
+    private val title = CommercialTitle.fit(slogan,(typeWidth-5).toInt(),if(compact) 48 else if(square) 84 else 157,
         when {
             compact && subtitle!=null -> 37f
             square && style==SPORT -> 62f
@@ -81,7 +81,7 @@ internal class StudioLayout(
             square -> 41f
             style==SPORT -> 103f
             else -> 76f
-        }, if(square) 19f else 23f,display,ink,if(slogan.length>90) 6 else 3)
+        }, if(square) 19f else 23f,ink)
     private val textHeight = title.height+(subtitle?.let{it.height+1} ?: 0)
     private val headingHeight = if(compact) max(textHeight,logo.height+brand.height) else textHeight
     private val titleY = headingY+(headingHeight-textHeight)*.5f

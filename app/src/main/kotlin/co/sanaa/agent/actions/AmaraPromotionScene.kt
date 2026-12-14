@@ -104,7 +104,7 @@ internal class AmaraPromotionScene(private val ad:AmaraAdSpec,private val photos
         val dates=terms?.dates() ?: "THE CATALOGUE EDIT"
         text(c,dates,left,if(square)72f else 159f,(right-left).toInt(),40,if(square)23f else 27f,18f,muted,false)
         val titleWidth=if(terms!=null && showPrice)if(square)482 else 418 else (right-left).toInt()
-        text(c,ad.headline,left,if(square)111f else 216f,titleWidth,if(square)72 else 140,if(square)50f else 72f,if(square)24f else 30f)
+        AdTextLayout.draw(c,CommercialTitle.fit(ad.headline,titleWidth,if(square)72 else 140,if(square)50f else 72f,if(square)24f else 30f,ink),left,if(square)111f else 216f)
         if(square) {
             photo(c,productStage(),t);badge(c,622f,124f,53f,t)
             oldPrice(c,left,558f,440f)
