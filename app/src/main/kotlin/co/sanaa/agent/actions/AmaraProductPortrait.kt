@@ -16,13 +16,15 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
     private val photos = sources.take(3)
     private val palette = AdTemplatePalette.forTemplate(ad.template)
     private val style = ad.template
+    // The literal selects this renderer even after the catalogue's current revision advances.
+    private val heroPortrait = ad.studio?.optString(AdStudioPolicy.PORTRAIT_ART_REVISION) == "portrait-art-v4"
     private val offer = style.startsWith("offer-")
     private val service = OfferingEvidence.abstractService(ad)
     private val wordsOnly = service || ad.motion?.direction == "kinetic"
     private val dark = when (ad.studio?.optString("theme")) {
         "light" -> false
         "dark" -> true
-        else -> style in setOf("showcase", "offer-spotlight")
+        else -> style in setOf("showcase", "offer-spotlight") || heroPortrait && style in setOf("poster", "gallery")
     }
     private val paper = if (style == "editorial") Color.rgb(249, 246, 239) else palette.paper
     private val bg = if (dark) palette.ink else paper
@@ -180,6 +182,10 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
         }
         c.drawColor(bg)
         val index = selected(seconds)
+        if (heroPortrait && style in AdTemplateRegistry.heroPortraits) {
+            drawHeroPortrait(c, seconds, index)
+            return
+        }
         when (style) {
             "editorial" -> {
                 header(c); line(c, 143f)
@@ -261,6 +267,130 @@ internal class AmaraProductPortrait(private val ad: AmaraAdSpec, sources: List<B
         text(c, footer, left, 1180f, width, 42f, 23f, 18f,
             if (style == "poster") palette.ink else muted, "Regular")
     }
+
+    private fun drawHeroPortrait(c: Canvas, seconds: Float, index: Int) {
+        val stage = RectF(20f, 502f, right + 3f, 1167f)
+        when (style) {
+            "editorial" -> {
+                header(c)
+                line(c, 146f)
+                text(c, title, left, 165f, width, 149f, 81f, 30f, weight = "Regular")
+                price(c, 321f, size = 64f)
+                response(c, 428f)
+                if (!wordsOnly) {
+                    fill(palette.accent, if (dark) 39 else 80)
+                    c.drawRect(0f, 522f, stage.right + 8f, 1196f, p)
+                    fill(palette.accent)
+                    c.drawRect(0f, 522f, 8f, 1196f, p)
+                }
+            }
+            "poster" -> {
+                header(c)
+                text(c, title.uppercase(Locale.ROOT), left, 148f, width, 164f, 123f, 30f,
+                    weight = "ExtraBold", condensed = true)
+                fill(palette.accent)
+                c.drawRect(0f, 494f, 720f, 1280f, p)
+                fill(palette.ink, 36)
+                c.drawPath(Path().apply {
+                    moveTo(720f, 494f)
+                    lineTo(720f, 1280f)
+                    lineTo(0f, 1280f)
+                    close()
+                }, p)
+                fill(paper)
+                c.drawRoundRect(left - 13f, 318f, right, 481f, 9f, 9f, p)
+                price(c, 324f, size = 71f, color = palette.ink)
+                response(c, 429f, palette.ink)
+            }
+            "gallery" -> {
+                header(c)
+                text(c, title, left, 153f, width, 158f, 82f, 30f, weight = "ExtraBold")
+                fill(palette.tint, if (dark) 31 else 195)
+                c.drawRoundRect(left - 13f, 317f, right, 481f, 22f, 22f, p)
+                price(c, 322f, size = 65f)
+                response(c, 427f)
+            }
+        }
+        if (wordsOnly) {
+            serviceBody(c, 535f, seconds)
+        } else if (style == "gallery") {
+            galleryPhotos(c, stage, index, seconds)
+        } else {
+            heroPhoto(c, stage, index, seconds)
+        }
+    }
+
+    private fun galleryPhotos(c: Canvas, stage: RectF, index: Int, seconds: Float) {
+        if (photos.size == 1) {
+            heroPhoto(c, stage, index, seconds)
+            return
+        }
+        val primaryCrop = crops[primary]
+        val tall = primaryCrop.height() > primaryCrop.width() * 1.15f
+        val hero = RectF(stage)
+        if (tall) {
+            hero.right -= 140f
+        } else {
+            val naturalHeight = stage.width() * primaryCrop.height() / primaryCrop.width()
+            hero.bottom = hero.top + naturalHeight.coerceAtMost(430f)
+        }
+        heroPhoto(c, hero, index, seconds)
+        val others = photos.indices.filter { it != index }
+        val previous = photos.indices.filter { it != transitionFrom(seconds, index) }
+        val cell = (stage.width() - 24f) / 2f
+        for ((slot, image) in others.withIndex()) {
+            val box = if (tall) {
+                val top = stage.top + slot * 269f
+                RectF(hero.right + 22f, top, stage.right, top + 247f)
+            } else {
+                val x = stage.left + slot * (cell + 24f)
+                RectF(x, hero.bottom + 27f, x + cell, stage.bottom)
+            }
+            heroPhoto(c, box, image, seconds, previous[slot])
+        }
+    }
+
+    private fun transitionFrom(seconds: Float, index: Int): Int = when {
+        seconds in 2.8f..3.12f -> primary
+        seconds in 6f..6.32f -> (primary + 1) % photos.size
+        else -> index
+    }
+
+    private fun heroPhoto(c: Canvas, box: RectF, index: Int, seconds: Float,
+                          previous: Int = transitionFrom(seconds, index)) {
+        if (video && previous != index) {
+            val boundary = if (seconds < 4f) 2.8f else 6f
+            val progress = ((seconds - boundary) / .32f).coerceIn(0f, 1f)
+            if (progress < 1f) drawHeroPhoto(c, box, previous, 1f, (255f * (1f - progress)).toInt())
+            if (progress > 0f) drawHeroPhoto(c, box, index, 1f, (255f * progress).toInt())
+        } else {
+            val entrance = if (video) 1f - (1f - (seconds / .45f).coerceIn(0f, 1f)).pow(3) else 1f
+            drawHeroPhoto(c, box, index, entrance, 255)
+        }
+    }
+
+    private fun drawHeroPhoto(c: Canvas, box: RectF, index: Int, entrance: Float, alpha: Int) {
+        val crop = crops[index]
+        val scale = min(box.width() / crop.width(), box.height() / crop.height())
+        val w = crop.width() * scale
+        val h = crop.height() * scale
+        val x = if (style == "poster") box.centerX() - w / 2f else box.left
+        // Wide photographs sit near the buying copy. Taller photos fill the stage naturally.
+        val inset = if (style == "gallery") 0f else min(35f, (box.height() - h) / 3f)
+        val y = box.top + inset + 10f * (1f - entrance)
+        val dst = RectF(x, y, x + w, y + h)
+        val frame = RectF(dst).apply { inset(-5f, -5f) }
+        if (alpha < 255) {
+            c.saveLayerAlpha(RectF(frame).apply { bottom += 9f }, alpha)
+        }
+        fill(palette.ink, if (dark) 95 else 34)
+        c.drawRoundRect(RectF(frame).apply { offset(0f, 8f) }, 11f, 11f, p)
+        fill(if (style == "gallery") palette.tint else paper)
+        c.drawRoundRect(frame, 10f, 10f, p)
+        c.drawBitmap(photos[index], crop, dst, p)
+        if (alpha < 255) c.restore()
+    }
+
     private fun offerDetails(c: Canvas) {
         val terms = ad.promotion ?: return
         if (!showPrice) return

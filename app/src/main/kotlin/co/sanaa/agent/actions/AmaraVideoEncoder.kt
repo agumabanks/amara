@@ -21,7 +21,7 @@ object AmaraVideoEncoder {
         ensureActive()
         require(encodedPhotos.size in 1..4)
         val photos=mutableListOf<Bitmap>()
-        var codec: MediaCodec?=null;var muxer: MediaMuxer?=null;var started=false;var complete=false
+        var codec: MediaCodec?=null;var muxer: MediaMuxer?=null;var started=false;var complete=false;var finished=false
         val frame=Bitmap.createBitmap(WIDTH,HEIGHT,Bitmap.Config.ARGB_8888)
         try {
             encodedPhotos.forEach { bytes ->
@@ -43,6 +43,8 @@ object AmaraVideoEncoder {
                 setInteger(MediaFormat.KEY_FRAME_RATE,FPS)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
             }
+            val soundtrack = co.sanaa.agent.modules.ProductAdTemplate.current(ad)?.let { ProductSound.encode(it,ensureActive) }
+            var audioTrack = -1
             val encoder=MediaCodec.createEncoderByType("video/avc");codec=encoder
             encoder.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);encoder.start()
             val writer=MediaMuxer(output.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);muxer=writer
@@ -81,11 +83,16 @@ object AmaraVideoEncoder {
                     ensureActive()
                     checkDeadline()
                     if(out==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        check(!started);track=writer.addTrack(encoder.outputFormat);writer.start();started=true
+                        check(!started)
+                        track=writer.addTrack(encoder.outputFormat)
+                        if (soundtrack!=null) audioTrack=writer.addTrack(soundtrack.format)
+                        writer.start()
+                        started=true
                     } else if(out>=0) {
                         val bytes=requireNotNull(encoder.getOutputBuffer(out))
                         if(info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG==0 && info.size>0) {
                             check(started);bytes.position(info.offset);bytes.limit(info.offset+info.size)
+                            soundtrack?.write?.invoke(writer,audioTrack,info.presentationTimeUs)
                             writer.writeSampleData(track,bytes,info);samples++
                         }
                         complete=info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM!=0
@@ -95,13 +102,16 @@ object AmaraVideoEncoder {
                     out=encoder.dequeueOutputBuffer(info,0)
                 }
             }
+            check(samples>0 && started)
+            soundtrack?.write?.invoke(writer,audioTrack,Long.MAX_VALUE)
             writer.stop();started=false
             check(output.length() in 1..40L*1024*1024) { "Ad video size invalid" }
+            finished=true
         } finally {
             runCatching { codec?.stop() };codec?.release()
             if(started) runCatching { muxer?.stop() };muxer?.release()
             frame.recycle();photos.forEach(Bitmap::recycle)
-            if(!complete) output.delete()
+            if(!finished) output.delete()
         }
     }
     private fun fillYuv(image: Image, pixels: IntArray, width: Int, height: Int) {

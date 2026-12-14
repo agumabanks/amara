@@ -13,7 +13,7 @@ internal object ProductPhotoCrops {
         "54de8eefee1f0da8eacdcc841b2e6222b77ea6614d09a1856101372bc983f816" to Crop(31, 34, 685, 919, 960),
     )
 
-    fun hash(url: String): String? = url.substringBefore('?').substringAfterLast('-').removeSuffix(".jpg").takeIf { it in crops }
+    fun hash(url: String): String? = url.substringBefore('?').substringAfterLast('-').removeSuffix(".jpg").takeIf { it in crops || it in setOf(SanaaPhotoEvidence.GYM_ANGLE,SanaaPhotoEvidence.GYM_FRONT,SanaaPhotoEvidence.GYM_THIRD) }
     fun forUrl(url: String): Crop? = hash(url)?.let(crops::get)
     fun needsExactOrder(ad: AmaraAdSpec): Boolean = ProductAdTemplate.forArtwork(ad) != null && ad.gallery.take(3).any { hash(it) != null }
 }

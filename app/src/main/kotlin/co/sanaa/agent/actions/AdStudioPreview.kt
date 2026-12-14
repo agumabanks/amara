@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream
 /** The production scene at explicit timestamps; no sharing or publication path. */
 object AdStudioPreview {
     fun times(ad:AmaraAdSpec):List<Float> = if(ad.format!="video") listOf(0f)
+        else if(co.sanaa.agent.modules.ProductAdTemplate.current(ad) != null) listOf(1f, 3.5f, 6.5f, 9.5f, 12f, 14.8f)
         else if(co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null) ProductAdScene.previewTimes()
         else if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) && ad.promotion==null) SanaaScene.previewTimes()
         else listOf(0f,4f,10f)
@@ -36,6 +37,8 @@ object AdStudioPreview {
                 "photo-reveal","Your playlist. Your space.","Over-ear design with copper detailing.","Which colour would you choose?","description",
                 design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}),
             studio=org.json.JSONObject().put("channel",channel).also {
+                if(co.sanaa.agent.modules.ProductAdTemplate.fromId(template)!=null)
+                    it.put(co.sanaa.agent.modules.ProductAdTemplate.ART_KEY,co.sanaa.agent.modules.ProductAdTemplate.REVISION)
                 if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(template))
                     it.put("sanaa_art_revision",co.sanaa.agent.modules.AdTemplateRegistry.SANAA_REVISION)
             })

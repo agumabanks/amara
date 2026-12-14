@@ -29,6 +29,34 @@ class AdStudioLibraryTest {
             assertEquals(SideEffectState.UNCERTAIN,memory.findSideEffectTransaction("unknown-work-key")!!.state)
         }
     }
+    @Test fun performanceRequiresTheRightShopListingChannelVerifiedPostAndDirectSale() {
+        val c = ApplicationProvider.getApplicationContext<Context>()
+        c.deleteDatabase(AmaraMemory.DATABASE_NAME)
+        c.getSharedPreferences("ad_studio_library",Context.MODE_PRIVATE).edit().clear().commit()
+        val gallery = AdStudioLibrary(c)
+        val file = File(c.cacheDir,"test.jpg").apply { writeBytes(byteArrayOf(1)) }
+        val ad = AmaraAdSpec("Studio chair","UGX 1,000",null,"Example shop",template="depth-3d",
+            studio=org.json.JSONObject().put("channel","status").put("product_listing_id","17"))
+        gallery.record("7:8","work1",file,ad,"Example")
+        assertTrue(gallery.performance("7:8","status","17").isEmpty())
+        AmaraMemory(c).use { memory ->
+            memory.upsertSideEffectTransaction(SideEffectTransaction("work1",CapabilityIds.POST_WHATSAPP_MEDIA_STATUS,
+                "status","hash",null,SideEffectState.VERIFIED,1,2,"verified"))
+            assertTrue(gallery.performance("7:8","status","17").getValue("depth-3d") < 0)
+            memory.writableDatabase.execSQL("""INSERT INTO revenue_sales
+                (unique_key,evidence_kind,sale_ref,contact_key,product_ref,amount_ugx,occurred_at,recorded_at)
+                VALUES ('sale1','SOKO_ORDER','order1','contact1','17',1000,3,4)""")
+            memory.writableDatabase.execSQL("""INSERT INTO revenue_attributions
+                (sale_unique_key,label,rule_type,window_ms,campaign_ref,confidence,recorded_at)
+                VALUES ('sale1','DIRECT','test',10000,'work1',1,5)""")
+            assertTrue(gallery.performance("7:8","status","17").getValue("depth-3d") > 0)
+            assertTrue(gallery.performance("7:9","status","17").isEmpty())
+            assertTrue(gallery.performance("7:8","status","18").isEmpty())
+            assertTrue(gallery.performance("7:8","groups","17").isEmpty())
+            memory.writableDatabase.execSQL("UPDATE revenue_sales SET state='REFUNDED' WHERE unique_key='sale1'")
+            assertTrue(gallery.performance("7:8","status","17").getValue("depth-3d") < 0)
+        }
+    }
     @Test fun aRecordedPathOutsidePublicationStoresCannotBeOpenedAsArtwork() {
         val c=ApplicationProvider.getApplicationContext<Context>();c.deleteDatabase(AmaraMemory.DATABASE_NAME)
         c.getSharedPreferences("ad_studio_library",Context.MODE_PRIVATE).edit().clear().commit()

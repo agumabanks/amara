@@ -13,6 +13,10 @@ object SanaaFonts {
                 .associateWith { Typeface.createFromAsset(context.assets, "fonts/sanaa/$it.ttf") }
         }
     }
+    internal fun productFace(weight: String, condensed: Boolean): Typeface =
+        faces?.get(if (condensed) "BarlowCondensed-Bold" else "Barlow-$weight")
+            ?: Typeface.create(if (condensed) "sans-serif-condensed" else "sans-serif", Typeface.BOLD)
+
     fun face(weight: String = "SemiBold", condensed: Boolean = false): Typeface =
         requireNotNull(faces) { "Sanaa fonts are not initialized" }
             .getValue(if (condensed) "BarlowCondensed-Bold" else "Barlow-$weight")

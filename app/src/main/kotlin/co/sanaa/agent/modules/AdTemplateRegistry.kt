@@ -7,7 +7,9 @@ import org.json.JSONObject
 object AdTemplateRegistry {
     const val SQUARE_REVISION = "square-photo-v2-hero"
     const val PORTRAIT_REVISION = "portrait-art-v3-distinct"
+    const val HERO_PORTRAIT_REVISION = "portrait-art-v4"
     const val SANAA_REVISION = "sanaa-canvas-v7-clear-hierarchy"
+    internal val heroPortraits = setOf("editorial", "poster", "gallery")
     data class Template(val id: String, val name: String, val description: String,
                         val collection: String = "Original", val isNew: Boolean = false,
                         val channels: Set<String> = setOf("groups","status","tiktok","youtube")) {
@@ -17,6 +19,7 @@ object AdTemplateRegistry {
                 ProductAdTemplate.fromId(id) != null -> ProductAdTemplate.REVISION
                 isNew -> SANAA_REVISION
                 id.startsWith("square-") -> SQUARE_REVISION
+                id in heroPortraits -> HERO_PORTRAIT_REVISION
                 else -> PORTRAIT_REVISION
             })
     }
@@ -31,10 +34,10 @@ object AdTemplateRegistry {
         "framed" to "A large product photo inside a fine frame.",
         "split" to "A large product photo with a separate offer panel.",
         "studio" to "A centred product photo and a bold price.",
-        "editorial" to "Magazine typography and a large, lightly tilted photograph.",
+        "editorial" to "Magazine typography, a quiet price row and a full-width photograph.",
         "showcase" to "A glass offer panel and a large product photograph.",
-        "poster" to "Oversized lettering, a colour block and a large product.",
-        "gallery" to "A featured photograph with additional catalogue views.",
+        "poster" to "Bold lettering and a high-contrast offer above the product.",
+        "gallery" to "A large product photo with a strip of real catalogue views when available.",
         "typography" to "Tall bold lettering; product photos or a service brief.",
         "offer-ribbon" to "A price ribbon for a confirmed discount.",
         "offer-spotlight" to "Put a confirmed discount in the spotlight.",

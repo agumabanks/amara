@@ -44,6 +44,41 @@ class AdStudioPublicationTest {
             assertFalse(hidden.caption.contains("Delivery"));assertEquals("",hidden.ad.deliveryAreas)
         }
     }
+    @Test fun currentProductCampaignHoldsAChangedPricePhotoOrIdentity() = runBlocking {
+        MockWebServer().use { server ->
+            var price = 4900
+            var image = "one"
+            var title = "Sample product"
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.path!!.contains("/listings?"))
+                        response("""[{"id":"17","title":"$title","price_ugx":$price,"current_stock":8,"image_url":"https://soko24.co/$image.jpg"}]""")
+                    else response("[]")
+            }
+            server.start()
+            val (settings, soko) = setup(server)
+            val listing = soko.promotableOfferings().single()
+            val template = ProductAdTemplate.DEPTH.id
+            val channels = settings.read("7:8").getJSONObject("channels")
+            val options = channels.getJSONObject("status").put("templates", org.json.JSONArray(listOf(template)))
+            settings.save("7:8",0,channels)
+            val base = AmaraAdSpec.from(listing, artworkTemplate=template)
+            val ad = AdStudioPolicy.apply(base,listing,"status","7:8",1,options,template)
+            val payload = JSONObject().put("shop_scope","7:8").put("listing_id","17").put("ad",ad.toJson())
+            val before = payload.toString()
+            assertNull(settings.publicationReason(payload,soko))
+            price++
+            assertNotNull(settings.publicationReason(payload,soko))
+            price--
+            image = "two"
+            assertNotNull(settings.publicationReason(payload,soko))
+            image = "one"
+            title = "Another product"
+            assertNotNull(settings.publicationReason(payload,soko))
+            assertEquals(before,payload.toString())
+        }
+    }
+
     @Test fun freshPromotionPriceChangeStopsDispatchAndUnrelatedAdsNeedNoExtraCatalogueRead()=runBlocking {
         MockWebServer().use {server ->
             var price=4900

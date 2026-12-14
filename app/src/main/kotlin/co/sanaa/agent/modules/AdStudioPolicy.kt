@@ -8,6 +8,7 @@ import org.json.JSONObject
 object AdStudioPolicy {
     internal const val PHOTO_STAGE = "photo_stage_v1"
     internal const val PORTRAIT_ART = "portrait_art_v3"
+    internal const val PORTRAIT_ART_REVISION = "portrait_art_revision"
     val channels=linkedMapOf("groups" to "WhatsApp groups","status" to "WhatsApp Status","tiktok" to "TikTok","youtube" to "YouTube Shorts")
     val portraitTemplates=listOf("editorial","showcase","poster","gallery","typography")
     fun templates(channel:String)=AdTemplateRegistry.ids(channel)
@@ -52,6 +53,9 @@ object AdStudioPolicy {
             artwork.template in portraitTemplates + listOf("offer-ribbon", "offer-spotlight")
         if (!frame) return artwork
         val metadata = artwork.studio?.let { JSONObject(it.toString()) } ?: JSONObject()
+        if (artwork.template in AdTemplateRegistry.heroPortraits) {
+            metadata.put(PORTRAIT_ART_REVISION, AdTemplateRegistry.HERO_PORTRAIT_REVISION)
+        }
         return artwork.copy(studio = metadata.put(PHOTO_STAGE, artwork.offeringType != "SERVICE" && artwork.motion?.direction != "kinetic")
             .put(PORTRAIT_ART, true))
     }
@@ -71,6 +75,18 @@ object AdStudioPolicy {
 
     private val money=Regex("(?i)(?:from\\s+)?(?:(?:UGX|USH|UShs?|USD|KES|TZS|EUR|GBP|[$€£])\\s*[0-9][0-9, .]*(?:/\\s*(?:[A-Za-z]+|=))?|[0-9][0-9, .]*\\s*/=(?:\\s+per\\s+[A-Za-z]+)?)")
     fun withoutPrices(text:String)=text.replace(money,"").replace(Regex("[ \\t]{2,}")," ").trim().trim('—','-',' ')
+    // A changed identity, photograph, unit or description requires a new creative.
+    // Persist only the digest. A hidden description has no bearing on the edit.
+    internal fun productSnapshot(listing: SokoListing, options: JSONObject): String {
+        val fields = JSONArray().put(listing.id).put(listing.title).put(listing.imageUrl.orEmpty())
+            .put(listing.raw.optString("offering_type")).put(listing.raw.optString("shop_name"))
+            .put(listing.raw.optJSONArray("gallery_urls") ?: JSONArray())
+        if (options.optBoolean("showPrice", true)) fields.put(AmaraAdSpec.price(listing))
+        if (options.optBoolean("showPhone", true)) fields.put(listing.raw.optString("whatsapp_number"))
+        if (options.optBoolean("showDescription", true)) fields.put(OfferingEvidence.fact(listing,90))
+        return java.security.MessageDigest.getInstance("SHA-256").digest(fields.toString().toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
     fun apply(ad:AmaraAdSpec,listing:SokoListing,channel:String,scope:String,revision:Long,options:JSONObject,template:String,now:Long=System.currentTimeMillis()):AmaraAdSpec {
         require(scope.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")) && revision>=0)
         val row=validate(channel,options)
@@ -87,6 +103,13 @@ object AdStudioPolicy {
             detailSource=if(!row.getBoolean("showPrice") && m.detailSource=="price")"description" else m.detailSource,
             design=when(template){"showcase"->"spotlight";"poster"->"split";"gallery"->"gallery";"typography"->"typography";else->"orbit"}) }
         val metadata=JSONObject(row.toString()).put("scope",scope).put("channel",channel).put("revision",revision)
+        if (ProductAdTemplate.fromId(template) != null) {
+            metadata.put(ProductAdTemplate.ART_KEY, ProductAdTemplate.REVISION).put("product_listing_id", listing.id)
+            metadata.put("product_snapshot", productSnapshot(listing, row))
+            if (row.getBoolean("showDescription")) metadata.put("product_fact", clean(OfferingEvidence.fact(listing,90)))
+            require(listing.title.trim().length <= 240) { "Shorten this catalogue name before preparing the artwork." }
+            require(ad.price == AmaraAdSpec.price(listing)) { "Catalogue price changed. Refresh this creative." }
+        }
         if (AdTemplateRegistry.isSanaa(template)) {
             metadata.put("sanaa_art_revision", AdTemplateRegistry.SANAA_REVISION)
             metadata.put("sanaa_fact", if (row.getBoolean("showDescription")) clean(OfferingEvidence.fact(listing, 90)) else "")

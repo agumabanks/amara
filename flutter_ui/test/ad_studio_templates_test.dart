@@ -69,8 +69,10 @@ void main() {
   late Map<String, dynamic> state;
   late List<MethodCall> calls;
   var video = false, changeOffer = false;
+  var times = <num>[0, 2.8, 6];
   setUp(() {
     video = false;
+    times = <num>[0, 2.8, 6];
     changeOffer = false;
     state = {
       'scope': '7:8',
@@ -129,11 +131,11 @@ void main() {
             case 'adStudioPreview':
               return {
                 'template': (call.arguments as Map)['template'],
-                'frames': video ? [pixel, pixel, pixel] : [pixel],
+                'frames': video ? List.filled(times.length, pixel) : [pixel],
                 'caption': 'Office chair\nExample Shop',
                 'format': video ? 'video' : 'photo',
                 'listing': 'Office chair',
-                'seconds': video ? [0, 2.8, 6] : [0],
+                'seconds': video ? times : [0],
                 'sendAttempted': false,
                 'offerFingerprint': changeOffer
                     ? '${calls.where((c) => c.method == 'adStudioPreview').length}'
@@ -467,6 +469,35 @@ void main() {
       expect(calls.where((c) => c.method == 'saveAdStudio'), isEmpty);
     },
   );
+
+  testWidgets('product motion previews label all six beats', (tester) async {
+    state['channels'][0]['id'] = 'tiktok';
+    state['channels'][0]['label'] = 'TikTok';
+    state['settings']['channels']['tiktok'] = state['settings']['channels']
+        .remove('groups');
+    video = true;
+    times = [1, 3.5, 6.5, 9.5, 12, 14.8];
+    await open(tester);
+    await tester.tap(
+      find.descendant(of: find.byType(TabBar), matching: find.text('Preview')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Load business offerings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Generate preview'));
+    await tester.pumpAndSettle();
+    for (final beat in [
+      'Reveal · 1.0s',
+      'Product · 3.5s',
+      'Detail · 6.5s',
+      'View · 9.5s',
+      'Price · 12.0s',
+      'Order · 14.8s',
+    ]) {
+      expect(find.text(beat), findsOneWidget);
+    }
+    expect(calls.where((c) => c.method == 'adStudioPlayPreview'), isEmpty);
+  });
 
   testWidgets('playable video is explicit and bound to the reviewed offering', (
     tester,

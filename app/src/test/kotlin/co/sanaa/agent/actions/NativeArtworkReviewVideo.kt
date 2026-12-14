@@ -14,9 +14,17 @@ internal object NativeArtworkReviewVideo {
         val bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val pixels = IntArray(720 * 1280); val rgb = ByteArray(pixels.size * 3)
-        val process = ProcessBuilder("ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "720x1280",
-            "-r", "24", "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-crf", "19", "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart", file.absolutePath).redirectError(File(file.parentFile, "review-encode.log")).start()
+        val style = co.sanaa.agent.modules.ProductAdTemplate.current(ad)
+        val audio = style?.let {
+            File.createTempFile("cues-", ".pcm",file.parentFile).apply { writeBytes(ProductSound.samples(it)) }
+        }
+        val args = mutableListOf("ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "720x1280",
+            "-r", "24", "-i", "-")
+        if (audio==null) args.add("-an") else args.addAll(listOf("-f","s16le","-ar",ProductSound.RATE.toString(),
+            "-ac","1","-i",audio.absolutePath,"-c:a","aac","-b:a","96k"))
+        args.addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", file.absolutePath))
+        val process = ProcessBuilder(args).redirectError(File(file.parentFile, "review-encode.log")).start()
         try {
             process.outputStream.use { stream ->
                 repeat(AmaraMotionScene.durationSeconds(ad) * 24) { frame ->
@@ -28,6 +36,6 @@ internal object NativeArtworkReviewVideo {
                 }
             }
             assertEquals(0, process.waitFor())
-        } finally { process.destroy(); bitmap.recycle(); photos.forEach(Bitmap::recycle) }
+        } finally { process.destroy(); audio?.delete(); bitmap.recycle(); photos.forEach(Bitmap::recycle) }
     }
 }

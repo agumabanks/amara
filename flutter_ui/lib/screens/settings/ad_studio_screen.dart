@@ -1254,9 +1254,7 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
                           i++
                         )
                           ChoiceChip(
-                            label: Text(
-                              '${['Opening', 'Product', 'Close'][i.clamp(0, 2)]} · ${((_preview!['seconds'] as List)[i] as num).toStringAsFixed(1)}s',
-                            ),
+                            label: Text(_frameLabel(i)),
                             selected: _previewFrame == i,
                             onSelected: (_) =>
                                 setState(() => _previewFrame = i),
@@ -1455,6 +1453,15 @@ class _AdStudioScreenState extends State<AdStudioScreen> {
         ],
       ),
     );
+  }
+
+  String _frameLabel(int index) {
+    final times = _preview!['seconds'] as List;
+    const standard = ['Opening', 'Product', 'Close'];
+    const campaign = ['Reveal', 'Product', 'Detail', 'View', 'Price', 'Order'];
+    final labels = times.length == 6 ? campaign : standard;
+    final label = index < labels.length ? labels[index] : 'Frame ${index + 1}';
+    return '$label · ${(times[index] as num).toStringAsFixed(1)}s';
   }
 
   void _inspectFrame(int index) => _inspectArtwork(_preview!, index);

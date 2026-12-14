@@ -51,6 +51,7 @@ internal class ProductAdScene(
     }
     private var frameTime = 0f
     private val palette = when (template) {
+        ProductAdTemplate.DEPTH, ProductAdTemplate.KINETIC -> error("Use the current product campaign renderer")
         ProductAdTemplate.PRISM -> Palette(0xfffff1e7.toInt(), 0xffaaaafa.toInt(), 0xff201735.toInt(), 0xff23183e.toInt(), Color.WHITE, 0xff5d3f89.toInt())
         ProductAdTemplate.ORBIT -> Palette(0xff081531.toInt(), 0xff121449.toInt(), 0xfff5fbff.toInt(), 0xff091b42.toInt(), Color.WHITE, 0xffa4fbff.toInt())
         ProductAdTemplate.BRIGHT -> Palette(0xfff9fcff.toInt(), 0xffc7e4ff.toInt(), 0xff102756.toInt(), 0xff112c58.toInt(), Color.WHITE, 0xff1a59ea.toInt())
@@ -209,6 +210,7 @@ internal class ProductAdScene(
         c.drawRect(0f, 0f, 720f, height, paint)
         val drift = if (video) sin(t * .78f) else 0f
         when (template) {
+            ProductAdTemplate.DEPTH, ProductAdTemplate.KINETIC -> error("No historical artwork")
             ProductAdTemplate.PRISM, ProductAdTemplate.ORBIT -> {
                 glass?.background(c, stage, t)
                 fill(Color.WHITE)
@@ -369,6 +371,7 @@ internal class ProductAdScene(
             return
         }
         val angle = when (template) {
+            ProductAdTemplate.DEPTH, ProductAdTemplate.KINETIC -> error("No historical artwork")
             ProductAdTemplate.PRISM -> -3.2f + wave * 2f
             ProductAdTemplate.ORBIT -> 3f - wave * 2.5f
             ProductAdTemplate.SPORT -> -7f + wave * 2f
@@ -451,6 +454,7 @@ internal class ProductAdScene(
     private fun reveal(c: Canvas, progress: Float) {
         val amount = smooth(progress)
         when (template) {
+            ProductAdTemplate.DEPTH, ProductAdTemplate.KINETIC -> error("No historical artwork")
             ProductAdTemplate.PRISM -> c.clipPath(Path().apply {
                 val radius = 130f * (1f - amount)
                 addRoundRect(RectF(-radius, stage.top, (720f + radius) * amount, stage.bottom),radius,radius,Path.Direction.CW)

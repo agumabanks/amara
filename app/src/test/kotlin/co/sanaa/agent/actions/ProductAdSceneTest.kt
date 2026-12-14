@@ -19,6 +19,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ProductAdSceneTest {
+    // v6 bound ads must continue replaying the old closing frame and photo order.
+    private val historical = listOf(ProductAdTemplate.BRIGHT, ProductAdTemplate.FROSTED, ProductAdTemplate.SPORT,
+        ProductAdTemplate.MIDNIGHT, ProductAdTemplate.PRISM, ProductAdTemplate.ORBIT)
     private fun ad(template: ProductAdTemplate) = AmaraAdSpec(
         "Pink Pugs + Hugs Backpack", "56,000/=", "+256700000000", "Example shop", template = template.id,
         motion = AmaraMotionPlan("photo-reveal", "Pink Pugs + Hugs Backpack", "Padded shoulder straps.", "Ask for details.", "description"),
@@ -35,7 +38,7 @@ class ProductAdSceneTest {
         val frame = bitmap()
         val closer = bitmap()
         SokoSignatureMotion.draw(Canvas(closer), 1.5f)
-        for (template in ProductAdTemplate.entries) {
+        for (template in historical) {
             val spec = ad(template)
             val scene = AmaraMotionScene(spec, photos)
             assertEquals(15, AmaraMotionScene.durationSeconds(spec))
@@ -62,7 +65,7 @@ class ProductAdSceneTest {
         // The animated light behind the type can change, so compare the solid ink only.
         fun ink(image: Bitmap, top: Int, width: Int, height: Int): IntArray =
             IntArray(width * height).also { image.getPixels(it, 0, width, 54, top, width, height) }
-        for (template in ProductAdTemplate.entries) {
+        for (template in historical) {
             val foreground = Color.parseColor(when (template) {
                 ProductAdTemplate.BRIGHT -> "#102756"
                 ProductAdTemplate.FROSTED -> "#301d46"
@@ -70,6 +73,7 @@ class ProductAdSceneTest {
                 ProductAdTemplate.MIDNIGHT -> "#f4f8ff"
                 ProductAdTemplate.PRISM -> "#201735"
                 ProductAdTemplate.ORBIT -> "#f5fbff"
+                else -> error("No v6 fixture")
             })
             fun sameText(): Boolean {
                 val a = ink(cover, 158, 554, 170)
@@ -102,7 +106,7 @@ class ProductAdSceneTest {
         val wide = Bitmap.createBitmap(1440, 120, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
         val product = bitmap()
         val service = bitmap()
-        for (template in ProductAdTemplate.entries) {
+        for (template in historical) {
             val item = ad(template).copy(headline = "Wedding photography and event coverage for families and businesses",
                 price = "From UGX 1,250,000 per session")
             val enquiry = item.copy(offeringType = "SERVICE")
@@ -135,7 +139,7 @@ class ProductAdSceneTest {
             Canvas(this).drawRect(0f, 570f, 480f, 595f, brush)
         }
         val screen = bitmap()
-        for (template in ProductAdTemplate.entries) {
+        for (template in historical) {
             val item = ad(template).copy(offeringType = "SERVICE", headline = "Logo design")
             val scene = ProductAdScene(item, listOf(logo), template, false)
             for (time in listOf(.18f, 4f, 8.7f, 11f)) {
@@ -171,7 +175,7 @@ class ProductAdSceneTest {
             Canvas(this).drawRect(0f, 0f, 12f, 310f, brush)
             Canvas(this).drawRect(598f, 0f, 610f, 310f, brush)
         }
-        for (template in ProductAdTemplate.entries) {
+        for (template in historical) {
             val item = ad(template).copy(headline = "Wide product")
             val scene = ProductAdScene(item, listOf(landscape, portrait, landscape), template, false)
             val row = if (template == ProductAdTemplate.SPORT) 792 else 650
@@ -201,7 +205,7 @@ class ProductAdSceneTest {
         AmaraMotionScene(YouTubeLinkPolicy.artwork(linked), listOf(image)).draw(Canvas(later), 13.5f)
         assertEquals(first.getPixel(326, 530), later.getPixel(326, 530))
         assertFalse(first.sameAs(later))
-        for (template in ProductAdTemplate.entries) {
+        for (template in historical) {
             val square = ad(template).copy(aspect = "square", format = "photo", motion = null)
             val poster = AmaraAdRenderer.render(AdStudioPreview.samplePhoto(), square)
             val decoded = BitmapFactory.decodeByteArray(poster, 0, poster.size)

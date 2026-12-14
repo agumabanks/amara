@@ -3,12 +3,14 @@ package co.sanaa.agent.core
 import android.content.Context
 import co.sanaa.agent.modules.AdStudioPolicy
 import co.sanaa.agent.modules.AmaraAdSpec
+import co.sanaa.agent.modules.ProductAdTemplate
+import co.sanaa.agent.modules.ProductDirection
 import co.sanaa.agent.api.SokoListing
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Each business has its own atomic, versioned studio preferences. */
-class AdStudioSettings(context:Context) {
+class AdStudioSettings(private val context:Context) {
     private val prefs=context.applicationContext.getSharedPreferences("ad_studio",Context.MODE_PRIVATE)
     fun read(scope:String):JSONObject=synchronized(lock) {
         require(scope.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")))
@@ -64,7 +66,17 @@ class AdStudioSettings(context:Context) {
         val binding=ContentHashing.hash(key)
         val previous=rotation.optString("last")
         val choices=eligible.filter {it!=previous}.ifEmpty {eligible}
-        val template=bindings.optString(binding).takeIf {it in eligible} ?: choices[Math.floorMod(key.hashCode(),choices.size)].also {
+        val template=bindings.optString(binding).takeIf {it in eligible} ?: run {
+            val seed = Math.floorMod(key.hashCode(),choices.size)
+            val rotated = choices.drop(seed) + choices.take(seed)
+            // Keep the owner's non-product rotation and a fraction of exploration slots.
+            if (ProductAdTemplate.fromId(rotated.first()) == null ||
+                Math.floorMod(key.hashCode() / choices.size,5)==4) rotated.first()
+            else {
+                val past = AdStudioLibrary(context).performance(scope,channel,listing.id)
+                ProductDirection.ranked(listing,channel,rotated.filter { ProductAdTemplate.fromId(it)!=null },past).first()
+            }
+        }.also {
             bindings.put(binding,it)
             while(bindings.length()>64)bindings.remove(bindings.keys().next())
             rotation.put("last",it).put("bindings",bindings)
@@ -109,14 +121,25 @@ class AdStudioSettings(context:Context) {
             catch(_:Exception) {null}
             if(current?.fingerprint!=fingerprint)return "Terminal delivery settings changed or could not be checked; prepare a current ad"
         }
-        val row=ad.optJSONObject("promotion") ?: return null
-        val terms=runCatching {co.sanaa.agent.modules.AdPromotion.fromJson(row)}.getOrNull()
-            ?: return "Promotion terms are invalid"
+        val product = ad.optJSONObject("studio")?.takeIf {
+            it.optString(ProductAdTemplate.ART_KEY) == ProductAdTemplate.REVISION
+        }
+        val terms = ad.optJSONObject("promotion")?.let { row ->
+            runCatching {co.sanaa.agent.modules.AdPromotion.fromJson(row)}.getOrNull()
+                ?: return "Promotion terms are invalid"
+        }
+        val id = terms?.listingId ?: product?.optString("product_listing_id") ?: return null
+        if (id.isBlank() || id != payload.optString("listing_id"))
+            return "Catalogue offering changed. Prepare a new creative."
         val scope=payload.optString("shop_scope").ifBlank {payload.optString("posting_shop")}
-        val listing=try {soko.promotableOfferings().singleOrNull {it.id==terms.listingId && it.raw.optString("shop_scope")==scope}}
+        val listing=try {soko.promotableOfferings().singleOrNull {it.id==id && it.raw.optString("shop_scope")==scope}}
         catch(cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
         catch(_:Exception) {return "Current promotion price and availability could not be checked; no publication attempted"}
             ?: return "Promotion offering is no longer available in this business"
+        if (product != null && (product.optString("scope") != scope || product.optString("product_listing_id") != id ||
+                listing.stock?.let { it <= 0 } == true || AdStudioPolicy.productSnapshot(listing,product) != product.optString("product_snapshot") ||
+                product.optBoolean("showPrice",true) && ad.optString("price") != AmaraAdSpec.price(listing)))
+            return "Product details changed. Prepare a new creative before publication."
         return promotionCatalogueReason(ad,listing) ?: staleReason(payload)
     }
     class Paused(message:String):IllegalStateException(message)

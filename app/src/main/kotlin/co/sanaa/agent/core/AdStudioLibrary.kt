@@ -13,10 +13,36 @@ class AdStudioLibrary(private val context:Context) {
         if(!scope.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")) || !file.isFile)return@synchronized
         val id=ContentHashing.hash("$scope:$key");val rows=rows(scope).filter {it.optString("id")!=id}.toMutableList()
         rows.add(0,JSONObject().put("id",id).put("key",key).put("file",file.canonicalPath).put("at",at)
+            .put("listing",ad.studio?.optString("product_listing_id").orEmpty())
             .put("title",ad.headline).put("brand",ad.brand).put("format",ad.format).put("template",ad.template)
             .put("channel",ad.studio?.optString("channel").orEmpty()).put("caption",caption))
         check(prefs.edit().putString(scope,JSONArray(rows.take(80)).toString()).commit())
     }
+    /** Prefer directly attributed, active sales tied to an exact creative key.
+     * With no such evidence only reduce repeat exposure. Never assign account-wide results. */
+    internal fun performance(scope: String, channel: String, listing: String): Map<String,Double> {
+        val history = synchronized(lock) {
+            rows(scope).filter { it.optString("channel")==channel && it.optString("listing")==listing }
+        }
+        if(history.isEmpty()) return emptyMap()
+        return AmaraMemory(context).use { memory ->
+            val verified = history.filter { memory.findSideEffectTransaction(it.getString("key"))?.state?.name == "VERIFIED" }
+            if (verified.isEmpty()) return@use emptyMap()
+            val keys = verified.map { it.getString("key") }
+            val sql = """SELECT DISTINCT a.campaign_ref FROM revenue_attributions a
+                JOIN revenue_sales s ON a.sale_unique_key=s.unique_key
+                WHERE s.product_ref=? AND s.state='ACTIVE' AND a.label='DIRECT'
+                AND a.campaign_ref IN (${keys.joinToString(",") { "?" }})"""
+            val converted = memory.readableDatabase.rawQuery(sql,(listOf(listing)+keys).toTypedArray()).use { c ->
+                buildSet { while(c.moveToNext()) add(c.getString(0)) }
+            }
+            verified.groupBy { it.getString("template") }.mapValues { (_,ads) ->
+                val wins = ads.count { it.getString("key") in converted }
+                if(wins==0) -minOf(3,ads.size).toDouble() else 4.0*wins/(ads.size+1)
+            }
+        }
+    }
+
     private fun rows(scope:String):List<JSONObject> = JSONArray(prefs.getString(scope,"[]")).let {a -> (0 until a.length()).map(a::getJSONObject)}
     fun importExisting(scope:String,memory:AmaraMemory,queue:co.sanaa.agent.core.work.WorkQueue)=synchronized(lock) {
         val existing=rows(scope).map {it.getString("id")}.toSet()

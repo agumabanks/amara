@@ -115,6 +115,37 @@ class AmaraProductPortraitTest {
         assertNull(SanaaPhotoEvidence.sourceHash(current, "https://example.test/kit.jpg"))
         assertNull(SanaaPhotoEvidence.sourceHash(current.copy(catalogueTitle = "Swimming goggles"), url))
     }
+
+    @Test fun redesignedPortraitsPutThePhotoCloserToTheOfferWithoutMovingBuyingCopy() {
+        val source = image()
+        val alternate = image(color = Color.RED)
+        for (style in AdTemplateRegistry.heroPortraits) {
+            val current = ad(style)
+            val savedMetadata = JSONObject(current.studio.toString()).apply {
+                remove(AdStudioPolicy.PORTRAIT_ART_REVISION)
+            }
+            val saved = current.copy(studio = savedMetadata)
+            val opening = frame(current, listOf(source, alternate), 0f)
+            val settled = frame(current, listOf(source, alternate))
+            val alternateView = frame(current, listOf(source, alternate), 4f)
+            val close = frame(current, listOf(source, alternate), 10f)
+            val historical = frame(saved, listOf(source, alternate))
+            fun heroTop(bitmap: Bitmap) =
+                (490 until 1150).first { y -> bitmap.getPixel(270, y) == Color.BLUE }
+
+            assertTrue("$style brings the photo closer to the offer",
+                heroTop(settled) <= heroTop(historical) - if (style == "gallery") 15 else 50)
+            assertEquals("$style keeps buying copy still at the start", 0, changes(opening, settled, 90, 490))
+            assertEquals("$style keeps buying copy still across photo changes", 0, changes(settled, alternateView, 90, 490))
+            assertEquals("$style shows the second photo in the hero", Color.RED,
+                alternateView.getPixel(270, heroTop(settled) + 60))
+            assertTrue("$style returns to the cover for the close", settled.sameAs(close))
+            listOf(opening, settled, alternateView, close, historical).forEach(Bitmap::recycle)
+        }
+        source.recycle()
+        alternate.recycle()
+    }
+
     @Test fun serviceEnquiryEntersGentlyWhileIdentityPriceAndRouteAreAlreadyReadable() {
         val source=image()
         for(style in styles) {

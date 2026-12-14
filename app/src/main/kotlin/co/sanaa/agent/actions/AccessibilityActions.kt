@@ -3878,7 +3878,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     fun prepareBoundTikTokAd(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec, mediaStore: String? = null, ensureActive: () -> Unit = {}): File {
         ensureActive()
-        if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
+        if(co.sanaa.agent.modules.ProductAdTemplate.current(ad) != null || co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
             ad.studio?.optBoolean(co.sanaa.agent.modules.AdStudioPolicy.PORTRAIT_ART) == true) SanaaFonts.initialize(context)
         val exactProductOrder = co.sanaa.agent.modules.ProductPhotoCrops.needsExactOrder(ad)
         require(!(exactProductOrder || co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad)) || imageUrl == ad.gallery.first()) {

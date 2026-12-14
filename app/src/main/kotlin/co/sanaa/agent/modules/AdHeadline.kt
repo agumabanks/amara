@@ -6,7 +6,7 @@ class AdHeadlineUnavailable : IllegalArgumentException("A clear two- or three-wo
 object AdHeadline {
     private val productNames = listOf("self-inking stamp", "business cards", "business card", "date stamp", "rubber stamp",
         "solar water pump", "water pump", "company stamp", "logo design", "graphic design", "web design", "website design",
-        "swimming goggles",
+        "swimming goggles", "smiggle backpack", "gym bag",
         "banner printing", "flyer printing", "poster printing", "receipt books", "invoice books",
         // Exact offering nouns from repeated rejected Sanaa Media catalogue items.
         "stamp ink refill", "product labels",

@@ -76,7 +76,12 @@ class AdStudioDesignMatrixTest {
             assertEquals(channel == "youtube", ad.youtubeLinkFree)
             assertEquals(if (channel == "groups") "square" else "portrait", ad.aspect)
             val frames = AdStudioPreview.frames(ad, photos, detailed = true)
-            assertEquals(if (ad.format == "video") 3 else 1, frames.size)
+            val expected = when {
+                ad.format != "video" -> 1
+                ProductAdTemplate.current(ad) != null -> 6
+                else -> 3
+            }
+            assertEquals(expected, frames.size)
             val dir = out?.resolve("$channel/$template")?.apply { mkdirs() }
             frames.forEachIndexed { index, bytes ->
                 val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -105,7 +110,7 @@ class AdStudioDesignMatrixTest {
                 .put("format", ad.format).put("times", JSONArray(AdStudioPreview.times(ad)))
                 .put("frameSha256", JSONArray(frames.map(BoundTikTokMedia::sha256))))
         }
-        assertEquals(64, matrix.length())
+        assertEquals(72, matrix.length())
         out?.resolve("matrix.json")?.writeText(matrix.toString(2))
         photos.forEachIndexed { index, bytes -> out?.resolve("photo-${index + 1}.jpg")?.writeBytes(bytes) }
     }
