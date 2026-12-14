@@ -765,6 +765,88 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
     }
   }
 
+  Widget _audienceHeader(BuildContext context) {
+    final allowed = groups.where((g) => g['promote'] == true).length;
+    final ready = groups
+        .where((g) => g['promote'] == true && !attention(g))
+        .length;
+    final review = groups
+        .where(
+          (g) =>
+              g['deliveryReviewRequired'] == true ||
+              g['promotionState'] == 'DELIVERY_REVIEW',
+        )
+        .length;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: primary.withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(
+                    CupertinoIcons.person_3_fill,
+                    color: primary,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Your WhatsApp audience',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Amara keeps every group on its own safe schedule.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                Text(
+                  '$allowed allowed · ${groups.where(attention).length} need attention',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                Text(
+                  '$ready ready for their schedule · $review await delivery review',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -858,11 +940,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    Text(
-                      '${groups.where((g) => g['promote'] == true).length} allowed · '
-                      '${groups.where(attention).length} need attention',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
+                    _audienceHeader(context),
                     if (publishingPaused || automationOff)
                       Card(
                         child: ListTile(
@@ -893,11 +971,6 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                         ),
                       ),
                     const SizedBox(height: 8),
-                    if (!publishingPaused && !automationOff)
-                      Text(
-                        '${groups.where((g) => g['promote'] == true && !attention(g)).length} ready for their schedule · ${groups.where((g) => g['deliveryReviewRequired'] == true || g['promotionState'] == 'DELIVERY_REVIEW').length} await delivery review',
-                      ),
-                    const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -994,20 +1067,18 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                       onChanged: (value) => setState(() => query = value),
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final value in [
-                          'Allowed',
-                          'Needs attention',
-                          'All',
-                        ])
-                          ChoiceChip(
-                            label: Text(value),
-                            selected: filter == value,
-                            onSelected: (_) => setState(() => filter = value),
-                          ),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'All', label: Text('All')),
+                        ButtonSegment(value: 'Allowed', label: Text('Allowed')),
+                        ButtonSegment(
+                          value: 'Needs attention',
+                          label: Text('Review'),
+                        ),
                       ],
+                      selected: {filter},
+                      onSelectionChanged: (values) =>
+                          setState(() => filter = values.first),
                     ),
 
                     if (error != null)
