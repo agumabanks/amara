@@ -1269,7 +1269,7 @@ class MainActivity : FlutterActivity() {
                             "id" to listing.id, "title" to listing.title, "description" to listing.description.take(220),
                             "priceUgx" to listing.priceUgx, "imageUrl" to listing.imageUrl, "type" to co.sanaa.agent.core.growth.GrowthStore.typeOf(listing),
                             "category" to listing.category, "viewCount" to listing.viewCount,
-                            "imageAvailable" to (!listing.imageUrl.isNullOrBlank() && co.sanaa.agent.modules.TikTokProductContent.isEligible(listing)),
+                            "imageAvailable" to (!listing.imageUrl.isNullOrBlank() && co.sanaa.agent.modules.TikTokProductContent.isPromotable(listing)),
                         ) }.also { if (expected != null) check(runtime.currentShopScope() == expected) { "Your shop changed. Reopen this boost." } }
                     }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
                         { error ->
@@ -1419,7 +1419,7 @@ class MainActivity : FlutterActivity() {
                         check(args["scope"] == null || args["scope"] == scope) { "Your shop changed. Reopen this boost." }
                         val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
                         val primaryId = args["primaryListingId"]?.toString().orEmpty()
-                        check(offerings[primaryId]?.let { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) } == true) {
+                        check(offerings[primaryId]?.let { co.sanaa.agent.modules.TikTokProductContent.isPromotable(it) } == true) {
                             "Choose an active catalogue listing with a usable photo and product link"
                         }
                         val selectedIds = (args["targetIds"] as? List<*>)?.map { it.toString() }?.toSet().orEmpty()
@@ -1461,7 +1461,7 @@ class MainActivity : FlutterActivity() {
                                 handle, deviceId, runtime.config.tikTokPostIntervalMinutes.coerceIn(10L, 480L) * 60_000L))
                         }
                         val supportIds = (args["supportingListingIds"] as? List<*>)?.map { it.toString() }?.distinct().orEmpty()
-                        check(supportIds.all { id -> offerings[id]?.let { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) } == true }) {
+                        check(supportIds.all { id -> offerings[id]?.let { co.sanaa.agent.modules.TikTokProductContent.isPromotable(it) } == true }) {
                             "Every supporting item must be an active catalogue listing with a usable photo and link"
                         }
                         val discountLabel = args["discountLabel"]?.toString()?.trim().orEmpty()
@@ -1519,10 +1519,10 @@ class MainActivity : FlutterActivity() {
                             } else {
                             val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
                             val primary = offerings[campaign.primaryListingId]?.takeIf {
-                                it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it)
+                                co.sanaa.agent.modules.TikTokProductContent.isPromotable(it)
                             } ?: error("This item is no longer eligible; review the catalogue before activation")
                             check(campaign.supportingListingIds.all { id -> offerings[id]?.let {
-                                it.stock != 0 && co.sanaa.agent.modules.TikTokProductContent.isEligible(it)
+                                co.sanaa.agent.modules.TikTokProductContent.isPromotable(it)
                             } == true }) { "A supporting listing is no longer eligible; review the catalogue before activation" }
                             val headline = co.sanaa.agent.modules.AdHeadlinePlanner.choose(primary, runtime.groq, "promote-activation:$id")
                             val preparedSlots = co.sanaa.agent.core.promote.PromoteSchedule.slots(campaign).all { slot ->

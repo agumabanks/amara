@@ -30,6 +30,10 @@ object PromoteCreativeBuilder {
         if (slot.campaignId != campaign.id || slot.primaryListingId != campaign.primaryListingId ||
             primary.id != campaign.primaryListingId || slot.supportingListingId != supporting?.id) return null
 
+        fun available(item: SokoListing) = TikTokProductContent.isPromotable(item) &&
+            (campaign.shopScope.isBlank() || item.raw.optString("shop_scope") == campaign.shopScope)
+        if (!available(primary) || supporting != null && !available(supporting)) return null
+
         val destination = slot.target.destination
         val channel = when (destination) {
             PromoteDestination.WHATSAPP_GROUPS -> AmaraCreativeDirector.Channel.WHATSAPP_GROUP
