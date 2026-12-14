@@ -6,6 +6,12 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class TikTokOwnStorySurfaceTest {
+    @Test fun lateUploadRecheckReservesTimeForProof() {
+        assertEquals(22000L,TikTokOwnStorySurface.delayedRecheck(9000,29000))
+        assertEquals(8000L,TikTokOwnStorySurface.delayedRecheck(40000,49000))
+        assertEquals(3000L,TikTokOwnStorySurface.delayedRecheck(30000,57000))
+        assertEquals(1000L,TikTokOwnStorySurface.delayedRecheck(49000,80000))
+    }
     private fun captured(file:String): TikTokSoundSelection.Frame {
         val doc = javaClass.getResourceAsStream("/tiktok/46.9.3/$file.xml")!!.use {
             DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)

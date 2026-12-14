@@ -13,7 +13,7 @@ internal object WhatsAppMediaStatusFlow {
         frame == null -> Preview.SETTLING
         frame.packageName != "com.whatsapp" -> Preview.BLOCKED
         composer(frame) != null -> Preview.READY
-        mountingStatus(frame) -> Preview.SETTLING
+        mountingPreview(frame, null) -> Preview.SETTLING
         frame.nodes.any { it.visible && (it.id == "com.whatsapp:id/media_composer_layout" ||
             it.id == "com.whatsapp:id/caption") } -> Preview.BLOCKED
         WhatsAppStatusPicker.selected(frame) != null -> Preview.WAITING
@@ -23,7 +23,7 @@ internal object WhatsAppMediaStatusFlow {
     // On OPPO the video preview exposes the caption and chip container before
     // laying out the recipient and final control. Observe only, within publish's
     // existing deadline. A different or additional audience still stops immediately.
-    private fun mountingStatus(frame: TikTokSoundSelection.Frame): Boolean {
+    private fun mountingPreview(frame: TikTokSoundSelection.Frame, target: String?): Boolean {
         if (frame.windowId < 0) return false
         val nodes=frame.nodes.filter { it.visible }
         val layout=nodes.singleOrNull { it.id=="com.whatsapp:id/media_composer_layout" } ?: return false
@@ -34,7 +34,8 @@ internal object WhatsAppMediaStatusFlow {
             nodes.any { it.text.trim() in setOf("Facebook","Instagram","Discard video?","Discard photo?") }) return false
         val recipients=nodes.filter { it.parent==chips.path }
         return recipients.isEmpty() || recipients.singleOrNull()?.let {
-            Regex("Status(?: \\(\\d+ excluded\\))?").matches(it.text.trim())
+            if (target != null) WhatsAppTargetMatching.matches(it.text.trim(),target)
+            else Regex("Status(?: \\(\\d+ excluded\\))?").matches(it.text.trim())
         }==true
     }
 
@@ -44,6 +45,7 @@ internal object WhatsAppMediaStatusFlow {
         frame==null -> Preview.SETTLING
         frame.packageName!="com.whatsapp" -> Preview.BLOCKED
         recipientComposer(frame,target)!=null -> Preview.READY
+        mountingPreview(frame,target) -> Preview.SETTLING
         frame.nodes.any {it.visible && (it.id=="com.whatsapp:id/media_composer_layout" || it.id=="com.whatsapp:id/caption")} -> Preview.BLOCKED
         WhatsAppAttachmentPicker.selected(frame,target)!=null -> Preview.WAITING
         else -> Preview.SETTLING

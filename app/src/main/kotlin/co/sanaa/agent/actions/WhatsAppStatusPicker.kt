@@ -21,6 +21,7 @@ internal object WhatsAppStatusPicker {
     }
     fun filter(frame: TikTokSoundSelection.Frame?): TikTokSoundSelection.Node? =
         frame?.takeIf(::permitted)?.nodes?.singleOrNull { it.visible && it.editable }
+    private val singleStatus = Regex("(?:My status|Status)(?: \\(\\d+ excluded\\))?")
     /** A label is insufficient: require the single selected Status summary. */
     fun selected(frame:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
         if(!permitted(frame) || extraAudience(frame) || filter(frame)?.text?.isNotEmpty()==true)return null
@@ -29,7 +30,7 @@ internal object WhatsAppStatusPicker {
         val row=nodes.singleOrNull {it.id=="com.whatsapp:id/contactpicker_row_name" &&
             it.text.trim()=="My status" && frame.inside(it,layout)} ?: return null
         val recipients=nodes.singleOrNull {it.id=="com.whatsapp:id/recipients" &&
-            Regex("(?:My status|Status)(?: \\(\\d+ excluded\\))?").matches(it.text.trim()) && frame.inside(it,layout)} ?: return null
+            singleStatus.matches(it.text.trim()) && frame.inside(it,layout)} ?: return null
         val send=nodes.singleOrNull {it.id=="com.whatsapp:id/send" && it.description=="Send" && it.clickable && frame.inside(it,layout)} ?: return null
         return send.takeIf {it.bounds.left>=frame.bounds.right/2 && recipients.bounds.right<=it.bounds.left &&
             recipients.bounds.top>=row.bounds.bottom && recipients.bounds.top<it.bounds.bottom && recipients.bounds.bottom>it.bounds.top}
@@ -41,15 +42,53 @@ internal object WhatsAppStatusPicker {
             frame.usable(it) && it.id == "com.whatsapp:id/recipients" && it.text.contains('+')
         }
 
+    /** The share target can be foreground before Android exposes its contact list.
+     * Only observe until the picker is bound. Never relaunch the share intent. */
+    suspend fun awaitPicker(read: () -> TikTokSoundSelection.Frame?, allowed: () -> Boolean,
+        settle: suspend () -> Unit): TikTokSoundSelection.Frame? {
+        repeat(16) {
+            if (!allowed()) return null
+            val frame = read()
+            if (permitted(frame)) return frame.takeIf { allowed() }
+            if (frame != null && (frame.packageName != "com.whatsapp" ||
+                frame.nodes.any { it.visible && (it.editable || it.id.endsWith("/media_composer_layout") ||
+                    it.text in setOf("Discard photo?", "Discard video?")) })) return null
+            settle()
+        }
+        return null
+    }
+
     suspend fun ensureSelected(read: () -> TikTokSoundSelection.Frame?, choose: () -> Boolean,
-        settle: suspend () -> Unit): Boolean {
+        settle: suspend () -> Unit, allowed: () -> Boolean = { true }, window: Int? = null): Boolean {
         var selectionTapped = false
+        var boundWindow = window
         repeat(30) {
+            if (!allowed()) return false
             val current = read()
-            if (!permitted(current)) return false
-            if (extraAudience(current)) return false
-            if (selected(current!!) != null) return true
-            if (!selectionTapped) selectionTapped = choose()
+            if (current == null) {
+                settle()
+                return@repeat
+            }
+            if (!permitted(current) || extraAudience(current)) return false
+            if (boundWindow == null) boundWindow = current.windowId
+            if (current.windowId != boundWindow || filter(current)?.text?.isNotEmpty()==true) return false
+            if (selected(current) != null) return allowed()
+            // The recipient summary may appear before Send becomes enabled.
+            // A second selection tap would deselect Status or mix two audiences.
+            val summary=current.nodes.filter { it.visible && it.id=="com.whatsapp:id/recipients" && it.text.isNotBlank() }
+            if (summary.isNotEmpty()) {
+                if (summary.size!=1 || !singleStatus.matches(summary.single().text.trim())) return false
+                selectionTapped=true
+            }
+            if (!selectionTapped) {
+                val rows=current.nodes.count { current.usable(it) && it.id=="com.whatsapp:id/contactpicker_row_name" &&
+                    it.text.trim()=="My status" }
+                if (rows>1) return false
+                if (rows==1 && allowed()) {
+                    selectionTapped=true
+                    choose()
+                }
+            }
             settle()
         }
         return false

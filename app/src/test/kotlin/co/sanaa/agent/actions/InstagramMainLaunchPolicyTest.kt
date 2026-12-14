@@ -2,6 +2,11 @@ package co.sanaa.agent.actions
 import org.junit.Assert.*
 import org.junit.Test
 class InstagramMainLaunchPolicyTest {
+    @Test fun reorderRetainsExistingModalAndEditor() {
+        val flags=InstagramMainLaunchPolicy.flags
+        assertEquals(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,flags)
+        assertEquals(0,flags and (android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
+    }
     private val main=InstagramMainLaunchPolicy.Candidate("com.instagram.android","com.instagram.android.activity.MainTabActivity",true,true)
     @Test fun installedMainEntryIsChosenAmongCameraAndIconAliases() {
         assertEquals(main,InstagramMainLaunchPolicy.choose(listOf(main,

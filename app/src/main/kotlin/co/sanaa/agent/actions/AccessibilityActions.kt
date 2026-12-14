@@ -757,9 +757,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }.getOrDefault(false)
         if (!started) return false
         if (waitForForegroundPackage("com.whatsapp", 10_000) == null) return false
-        delay(800)
-        fun pickerFrame() = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
-        val initial = pickerFrame() ?: return statusPreparationFailed("picker_root_missing",caption)
+        fun pickerFrame(): TikTokSoundSelection.Frame? {
+            AccessibilityAgentService.instance?.refreshScreenObservation()
+            return foregroundRoot()?.takeIf { it.refresh() }?.let(::tikTokSoundFrame)
+        }
+        fun pickerAllowed() = co.sanaa.agent.core.OwnerPower(context).isOn() &&
+            co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
+        val initial = WhatsAppStatusPicker.awaitPicker(::pickerFrame, ::pickerAllowed) { delay(250) }
+            ?: return statusPreparationFailed("picker_root_missing",caption)
         run {
             if (!WhatsAppStatusPicker.permitted(initial)) return statusPreparationFailed("picker_not_bound",caption)
             val filter = WhatsAppStatusPicker.filter(initial)
@@ -789,7 +794,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             }
             // Select only the unique Status recipient after the filter is proven empty.
             val selected = WhatsAppStatusPicker.ensureSelected(
-                read = { pickerFrame().takeIf { co.sanaa.agent.core.OwnerPower(context).isOn() } },
+                read = ::pickerFrame, allowed = ::pickerAllowed, window = initial.windowId,
                 choose = { clickSearchResult("My status") }, settle = { delay(250) })
             if (!selected) {
                 extraStatusAudience=WhatsAppStatusPicker.extraAudience(pickerFrame())
@@ -810,7 +815,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 val selected=frame?.let(WhatsAppStatusPicker::selected)
                 var send:AccessibilityNodeInfo?=root
                 if(selected!=null)for(index in selected.path.split('/').drop(1))send=send?.getChild(index.toInt())
-                val accepted=selected!=null && co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                val accepted=selected!=null && frame.windowId==initial.windowId && pickerAllowed() &&
                     send?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true
                 if (accepted) co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_picker_advanced",
                     fields = org.json.JSONObject().put("publication_confirmed", false))
@@ -2497,7 +2502,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null
         val dispatched = WhatsAppMediaStatusFlow.publish(
             preview = {
-                val frame = whatsAppStatusRoot()?.let(::tikTokSoundFrame)
+                AccessibilityAgentService.instance?.refreshScreenObservation()
+                val frame = foregroundRoot()?.takeIf { it.refresh() }?.let(::tikTokSoundFrame)
                 WhatsAppMediaStatusFlow.recipientPreview(frame,target,permitted())
             },
             advance = { if (!permitted()) false else {
@@ -4341,7 +4347,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         reopened=true
                         // A fast replay of the cached ring just revisits the old slides.
                         // Allow the upload to settle while the original identity remains fresh.
-                        delay(TikTokOwnStorySurface.recheckDelay(now-accountAt,now-started))
+                        delay(if (delayedRing) TikTokOwnStorySurface.delayedRecheck(now-accountAt,now-started)
+                            else TikTokOwnStorySurface.recheckDelay(now-accountAt,now-started))
                         AccessibilityAgentService.instance?.refreshScreenObservation()
                         if(!ownerAllowsReading() || System.currentTimeMillis()-accountAt !in 0L..60_000L ||
                             System.currentTimeMillis()-started !in 0L..120_000L ||

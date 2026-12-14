@@ -70,6 +70,11 @@ internal object TikTokOwnStorySurface {
     fun recheckDelay(accountAge:Long,dispatchAge:Long):Long =
         minOf(10_000L,45_000L-dispatchAge,55_000L-accountAge).coerceAtLeast(1_000L)
 
+    /** After repeated missing proof, allow late uploads more time before the
+     * one read-only ring recheck. Keep time for fresh account and artwork proof. */
+    fun delayedRecheck(accountAge:Long,dispatchAge:Long):Long =
+        minOf(22_000L,60_000L-dispatchAge,48_000L-accountAge).coerceAtLeast(1_000L)
+
     fun canRecheckRing(frame:TikTokSoundSelection.Frame?,account:String,viewerOpened:Boolean,
         sawFresh:Boolean,reopened:Boolean,advances:Int,accountAge:Long,dispatchAge:Long):Boolean =
         viewerOpened && !sawFresh && !reopened && advances in 1..23 &&

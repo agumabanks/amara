@@ -147,7 +147,7 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
         // The abandoned share editor remains retained in Instagram; no media is deleted.
         return runCatching {
             (AccessibilityAgentService.instance ?: context).startActivity(Intent().setComponent(
-                android.content.ComponentName(target.packageName,target.activity)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                android.content.ComponentName(target.packageName,target.activity)).addFlags(InstagramMainLaunchPolicy.flags))
             co.sanaa.agent.core.EvaluationJournal(context).record("instagram_main_navigation",fields=org.json.JSONObject()
                 .put("installed_main_entry",true).put("publication_attempted",false).put("task_data_retained",true))
             true

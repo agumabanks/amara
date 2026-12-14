@@ -30,6 +30,21 @@ class WhatsAppMediaStatusFlowTest {
         assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(null,"Example Group",false))
         assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(bound.copy(packageName="other.app"),"Example Group",true))
     }
+    @Test fun groupPreviewCanMountInStagesButCannotSendToAnotherAudience() = runBlocking {
+        val frame=captured().let { f -> f.copy(nodes=f.nodes.map {
+            if(it.text.startsWith("Status (")) it.copy(text="Group A") else it }) }
+        val pending=frame.copy(nodes=frame.nodes.filterNot { it.id.endsWith("/send") })
+        assertEquals(WhatsAppMediaStatusFlow.Preview.SETTLING,WhatsAppMediaStatusFlow.recipientPreview(pending,"Group A",true))
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(pending,"Group B",true))
+        var reads=0
+        var sends=0
+        assertTrue(WhatsAppMediaStatusFlow.publish({
+            WhatsAppMediaStatusFlow.recipientPreview(if(reads<3)pending else frame,"Group A",true)
+        },{fail();false},{sends++;true},{reads++}))
+        assertEquals(1,sends)
+        assertEquals(3,reads)
+    }
+
     @Test fun groupMissingRootCannotAdvanceOrSendAndTimesOutBoundedly() = runBlocking {
         var reads=0
         assertFalse(WhatsAppMediaStatusFlow.publish({WhatsAppMediaStatusFlow.recipientPreview(null,"Example Group",true)},

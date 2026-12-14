@@ -19,6 +19,30 @@ class WhatsAppStatusPickerTest {
             node("recipients","My status",TikTokSoundSelection.Bounds(30,900,550,960)),
             node("send","",TikTokSoundSelection.Bounds(590,890,700,990),true,"Send")))
     }
+    @Test fun latePickerWaitsWithoutRelaunchAndNeverCrossesApps() = runBlocking {
+        val frame=selectedStatus()
+        var waits=0
+        assertEquals(frame,WhatsAppStatusPicker.awaitPicker({ if(waits<4) null else frame },{true}) { waits++ })
+        assertEquals(4,waits)
+        assertNull(WhatsAppStatusPicker.awaitPicker({frame.copy(packageName="foreign")},{true}) { fail() })
+        assertNull(WhatsAppStatusPicker.awaitPicker({fail();null},{false}) { fail() })
+        waits=0
+        assertNull(WhatsAppStatusPicker.awaitPicker({null},{true}) { waits++ })
+        assertEquals(16,waits)
+    }
+
+    @Test fun incompletePickerWaitsWithoutTogglingOrSwitchingWindows() = runBlocking {
+        val ready=selectedStatus()
+        val loading=ready.copy(nodes=ready.nodes.filterNot { it.id.endsWith("/send") })
+        var waits=0
+        assertTrue(WhatsAppStatusPicker.ensureSelected({ when(waits) { 0->loading;1->null;else->ready } },
+            { fail();false },{ waits++ }))
+        assertFalse(WhatsAppStatusPicker.ensureSelected({ready},{fail();false},{fail()},window=ready.windowId+1))
+        assertFalse(WhatsAppStatusPicker.ensureSelected({ready},{fail();false},{fail()},allowed={false}))
+        val other=loading.copy(nodes=loading.nodes.map { if(it.id.endsWith("/recipients")) it.copy(text="Other") else it })
+        assertFalse(WhatsAppStatusPicker.ensureSelected({other},{fail();false},{fail()}))
+    }
+
     @Test fun additionalAudienceIsNotToggledOrAccepted() = runBlocking {
         val base = selectedStatus()
         val frame = base.copy(nodes = base.nodes.map {
