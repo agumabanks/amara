@@ -156,7 +156,7 @@ object AdStudioPolicy {
         val format=if(channel=="status" && row.getString("mediaFormat")!="automatic")row.getString("mediaFormat") else ad.format
         val headline = if (ProductAdTemplate.fromId(template) != null)
             listing.title.replace(Regex("\\s+"), " ").trim().take(240) else ad.headline
-        val full=ProductAdTemplate.fromId(template)!=null && promotion==null
+        val full=ProductAdTemplate.fromId(template)?.let { promotion==null || it.originalRelease } == true
         if(full) {
             val source=AmaraAdSpec.from(listing,artworkTemplate=template)
             require(ad.gallery==source.gallery && ad.offeringType==source.offeringType &&

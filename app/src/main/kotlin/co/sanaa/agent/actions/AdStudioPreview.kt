@@ -23,7 +23,7 @@ object AdStudioPreview {
         val height=if(ad.aspect=="square") width else width*16/9
         val output=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
         try {
-            val times=if(firstFrameOnly)listOf(0f) else times(ad)
+            val times=if(firstFrameOnly)listOf(if(co.sanaa.agent.modules.ProductAdTemplate.fromId(ad.template)?.originalRelease==true) 29.8f else 0f) else times(ad)
             val scene=AmaraConversionScene(ad,bitmaps,square=ad.aspect=="square")
             return times.map {seconds ->
                 val canvas=Canvas(output);canvas.scale(width/720f,width/720f);scene.draw(canvas,seconds)
@@ -52,15 +52,16 @@ object AdStudioPreview {
         )
         val channelArtwork=if(channel=="youtube")co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(artwork) else artwork
         return frames(channelArtwork,
-            listOf(samplePhoto()), firstFrameOnly = true).first()
+            listOf(samplePhoto(co.sanaa.agent.modules.ProductAdTemplate.fromId(template)?.originalRelease==true)), firstFrameOnly = true).first()
     }
-    fun samplePhoto():ByteArray {
+    fun samplePhoto():ByteArray = samplePhoto(false)
+    private fun samplePhoto(transparent:Boolean):ByteArray {
         val image=Bitmap.createBitmap(640,640,Bitmap.Config.ARGB_8888)
         try {
-            val c=Canvas(image);c.drawColor(Color.WHITE);val p=Paint(Paint.ANTI_ALIAS_FLAG)
+            val c=Canvas(image);c.drawColor(if(transparent) Color.TRANSPARENT else Color.WHITE);val p=Paint(Paint.ANTI_ALIAS_FLAG)
             // A fictional product illustration for the gallery. Real previews use catalogue photos.
             p.color=Color.rgb(236,232,226)
-            c.drawOval(128f,505f,518f,545f,p)
+            if(!transparent) c.drawOval(128f,505f,518f,545f,p)
             c.save();c.rotate(-10f,320f,320f)
             p.style=Paint.Style.STROKE;p.strokeCap=Paint.Cap.ROUND;p.strokeWidth=40f
             p.color=Color.rgb(32,38,45)
@@ -77,7 +78,7 @@ object AdStudioPreview {
                 c.drawRoundRect(left+27f,307f,left+34f,397f,3f,3f,p)
             }
             c.restore()
-            return ByteArrayOutputStream().use {s ->check(image.compress(Bitmap.CompressFormat.JPEG,90,s));s.toByteArray()}
+            return ByteArrayOutputStream().use {s ->check(image.compress(if(transparent) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,90,s));s.toByteArray()}
         } finally {image.recycle()}
     }
 }

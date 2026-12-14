@@ -19,7 +19,12 @@ internal object ProductSound {
         val audio = FloatArray(seconds*RATE)
         val random = Random(2471L)
         val punch = style == ProductAdTemplate.KINETIC || style == ProductAdTemplate.SPORT
-        val note = listOf(329.63,392.0,220.0,246.94,440.0,293.66,261.63,196.0)[style.ordinal]
+        val note = when(style) {
+            ProductAdTemplate.PURE -> 349.23
+            ProductAdTemplate.HALO -> 311.13
+            ProductAdTemplate.DIAGONAL -> 174.61
+            else -> listOf(329.63,392.0,220.0,246.94,440.0,293.66,261.63,196.0)[style.ordinal]
+        }
         fun tone(time: Double, freq: Double, level: Double, decay: Double, drop: Double=0.0) {
             val start = (time*RATE).toInt()
             for(i in 0 until min((decay*5*RATE).toInt(),audio.size-start)) {

@@ -16,6 +16,7 @@ object AdTemplateRegistry {
         fun json() = JSONObject().put("id", id).put("name", name).put("description", description)
             .put("collection", collection).put("isNew", isNew)
             .put("artRevision", when {
+                ProductAdTemplate.fromId(id)?.originalRelease == true -> ProductAdTemplate.ORIGINAL_REVISION
                 ProductAdTemplate.fromId(id) != null -> ProductAdTemplate.REVISION
                 isNew -> SANAA_REVISION
                 id.startsWith("square-") -> SQUARE_REVISION
@@ -50,7 +51,7 @@ object AdTemplateRegistry {
         Template(id, short.split('-').joinToString(" ") { it.replaceFirstChar(Char::uppercase) },
             descriptions[short].orEmpty(), if (short.startsWith("offer-")) "Offers" else "Original")
     } + sanaa.filter { channel in it.channels } + ProductAdTemplate.entries.map {
-        Template(it.id, it.label, it.description, "Product motion", true)
+        Template(it.id, it.label, it.description, if(it.originalRelease) "Original studio" else "Product motion", true)
     }.filter { channel in it.channels }
     fun ids(channel: String) = forChannel(channel).map { it.id }
     fun definitions(channel: String) = JSONArray(forChannel(channel).map(Template::json))

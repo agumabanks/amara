@@ -14,6 +14,7 @@ internal class ProductStage(val style: ProductAdTemplate, val square: Boolean, t
         else -> style in listOf(BRIGHT,FROSTED,PRISM,DEPTH,KINETIC)
     }
     private val colours = when (style) {
+        PURE, HALO, DIAGONAL -> listOf("#faf7f0","#202620","#315b48","#dfaf79")
         BRIGHT -> listOf("#f8f6f0","#102749","#154de6","#72baff")
         FROSTED -> listOf("#fff1f6","#321534","#8f2169","#ff94c4")
         SPORT -> listOf("#f5ffd5","#090f10","#305610","#d6ff00")
@@ -66,6 +67,7 @@ internal class ProductStage(val style: ProductAdTemplate, val square: Boolean, t
         c.save()
         c.translate(x,mid)
         when(style) {
+            PURE, HALO, DIAGONAL -> Unit // Rendered by OriginalProductScene in production.
             BRIGHT -> {
                 glow(c,160f+70f*a,74f,620f,h,if(light) 0xff9fcbff.toInt() else accent,158)
                 glow(c,-194f,-25f,460f,h,Color.WHITE,if(light) 255 else 50)

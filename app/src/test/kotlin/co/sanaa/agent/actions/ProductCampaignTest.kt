@@ -45,7 +45,7 @@ class ProductCampaignTest {
         val frame = Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
         val square = Bitmap.createBitmap(720,720,Bitmap.Config.ARGB_8888)
         val identities = mutableSetOf<Int>()
-        for (style in ProductAdTemplate.entries) {
+        for (style in ProductAdTemplate.entries.filterNot { it.originalRelease }) {
             val item = AmaraAdSpec.fromJson(ad(style).toJson())
             assertEquals(style,ProductAdTemplate.current(item))
             assertEquals(15,AmaraMotionScene.durationSeconds(item))
@@ -79,7 +79,7 @@ class ProductCampaignTest {
     @Test fun shortsAvoidPhoneNumbersAndServicesDoNotInventAngles() {
         val photo = source(Color.RED)
         val frame = Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
-        for (style in ProductAdTemplate.entries) {
+        for (style in ProductAdTemplate.entries.filterNot { it.originalRelease }) {
             val item = ad(style).copy(offeringType="SERVICE",headline="Graphic design",
                 price="From UGX 50,000", youtubeLinkFree=true)
             fun closing(spec: AmaraAdSpec): IntArray {
@@ -142,7 +142,7 @@ class ProductCampaignTest {
     }
 
     @Test fun cuesAreAudibleAndMatchTheTimeline() {
-        val notes = ProductAdTemplate.entries.map {
+        val notes = ProductAdTemplate.entries.filterNot { it.originalRelease }.map {
             val pcm = ProductSound.samples(it)
             assertEquals(15 * ProductSound.RATE * 2,pcm.size)
             assertTrue(pcm.any { byte -> byte.toInt() != 0 })

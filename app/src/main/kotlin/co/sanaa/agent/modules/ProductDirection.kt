@@ -25,6 +25,7 @@ internal object ProductDirection {
                 PRISM -> (if (warm || brightness>165) 2.0 else 0.0)+(if (ratio in .85f..1.25f) 1 else 0)
                 MIDNIGHT -> if(brightness<90 && !quiet) 1.5 else 0.0
                 SPORT, KINETIC -> if (quiet) -1.5 else 0.0
+                PURE, HALO, DIAGONAL -> 0.0
                 DEPTH -> if(!quiet && ratio>1.25f) 1.0 else 0.0
             }
         }

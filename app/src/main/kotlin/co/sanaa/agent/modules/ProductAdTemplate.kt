@@ -9,25 +9,32 @@ internal enum class ProductAdTemplate(val id: String, val label: String, val des
     PRISM("prism-glass", "Prism Glass", "Pearl light, a refracted glass edge and editorial type."),
     ORBIT("orbit-glass", "Orbit Glass", "A deep night sky, a moving light trail and a sculpted halo."),
     DEPTH("depth-3d", "Depth 3D", "A sculpted stage with a moving camera and layered arches."),
-    KINETIC("kinetic-focus", "Kinetic Focus", "Rhythmic type reveals and punchy changes of scale.");
+    KINETIC("kinetic-focus", "Kinetic Focus", "Rhythmic type reveals and punchy changes of scale."),
+    PURE("pure-space", "Pure Space", "An off-centre hero on warm white with a restrained accent."),
+    HALO("signature-halo", "Signature Halo", "Layered colour arcs behind the hero and bold type."),
+    DIAGONAL("diagonal-deal", "Diagonal Deal", "Diagonal retail staging with a clear horizontal catalogue price.");
+
+    val originalRelease get() = this in setOf(PURE, HALO, DIAGONAL)
 
     companion object {
         const val PREVIOUS = "product-motion-v7"
         const val FIRST_STUDIO = "product-motion-v8"
         const val REVISION = "product-motion-v9"
+        const val ORIGINAL_REVISION = "original-studio-v1"
         const val FILM_SECONDS = 30
-        fun studio(ad: AmaraAdSpec) = forArtwork(ad) != null && ad.studio?.optString(ART_KEY) in setOf(FIRST_STUDIO,REVISION)
-        fun fullGallery(ad: AmaraAdSpec) = forArtwork(ad) != null && ad.studio?.optString(ART_KEY) == REVISION
+        fun studio(ad: AmaraAdSpec) = forArtwork(ad)?.originalRelease == true || forArtwork(ad) != null && ad.studio?.optString(ART_KEY) in setOf(FIRST_STUDIO,REVISION)
+        fun fullGallery(ad: AmaraAdSpec) = forArtwork(ad)?.originalRelease == true || forArtwork(ad) != null && ad.studio?.optString(ART_KEY) == REVISION
         fun revision(ad: AmaraAdSpec): String = when {
+            forArtwork(ad)?.originalRelease == true -> ORIGINAL_REVISION
             studio(ad) -> ad.studio!!.getString(ART_KEY)
             current(ad) != null -> PREVIOUS
             else -> "product-motion-v6"
         }
         const val ART_KEY = "product_motion_revision"
         fun fromId(id: String): ProductAdTemplate? = entries.firstOrNull { it.id == id }
-        fun forArtwork(ad: AmaraAdSpec): ProductAdTemplate? = if (ad.promotion == null) fromId(ad.template) else null
+        fun forArtwork(ad: AmaraAdSpec): ProductAdTemplate? = fromId(ad.template)?.takeIf { ad.promotion == null || it.originalRelease }
         fun current(ad: AmaraAdSpec): ProductAdTemplate? = forArtwork(ad)?.takeIf {
-            it == DEPTH || it == KINETIC || ad.studio?.optString(ART_KEY) in setOf(PREVIOUS, FIRST_STUDIO, REVISION)
+            it.originalRelease || it == DEPTH || it == KINETIC || ad.studio?.optString(ART_KEY) in setOf(PREVIOUS, FIRST_STUDIO, REVISION)
         }
     }
 }

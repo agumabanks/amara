@@ -65,6 +65,18 @@ void main() {
       'collection': 'Merchant',
       'isNew': true,
     },
+    for (final entry in {
+      'pure-space': 'Pure Space',
+      'signature-halo': 'Signature Halo',
+      'diagonal-deal': 'Diagonal Deal',
+    }.entries)
+      {
+        'id': entry.key,
+        'name': entry.value,
+        'description': 'Original product composition.',
+        'collection': 'Original studio',
+        'isNew': true,
+      },
   ];
   late Map<String, dynamic> state;
   late List<MethodCall> calls;
@@ -332,6 +344,38 @@ void main() {
       expect(find.text('Merchant Story'), findsOneWidget);
     },
   );
+
+  testWidgets('original studio templates are discoverable and selectable', (
+    tester,
+  ) async {
+    await open(tester);
+    await visible(
+      tester,
+      find.byKey(const ValueKey('collection-Original studio')),
+    );
+    await tester.tap(find.byKey(const ValueKey('collection-Original studio')));
+    await tester.pumpAndSettle();
+    for (final id in ['pure-space', 'signature-halo', 'diagonal-deal']) {
+      final target = find.byKey(ValueKey('use-$id'));
+      await visible(tester, target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Save choices'));
+    await tester.pumpAndSettle();
+    final saved =
+        calls.singleWhere((c) => c.method == 'saveAdStudio').arguments as Map;
+    expect(
+      ((saved['channels'] as Map)['groups'] as Map)['templates'],
+      containsAll([
+        'square-calm',
+        'square-framed',
+        'pure-space',
+        'signature-halo',
+        'diagonal-deal',
+      ]),
+    );
+  });
 
   testWidgets(
     'comparison uses the same offering and never saves unsaved options or enables designs',
