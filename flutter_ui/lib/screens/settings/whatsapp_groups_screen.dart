@@ -35,16 +35,36 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
   Timer? refreshTimer;
   List<Map<String, dynamic>> requestDestinations = [];
 
+  bool reviewDelivery(Map<String, dynamic> g) =>
+      g['deliveryReviewRequired'] == true ||
+      g['promotionState'] == 'DELIVERY_REVIEW' ||
+      const [
+        'DISPATCH_UNCERTAIN',
+        'VERIFY_PENDING',
+        'RECONCILIATION_UNRESOLVED',
+      ].contains(g['reasonCode']) ||
+      const ['UNCERTAIN', 'VERIFICATION_PENDING'].any(
+        (state) =>
+            g['lastDispatchState'] == state || g['requestEffectState'] == state,
+      );
+
   bool attention(Map<String, dynamic> g) =>
-      g['promote'] == true &&
-      (g['paused'] == true || g['promotionsReady'] != true);
+      reviewDelivery(g) ||
+      (g['promote'] == true &&
+          (g['paused'] == true ||
+              g['promotionsReady'] != true ||
+              g['needsRecoveryReview'] == true ||
+              g['unsupportedDestination'] == true));
 
   String stateLabel(Map<String, dynamic> g) {
     if (g['unsupportedDestination'] == true) return 'Not a group destination';
+    if (g['promotionState'] == 'DELIVERY_REVIEW' ||
+        g['deliveryReviewRequired'] == true)
+      return 'Delivery unknown · held';
     if (g['promote'] != true) return 'Promotions off';
     if (g['promotionsReady'] != true) return 'Destination needs review';
-    if (g['promotionState'] == 'DELIVERY_REVIEW')
-      return 'Delivery unknown · held';
+    if (reviewDelivery(g)) return 'Check delivery';
+    if (g['needsRecoveryReview'] == true) return 'Check group';
     if (g['paused'] == true) return 'Promotions held';
     if (publishingPaused) return 'Waiting for ad publishing to resume';
     if (automationOff) return 'Group automation is off';
@@ -767,82 +787,41 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
 
   Widget _audienceHeader(BuildContext context) {
     final allowed = groups.where((g) => g['promote'] == true).length;
-    final ready = groups
-        .where((g) => g['promote'] == true && !attention(g))
-        .length;
-    final review = groups
-        .where(
-          (g) =>
-              g['deliveryReviewRequired'] == true ||
-              g['promotionState'] == 'DELIVERY_REVIEW',
-        )
-        .length;
-    final primary = Theme.of(context).colorScheme.primary;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: primary.withValues(alpha: .14),
-                    borderRadius: BorderRadius.circular(13),
-                  ),
-                  child: Icon(
-                    CupertinoIcons.person_3_fill,
-                    color: primary,
-                    size: 22,
-                  ),
+    final ready = publishingPaused || automationOff
+        ? 0
+        : groups.where((g) => g['promote'] == true && !attention(g)).length;
+    final review = groups.where(reviewDelivery).length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Your WhatsApp audience',
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              Text(
+                '$allowed allowed · ${groups.where(attention).length} need attention',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Your WhatsApp audience',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        'Amara keeps every group on its own safe schedule.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+              ),
+              Text(
+                '$ready ready for their schedule · $review await delivery review',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 2,
-              children: [
-                Text(
-                  '$allowed allowed · ${groups.where(attention).length} need attention',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                Text(
-                  '$ready ready for their schedule · $review await delivery review',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -908,14 +887,17 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
           onTap: (value) => setState(() => section = value),
           items: const [
             BottomNavigationBarItem(
-              icon: Icon(Icons.groups_outlined),
+              icon: Icon(CupertinoIcons.person_3_fill),
               label: 'Groups',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.travel_explore),
+              icon: Icon(CupertinoIcons.compass),
               label: 'Discover',
             ),
-            BottomNavigationBarItem(icon: Icon(Icons.tune), label: 'Settings'),
+            BottomNavigationBarItem(
+              icon: Icon(CupertinoIcons.gear),
+              label: 'Settings',
+            ),
           ],
         ),
         body: section == 1
@@ -983,10 +965,10 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                                   !groups.any((g) => g['promote'] == true)
                               ? null
                               : () => postAllowed(reset: false),
-                          icon: const Icon(Icons.send_outlined),
+                          icon: const Icon(CupertinoIcons.paperplane_fill),
                           label: const Text('Post to all allowed groups'),
                         ),
-                        OutlinedButton(
+                        TextButton(
                           onPressed:
                               submitting ||
                                   publishingPaused ||
@@ -1067,20 +1049,18 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                       onChanged: (value) => setState(() => query = value),
                     ),
                     const SizedBox(height: 8),
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'All', label: Text('All')),
-                        ButtonSegment(value: 'Allowed', label: Text('Allowed')),
-                        ButtonSegment(
-                          value: 'Needs attention',
-                          label: Text('Review'),
-                        ),
-                      ],
-                      selected: {filter},
-                      onSelectionChanged: (values) =>
-                          setState(() => filter = values.first),
+                    CupertinoSlidingSegmentedControl<String>(
+                      groupValue: filter,
+                      children: const {
+                        'All': Text('All'),
+                        'Allowed': Text('Allowed'),
+                        'Needs attention': Text('Review'),
+                      },
+                      onValueChanged: (v) {
+                        if (v != null) setState(() => filter = v);
+                      },
                     ),
-
+                    const SizedBox(height: 14),
                     if (error != null)
                       Padding(
                         padding: const EdgeInsets.all(12),
@@ -1139,36 +1119,52 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     CircleAvatar(
-                                      radius: 20,
-                                      backgroundColor: Theme.of(context)
-                                          .colorScheme
-                                          .primary
-                                          .withValues(alpha: .14),
-                                      child: Icon(
-                                        CupertinoIcons.person_3_fill,
-                                        size: 19,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.primary,
+                                      radius: 21,
+                                      backgroundColor: const [
+                                        Color(0xff2463A8),
+                                        Color(0xff087969),
+                                        Color(0xff7850A1),
+                                        Color(0xffAE5631),
+                                      ][id.hashCode % 4],
+                                      child: Text(
+                                        (g['name'] as String)
+                                            .trim()
+                                            .split(RegExp(r'\s+'))
+                                            .take(2)
+                                            .where((w) => w.isNotEmpty)
+                                            .map((w) => w.characters.first)
+                                            .join()
+                                            .toUpperCase(),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
-                                      child: Text(
-                                        g['name'] as String,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                            ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            g['name'] as String,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          _statusPill(context, stateLabel(g)),
+                                        ],
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    _statusPill(context, stateLabel(g), g),
                                   ],
                                 ),
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 8),
                                 if (recoveryGuidance(g) case final guidance?)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 6),
@@ -1194,17 +1190,24 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                                 ),
                                 if (g['promote'] == true &&
                                     !attention(g) &&
+                                    !publishingPaused &&
+                                    !automationOff &&
                                     (g['nextPromotionAt'] as num? ?? 0) > 0)
                                   Text(
                                     'Next scheduled opportunity: ${shortDate(g['nextPromotionAt'] as num)}',
                                   ),
-                                Text(
-                                  interval == 1440
-                                      ? 'Daily'
-                                      : interval == 10080
-                                      ? 'Weekly'
-                                      : 'Every $interval minutes',
-                                ),
+                                if (g['promote'] == true)
+                                  Text(
+                                    interval == 1440
+                                        ? 'Daily'
+                                        : interval == 10080
+                                        ? 'Weekly'
+                                        : interval == 60
+                                        ? 'Hourly'
+                                        : interval % 60 == 0
+                                        ? 'Every ${interval ~/ 60} hours'
+                                        : 'Every $interval minutes',
+                                  ),
                                 if ((g['requestStatus'] as String? ?? '')
                                     .isNotEmpty)
                                   Text(requestLabel(g)),
@@ -1229,7 +1232,17 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                                 ExpansionTile(
                                   key: PageStorageKey('manage-$id'),
                                   tilePadding: EdgeInsets.zero,
-                                  title: const Text('Manage group'),
+                                  title: Text(
+                                    'Manage group',
+                                    style: TextStyle(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  expandedCrossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
                                     Text(
                                       'Identity …${id.length > 8 ? id.substring(id.length - 8) : id} · ${g['originVerified'] == true ? 'Observed from WhatsApp' : 'Contact directory'}',
@@ -1300,15 +1313,6 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                                         icon: const Icon(Icons.edit_note),
                                         label: const Text('Draft Group Status'),
                                       ),
-                                    Text(
-                                      g['promote'] != true
-                                          ? 'Promotions off'
-                                          : g['promotionsReady'] != true
-                                          ? 'Identity needs review'
-                                          : g['paused'] == true
-                                          ? 'Promotions held'
-                                          : 'Interval posting enabled',
-                                    ),
                                     if ((g['requestStatus'] as String? ?? '')
                                         .isNotEmpty)
                                       Text(requestLabel(g)),
@@ -1397,14 +1401,14 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                                           ),
                                       ],
                                     ),
-                                    SwitchListTile(
+                                    SwitchListTile.adaptive(
                                       contentPadding: EdgeInsets.zero,
                                       title: const Text('Listen'),
                                       subtitle: const Text('Read new messages'),
                                       value: g['listen'] == true,
                                       onChanged: (v) => update(g, 'listen', v),
                                     ),
-                                    SwitchListTile(
+                                    SwitchListTile.adaptive(
                                       contentPadding: EdgeInsets.zero,
                                       title: const Text('Reply'),
                                       subtitle: const Text(
@@ -1415,7 +1419,7 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
                                           ? (v) => update(g, 'reply', v)
                                           : null,
                                     ),
-                                    SwitchListTile(
+                                    SwitchListTile.adaptive(
                                       contentPadding: EdgeInsets.zero,
                                       title: const Text('Post ads'),
                                       subtitle: Text(
@@ -1492,30 +1496,30 @@ class _WhatsAppGroupsScreenState extends State<WhatsAppGroupsScreen>
   }
 }
 
-Widget _statusPill(
-  BuildContext context,
-  String label,
-  Map<String, dynamic> group,
-) {
-  final ready =
-      group['promote'] == true &&
-      group['promotionsReady'] == true &&
-      group['paused'] != true;
+Widget _statusPill(BuildContext context, String label) {
+  final ready = label == 'Interval posting enabled';
+  final dark = Theme.of(context).brightness == Brightness.dark;
   final color = ready
-      ? const Color(0xFF34C759)
-      : Theme.of(context).colorScheme.error;
-  return Container(
-    constraints: const BoxConstraints(maxWidth: 150),
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .12),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-      ready ? 'Ready' : label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
-    ),
+      ? (dark ? const Color(0xff61dfaa) : const Color(0xff08704e))
+      : label == 'Promotions off'
+      ? Theme.of(context).colorScheme.onSurfaceVariant
+      : dark
+      ? const Color(0xffffc363)
+      : const Color(0xff894400);
+  return Row(
+    children: [
+      Icon(CupertinoIcons.circle_fill, size: 8, color: color),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Text(
+          ready ? 'Ready' : label,
+          style: TextStyle(
+            color: color,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    ],
   );
 }

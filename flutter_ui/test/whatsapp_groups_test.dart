@@ -633,6 +633,11 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: WhatsAppGroupsScreen()));
     await tester.pumpAndSettle();
     expect(find.text('Delivery unverified · do not resend'), findsOneWidget);
+    expect(find.text('Ready'), findsNothing);
+    expect(find.textContaining('1 need attention'), findsOneWidget);
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unknown group'), findsOneWidget);
     expect(find.text('Delivery verified'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
