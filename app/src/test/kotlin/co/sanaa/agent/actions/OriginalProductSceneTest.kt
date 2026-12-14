@@ -154,10 +154,11 @@ class OriginalProductSceneTest {
             assertNull(spec.promotion)
             assertEquals(spec.price,scene.price)
             assertEquals("WhatsApp +256700000000",scene.action)
-            val shorts=OriginalProductScene(spec.copy(youtubeLinkFree=true),listOf(source),style,false)
+            val youtube=ad(style,"Backpack","youtube").copy(motion=AmaraMotionPlan("kinetic","Backpack","Canvas","Interested?","description",placement="youtube"),youtubeLinkFree=true)
+            val shorts=OriginalProductScene(youtube,listOf(source),style,false)
             assertEquals("Search Soko 24",shorts.action)
             val withPhone=render(shorts,false,29f)
-            val withoutPhone=render(OriginalProductScene(spec.copy(youtubeLinkFree=true,whatsapp=null),
+            val withoutPhone=render(OriginalProductScene(youtube.copy(whatsapp=null),
                 listOf(source),style,false),false,29f)
             assertTrue(withPhone.sameAs(withoutPhone))
             withPhone.recycle();withoutPhone.recycle()

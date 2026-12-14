@@ -61,10 +61,11 @@ class StudioFilmTest {
             assertEquals(5,scene.gallerySize)
             for((i,t) in listOf(3f,7f,11f,16f,20f).withIndex()) {
                 scene.draw(canvas,t)
-                val center=frame.getPixel(360,580)
+                val rect=if(style.originalRelease) OriginalProductScene(spec,photos,style,false).heroRect(i) else null
+                val center=if(rect==null) frame.getPixel(360,580) else frame.getPixel(rect.centerX().toInt(),rect.centerY().toInt())
                 val colour=photos[i].getPixel(240,240)
                 for(shift in listOf(0,8,16))
-                    assertEquals("$style view $i",(colour shr shift and 255)>127,(center shr shift and 255)>127)
+                    assertEquals("$style view $i at $rect rgb ${center.toUInt().toString(16)}",(colour shr shift and 255)>127,(center shr shift and 255)>127)
             }
             scene.draw(canvas,23.3f)
             val blank=strip(922,70)
