@@ -62,7 +62,7 @@ class StudioCatalogueCoverageTest {
                     assertEquals(service, ad.offeringType == "SERVICE")
                     assertEquals(style, ProductAdTemplate.current(ad))
                     val scene = AmaraConversionScene(ad, listOf(photo), channel == "groups")
-                    scene.draw(Canvas(frame), if (channel == "groups") 0f else 14.95f)
+                    scene.draw(Canvas(frame), if (channel == "groups") 0f else 29.95f)
                 } catch (e: Exception) {
                     failures.add("$i/$channel/$style ${e.message} ${e.stackTrace.firstOrNull()}")
                 }

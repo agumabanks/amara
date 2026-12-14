@@ -13,10 +13,13 @@ internal enum class ProductAdTemplate(val id: String, val label: String, val des
 
     companion object {
         const val PREVIOUS = "product-motion-v7"
-        const val REVISION = "product-motion-v8"
-        fun studio(ad: AmaraAdSpec) = forArtwork(ad) != null && ad.studio?.optString(ART_KEY) == REVISION
+        const val FIRST_STUDIO = "product-motion-v8"
+        const val REVISION = "product-motion-v9"
+        const val FILM_SECONDS = 30
+        fun studio(ad: AmaraAdSpec) = forArtwork(ad) != null && ad.studio?.optString(ART_KEY) in setOf(FIRST_STUDIO,REVISION)
+        fun fullGallery(ad: AmaraAdSpec) = forArtwork(ad) != null && ad.studio?.optString(ART_KEY) == REVISION
         fun revision(ad: AmaraAdSpec): String = when {
-            studio(ad) -> REVISION
+            studio(ad) -> ad.studio!!.getString(ART_KEY)
             current(ad) != null -> PREVIOUS
             else -> "product-motion-v6"
         }
@@ -24,7 +27,7 @@ internal enum class ProductAdTemplate(val id: String, val label: String, val des
         fun fromId(id: String): ProductAdTemplate? = entries.firstOrNull { it.id == id }
         fun forArtwork(ad: AmaraAdSpec): ProductAdTemplate? = if (ad.promotion == null) fromId(ad.template) else null
         fun current(ad: AmaraAdSpec): ProductAdTemplate? = forArtwork(ad)?.takeIf {
-            it == DEPTH || it == KINETIC || ad.studio?.optString(ART_KEY) in setOf(PREVIOUS, REVISION)
+            it == DEPTH || it == KINETIC || ad.studio?.optString(ART_KEY) in setOf(PREVIOUS, FIRST_STUDIO, REVISION)
         }
     }
 }

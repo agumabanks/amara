@@ -11,6 +11,7 @@ internal class ProductPhotography private constructor(
     val colour: Int,
     val signature: IntArray,
     val detailScale: Float,
+    val sourceUrl: String,
 ) {
     companion object {
         private fun channel(pixel: Int, shift: Int) = (pixel ushr shift) and 255
@@ -29,7 +30,7 @@ internal class ProductPhotography private constructor(
         private fun select(photos: List<Bitmap>, gallery: List<String>, service: Boolean,
                            studio: Boolean): List<ProductPhotography> {
             val result=mutableListOf<ProductPhotography>()
-            for ((i,original) in photos.take(3).withIndex()) {
+            for ((i,original) in (if(studio) photos else photos.take(3)).withIndex()) {
                 val major=max(original.width,original.height)
                 val minor=min(original.width,original.height)
                 if (major<400 || minor<(if(studio) 276 else 220) || major>minor*(if(studio) 3 else 4)) continue
@@ -162,7 +163,7 @@ internal class ProductPhotography private constructor(
             }
             val zoom = if (service && !studio) 1f else if (texture < count/40) 1.24f else
                 (max(bounds.width(),bounds.height())/380f).coerceIn(1.32f,2.1f)
-            return ProductPhotography(image,bounds,isolated,Color.HSVToColor(hsv),signature,zoom)
+            return ProductPhotography(image,bounds,isolated,Color.HSVToColor(hsv),signature,zoom,url)
         }
 
         /** Only peel edge-connected paper. An ambiguous edge keeps the entire photograph. */

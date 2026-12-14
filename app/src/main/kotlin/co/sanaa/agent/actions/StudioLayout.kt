@@ -15,9 +15,11 @@ internal class StudioLayout(
     private val ad: AmaraAdSpec,
     private val style: ProductAdTemplate,
     val square: Boolean,
-    private val light: StudioLight
+    private val light: StudioLight,
+    private val sources: List<String> = ad.gallery
 ) {
     private val brief = ProductBrief(ad)
+    private val revised = ProductAdTemplate.fullGallery(ad)
     private val status = !square && !brief.shorts &&
         (ad.studio?.optString("channel")=="status" || ad.motion?.placement=="status")
     private val service = ad.offeringType=="SERVICE"
@@ -52,6 +54,7 @@ internal class StudioLayout(
     private val phone = ad.whatsapp?.takeIf { brief.phone && !brief.shorts && AmaraAdSpec.phone(it)==it }
     private val action = when {
         brief.shorts -> "Search Soko 24"
+        phone!=null && revised -> "Chat"
         phone!=null -> if(service) "Enquire on WhatsApp" else "Order on WhatsApp"
         brief.link -> "Explore on Soko24"
         else -> error("Provide a public ordering route")
@@ -86,28 +89,45 @@ internal class StudioLayout(
     private val brandY = if(compact) markY+logo.height else top
     private val brandX = if(compact) right-brand.getLineWidth(0) else left+24f
     private val headingEnd = headingY+headingHeight
-    private val buttonTop = if(square) 641f else if(status) 1022f else 973f
+    private val buttonTop = if(revised) {
+        if(square) 624f else if(status) 1006f else 953f
+    } else if(square) 641f else if(status) 1022f else 973f
     private val buttonHeight = safe.bottom-buttonTop
-    private val buttonWidth = if(square && number.isNotEmpty()) 312f else width
+    private val buttonWidth = if(square && number.isNotEmpty()) (if(revised) 330f else 312f) else width
     private val buttonLeft = right-buttonWidth
     private val stack = square && number.isNotEmpty()
-    private val routeSpace = if (phone==null || stack) 0f else buttonWidth*.43f
-    private val contact = phone?.let {fit(it,if(stack) buttonWidth-73 else routeSpace-14,
-        if(square)28f else 36f,if(square)22f else 25f,18f,medium,light.onAccent)}
+    private val routeSpace = if(phone==null || stack) 0f else buttonWidth*(if(revised) .68f else .43f)
+    private val contact = phone?.let {
+        val text = if(revised && it.startsWith("+256") && it.length==13)
+            "+256 "+it.drop(4).chunked(3).joinToString(" ") else it
+        fit(text,if(stack) buttonWidth-73 else routeSpace-(if(revised)18 else 14),
+            if(revised) (if(square)40f else 55f) else if(square)28f else 36f,
+            if(revised) (if(square)32f else 44f) else if(square)22f else 25f,
+            if(revised)21f else 18f,if(revised)bold else medium,light.onAccent)
+    }
     private val cta = fit(action,buttonWidth-routeSpace-if(phone!=null) 72 else 42,
-        if(stack && phone!=null)26f else 39f,if(square)21f else 26f,18f,bold,light.onAccent)
+        if(stack && !revised && phone!=null)26f else 39f,if(revised) (if(stack)24f else 31f) else if(square)21f else 26f,
+        18f,bold,light.onAccent)
     private val priceWidth = if(square) width-buttonWidth-16 else width
     private val amount = number.takeIf(String::isNotBlank)?.let {
-        fit(it,priceWidth,if(square) (if(meta.isEmpty()) 54f else 41f) else 66f,if(square) 40f else 63f,
-            if(square) 25f else 31f,bold,paintPrice)
+        val high=if(revised) (if(square) 68f else 93f) else if(square) (if(meta.isEmpty()) 54f else 41f) else 66f
+        val size=if(revised) (if(square) 62f else 86f) else if(square) 40f else 63f
+        fit(it,priceWidth,high,size,if(square) 25f else 31f,bold,paintPrice).also { block ->
+            if(revised) block.paint.isFakeBoldText=true
+        }
     }
     private val terms = meta.takeIf(String::isNotBlank)?.let {
-        fit(it,priceWidth,if(square) 21f else 27f,if(square)19f else 23f,if(square)16f else 18f,medium,ink)
+        fit(it,priceWidth,if(revised) 30f else if(square)21f else 27f,if(revised) (if(square)22f else 27f)
+            else if(square)19f else 23f,if(square)16f else 18f,if(revised)bold else medium,ink)
     }
     private val priceHeight = (amount?.height ?: 0) + (terms?.height ?: 0)
-    private val priceY = if(square) buttonTop+(buttonHeight-priceHeight)*.5f else buttonTop-8f-priceHeight
+    private val priceY = if(square) {
+        if(revised) min(buttonTop+(buttonHeight-priceHeight)*.5f,safe.bottom-priceHeight.toFloat())
+        else buttonTop+(buttonHeight-priceHeight)*.5f
+    } else buttonTop-8f-priceHeight
+    private val priceEdge = priceY - if(revised) 9f else 0f
     private val variant = section.detail.takeIf { it==brief.title && it!=label }.orEmpty()
-    private val detail = (if(brief.details && !brief.shorts && !square)
+    private val detail = (if(!revised && brief.details && !brief.shorts && !square)
         brief.fact.ifBlank { variant } else "").takeIf {
         it.isNotBlank() && !it.equals(slogan,true) && !it.equals(label,true)
     }?.let { fact -> fit(fact,width,110f,31f,21f,medium,ink,4) }
@@ -116,6 +136,32 @@ internal class StudioLayout(
         if(square) 696f else if(status) 688f else 607f,
         if(square) 629f else if(status) 903f else 854f)
     val detailTop = image.bottom+20f
+    private val lines = if(!revised || square || !brief.details) emptyList() else {
+        val facts=ad.studio?.optJSONArray(StudioCatalogue.DETAILS)
+        val rows=if(facts==null) emptyList() else (0 until facts.length()).map { facts.getString(it) }
+        rows
+            .map { value ->
+                val pair=value.split("  ",limit=2)
+                val kicker=if(pair.size==2) pair.first().uppercase(Locale.ROOT) else ""
+                val text=pair.last()
+                val caption=if(kicker.isEmpty()) null else fit(kicker,width-15,32f,24f,18f,bold,paintPrice)
+                val body=fit(text,width-16,if(caption==null) 126f else 104f,
+                    if(text.length<14) 76f else 52f,22f,if(style==PRISM) display else bold,ink,4)
+                caption to body
+            }
+    }
+    private val firstPhotoLine=if(revised && !square && brief.details && !brief.shorts) {
+        // ProductDirection moves the collection and brand to the identity line.
+        // Show only the remaining variant words, once, on the full product.
+        val modifiers=variant.split(' ').filter { it.isNotBlank() && it !in label.split(' ') }
+        if(modifiers.size==2) fit(modifiers.joinToString("  ·  "),width-16,80f,45f,26f,medium,ink) else null
+    } else null
+    private val comparisons = if(revised && !square && brief.details) sources.mapNotNull(StudioView::label)
+        .associateWith { fit(it,width-16,70f,42f,25f,medium,ink,2) } else emptyMap()
+    private val copyStart=if(service && sources.size==2) StudioFilm.SECOND_CUT+.68f else StudioFilm.FIRST_CUT+.46f
+    private val copyEnd=sources.indexOfFirst { StudioView.label(it)!=null }.let { first ->
+        if(first>1) StudioFilm.FIRST_CUT+StudioFilm.interval(sources.size)*(first-1) else StudioFilm.RETURN
+    }
     private fun place(key: String,x: Float,y: Float,w: Float,h: Float) {
         val rect = RectF(x,y,x+w,y+h)
         require(rect.left>=safe.left-.01f && rect.top>=safe.top-.01f && rect.right<=safe.right+.01f && rect.bottom<=safe.bottom+.01f) { "$key is outside safe margins." }
@@ -129,16 +175,22 @@ internal class StudioLayout(
         if(subtitle!=null) place("identity",left,titleY+title.height+1,typeWidth,subtitle.height.toFloat())
         // Detail and price appear in different scenes. Both must fit independently.
         if(detail!=null) require(detailTop+detail.height<=safe.bottom && detailTop>image.bottom)
+        lines.forEach { (caption,body) ->
+            require(detailTop+(caption?.height ?: 0)+body.height+12f<=safe.bottom) { "Catalogue detail is outside the safe area." }
+        }
         if(amount!=null) place("price",left,priceY,priceWidth,priceHeight.toFloat())
         place("action",buttonLeft,buttonTop,buttonWidth,buttonHeight)
-        require(blocks.values.none { RectF.intersects(image,it) } && image.height() >= if(square) 432f else 494f) {
+        require(blocks.all { (key,rect) ->
+            !RectF.intersects(image,rect) || revised && key in setOf("price","action") &&
+                image.bottom-rect.top<=32f && (key!="price" || rect.top+(terms?.height ?: 0)>=image.bottom-10f)
+        } && image.height() >= if(square) 432f else 494f) {
             "The title leaves too little room for a clear product photograph."
         }
         require((amount==null || StudioLight.contrast(paintPrice,light.paper)>=4.5) &&
             StudioLight.contrast(ink,light.paper)>=4.5 && StudioLight.contrast(light.onAccent,light.accent)>=4.5) {
             "Choose a stronger text contrast."
         }
-        require(!square || contact==null || cta.height+contact.height<=buttonHeight-4)
+        require(!stack || contact==null || cta.height+contact.height<=buttonHeight-4)
         require(!brief.price || amount!=null) { "A visible price or quote is required." }
     }
 
@@ -199,9 +251,38 @@ internal class StudioLayout(
     fun details(c:Canvas,alpha:Float) {
         if(detail!=null) draw(c,detail,left,detailTop.toFloat(),alpha)
     }
+    /** One independently readable detail at a time. Match the baseline and
+     * motion to the display face. A missing fact never becomes filler copy. */
+    fun filmCopy(c:Canvas,t:Float,source:String,mix:Float) {
+        comparisons[StudioView.label(source)]?.let {
+            draw(c,it,left,detailTop,StudioFilm.pulse(t,StudioFilm.FIRST_CUT,StudioFilm.RETURN,.42f)*mix)
+            return
+        }
+        if(firstPhotoLine!=null && t<5f) {
+            draw(c,firstPhotoLine,left,detailTop,StudioFilm.pulse(t,.8f,4.7f,.45f))
+        }
+        if(lines.isEmpty() || t<copyStart || t>=copyEnd) return
+        val slot=min(4.4f,(copyEnd-copyStart)/lines.size)
+        val offset=(t-copyStart)/slot
+        val index=offset.toInt()
+        val (caption,body)=lines.getOrNull(index) ?: return
+        val local=offset-index
+        val opacity=StudioFilm.pulse(local,0f,1f,.13f)
+        val settle=1f-StudioFilm.smooth(local/.21f)
+        val y=detailTop+10*settle
+        if(caption!=null) draw(c,caption,left,y,opacity)
+        val base=y+(caption?.height ?: 0)
+        c.save()
+        val scale=1f-.085f*settle
+        c.scale(scale,scale,left,base+body.height/2f)
+        draw(c,body,left+if(style==PRISM)4f else 0f,base,opacity)
+        c.restore()
+    }
+
     private fun icon(c:Canvas,x:Float,y:Float,alpha:Int) {
         c.save()
         c.translate(x,y)
+        if(revised) c.scale(1.25f,1.25f)
         p.color=light.onAccent
         p.alpha=alpha
         p.style=Paint.Style.STROKE
@@ -230,6 +311,24 @@ internal class StudioLayout(
     fun sale(c:Canvas,reveal:Float,respond:Float) {
         if(amount!=null && reveal>0f) {
             val pos = if(square) priceY else priceY+(1-reveal)*7f
+            if (revised) {
+                val edge = priceEdge+pos-priceY
+                val w = max(amount.getLineWidth(0),terms?.getLineWidth(0) ?: 0f)
+                val end = min(left+w+22,if(square)buttonLeft-9 else right)
+                val panel = RectF(left-14,edge,end,if(square) safe.bottom+42f else buttonTop-2f)
+                p.shader=null
+                p.style=Paint.Style.FILL
+                p.color=light.paper
+                p.alpha=(reveal*255).roundToInt()
+                c.drawRoundRect(panel,20f,20f,p)
+                p.style=Paint.Style.STROKE
+                p.strokeWidth=1.5f
+                val colour=if(StudioLight.contrast(light.paper,light.accent)>3.0) light.accent else ink
+                p.shader=LinearGradient(0f,edge,0f,edge+47f,colour,colour and 0xffffff,Shader.TileMode.CLAMP)
+                p.alpha=(reveal*117).roundToInt()
+                c.drawRoundRect(panel,20f,20f,p)
+                p.shader=null
+            }
             if (terms!=null) draw(c,terms,left,pos,reveal)
             draw(c,amount,left,pos+(terms?.height ?: 0),reveal)
         }
@@ -241,16 +340,27 @@ internal class StudioLayout(
         p.alpha=alpha
         val radius=when(style) {
             SPORT, KINETIC -> 5f
-            ORBIT -> buttonHeight/2
+            ORBIT -> if(revised && stack) 26f else buttonHeight/2
             else -> 17f
         }
         c.drawRoundRect(buttonLeft,buttonTop,right,safe.bottom,radius,radius,p)
         if(contact!=null) {
-            val start=buttonLeft+if(square) 58f else 62f
-            icon(c,buttonLeft+31,cy,alpha)
+            val start=buttonLeft+if(revised) 66f else if(square) 58f else 62f
+            icon(c,buttonLeft+if(revised) 34f else 31f,cy,alpha)
             if(stack) {
                 val y=cy-(contact.height+cta.height)*.5f
                 draw(c,cta,start,y,respond)
+                if(revised) {
+                    val x=start+cta.getLineWidth(0)+12
+                    val mid=y+cta.height*.54f
+                    p.color=light.onAccent
+                    p.alpha=alpha
+                    p.style=Paint.Style.STROKE
+                    p.strokeWidth=2.3f
+                    c.drawLine(x,mid,x+18,mid,p)
+                    c.drawLine(x+12,mid-6,x+18,mid,p)
+                    c.drawLine(x+12,mid+6,x+18,mid,p)
+                }
                 draw(c,contact,start,y+cta.height,respond)
             } else {
                 draw(c,cta,start,cy-cta.height/2f,respond)

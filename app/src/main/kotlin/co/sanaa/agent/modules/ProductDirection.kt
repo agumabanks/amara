@@ -44,7 +44,7 @@ internal object ProductDirection {
             listing.raw.optString("offering_type") == "SERVICE" -> listOf(KINETIC, BRIGHT, PRISM)
             else -> emptyList()
         }
-        val multiple = listing.photoCount > 1 || (listing.raw.optJSONArray("gallery_urls")?.length() ?: 0) > 1
+        val multiple = (listing.raw.optJSONArray(StudioCatalogue.GALLERY)?.length() ?: 0)>1 || listing.photoCount > 1 || (listing.raw.optJSONArray("gallery_urls")?.length() ?: 0) > 1
         return choices.sortedByDescending { id ->
             val t = ProductAdTemplate.fromId(id) ?: return@sortedByDescending 0.0
             val affinity = favoured.indexOf(t).let { if (it < 0) 0 else 6 - it * 2 }

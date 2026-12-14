@@ -125,7 +125,7 @@ class AdStudioSettings(private val context:Context) {
             if(current?.fingerprint!=fingerprint)return "Terminal delivery settings changed or could not be checked; prepare a current ad"
         }
         val product = ad.optJSONObject("studio")?.takeIf {
-            it.optString(ProductAdTemplate.ART_KEY) in setOf(ProductAdTemplate.PREVIOUS, ProductAdTemplate.REVISION)
+            it.optString(ProductAdTemplate.ART_KEY) in setOf(ProductAdTemplate.PREVIOUS, ProductAdTemplate.FIRST_STUDIO, ProductAdTemplate.REVISION)
         }
         val terms = ad.optJSONObject("promotion")?.let { row ->
             runCatching {co.sanaa.agent.modules.AdPromotion.fromJson(row)}.getOrNull()
@@ -139,11 +139,16 @@ class AdStudioSettings(private val context:Context) {
         catch(cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
         catch(_:Exception) {return "Current promotion price and availability could not be checked; no publication attempted"}
             ?: return "Promotion offering is no longer available in this business"
+        val snapshot = try {
+            product?.let { AdStudioPolicy.productSnapshot(listing,it) }
+        } catch (_:IllegalArgumentException) {
+            return "The current gallery needs review. Prepare a new creative before publication."
+        }
         if (product != null && (product.optString("scope") != scope || product.optString("product_listing_id") != id ||
-                listing.stock?.let { it <= 0 } == true || AdStudioPolicy.productSnapshot(listing,product) != product.optString("product_snapshot") ||
+                listing.stock?.let { it <= 0 } == true || snapshot != product.optString("product_snapshot") ||
                 product.optBoolean("showPrice",true) && ad.optString("price") != AmaraAdSpec.price(listing)))
             return "Product details changed. Prepare a new creative before publication."
-        if (product?.optString(ProductAdTemplate.ART_KEY) == ProductAdTemplate.REVISION &&
+        if (product?.optString(ProductAdTemplate.ART_KEY) in setOf(ProductAdTemplate.FIRST_STUDIO, ProductAdTemplate.REVISION) &&
             terms==null && !AdStudioPolicy.artworkMatches(ad,payload.optString("image_url")))
             return "Prepared artwork no longer matches this offering. Refresh the creative."
         return promotionCatalogueReason(ad,listing) ?: staleReason(payload)

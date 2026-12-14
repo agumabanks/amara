@@ -11,6 +11,7 @@ internal class AmaraConversionScene(ad:AmaraAdSpec,photos:List<Bitmap>,square:Bo
     private val studio = ProductAdTemplate.current(ad)?.takeIf { ProductAdTemplate.studio(ad) }?.let {
         StudioCampaign(ad, photos, it, square)
     }
+    internal val gallerySize get() = studio?.gallerySize ?: 1
     private val campaign = ProductAdTemplate.current(ad)?.takeIf { studio == null }?.let {
         ProductCampaign(ad, photos, it, square)
     }

@@ -9,14 +9,14 @@ import java.io.File
  * Android MediaCodec acceptance remains a separate physical-device check. */
 internal object NativeArtworkReviewVideo {
     fun write(ad: AmaraAdSpec, encoded: List<ByteArray>, file: File) {
-        val photos = encoded.map { requireNotNull(BitmapFactory.decodeByteArray(it, 0, it.size)) }
+        val photos = if(co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)) StudioGallery.decode(encoded) else encoded.map { requireNotNull(BitmapFactory.decodeByteArray(it, 0, it.size)) }
         val scene = AmaraMotionScene(ad, photos)
         val bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val pixels = IntArray(720 * 1280); val rgb = ByteArray(pixels.size * 3)
         val style = co.sanaa.agent.modules.ProductAdTemplate.current(ad)
         val audio = style?.let {
-            File.createTempFile("cues-", ".pcm",file.parentFile).apply { writeBytes(ProductSound.samples(it)) }
+            File.createTempFile("cues-", ".pcm",file.parentFile).apply { writeBytes(ProductSound.samples(it,AmaraMotionScene.durationSeconds(ad),scene.gallerySize)) }
         }
         val args = mutableListOf("ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "720x1280",
             "-r", "24", "-i", "-")

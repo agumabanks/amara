@@ -32,10 +32,15 @@ class StudioCampaignReviewTest {
             if (ids!=null && id !in ids) continue
             val paths = row.getJSONArray("photos")
             val photos = (0 until paths.length()).map { root.resolve(paths.getString(it)).readBytes() }
-            val urls = photos.map { "https://example.test/offer-"+BoundTikTokMedia.sha256(it)+".jpg" }
+            val urls = photos.mapIndexed { index, bytes ->
+                row.optJSONArray("urls")?.getString(index) ?: "https://example.test/offer-"+BoundTikTokMedia.sha256(bytes)+".jpg"
+            }
+            val originals=urls.zip(photos).toMap()
             val raw = JSONObject().put("gallery_urls",JSONArray(urls)).put("shop_name",row.getString("brand"))
                 .put("whatsapp_number",row.getString("phone")).put("unit",row.getString("unit").removePrefix("per "))
                 .put("offering_type",if(row.optBoolean("service")) "SERVICE" else "PRODUCT")
+                .put("summary",row.optString("summary")).put("delivery_timeframe",row.optString("time"))
+                .put(StudioCatalogue.GALLERY,JSONArray(urls))
             val listing = SokoListing(id,row.getString("catalogue_title"),row.getString("description"),
                 row.getString("amount").removeSuffix("/=").replace(",","").toLong(),"",urls.size,0,null,urls.first(),raw)
             for (style in ProductAdTemplate.entries) {
@@ -52,18 +57,20 @@ class StudioCampaignReviewTest {
                     val options = AdStudioPolicy.defaults(channel).put("templates",JSONArray().put(style.id))
                     return AdStudioPolicy.finishArtwork(AdStudioPolicy.apply(plan,listing,channel,"1:2",1,options,style.id),channel)
                 }
-                out.resolve("$prefix.jpg").writeBytes(AmaraAdRenderer.render(photos,ad("groups")))
+                val poster=ad("groups")
+                val selected=StudioGallery.load(urls.first(),poster,originals::getValue)
+                out.resolve("$prefix.jpg").writeBytes(AmaraAdRenderer.render(selected,poster))
                 if (System.getenv("SQUARE_ONLY")=="1") continue
                 val story = ad("status")
-                out.resolve("$prefix-story.jpg").writeBytes(AmaraAdRenderer.render(photos,story.copy(format="photo",motion=null)))
+                out.resolve("$prefix-story.jpg").writeBytes(AmaraAdRenderer.render(selected,story.copy(format="photo",motion=null)))
                 if (System.getenv("FRAMES")=="1") {
-                    AdStudioPreview.frames(story,photos,detailed=true).forEachIndexed { index, frame ->
+                    AdStudioPreview.frames(story,selected,detailed=true).forEachIndexed { index, frame ->
                         out.resolve("$prefix-f$index.jpg").writeBytes(frame)
                     }
                     val shorts=co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(ad("youtube"))
-                    out.resolve("$prefix-shorts.jpg").writeBytes(AdStudioPreview.frames(shorts,photos,detailed=true).last())
+                    out.resolve("$prefix-shorts.jpg").writeBytes(AdStudioPreview.frames(shorts,selected,detailed=true).last())
                 }
-                if (prefix in films) NativeArtworkReviewVideo.write(story,photos,out.resolve("$prefix.mp4"))
+                if (prefix in films) NativeArtworkReviewVideo.write(story,selected,out.resolve("$prefix.mp4"))
             }
         }
     }

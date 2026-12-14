@@ -3943,10 +3943,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 }) {
                 val currentPortrait = ad.studio?.optBoolean(co.sanaa.agent.modules.AdStudioPolicy.PORTRAIT_ART) == true
                 val productArtwork = co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null
-                if (exactProductOrder || co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
+                val fullGallery=co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)
+                if (fullGallery || exactProductOrder || co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
                     currentPortrait && co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad)) {
                     // Detail coordinates require the exact primary image. Do not silently substitute another angle.
-                    val photos = (listOf(imageUrl) + ad.gallery).filter(String::isNotBlank).distinct().take(3).map(decodePhoto)
+                    val photos = if(fullGallery) StudioGallery.load(imageUrl,ad,decodePhoto)
+                        else (listOf(imageUrl) + ad.gallery).filter(String::isNotBlank).distinct().take(3).map(decodePhoto)
                     if (!video) AmaraAdRenderer.render(photos, ad)
                     else {
                         val temp=File.createTempFile("sanaa-motion-", ".mp4", context.cacheDir)

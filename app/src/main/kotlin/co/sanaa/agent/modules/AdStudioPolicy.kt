@@ -81,6 +81,9 @@ object AdStudioPolicy {
         val fields = JSONArray().put(listing.id).put(listing.title).put(listing.imageUrl.orEmpty())
             .put(listing.raw.optString("offering_type")).put(listing.raw.optString("shop_name"))
             .put(listing.raw.optJSONArray("gallery_urls") ?: JSONArray())
+        if (options.optString(ProductAdTemplate.ART_KEY)==ProductAdTemplate.REVISION) {
+            fields.put(JSONArray(StudioCatalogue.gallery(listing))).put(JSONArray(StudioCatalogue.details(listing,options)))
+        }
         // The caption can include a precise quantity. A change from eight to one
         // must invalidate that claim even though the item is still in stock.
         if (options.optBoolean("showAvailability", true)) fields.put(listing.stock ?: JSONObject.NULL)
@@ -98,6 +101,7 @@ object AdStudioPolicy {
             .put(ad.offeringType).put(ad.brand).put(ad.price).put(ad.whatsapp.orEmpty())
             .put(JSONArray(ad.gallery)).put(ad.aspect).put(ad.format).put(ad.youtubeLinkFree)
             .put(options.optString("channel")).put(options.optString("product_fact"))
+        if (ProductAdTemplate.fullGallery(ad)) fields.put(options.optJSONArray(StudioCatalogue.DETAILS) ?: JSONArray())
         optionalFields.forEach { fields.put(options.optBoolean(it,true)) }
         return java.security.MessageDigest.getInstance("SHA-256").digest(fields.toString().toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -128,7 +132,8 @@ object AdStudioPolicy {
         val metadata=JSONObject(row.toString()).put("scope",scope).put("channel",channel).put("revision",revision)
         if (ProductAdTemplate.fromId(template) != null) {
             metadata.put(ProductAdTemplate.ART_KEY, ProductAdTemplate.REVISION).put("product_listing_id", listing.id)
-            metadata.put("product_snapshot", productSnapshot(listing, row))
+            metadata.put("product_snapshot", productSnapshot(listing, metadata))
+            metadata.put(StudioCatalogue.DETAILS,JSONArray(StudioCatalogue.details(listing,row)))
             if (row.getBoolean("showDescription")) metadata.put("product_fact", clean(OfferingEvidence.fact(listing,90)))
             require(listing.title.trim().length <= 240) { "Shorten this catalogue name before preparing the artwork." }
             require(ad.price == AmaraAdSpec.price(listing)) { "Catalogue price changed. Refresh this creative." }
@@ -151,7 +156,14 @@ object AdStudioPolicy {
         val format=if(channel=="status" && row.getString("mediaFormat")!="automatic")row.getString("mediaFormat") else ad.format
         val headline = if (ProductAdTemplate.fromId(template) != null)
             listing.title.replace(Regex("\\s+"), " ").trim().take(240) else ad.headline
-        return ad.copy(headline=clean(headline).ifBlank {clean(listing.title).take(80)},
+        val full=ProductAdTemplate.fromId(template)!=null && promotion==null
+        if(full) {
+            val source=AmaraAdSpec.from(listing,artworkTemplate=template)
+            require(ad.gallery==source.gallery && ad.offeringType==source.offeringType &&
+                ad.catalogueTitle==source.catalogueTitle) { "Catalogue identity changed. Refresh this creative." }
+        }
+        return ad.copy(gallery=if(full) StudioCatalogue.gallery(listing) else ad.gallery,
+            headline=clean(headline).ifBlank {clean(listing.title).take(80)},
             price=if(row.getBoolean("showPrice"))ad.price else "",whatsapp=phone,
             attentionHook=if(row.getBoolean("showHook")) {
                 if(AdTemplateRegistry.isSanaa(template)) SanaaPhotoEvidence.campaignHeadline(ad.copy(template=template,studio=metadata))
@@ -172,9 +184,6 @@ object AdStudioPolicy {
             .also { artwork ->
                 require(artwork.headline.isNotBlank() && artwork.brand.isNotBlank()) {"Business and offering names are required"}
                 if (ProductAdTemplate.studio(artwork)) {
-                    val source=AmaraAdSpec.from(listing,artworkTemplate=template)
-                    require(artwork.gallery==source.gallery && artwork.offeringType==source.offeringType &&
-                        artwork.catalogueTitle==source.catalogueTitle) { "Catalogue identity changed. Refresh this creative." }
                     val final=if(channel=="youtube") co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(artwork) else artwork
                     metadata.put("product_artwork",artworkDigest(final))
                 }

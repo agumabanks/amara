@@ -12,12 +12,14 @@ object AmaraAdRenderer {
         return render(listOf(photo), ad)
     }
     fun render(photos: List<ByteArray>, ad: AmaraAdSpec): ByteArray {
-        require(photos.size in 1..4)
+        val full=co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)
+        require(photos.isNotEmpty() && (full || photos.size<=4))
         require(ad.aspect in setOf("square","portrait")) { "Unsupported creative aspect" }
         val sources=mutableListOf<Bitmap>()
         var output:Bitmap?=null
         try {
-            photos.forEach { photo -> sources+=requireNotNull(BitmapFactory.decodeByteArray(photo,0,photo.size)) { "Ad photo cannot be decoded" } }
+            if(full) sources+=StudioGallery.decode(photos)
+            else photos.forEach { photo -> sources+=requireNotNull(BitmapFactory.decodeByteArray(photo,0,photo.size)) { "Ad photo cannot be decoded" } }
             val bitmap=Bitmap.createBitmap(WIDTH,if(ad.aspect=="square") WIDTH else HEIGHT,Bitmap.Config.ARGB_8888)
             output=bitmap
             val canvas=Canvas(bitmap)

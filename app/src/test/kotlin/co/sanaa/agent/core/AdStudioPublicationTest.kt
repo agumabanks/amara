@@ -73,10 +73,15 @@ class AdStudioPublicationTest {
             val wrongContact=JSONObject(before)
             wrongContact.getJSONObject("ad").put("whatsapp","+256700000000")
             assertNotNull(settings.publicationReason(wrongContact,soko))
+            val changedDetails=JSONObject(before)
+            changedDetails.getJSONObject("ad").getJSONObject("studio")
+                .put(StudioCatalogue.DETAILS,org.json.JSONArray().put("Material  Steel"))
+            assertNotNull(settings.publicationReason(changedDetails,soko))
             val previous=JSONObject(before)
             previous.getJSONObject("ad").getJSONObject("studio").apply {
                 remove("product_artwork")
                 put(ProductAdTemplate.ART_KEY,ProductAdTemplate.PREVIOUS)
+                put("product_snapshot",AdStudioPolicy.productSnapshot(listing,this))
             }
             assertNull(settings.publicationReason(previous,soko))
             price++

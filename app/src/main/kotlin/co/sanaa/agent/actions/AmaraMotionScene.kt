@@ -13,7 +13,9 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
         const val FPS = 24
         const val SECONDS = 12
         const val CLOSE_AT = 9f
-        fun durationSeconds(ad: AmaraAdSpec) = if (co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null) ProductAdScene.SECONDS
+        fun durationSeconds(ad: AmaraAdSpec) = if (co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad))
+            co.sanaa.agent.modules.ProductAdTemplate.FILM_SECONDS
+            else if (co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null) ProductAdScene.SECONDS
             else if (co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) && ad.promotion==null) SanaaScene.SECONDS
             else if (ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) 15 else SECONDS
         val INK = Color.rgb(12, 28, 31)
@@ -26,11 +28,12 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
         private fun ease(value: Float): Float { val t=value.coerceIn(0f,1f);return 1f-(1f-t).pow(3) }
     }
     private val conversion = if(co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null || ad.motion?.version in setOf(co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION, co.sanaa.agent.modules.AmaraMotionPlan.REFERENCE_VERSION)) AmaraConversionScene(ad,photos) else null
+    internal val gallerySize get() = conversion?.gallerySize ?: 1
     private val septemberConversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.SEPTEMBER_CONVERSION_VERSION) AmaraConversionSceneV10(ad,photos) else null
     private val previousConversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION) AmaraConversionSceneV9(ad,photos) else null
     private val legacy = if (ad.motion == null) AmaraStaticPortraitScene(ad, photos) else null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val crops = photos.map(CataloguePhotoBounds::content)
+    private val crops = if(conversion==null) photos.map(CataloguePhotoBounds::content) else emptyList()
     private val offering = if(ad.motion?.version in setOf("amara-motion-v7","amara-motion-v8")) AmaraOfferingMotionScene(ad,photos) else null
     private val campaign = if(ad.motion?.version == "amara-motion-v6") AmaraCampaignMotionScene(ad,photos) else null
     private val branded = if(ad.motion?.version == "amara-motion-v5") AmaraBrandedMotionScene(ad,photos) else null

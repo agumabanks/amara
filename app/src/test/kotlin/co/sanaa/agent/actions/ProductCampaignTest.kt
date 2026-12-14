@@ -22,7 +22,7 @@ class ProductCampaignTest {
     private fun ad(style: ProductAdTemplate) = AmaraAdSpec(
         "Black Green Swimming Goggles", "UGX 120,000 / pair", "+256700000000", "Example shop",
         template = style.id,
-        studio = JSONObject().put(ProductAdTemplate.ART_KEY, ProductAdTemplate.REVISION),
+        studio = JSONObject().put(ProductAdTemplate.ART_KEY, ProductAdTemplate.FIRST_STUDIO),
         motion = AmaraMotionPlan("photo-reveal","Swimming goggles","Black and green frame.",
             "Ask for details.","description", placement = "status")
     )

@@ -24,7 +24,7 @@ class StudioLayoutTest {
         "School Branding Pack","From 1,200,000/=","+256700000000","Example Shop",
         template=style.id,offeringType="SERVICE",format=if(channel=="groups") "photo" else "video",
         aspect=if(channel=="groups") "square" else "portrait",
-        studio=JSONObject().put("channel",channel).put(ProductAdTemplate.ART_KEY,ProductAdTemplate.REVISION))
+        studio=JSONObject().put("channel",channel).put(ProductAdTemplate.ART_KEY,ProductAdTemplate.FIRST_STUDIO))
 
     private fun photo(w:Int=480,h:Int=474,transparent:Boolean=false) =
         Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply {

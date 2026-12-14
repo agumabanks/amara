@@ -10,12 +10,14 @@ import java.io.ByteArrayOutputStream
 /** The production scene at explicit timestamps; no sharing or publication path. */
 object AdStudioPreview {
     fun times(ad:AmaraAdSpec):List<Float> = if(ad.format!="video") listOf(0f)
+        else if(co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)) StudioFilm.preview
         else if(co.sanaa.agent.modules.ProductAdTemplate.current(ad) != null) listOf(1f, 3.5f, 6.5f, 9.5f, 12f, 14.8f)
         else if(co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null) ProductAdScene.previewTimes()
         else if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) && ad.promotion==null) SanaaScene.previewTimes()
         else listOf(0f,4f,10f)
     fun frames(ad:AmaraAdSpec,photos:List<ByteArray>, firstFrameOnly:Boolean=false, detailed:Boolean=false):List<ByteArray> {
-        val bitmaps=photos.take(4).map {requireNotNull(BitmapFactory.decodeByteArray(it,0,it.size))}
+        val bitmaps=if(co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)) StudioGallery.decode(photos)
+            else photos.take(4).map {requireNotNull(BitmapFactory.decodeByteArray(it,0,it.size))}
         require(bitmaps.isNotEmpty())
         val width=if(detailed) 720 else 360
         val height=if(ad.aspect=="square") width else width*16/9
