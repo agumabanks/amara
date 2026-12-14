@@ -47,7 +47,7 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
 
     fun receiptRows():(DirectoryEntry)->Map<String,Any> {
         val scope=TerminalShopIdentity.observedScopeHint(context).orEmpty()
-        val enrolled=DistributionHistory.enabled(context,scope)
+        val enrolled=GroupStatusEnrollment.enabled(context,scope)
         val exclusions=File(context.noBackupFilesDir,"group-status-exclusions")
         val excluded=runCatching { exclusions.readLines().toSet() }.getOrNull()
         val folder=SokoSharedFolder(context).hasSokoTree()
@@ -66,7 +66,7 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
 
     private fun permitted(scope:String,entry:DirectoryEntry):Boolean =
         runtime.config.ownerAllowsWork() && runtime.config.whatsAppGroupsEnabled && runtime.config.whatsAppStatusEnabled &&
-            DistributionHistory.enabled(context,scope) && !CreativeQualityHold(context).active &&
+            GroupStatusEnrollment.enabled(context,scope) && !CreativeQualityHold(context).active &&
             // eligible resolves the full current directory, including aliases, and requires this exact id.
             runtime.groupSettings.statusInterval(entry)>0 && entry.canMonitor && OwnerGroupPromotions.eligible(entry,runtime.contacts) &&
             runtime.groupSettings.allows(entry,"promote") && runtime.groupSettings.row(entry)["paused"]==false &&
@@ -112,9 +112,9 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
     override suspend fun propose(snapshot:WorldSnapshot):List<WorkItem> {
         if(!snapshot.networkAvailable || snapshot.ownerActive || snapshot.quietHours && !runtime.config.whatsAppAlwaysOn ||
             !runtime.config.whatsAppGroupsEnabled || !runtime.config.whatsAppStatusEnabled)return emptyList()
-        val scope=TerminalShopIdentity.observedScopeHint(context) ?: return emptyList()
-        if(!DistributionHistory.enabled(context,scope))return emptyList()
-        if(!SokoSharedFolder(context).hasSokoTree())return emptyList()
+        if(!runtime.config.ownerAllowsWork() || CreativeQualityHold(context).active ||
+            !SokoSharedFolder(context).hasSokoTree())return emptyList()
+        val scope=GroupStatusEnrollment.resolve(context, runtime::currentShopScope) ?: return emptyList()
         val now=System.currentTimeMillis()
         val groups=runtime.contacts.listAll().filter { it.isGroup && it.canSend && it.canMonitor }.mapNotNull { entry ->
             val minutes=runtime.groupSettings.statusInterval(entry)

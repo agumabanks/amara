@@ -22,7 +22,7 @@ internal object DistributionSetup {
         val communitySaved=outbox.enqueueSetup(scope,"tiktok",community)
         val wa=when {
             !config.whatsAppGroupsEnabled || !config.whatsAppStatusEnabled -> "group_status_disabled"
-            !DistributionHistory.enabled(context,scope) -> "group_status_enrollment_missing"
+            !GroupStatusEnrollment.enabled(context,scope) -> "group_status_enrollment_missing"
             !java.io.File(context.noBackupFilesDir,"group-status-exclusions").isFile -> "group_assignment_missing"
             !SokoSharedFolder(context).hasSokoTree() -> "soko_folder_missing"
             else -> "group_status_configured"
