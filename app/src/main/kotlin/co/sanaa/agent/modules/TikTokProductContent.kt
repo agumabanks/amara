@@ -38,6 +38,10 @@ data class TikTokProductContent(val imageUrl: String, val shoppingUrl: String, v
         /** Catalogue eligibility must not generate copy or hash every candidate's description. */
         fun isEligible(listing: SokoListing): Boolean = eligibleContent(listing) != null
 
+        /** Unknown stock is normal for services. Never offer an explicitly exhausted item. */
+        fun isPromotable(listing: SokoListing): Boolean =
+            (listing.stock == null || listing.stock > 0) && isEligible(listing)
+
         /** Explain catalogue exclusions without logging seller/customer text or image URLs. */
         fun eligibilitySummary(listings: List<SokoListing>): org.json.JSONObject {
             val rows=listings.distinctBy { it.id }

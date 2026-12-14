@@ -30,7 +30,7 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         shop(scope);return AdStudioSettings(context).save(scope,revision,channels)
     }
     suspend fun catalogue(scope:String):JSONArray {
-        shop(scope);val rows=runtime.soko.promotableOfferings().filter {it.raw.optString("shop_scope")==scope && TikTokProductContent.isEligible(it)}
+        shop(scope);val rows=runtime.soko.promotableOfferings().filter {it.raw.optString("shop_scope")==scope && TikTokProductContent.isPromotable(it)}
         shop(scope);return JSONArray(rows.map {JSONObject().put("id",it.id).put("title",it.title).put("price",AmaraAdSpec.price(it))
             .put("priceUgx",it.priceUgx).put("stock",it.stock ?: JSONObject.NULL)
             .put("fixedPrice",it.priceUgx>0 && (it.raw.optString("offering_type")!="SERVICE" || it.raw.optString("pricing_type")=="fixed"))})
@@ -40,7 +40,7 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
     private suspend fun preparePreview(scope:String,channel:String,template:String,listingId:String,
                         optionsOverride:JSONObject?=null,expectedRevision:Long?=null):Preview {
         val shop=shop(scope);require(channel in AdStudioPolicy.channels && template in AdStudioPolicy.templates(channel))
-        val listing=runtime.soko.promotableOfferings().singleOrNull {it.id==listingId && it.raw.optString("shop_scope")==scope && TikTokProductContent.isEligible(it)}
+        val listing=runtime.soko.promotableOfferings().singleOrNull {it.id==listingId && it.raw.optString("shop_scope")==scope && TikTokProductContent.isPromotable(it)}
             ?: error("Choose a current offering from this business")
         val settings=AdStudioSettings(context).read(scope)
         require(optionsOverride==null || expectedRevision==settings.getLong("revision")) {"Settings changed elsewhere; reload before previewing these options"}

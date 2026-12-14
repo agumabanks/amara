@@ -84,4 +84,17 @@ class PromoteCreativeBuilderTest {
         assertNull(PromoteCreativeBuilder.build(campaign, PromoteSchedule.slots(campaign).first(), primary, nowMillis = now))
     }
 
+
+    @Test fun outOfStockOrOtherShopOffersCannotEnterTheCreative() {
+        val campaign = campaign(PromoteDestination.WHATSAPP_GROUPS).copy(
+            shopScope = "12:34", supportingListingIds = listOf("design"))
+        val slot = PromoteSchedule.slots(campaign).last()
+        val service = primary.copy(id = "design", title = "Graphic Design", stock = null,
+            raw = JSONObject(primary.raw.toString()).put("offering_type", "SERVICE").put("slug", "graphic-design"))
+        assertNotNull(PromoteCreativeBuilder.build(campaign, slot, primary, service))
+        assertNull(PromoteCreativeBuilder.build(campaign, slot, primary.copy(stock = 0), service))
+        assertNull(PromoteCreativeBuilder.build(campaign, slot, primary, service.copy(stock = -1)))
+        assertNull(PromoteCreativeBuilder.build(campaign, slot, primary, service.copy(
+            raw = JSONObject(service.raw.toString()).put("shop_scope", "12:35"))))
+    }
 }
