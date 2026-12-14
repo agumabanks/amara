@@ -44,7 +44,16 @@ internal class ProductCampaign(
     private val centre = (left+right)*.5f
     private val top = if (square) 22f else 104f
     private val footer = if (square) 558f else if (ad.motion?.placement == "status") 926f else 868f
-    private val heroTop = if (square) 165f else if (style==SPORT) 358f else 313f
+    // Give long catalogue names a single measured block. Splitting at a fixed
+    // character count leaves wide words stranded in the smaller identity line.
+    private val extended = brief.title.length > 56
+    private val heroTop = when {
+        extended && square -> if (brief.title.length > 120) 262f else 202f
+        extended -> if (brief.title.length > 120) 438f else 358f
+        square -> 165f
+        style == SPORT -> 358f
+        else -> 313f
+    }
     private val heroBottom = footer-18f
     private val mid = .5f*(heroTop+heroBottom)
     private val stageHeight = heroBottom-heroTop
@@ -53,7 +62,8 @@ internal class ProductCampaign(
     private val title = brief.title
     private val detail = if(!brief.details) "" else
         ad.motion?.takeIf { it.detailSource=="description" }?.detail ?: brief.fact
-    private val copy = ProductDirection.copy(title,detail,brief.hooks,service)
+    private val copy = if (extended) ProductDirection.Copy(title, "", detail)
+        else ProductDirection.copy(title,detail,brief.hooks,service)
     private val price = ProductDirection.price(if (brief.price) ad.price else "")
     private val phone = ad.whatsapp?.takeIf { brief.phone && !brief.shorts && AmaraAdSpec.phone(it)==it }
     private val action = when {
@@ -98,9 +108,9 @@ internal class ProductCampaign(
         fit(it,width-10,if(square) 47f else 64f,if(square) 26f else 31f,if(square) 19f else 22f,medium,ink,2,centred)
     }
     private val titleArea = heroTop - headingTop - (identity?.height ?: 0) - if(square) 12f else 18f
-    private val headline = fit(if(energetic || style==FROSTED) copy.headline.uppercase(Locale.ROOT) else copy.headline,
-        width-10,titleArea,if (style==SPORT) 164f else if(energetic) 149f else 95f,if(square) 26f else 35f,headlineFace,
-        if(style == SPORT || style == BRIGHT) punch else ink,2,centred,if(energetic) -.012f else -.032f)
+    private val headline = fit(if(!extended && (energetic || style==FROSTED)) copy.headline.uppercase(Locale.ROOT) else copy.headline,
+        width-10,titleArea,if (style==SPORT) 164f else if(energetic) 149f else 95f,if (extended) { if (square) 20f else 22f } else if(square) 26f else 35f,headlineFace,
+        if(style == SPORT || style == BRIGHT) punch else ink,if (extended) 9 else 2,centred,if(energetic) -.012f else -.032f)
     private val fact = copy.detail.takeIf { it.isNotBlank() && brief.details && it!=copy.identity && it!=copy.headline }?.let {
         fit(it,width,111f,38f,22f,medium,ink,4,centred)
     }

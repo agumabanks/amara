@@ -47,12 +47,13 @@ class AdStudioPublicationTest {
     @Test fun currentProductCampaignHoldsAChangedPricePhotoOrIdentity() = runBlocking {
         MockWebServer().use { server ->
             var price = 4900
+            var stock = 8
             var image = "one"
             var title = "Sample product"
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
                     if (request.path!!.contains("/listings?"))
-                        response("""[{"id":"17","title":"$title","price_ugx":$price,"current_stock":8,"image_url":"https://soko24.co/$image.jpg"}]""")
+                        response("""[{"id":"17","title":"$title","price_ugx":$price,"current_stock":$stock,"image_url":"https://soko24.co/$image.jpg"}]""")
                     else response("[]")
             }
             server.start()
@@ -70,6 +71,9 @@ class AdStudioPublicationTest {
             price++
             assertNotNull(settings.publicationReason(payload,soko))
             price--
+            stock = 1
+            assertNotNull(settings.publicationReason(payload,soko))
+            stock = 8
             image = "two"
             assertNotNull(settings.publicationReason(payload,soko))
             image = "one"

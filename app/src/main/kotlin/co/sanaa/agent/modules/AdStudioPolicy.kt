@@ -81,6 +81,9 @@ object AdStudioPolicy {
         val fields = JSONArray().put(listing.id).put(listing.title).put(listing.imageUrl.orEmpty())
             .put(listing.raw.optString("offering_type")).put(listing.raw.optString("shop_name"))
             .put(listing.raw.optJSONArray("gallery_urls") ?: JSONArray())
+        // The caption can include a precise quantity. A change from eight to one
+        // must invalidate that claim even though the item is still in stock.
+        if (options.optBoolean("showAvailability", true)) fields.put(listing.stock ?: JSONObject.NULL)
         if (options.optBoolean("showPrice", true)) fields.put(AmaraAdSpec.price(listing))
         if (options.optBoolean("showPhone", true)) fields.put(listing.raw.optString("whatsapp_number"))
         if (options.optBoolean("showDescription", true)) fields.put(OfferingEvidence.fact(listing,90))

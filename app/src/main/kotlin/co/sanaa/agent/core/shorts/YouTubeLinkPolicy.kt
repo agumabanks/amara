@@ -26,7 +26,9 @@ internal object YouTubeLinkPolicy {
         require(motion.version==co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION && ad.aspect=="portrait")
         val headline=text(ad.headline);val brand=text(ad.brand)
         require(headline.isNotBlank() && brand.isNotBlank()) { "Artwork identity is missing after URL removal" }
-        return ad.copy(headline=headline,brand=brand,price=text(ad.price).ifBlank { "Ask for a quote" },
+        val price = if (ad.studio?.optBoolean("showPrice", true) == false) ""
+            else text(ad.price).ifBlank { "Ask for a quote" }
+        return ad.copy(headline=headline,brand=brand,price=price,
             motion=motion.copy(hook=text(motion.hook).ifBlank { headline },
                 detail=text(motion.detail).ifBlank { "Ask us for details." },
                 question=text(motion.question).ifBlank { "What would you like to know?" }),youtubeLinkFree=true)
