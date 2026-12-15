@@ -50,6 +50,29 @@ internal object TikTokProfileFeedNavigation {
             nodes.count { it.id==p+"user_avatar" && it.description.endsWith(" profile") }==1 &&
             nodes.count { it.id==p+"psc" && it.description.startsWith("Sound: ") }==1
     }
+    // OPPO 48.2.4 exposes blank media overlays on the Home feed. Only permit
+    // the public tab transition with the entire bottom bar and video present.
+    private fun oppoFeed(frame:TikTokSoundSelection.Frame,nodes:List<TikTokSoundSelection.Node>,
+                         fields:List<Field>):Boolean {
+        val p=frame.packageName+":id/"
+        if(fields.size !in 1..2 || fields.any { it.showingHint || it.text.isNotBlank() } ||
+            frame.nodes.count { it.visible && it.editable }!=fields.size)return false
+        val tabs=listOf("q3z" to "Home","q3y" to "Friends","q3v" to "Create","q40" to "Inbox","q41" to "Profile")
+            .map { (id,name) -> nodes.singleOrNull { it.id==p+id && it.clickable &&
+                it.text.ifBlank { it.description }==name } ?: return false }
+        val home=tabs.first()
+        if(!home.selected || tabs.drop(1).any { it.selected } || home.parent==null ||
+            home.bounds.left!=frame.bounds.left || tabs.last().bounds.right!=frame.bounds.right ||
+            home.bounds.top<frame.bounds.top+(frame.bounds.bottom-frame.bounds.top)*3/4 ||
+            tabs.any { it.parent!=home.parent || it.bounds.top!=home.bounds.top || it.bounds.bottom!=home.bounds.bottom } ||
+            tabs.zipWithNext().any { (a,b)->a.bounds.right!=b.bounds.left })return false
+        val video=nodes.singleOrNull { it.id==p+"long_press_layout" && it.description=="Video" && it.clickable } ?: return false
+        return nodes.filter { it.editable }.all { it.id.isEmpty() && it.text.isBlank() && it.description.isBlank() &&
+            it.className=="android.widget.EditText" && video.bounds.contains(it.bounds) && it.bounds.bottom<=home.bounds.top } &&
+            nodes.any { it.id==p+"gg9" && it.clickable && it.description.startsWith("Like video ") } &&
+            nodes.any { it.id==p+"gg9" && it.clickable && it.description.startsWith("Share video ") } &&
+            nodes.none { it.description=="Send" || it.text=="Send" || it.className.endsWith("Dialog") }
+    }
     fun canLeave(frame:TikTokSoundSelection.Frame?, fields:List<Field>):Boolean {
         if(frame?.packageName!=TikTokSoundSelection.PACKAGE || frame.windowId<0 || fields.isEmpty()) return false
         val nodes=frame.nodes.filter(frame::usable)
@@ -61,6 +84,7 @@ internal object TikTokProfileFeedNavigation {
                 it.description.trim() in setOf("Post","Next","Your Story") }) return false
         if(!nodes.any { it.id=="${frame.packageName}:id/long_press_layout" && it.description=="Video" } ||
             !nodes.any { it.id=="${frame.packageName}:id/title" && it.text.isNotBlank() }) return false
+        if(oppoFeed(frame,nodes,fields))return true
         // TPS450M photo feed at 01:15 on 13 December. The empty overlay sits
         // inside the media, with the five public tabs in one row below it.
         if(fields.size==1 && !fields.single().showingHint && tabletFeed(frame,nodes))return true

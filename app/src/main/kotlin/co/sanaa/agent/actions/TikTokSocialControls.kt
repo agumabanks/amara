@@ -5,8 +5,8 @@ internal object TikTokSocialControls {
     private val aliases = mapOf(
         "profile_name" to listOf("t0u", "su7", "t4g", "t7l", "t_3", "t8f", "tbv"),
         "global_search" to listOf("k9z", "k_8", "vhf", "kap", "k_g", "kax", "kf7", "kfv"),
-        "hu0" to listOf("hvg", "hvp", "hx4", "hy0", "i2t", "i3_"),
-        "bs5" to listOf("bse", "bsa", "btv", "btn", "c0_", "c28"),
+        "hu0" to listOf("hvg", "hvp", "hx4", "hy0", "i2t", "i3_", "jen"),
+        "bs5" to listOf("bse", "bsa", "btv", "btn", "c0_", "c28", "dds"),
         // OPPO expanded post/header observed on 30 September 2026.
         // Keep comments in f15 separate from the actual caption control.
         "efv" to listOf("eir", "ej4", "ejj"),

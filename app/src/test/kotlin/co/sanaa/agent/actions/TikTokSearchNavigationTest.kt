@@ -67,6 +67,27 @@ class TikTokSearchNavigationTest {
         assertFalse(TikTokSearchNavigation.publicSearch(changed))
     }
 
+    @Test fun oppo4824OnlyLeavesTheMatchedPublicSearchPair() {
+        val old=frame("/tiktok/20261113/oppo-search-header.xml")
+        val p=old.packageName+":id/"
+        val f=old.copy(nodes=old.nodes.map { when {
+            it.editable -> it.copy(id=p+"jen",bounds=TikTokSoundSelection.Bounds(103,77,538,167))
+            it.id.endsWith("/btn") -> it.copy(id=p+"dds",description="",bounds=TikTokSoundSelection.Bounds(13,73,112,172))
+            it.id.endsWith("/tv_search_textview") -> it.copy(bounds=TikTokSoundSelection.Bounds(538,73,720,172))
+            else -> it
+        } })
+        assertTrue(TikTokSearchNavigation.back(f,listOf(field(f).copy(focused=true)),true)?.id==p+"dds")
+        assertTrue(TikTokSearchNavigation.queryInput(f,listOf(field(f)))!=null)
+        val landing=f.copy(nodes=f.nodes.map { if(it.id.endsWith("/tv_search_textview"))
+            it.copy(clickable=false,className="android.widget.TextView") else it })
+        assertTrue(TikTokSearchNavigation.publicSearch(landing))
+        assertTrue(TikTokSearchNavigation.queryInput(landing,listOf(field(landing)))==null)
+        val icon=f.nodes.single { it.id==p+"dds" }
+        for(other in listOf(icon.copy(parent="gone"),icon.copy(id=p+"btn"),icon.copy(clickable=false)))
+            assertFalse(TikTokSearchNavigation.publicSearch(f.copy(nodes=f.nodes-icon+other)))
+        assertFalse(TikTokSearchNavigation.publicSearch(f.copy(nodes=f.nodes+icon.copy(path="send",text="Send"))))
+    }
+
     @Test fun november13OppoSearchRetainsQueryAndUsesItsBoundUnlabelledBack() {
         val f=frame("/tiktok/20261113/oppo-search-header.xml")
         val q=field(f)

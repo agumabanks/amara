@@ -24,6 +24,29 @@ internal object WhatsAppStatusNavigation {
         return ownerLabel(frame)
     }
 
+    /** The split Chats pane can retain a literal Message hint with its hint flag
+     * cleared. Require an independent navigation tab and the idle voice footer. */
+    fun idleUpdatesTab(frame:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
+        if(!updatesTabVisible(frame) || WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame) ||
+            frame.nodes.any { it.visible && (it.className.endsWith("Dialog") || it.description=="Send" ||
+                it.id in setOf("com.whatsapp:id/send","com.whatsapp:id/recipient_chips","com.whatsapp:id/status_container")) })return null
+        val nodes=frame.nodes.filter(frame::usable)
+        fun one(id:String)=nodes.singleOrNull { it.id=="com.whatsapp:id/$id" }
+        val host=one("conversation_list_view_host") ?: return null
+        val chat=one("conversation_layout") ?: return null
+        val footer=one("footer") ?: return null
+        val mic=one("voice_note_btn") ?: return null
+        val entry=frame.nodes.singleOrNull { it.visible && it.editable } ?: return null
+        if(!frame.usable(entry) || entry.id!="com.whatsapp:id/entry" || entry.className!="android.widget.EditText" ||
+            host.bounds.right>chat.bounds.left || !frame.inside(footer,chat) || !chat.bounds.contains(footer.bounds) ||
+            !frame.inside(entry,footer) || !footer.bounds.contains(entry.bounds) || !frame.inside(mic,footer) ||
+            !footer.bounds.contains(mic.bounds) || !mic.clickable || !WhatsAppStatusProof.emptyChat(entry.text,false,1,false))return null
+        val label=nodes.singleOrNull { it.text=="Updates" && it.id=="com.whatsapp:id/navigation_bar_item_small_label_view" } ?: return null
+        val tab=frame.action(label) ?: return null
+        return tab.takeIf { frame.usable(it) && it.clickable && !it.selected && it.bounds.contains(label.bounds) &&
+            it.bounds.right<=chat.bounds.left && !frame.inside(it,chat) }
+    }
+
     /** Updates can share the window with an idle chat. Only the owner's label in the
      * independent Updates pane is actionable, never a control in the conversation. */
     fun splitPublishedLabel(frame: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {

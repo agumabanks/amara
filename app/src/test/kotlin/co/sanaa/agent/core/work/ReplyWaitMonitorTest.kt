@@ -44,6 +44,19 @@ class ReplyWaitMonitorTest {
             assertEquals("QUEUED", intake.state(id))
         } }
     }
+    @Test fun unreadableNoticesStayReviewableWithoutRunningACustomerClock() {
+        WorkQueue(context).use { q -> WhatsAppIntakeStore(context).use { intake ->
+            intake.unparsed("unknown",1000,"no_readable_incoming_message",1000)
+            val manager=intake.received(incoming(1100),"manager",1100)
+            intake.noteManagerCandidate(manager)
+            admit(q,intake)
+            val result=ReplyWaitMonitor(context,q,{ n,_ -> assertEquals(1,n) },{}).observe("DEVICE_BUSY",62000)
+            assertEquals(1,result.getInt("unreadable_notices"))
+            assertEquals(1,result.getInt("overdue_inquiries"))
+            assertEquals(1,intake.waitEvidence().length())
+            assertEquals(3L,android.database.DatabaseUtils.queryNumEntries(intake.readableDatabase,"intake"))
+        } }
+    }
     @Test fun sampledDurationsDoNotInventAttributionDuringGapsOrTransitions() {
         WorkQueue(context).use { q -> WhatsAppIntakeStore(context).use { intake ->
             admit(q, intake)

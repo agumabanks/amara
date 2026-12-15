@@ -61,6 +61,7 @@ class WhatsAppGroupInfoAwaitTest {
 
     @Test fun memberCountCardMustExplicitlyIdentifyAGroup() {
         assertTrue(WhatsAppGroupInfoAwait.isGroupDetails("Group · 404 members"))
+        assertTrue(WhatsAppGroupInfoAwait.isGroupDetails("\u200eGroup • 404 members"))
         assertTrue(WhatsAppGroupInfoAwait.isGroupDetails("Group\u00a0·\u00a0111 members"))
         assertFalse(WhatsAppGroupInfoAwait.isGroupDetails("Contact · 1 member"))
         assertFalse(WhatsAppGroupInfoAwait.isGroupDetails(""))

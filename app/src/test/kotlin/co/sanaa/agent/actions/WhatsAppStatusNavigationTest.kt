@@ -103,6 +103,14 @@ class WhatsAppStatusNavigationTest {
             node("left", "conversation_list_view_host", left), node("left/updates", "updates_list", left),
             node("right", "conversation_layout", right), node("right/footer", "footer", right), editor, mic))
         assertEquals("My status", WhatsAppStatusNavigation.publishedLabel(layout)?.text)
+        val tab=node("bar/updates","navigation_bar_item_small_label_view",left).copy(text="Updates",clickable=true)
+        val idle=layout.copy(nodes=layout.nodes-ownerRow.toSet()+tab)
+        assertEquals(tab,WhatsAppStatusNavigation.idleUpdatesTab(idle))
+        for(bad in listOf(editor.copy(text="Unsaved"),editor.copy(bounds=left),editor.copy(windowId=99)))
+            assertNull(WhatsAppStatusNavigation.idleUpdatesTab(idle.copy(nodes=idle.nodes-editor+bad)))
+        for(bad in listOf(mic.copy(id=prefix+"send"),editor.copy(path="second"),tab.copy(path="duplicate")))
+            assertNull(WhatsAppStatusNavigation.idleUpdatesTab(idle.copy(nodes=idle.nodes+bad)))
+        assertNull(WhatsAppStatusNavigation.idleUpdatesTab(idle.copy(nodes=idle.nodes-mic)))
         for (replacement in listOf(editor.copy(text = "Unsaved draft"), editor.copy(bounds = left),
             editor.copy(path = "left/updates/entry"), editor.copy(windowId = editor.windowId + 1))) {
             assertNull(WhatsAppStatusNavigation.publishedLabel(layout.copy(nodes = layout.nodes - editor + replacement)))

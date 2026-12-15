@@ -17,6 +17,15 @@ internal class WhatsAppReceiptBudget(private val existing:Boolean) {
     private var nextHeaderAt=0L
     private var renewals=0
     private var searched=false
+    private var latestChecks=0
+    // A freshly sent photo belongs at the bottom. Do not start a search
+    // in older history while the viewport is still parked on an older row.
+    fun seekLatest(elapsed:Long, visible:Boolean):Boolean {
+        if(existing || visible || searched || latestChecks>=2 ||
+            elapsed !in (3000L+latestChecks*5000L)..20000L)return false
+        latestChecks++
+        return true
+    }
     fun renew(elapsed:Long):Boolean {
         if(renewals>=3 || elapsed<nextHeaderAt)return false
         renewals++

@@ -45,12 +45,19 @@ internal class ReplyWaitMonitor(
             db.execSQL("CREATE TABLE IF NOT EXISTS reply_wait_evidence(id TEXT PRIMARY KEY,first_seen INTEGER NOT NULL,message_at INTEGER NOT NULL,state TEXT NOT NULL,state_at INTEGER NOT NULL,last_observed INTEGER NOT NULL,durations TEXT NOT NULL)")
             var count = 0
             var oldest = 0L
+            var unreadable = 0
             db.beginTransaction()
             try {
                 db.rawQuery("SELECT id,first_seen,message_at,state,payload FROM intake WHERE state IN ('RECEIVED','QUEUED','QUEUE_RECORDED','DEFERRED','NEEDS_REVIEW')", null).use { c ->
                     while (c.moveToNext()) {
-                        val payload = JSONObject(c.getString(4))
-                        if (payload.optBoolean("is_group") || payload.optBoolean("is_missed_call")) continue
+                        // Unparsed notices carry no author or conversation. Keep them
+                        // for review without inventing a waiting customer or a reply.
+                        val raw = c.getString(4)
+                        if (raw == "{}") { unreadable++; continue }
+                        val payload = runCatching { JSONObject(raw) }.getOrNull()
+                        if (payload == null || !payload.has("is_group")) { unreadable++; continue }
+                        if (payload.optBoolean("is_group") || payload.optBoolean("is_missed_call") ||
+                            payload.optBoolean("manager_command_candidate")) continue
                         val id = c.getString(0)
                         if (id in excluded) continue
                         val reason = work[id] ?: if (c.getString(3) == "NEEDS_REVIEW") "OWNER_REVIEW" else "ADMISSION_UNKNOWN"
@@ -77,7 +84,7 @@ internal class ReplyWaitMonitor(
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
             if (count > 0) alert(count, oldest) else clear()
-            JSONObject().put("overdue_inquiries", count).put("oldest_observed_age_ms", oldest)
+            JSONObject().put("unreadable_notices", unreadable).put("overdue_inquiries", count).put("oldest_observed_age_ms", oldest)
                 .put("sampled_at", now).put("sample_interval_ms", 5_000).put("customer_delivery_inferred", false)
         }
     }

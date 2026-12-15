@@ -6,7 +6,7 @@ internal object TikTokSearchNavigation {
                      val focused: Boolean, val packageName: String, val windowId: Int,
                      val bounds: TikTokSoundSelection.Bounds)
 
-    private val headers=mapOf("hu0" to "bs5", "hvg" to "bse", "hvp" to "bsa", "hx4" to "btv", "hy0" to "btn", "i2t" to "c0_", "i3_" to "c28")
+    private val headers=mapOf("hu0" to "bs5", "hvg" to "bse", "hvp" to "bsa", "hx4" to "btv", "hy0" to "btn", "i2t" to "c0_", "i3_" to "c28", "jen" to "dds")
     fun isQueryId(id:String)=id in headers.keys.map { "${TikTokSoundSelection.PACKAGE}:id/$it" }
     private fun backId(queryId:String)=headers[queryId.substringAfter(":id/")]?.let { "${TikTokSoundSelection.PACKAGE}:id/$it" }
 
@@ -85,18 +85,22 @@ internal object TikTokSearchNavigation {
         if(frame.nodes.any { it.visible && it.editable && it.path!=search.path }) return "additional_input_visible"
         if(nodes.any { it.text.trim() in setOf("Post","Next","Your Story","Save draft","Discard","Send") ||
             it.description.trim() in setOf("Post","Next","Your Story","Send") }) return "publication_control_visible"
+        // The 48.2.4 landing page can show a disabled Search label until text
+        // is entered. It permits Back only, never text entry or submission.
+        val landing=search.id.endsWith(":id/jen") && allowEmptyQuery
         val buttons=nodes.filter { it.id=="${frame.packageName}:id/tv_search_textview" &&
-            it.text.trim().equals("Search",true) && it.clickable }
+            it.text.trim().equals("Search",true) && (it.clickable || landing) }
         if(buttons.size>1) return "search_button_ambiguous"
         val button=buttons.singleOrNull()
         val back=boundBack(frame,search)
             ?: return "search_back_unavailable"
         if(search.id.endsWith(":id/hvg") || search.id.endsWith(":id/hvp") || search.id.endsWith(":id/hx4") ||
             search.id.endsWith(":id/hy0") || search.id.endsWith(":id/i2t") ||
-            search.id.endsWith(":id/i3_") || !isQueryId(search.id)) {
+            search.id.endsWith(":id/i3_") || search.id.endsWith(":id/jen") || !isQueryId(search.id)) {
             // OPPO 47.1.4 landing and results captured on 8 October. Results
             // retain the same query/back ancestry and replace submit with tabs.
-            if(back.className!="android.widget.ImageView" || button!=null && button.className!="android.widget.Button")
+            if(back.className!="android.widget.ImageView" || button!=null && button.className!="android.widget.Button" &&
+                !(landing && !button.clickable && button.className=="android.widget.TextView"))
                 return "search_47_header_incomplete"
             val header=frame.parent(search)?.parent ?: return "search_47_header_unbound"
             if(frame.parent(back)?.parent!=header || button!=null && frame.parent(button)?.parent!=header)

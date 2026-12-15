@@ -53,8 +53,9 @@ internal object WhatsAppStatusProof {
                         label.id!="$P:id/recipients_title" && label.text.trimEnd()==group.trimEnd()))return "different_audience"
             }
         }
-        val label=if(tablet)date.text.trim().removeSuffix("•").trim() else date.text
-        val seconds=videoAge(label)
+        val label=if(tablet)date.text.replace(Regex("[\u200e\u200f]"),"").trim()
+            .removeSuffix("•").removeSuffix("·").trim() else date.text
+        val seconds=if(tablet && label.equals("Now",true))0L else videoAge(label)
         // The post can become visible after upload, and the viewer can retain
         // its opening age throughout OCR. A newer timestamp is admissible only
         // for the proven own group video, with content proof still required.

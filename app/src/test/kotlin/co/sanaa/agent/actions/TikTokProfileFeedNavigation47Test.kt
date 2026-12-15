@@ -21,6 +21,25 @@ class TikTokProfileFeedNavigation47Test {
     @Test fun exactCapturedOrdinaryPhotoFeedPermitsReadOnlyNavigation() {
         val f=captured();assertTrue(TikTokProfileFeedNavigation.canLeave(f,listOf(field(f))))
     }
+    @Test fun oppo4824HomeOverlaysNeedAllFiveTabsAndNoDraft() {
+        val old=captured()
+        val p=old.packageName+":id/"
+        val seed=old.nodes.first().copy(text="",description="",visible=true,enabled=true,editable=false,clickable=true)
+        val tabs=listOf("q3z" to "Home","q3y" to "Friends","q3v" to "Create","q40" to "Inbox","q41" to "Profile")
+            .mapIndexed { i,(id,name) -> seed.copy(path="bar/$i",parent="bar",id=p+id,description=name,
+                selected=i==0,bounds=TikTokSoundSelection.Bounds(i*144,1490,i*144+144,1600)) }
+        val fields=(1..2).map { seed.copy(path="video/$it",parent="video",editable=true,id="",className="android.widget.EditText",
+            bounds=TikTokSoundSelection.Bounds(300,100*it,350,100*it+30)) }
+        val video=seed.copy(path="video",id=p+"long_press_layout",description="Video",bounds=TikTokSoundSelection.Bounds(0,0,720,1490))
+        val frame=old.copy(nodes=tabs+fields+video+listOf(video.copy(path="title",id=p+"title",text="Creator"),
+            video.copy(path="like",id=p+"gg9",description="Like video 2"),
+            video.copy(path="share",id=p+"gg9",description="Share video 1")))
+        val inputs=fields.map { TikTokProfileFeedNavigation.Field("","","",false,it.packageName,it.windowId,it.bounds) }
+        assertTrue(TikTokProfileFeedNavigation.canLeave(frame,inputs))
+        for(n in frame.nodes)assertFalse(TikTokProfileFeedNavigation.canLeave(frame.copy(nodes=frame.nodes-n),inputs))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(frame,inputs.map { it.copy(focused=true) }))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(frame,inputs.map { it.copy(text="draft") }))
+    }
     @Test fun oppo48FeedRequiresTheCompleteObservedBundle() {
         val ids = mapOf("oph" to "ose", "opg" to "osd", "opd" to "osa", "opi" to "osf",
             "opj" to "osg", "g8g" to "gfl", "pq8" to "psj")

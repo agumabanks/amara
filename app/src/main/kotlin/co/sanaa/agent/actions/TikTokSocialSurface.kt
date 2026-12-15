@@ -693,6 +693,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         var shareDismissAttempts = 0
         var commentDismissAttempts = 0
         var nativeComposerDismissAttempts = 0
+        var footerRefreshes = 0
         var draftRecoveries = 0
         for(attempt in 0 until 12) {
             // Feed captions often contain @mentions. They are not profile identity
@@ -717,7 +718,18 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 delay(600)
                 continue
             }
-            if (profileNavigationHeld(current)) return null
+            if (profileNavigationHeld(current)) {
+                // A public viewer can expose its empty footer before the search
+                // header. Re-observe the whole surface, never Back on a hint alone.
+                val footer=current.singleOrNull { it.isEditable } ?: return null
+                if(footerRefreshes>=2 || footer.isFocused || footer.viewIdResourceName!="$PACKAGE:id/es8" ||
+                    !TikTokCommentHint.shown(footer.isShowingHintText,footer.hintText?.toString(),footer.text?.toString()) ||
+                    DeviceActivityMonitor.isUserLikelyActive())return null
+                footerRefreshes++
+                delay(400)
+                refreshProfileTree()
+                continue
+            }
             if (TikTokSearchNavigation.publicSearch(root()?.let(actions::tikTokSoundFrame))) {
                 // Acknowledged global Back left the observed Search unchanged.
                 // Leave only through its exact freshly bound header Back control.

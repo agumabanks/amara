@@ -902,6 +902,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var attempts = 0
         repeat(40) {
             if (!permitted()) return observed("permission_changed")
+            if(it>0 && it%5==0) AccessibilityAgentService.instance?.refreshScreenObservation()
             val info = whatsAppStatusRoot()
             val title = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_title")
                 .orEmpty().filter { it.isVisibleToUser }
@@ -909,7 +910,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 WhatsAppGroupInfoAwait.titleValue(it.text?.toString(), it.contentDescription?.toString())
             })
             val details = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_details_card_subtitle")
-                .orEmpty().any { it.isVisibleToUser && WhatsAppGroupInfoAwait.isGroupDetails(it.text?.toString().orEmpty()) }
+                .orEmpty().any { it.isVisibleToUser && it.windowId==info?.windowId &&
+                    WhatsAppGroupInfoAwait.isGroupDetails(it.text?.toString().orEmpty().ifBlank {
+                        it.contentDescription?.toString().orEmpty() }) }
             // Read a fresh root on every pass. Refreshing individual virtual tiles can lose the
             // node even though the same enabled Status control is visible in the new tree.
             val buttons = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/action_add_group_status")
@@ -1207,7 +1210,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         while(android.os.SystemClock.elapsedRealtime()<deadline && allowed()) {
             delay(700)
             if(!allowed())break
-            if(refreshViewer && (opened || ownerChecked)) AccessibilityAgentService.instance?.refreshScreenObservation()
+            if(returnedAt>0L || refreshViewer && (opened || ownerChecked)) AccessibilityAgentService.instance?.refreshScreenObservation()
             val root=whatsAppStatusRoot() ?: continue
             val frame=tikTokSoundFrame(root) ?: continue
             reason=WhatsAppStatusProof.proof(frame,caption,groupVideoAttempt,System.currentTimeMillis(),target,opened)
@@ -1273,7 +1276,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     }
                     val elapsed=android.os.SystemClock.elapsedRealtime()
                     if(returnedAt>0L && elapsed-returnedAt>=1800L && elapsed-lastScroll>=1500L &&
-                        pagesRead<3 && age in 7000L..23000L) {
+                        pagesRead<6 && age in 7000L..30000L) {
                         val pane=WhatsAppStatusProof.chatsPane(frame,target)
                         if(pane!=null) {
                             val live=whatsAppStatusRoot() ?: continue
@@ -1291,10 +1294,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                                 !allowed())continue
                             lastScroll=elapsed
                             pagesRead++
-                            val moved=list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                            if(!moved)pagesRead=3
+                            // The tablet preserves the previous lookup's scroll position.
+                            // Inspect one page above it before searching further down.
+                            val backward=pagesRead==1
+                            val moved=list.performAction(if(backward) AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                                else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                            if(!moved && !backward)pagesRead=6
                             co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_list_check",
-                                fields=org.json.JSONObject().put("scroll_accepted",moved).put("send_attempted",false))
+                                fields=org.json.JSONObject().put("scroll_accepted",moved).put("backward",backward).put("send_attempted",false))
                             continue
                         }
                     }
@@ -1311,7 +1318,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         continue
                     }
                     // Owner Updates remains a last resort. It must still prove the group audience.
-                    if(!ownerChecked && age in 8000L..32000L && (info || chat) && allowed()) {
+                    if(!ownerChecked && age in 8000L..34000L && (info || chat ||
+                        returnedAt>0L && WhatsAppStatusNavigation.idleUpdatesTab(frame)!=null) && allowed()) {
                         ownerChecked=true
                         openOwnWhatsAppStatus(groupVideoAttempt)
                     }
@@ -1439,9 +1447,28 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         collectNodes(root, entries) { it.isVisibleToUser && it.isEditable && it.viewIdResourceName == "com.whatsapp:id/entry" }
         val inputs = entries.map { WhatsAppMediaStatusFlow.ConversationInput(it.text?.toString().orEmpty(),
             android.os.Build.VERSION.SDK_INT >= 26 && it.isShowingHintText) }
-        if (WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame, inputs) &&
+        val tab=WhatsAppStatusNavigation.idleUpdatesTab(frame)
+        if(tab!=null && WhatsAppStatusNavigation.publishedLabel(frame)==null) {
+            val live=whatsAppStatusRoot() ?: return false
+            val check=tikTokSoundFrame(live) ?: return false
+            if(frame.windowId!=check.windowId || frame.bounds!=check.bounds ||
+                WhatsAppStatusNavigation.idleUpdatesTab(check)!=tab)return blocked("updates_changed")
+            val box=Rect(tab.bounds.left,tab.bounds.top,tab.bounds.right,tab.bounds.bottom)
+            val button=live.findAccessibilityNodeInfosByViewId(tab.id).distinct().singleOrNull {
+                it.isVisibleToUser && it.windowId==tab.windowId && Rect().also(it::getBoundsInScreen)==box
+            } ?: return blocked("updates_target_missing")
+            if(!button.refresh() || !button.isClickable || !button.isEnabled || button.isSelected ||
+                Rect().also(button::getBoundsInScreen)!=box || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() ||
+                !button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return blocked("updates_not_opened")
+            for(i in 0 until 10) {
+                delay(250)
+                val next=whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: continue
+                if(WhatsAppStatusNavigation.publishedLabel(next)!=null)break
+            }
+        } else if (WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame, inputs) &&
             WhatsAppStatusNavigation.splitPublishedLabel(frame) == null) return blocked("draft_preserved")
-        if (WhatsAppStatusNavigation.publishedLabel(frame) == null) {
+        else if (WhatsAppStatusNavigation.publishedLabel(frame) == null) {
             if (!ensureWhatsAppHome()) return blocked("home_unavailable")
             var current = whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: return false
             if (WhatsAppStatusNavigation.canReopenChats(current)) {
@@ -1464,7 +1491,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val liveRoot = whatsAppStatusRoot() ?: return false
         val live = tikTokSoundFrame(liveRoot) ?: return false
         val label = WhatsAppStatusNavigation.publishedLabel(live) ?: return blocked("owner_tile_unavailable")
-        if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
+        if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
+            co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
         // The lower label is disjoint from New status, unlike the tile centre.
         if (!tapByPosition(label.bounds.left + (label.bounds.right - label.bounds.left) / 2,
             label.bounds.top + (label.bounds.bottom - label.bounds.top) / 2)) return false
@@ -2755,6 +2783,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 // Preserve the newly outgoing row while its marker settles and re-read
                 // any caption expanded above before moving the viewport. History search
                 // starts only after these immediate, read-only confirmation attempts.
+                if (budget.seekLatest(elapsed,matchingRowVisible || hadRow || completeCaptionSeen)) {
+                    val list=WhatsAppConversationPane.list(root)
+                    if(list!=null && list.refresh() && list.isScrollable && list.isEnabled && list.windowId==root.windowId &&
+                        co.sanaa.agent.core.OwnerPower(context).isOn() && !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+                        isExactWhatsAppConversation(target,false))list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                }
                 if (WhatsAppPhotoReceiptWindow.scroll(attempt, matchingRowVisible) && attempt%4==0) {
                     val list=WhatsAppConversationPane.list(root)
                     if(list!=null && list.isScrollable && co.sanaa.agent.core.OwnerPower(context).isOn() &&

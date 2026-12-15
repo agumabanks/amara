@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppPhotoReceiptWindowTest {
+    @Test fun onlyFreshMissingRowsSeekTheLatestMessagesTwice() {
+        val budget=WhatsAppReceiptBudget(false)
+        assertFalse(budget.seekLatest(2900,false))
+        assertFalse(budget.seekLatest(3000,true))
+        assertTrue(budget.seekLatest(3000,false))
+        assertFalse(budget.seekLatest(7000,false))
+        assertTrue(budget.seekLatest(8100,false))
+        assertFalse(budget.seekLatest(16000,false))
+        assertFalse(WhatsAppReceiptBudget(true).seekLatest(6000,false))
+    }
     @Test fun uploadHasAReadOnlyMinuteWithoutSearchingAwayFromItsVisibleBubble() {
         assertEquals(60_000L,WhatsAppPhotoReceiptWindow.ATTEMPTS*WhatsAppPhotoReceiptWindow.POLL_MS)
         for (attempt in 0 until WhatsAppPhotoReceiptWindow.ATTEMPTS) {

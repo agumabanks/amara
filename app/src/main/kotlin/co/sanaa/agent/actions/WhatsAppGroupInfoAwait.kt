@@ -11,7 +11,7 @@ internal object WhatsAppGroupInfoAwait {
             name == target.trimEnd(' ')
     }
 
-    fun isGroupDetails(value: String): Boolean = Regex("^Group[\\s\\u00a0]*[·•][\\s\\u00a0]*").containsMatchIn(value)
+    fun isGroupDetails(value: String): Boolean = Regex("^Group[\\s\\u00a0]*[·•][\\s\\u00a0]*").containsMatchIn(value.trim().replace(Regex("[\u200e\u200f]"),"").trim())
     fun titleValue(text: String?, description: String?): String? =
         text?.trim()?.takeIf { it.isNotBlank() && !WhatsAppTargetMatching.isTruncated(it) }
             ?: description?.takeIf { it.endsWith(", Edit name") }?.removeSuffix(", Edit name")?.trim()
