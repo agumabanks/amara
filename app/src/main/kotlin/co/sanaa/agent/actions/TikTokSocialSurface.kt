@@ -1007,15 +1007,24 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 live.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ose").none { it.isVisibleToUser && it.isSelected } &&
                 homeVisible() && !profileNavigationHeld(visible()))return true
         }
-        val first=actions.foregroundRoot()?.let(actions::tikTokSoundFrame)
-        if(first!=null && first.windowId==home.windowId && allowed() && !profileNavigationHeld(visible())) {
-            delay(350)
-            val second=actions.foregroundRoot()?.let(actions::tikTokSoundFrame)
-            if(second!=null && allowed() && TikTokAdaptiveNavigation.refreshedFeedSearch(first,second)!=null) {
-                onPublicFeed(second)
+        // A feed refresh can change videos between reads. Require a consecutive
+        // matching pair in the original window, without tapping Home again.
+        var previous:TikTokSoundSelection.Frame?=null
+        repeat(4) {
+            if(it>0)delay(350)
+            if(!allowed())return false
+            val root=actions.foregroundRoot() ?: return false
+            if(root.windowId!=home.windowId || root.packageName?.toString()!=PACKAGE)return false
+            if(profileNavigationHeld(visible()))return false
+            val current=actions.tikTokSoundFrame(root)
+            val first=previous
+            if(first!=null && current!=null && allowed() &&
+                TikTokAdaptiveNavigation.refreshedFeedSearch(first,current)!=null) {
+                onPublicFeed(current)
                 discoveryStage("tablet_public_feed_confirmed")
                 return true
             }
+            previous=current
         }
         discoveryStage("tablet_home_unconfirmed")
         return false
@@ -1226,6 +1235,22 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 val originalWindow=initial.windowId
                 val captured=actions.tikTokSoundFrame(initial) ?: return false
                 val selected=TikTokSearchResultCard.select(captured, query, visitedCaptions, acceptCreator ?: { true })
+                // On 48.2.4 the captions can mount before creator rows, and a
+                // suggestion strip moves the grid once more. Re-read before
+                // scrolling. A changed query or window cannot reuse this card.
+                if (captured.nodes.any { it.id=="$PACKAGE:id/jen" && it.visible } && attempt<3) {
+                    if (captured.nodes.singleOrNull { it.visible && it.editable }?.text!=query) return false
+                    delay(450)
+                    val settled=root() ?: return false
+                    if(settled.windowId!=originalWindow || DeviceActivityMonitor.isUserLikelyActive())return false
+                    val fresh=actions.tikTokSoundFrame(settled) ?: return false
+                    if(!captured.sameWindow(fresh) || fresh.nodes.singleOrNull { it.visible && it.editable }?.text!=query)
+                        return false
+                    if(selected==null || TikTokSearchResultCard.rebind(fresh,query,selected)==null) {
+                        discoveryStage("result_grid_settling")
+                        continue
+                    }
+                }
                 val candidate=selected?.let {proof -> cards.singleOrNull {it.text?.toString()==proof.caption}} ?: cards.first()
                 val caption=candidate.text?.toString().orEmpty()
                 if(selected!=null && caption!=selected.caption)return false
