@@ -43,6 +43,17 @@ class StudioLayoutTest {
         assertFalse(scene.isolated)
         assertEquals(Rect(0,0,480,474),scene.bounds)
         for(style in ProductAdTemplate.entries) {
+            if(style.originalRelease) {
+                val spec=example(style).copy(studio=JSONObject().put("channel","groups").put(ProductAdTemplate.ART_KEY,ProductAdTemplate.ORIGINAL_REVISION))
+                val scene530=OriginalProductScene(spec,listOf(shot),style,true)
+                val bounds=scene530.heroRect()
+                assertTrue(style.id,scene530.image.contains(bounds))
+                assertEquals(480f/474,bounds.width()/bounds.height(),.001f)
+                val fit=minOf(scene530.image.width()/480f,scene530.image.height()/474f)
+                assertTrue(style.id,bounds.width() >= 480f*fit*.91f)
+                assertTrue(bounds.bottom<=553f && bounds.top>=63f+scene530.title.height)
+                continue
+            }
             val artwork=StudioCampaign(example(style),listOf(shot),style,true)
             val hero=artwork.hero
             val area=hero.width()*hero.height()/(720*720)
