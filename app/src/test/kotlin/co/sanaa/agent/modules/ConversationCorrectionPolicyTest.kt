@@ -39,6 +39,19 @@ class ConversationCorrectionPolicyTest {
         }
     }
 
+    @Test fun exactDateChangeDoesNotDependOnTheModelsPhrasing() {
+        val passive="Got it, the poster date will be updated to 24\u202fOctober."
+        assertTrue(ConversationCorrectionPolicy.unsupportedPromise(passive))
+        assertFalse(ConversationCorrectionPolicy.unsupportedPromise("The date will not be changed without approval."))
+        for(text in listOf(passive,"Got it.","Consider it done.","Do you want any other changes?")) {
+            val result=ConversationCorrectionPolicy.ground(reply(text),"Actually change only the date to 24 October.")
+            assertEquals("I’ve noted your request to change the date to 24 October. The manager needs to confirm the change.",
+                WhatsAppReplyDraftPolicy.messages(result).single())
+            assertTrue(result.getBoolean("escalate"))
+            assertNull(SalesReplyUnderstanding.blocker(result))
+        }
+    }
+
     @Test fun correctionClassifiedAsExistingOrderStillRequiresConfirmation() {
         val original = reply("Got it, I’ll update the date on your design to 24 October.")
             .put("conversation_intent", "EXISTING_ORDER")
