@@ -160,12 +160,10 @@ internal class OriginalProductScene(
         c.restore()
     }
     // The cover reaches full opacity at the exact gallery cut. Both sides are
-    // real photographs. A single-photo listing gets two optical reframings.
+    // real photographs. Single photographs reframe continuously without a cut.
     private fun transition(c:Canvas,t:Float,beat:StudioFilm.Beat) {
         val phase=when {
             beat.incoming!=beat.outgoing && beat.mix>0f && beat.mix<1f -> beat.mix
-            shots.size==1 && t in 4.5f..5.3f -> (t-4.5f)/.8f
-            shots.size==1 && t in 21.95f..22.75f -> (t-21.95f)/.8f
             else -> return
         }
         c.save()

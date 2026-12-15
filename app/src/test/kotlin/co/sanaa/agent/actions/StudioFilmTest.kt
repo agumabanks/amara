@@ -173,4 +173,17 @@ class StudioFilmTest {
         }
         bitmap.recycle();shot.recycle()
     }
+
+    @Test fun openingVariantCaptionKeepsItsOwnSpaceOnTallBackpackPhotos() {
+        val shot=source(Color.RED)
+        for(style in listOf(ProductAdTemplate.SPORT,ProductAdTemplate.DEPTH)) {
+            val spec=ad(style).copy(headline="Pink Pugs + Hugs Big Smiggle Backpack")
+            val layout=StudioCampaign(spec,listOf(shot),style,false).layout
+            for(t in listOf(.8f,1.2f,3.8f,4.69f)) {
+                assertTrue("$style at $t",layout.photoBottom(t)+8f < layout.copyY)
+            }
+            assertTrue(layout.photoBottom(26f) > layout.photoBottom(1.2f))
+        }
+        shot.recycle()
+    }
 }

@@ -316,10 +316,14 @@ internal class StudioLayout(
         lines.maxOfOrNull { (it.first?.height ?: 0)+it.second.height+12 } ?: 0)
     private val copyScale = if(captionHeight>100) 100f/captionHeight else 1f
     private val footerPaper=Paint().apply { color=light.paper }
-    private val copyY = offerTop-12f-captionHeight*copyScale
+    internal val copyY = offerTop-12f-captionHeight*copyScale
     fun photoBottom(t:Float):Float {
-        val end=if(revised) StudioFilm.RETURN else 8.5f
-        val open=if(firstPhotoLine!=null) 0f else StudioFilm.smooth((t-3.85f)/.82f)
+        val end=when {
+            !revised -> 8.5f
+            firstPhotoLine!=null && lines.isEmpty() && comparisons.isEmpty() -> 4.7f
+            else -> StudioFilm.RETURN
+        }
+        val open=if(firstPhotoLine!=null) 1f else StudioFilm.smooth((t-3.85f)/.82f)
         val presence=if(captionHeight==0) 0f else open*(1f-StudioFilm.smooth((t-end)/.9f))
         return min(image.bottom,offerTop-9f)-(captionHeight*copyScale+18f)*presence
     }
