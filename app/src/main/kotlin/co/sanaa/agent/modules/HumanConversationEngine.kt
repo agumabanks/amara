@@ -447,7 +447,7 @@ class HumanConversationEngine(
                     if(WhatsAppReplyDraftPolicy.messages(generated).any(SalesConversationPolicy::placeholder))
                         runCatching { co.sanaa.agent.core.SalesPilotLedger(actions.contextForSalesPilot()).use {
                             it.record(inboundWorkKey,shop.scope,"context","PLACEHOLDER_REJECTED") } }
-                    val groundedCorrection=ConversationCorrectionPolicy.ground(generated,message)
+                    val groundedCorrection=ConversationCorrectionPolicy.ground(UnquotedExtras.ground(generated),message)
                     if(groundedCorrection.optBoolean("correction_claim_grounded")) trace(inboundWorkKey,"correction_claim_grounded")
                     val contextual=if(isGroup)groundedCorrection else ConversationOwnerHandoff.fromValidatedPersonal(groundedCorrection,currentStage,shop.name)
                     val useful = contextual.takeIf(WhatsAppReplyDraftPolicy::usable)
@@ -721,7 +721,7 @@ class HumanConversationEngine(
             shopName = "Synthetic reference shop", contactRelationship = fixture.optString("relationship", "UNKNOWN"),
             evaluationOwnerContext = "Synthetic evaluation: only the supplied catalogue and conversation are business evidence. No payment, dispatch, booking or completed edit is verified.")
         val generated = completeReplyModel(prompt, "quality-${fixture.getString("id")}-${java.util.UUID.randomUUID()}")
-        val response = ConversationCorrectionPolicy.ground(generated,fixture.getString("incoming"))
+        val response = ConversationCorrectionPolicy.ground(UnquotedExtras.ground(generated),fixture.getString("incoming"))
         return JSONObject().put("case_id", fixture.getString("id")).put("category", fixture.getString("category"))
             .put("synthetic", true).put("schema_valid", SalesReplyUnderstanding.schema.validate(response).isEmpty())
             .put("context_review_required", SalesReplyUnderstanding.blocker(response) != null)
@@ -756,6 +756,7 @@ class HumanConversationEngine(
         return buildString {
             appendLine(getPersona(shopName))
             appendLine(ConversationOpening.GUIDANCE)
+            appendLine("Quote only prices and inclusions established for the requested item. When printing, revisions or other options have no quote, omit them unless asked. If asked, say their terms need confirmation. Never infer that they are free, included or charged separately.")
             appendLine("PRECISE NEXT STEPS: A price question is not an instruction to place an order. Answer it before collecting delivery or payment details; ask about logistics only when the customer chooses to proceed or explicitly asks about delivery. When a customer says 'only the date', do not ask whether that is the only change. State the corrected detail and ask only for an actually missing reference or information. Never promise 'we’ll update', 'we can edit' or 'we’ll finalize' an existing file/order from chat alone; verified execution or manager confirmation is required. Acknowledge the requested correction without claiming the change is accepted, underway or complete.")
             appendLine("CONVERSATION CONTINUITY: Before composing, resolve who is speaking and what the latest message refers to using the current thread, recent turns, summary and earlier evidence. Short answers such as 'yes', 'that one' or 'how much?' usually answer the preceding question. Keep the current item, quantity, preferences, objections and unresolved next step across turns. New explicit corrections replace older preferences. If two references remain plausible, ask one precise clarification. A social greeting is not automatically a personal request requiring handoff.")
             appendLine("LONG CONVERSATIONS: Continue naturally for as many turns as the customer needs; never rush to close or hand off merely because the thread is long. Learn relevant needs and preferences through useful conversation, one missing detail at a time. In the rolling summary preserve established needs, the selected offering, latest corrections, open questions and next action; omit discarded assumptions. Apply remembered preferences only in this customer's conversation.")

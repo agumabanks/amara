@@ -66,6 +66,29 @@ class TikTokNovemberOppoControlsTest {
         assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(f.copy(nodes=f.nodes+editor.copy(path="extra")),true))
         assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(frame("oppo-public-video-empty-footer"),true))
     }
+    @Test fun oppo4824ReturnsOnlyFromThePublicViewerWithAnEmptyFooter() {
+        val pkg=TikTokSoundSelection.PACKAGE
+        fun node(id:String,parent:String?,l:Int,t:Int,r:Int,b:Int,text:String="",description:String="",
+                 type:String="ViewGroup")=TikTokSoundSelection.Node(id,parent,pkg,1,"$pkg:id/$id","android.widget.$type",
+            text,description,TikTokSoundSelection.Bounds(l,t,r,b),clickable=true,editable=id=="g4y")
+        val nodes=listOf(
+            node("long_press_layout",null,0,0,720,1490,description="Video"),
+            node("g4w",null,0,1490,720,1544),
+            node("g4y","g4w",54,1501,412,1544,"Add comment...",type="EditText"),
+            node("kk8",null,0,64,720,181),
+            node("ddr","kk8",13,64,130,181,description="Back",type="ImageView"),
+            node("pon","kk8",130,82,684,163),node("pop","pon",130,82,519,163),
+            node("tv_search_sug_word","pop",207,101,492,144,"branding"),
+            node("tv_bar_search","pon",520,82,684,163,"Search"))
+        val f=TikTokSoundSelection.Frame(pkg,1,TikTokSoundSelection.Bounds(0,0,720,1544),nodes)
+        assertEquals("ddr",TikTokPublicVideoReturn.back(f,true)?.path)
+        assertNull(TikTokPublicVideoReturn.back(f,false))
+        for (n in nodes) assertNull(TikTokPublicVideoReturn.back(f.copy(nodes=nodes-n),true))
+        assertNull(TikTokPublicVideoReturn.back(f.copy(nodes=nodes.map {
+            if(it.editable)it.copy(text="My unsent draft") else it }),true))
+        assertNull(TikTokPublicVideoReturn.back(f.copy(nodes=nodes+nodes[2].copy(path="extra")),true))
+    }
+
     @Test fun currentVideoViewerCanReturnOnlyThroughItsOwnEmptyFooterAndHeader() {
         val f=frame("oppo-public-video-empty-footer")
         assertEquals("${f.packageName}:id/btm",TikTokPublicVideoReturn.back(f,true)!!.id)

@@ -9,7 +9,7 @@ internal object TikTokPublicVideoReturn {
         val labels=nodes.flatMap { listOf(it.text,it.description) }
         if(PostingAccountWarning.reason(labels)!=null || ProtectedScreenClassifier.classify(labels)!=null) return null
         val editor=nodes.singleOrNull { it.editable } ?: return null
-        val backId=when(editor.id) { "$P:id/ejs"->"bs4";"$P:id/eko"->"bsd";"$P:id/snj"->"bsj";"$P:id/el7"->"btm";"$P:id/erj"->"c09";"$P:id/es8"->"c27";else->return null }
+        val backId=when(editor.id) { "$P:id/ejs"->"bs4";"$P:id/eko"->"bsd";"$P:id/snj"->"bsj";"$P:id/el7"->"btm";"$P:id/erj"->"c09";"$P:id/es8"->"c27";"$P:id/g4y"->"ddr";else->return null }
         if(editor.className!="android.widget.EditText" ||
             !(editor.text.isBlank() || editor.text=="Add comment..." && placeholderShown)) return null
         if(editor.id=="$P:id/snj") {
@@ -28,6 +28,21 @@ internal object TikTokPublicVideoReturn {
         val search=nodes.singleOrNull { it.id=="$P:id/tv_bar_search" && it.text=="Search" } ?: return null
         if(editor.bounds.top<video.bounds.top+(video.bounds.bottom-video.bounds.top)*3/4 ||
             query.bounds.bottom>=editor.bounds.top || search.bounds.bottom>=editor.bounds.top) return null
+        if(editor.id=="$P:id/g4y") {
+            // OPPO 48.2.4 search viewer. A matching string alone is never a draft check.
+            if(!placeholderShown || frame.nodes.count {it.visible && it.editable}!=1 ||
+                frame.parent(editor)?.takeIf(frame::usable)?.id!="$P:id/g4w" || editor.bounds.top<video.bounds.bottom ||
+                nodes.any { it.className.endsWith("Dialog") || it.description in setOf("Send","Discard") ||
+                    it.text in setOf("Send","Discard","Post","Next") })return null
+            val box=frame.parent(query)?.takeIf { it.id=="$P:id/pop" } ?: return null
+            val bar=frame.parent(box)?.takeIf { it.id=="$P:id/pon" && search.parent==it.path } ?: return null
+            val header=frame.parent(bar)?.takeIf { it.id=="$P:id/kk8" && it.bounds.contains(bar.bounds) } ?: return null
+            if(!listOf(header,bar,box).all(frame::usable) || !bar.bounds.contains(search.bounds) || !box.bounds.contains(query.bounds) ||
+                header.bounds.bottom>frame.bounds.top+(frame.bounds.bottom-frame.bounds.top)/5)return null
+            return nodes.singleOrNull { it.id=="$P:id/$backId" && it.description=="Back" && it.clickable &&
+                it.className=="android.widget.ImageView" && it.parent==header.path &&
+                it.bounds.right==bar.bounds.left && header.bounds.contains(it.bounds) }
+        }
         if(editor.id=="$P:id/el7" || editor.id=="$P:id/erj" || editor.id=="$P:id/es8") {
             // This ID also exists in a separate native composer. Only the
             // observed full-video search header can authorize leaving this one.

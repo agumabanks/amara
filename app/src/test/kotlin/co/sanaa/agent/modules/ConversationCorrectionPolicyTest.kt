@@ -64,6 +64,19 @@ class ConversationCorrectionPolicyTest {
         }
     }
 
+    @Test fun modelCannotAssumeUnquotedOptionsCostExtra() {
+        val price="A poster design is UGX 50,000 per design."
+        val draft=reply("$price Printing and any revisions would be extra.").put("conversation_intent","NEW_INQUIRY")
+        val grounded=UnquotedExtras.ground(draft)
+        assertEquals("$price Any additional charges need confirmation.",WhatsAppReplyDraftPolicy.messages(grounded).single())
+        assertNull(SalesReplyUnderstanding.blocker(grounded))
+        assertTrue(WhatsAppReplyDraftPolicy.messages(draft).single().endsWith("extra."))
+        for(text in listOf(price,"Printing costs UGX 5,000.","Printing and revisions need confirmation.")) {
+            val value=reply(text).put("conversation_intent","NEW_INQUIRY")
+            assertSame(value,UnquotedExtras.ground(value))
+        }
+    }
+
     @Test fun ordinaryRepliesAndInvalidOutputCannotAuthorizeAFallback() {
         val ordinary=reply("The two packs cost UGX 60,000.").put("conversation_intent","NEW_INQUIRY")
         assertSame(ordinary,ConversationCorrectionPolicy.ground(ordinary,"How much?"))

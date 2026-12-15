@@ -39,7 +39,7 @@ internal object ConversationCorrectionPolicy {
         // escalation handling opens the tracked consultation for manager action.
         return JSONObject(value.toString())
             .put("messages",JSONArray().put("${acknowledgement(incoming)} The manager needs to confirm the change."))
-            .put("summary","Customer requested a correction: ${incoming.take(600)}. The change has not been performed or confirmed.")
+            .put("summary","Customer requested a correction: ${incoming.take(600).trimEnd('.')}. The change has not been performed or confirmed.")
             .put("next_step","Manager to verify the existing request and requested correction")
             .put("escalate",true).put("escalation_reason","The requested correction needs verified manager action; no edit has been performed")
             .put("correction_claim_grounded",true)
