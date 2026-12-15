@@ -106,7 +106,7 @@ internal class StudioCampaign(
             // Zoom inside a stationary frame only for the detail beat. Return
             // to the full photograph for the hero, price and order scenes.
             val radius=min(36f,min(w,h)*(if(service) .063f else .07f))
-            light.rim(c,rect,radius,opacity,t)
+            light.rim(c,rect,radius,opacity,if(revised) min(t,26f) else t)
             val factor=w/src.width()*zoom
             shaderMatrix.setScale(factor,factor)
             shaderMatrix.postTranslate(rect.left-factor*src.left-(zoom-1f)*w*(.5f+.31f*pan),
