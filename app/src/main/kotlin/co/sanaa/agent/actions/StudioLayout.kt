@@ -173,7 +173,7 @@ internal class StudioLayout(
         place("mark",mark-4,markY,right-mark+4,logo.height.toFloat())
         place("headline",left,titleY,typeWidth,title.height.toFloat())
         if(subtitle!=null) place("identity",left,titleY+title.height+1,typeWidth,subtitle.height.toFloat())
-        // Detail and price appear in different scenes. Both must fit independently.
+        // Caption layouts are measured here, then docked above the persistent offer.
         if(detail!=null) require(detailTop+detail.height<=safe.bottom && detailTop>image.bottom)
         lines.forEach { (caption,body) ->
             require(detailTop+(caption?.height ?: 0)+body.height+12f<=safe.bottom) { "Catalogue detail is outside the safe area." }
@@ -308,6 +308,37 @@ internal class StudioLayout(
         },p)
         c.restore()
     }
+    // Reserve separate space for the price, contact and optional catalogue facts.
+    // Reframe only the image layer. Text, price qualifiers and phone never move.
+    val offerTop = if (amount==null) buttonTop-10 else priceEdge-2
+    private val captionHeight = maxOf(detail?.height ?: 0, firstPhotoLine?.height ?: 0,
+        comparisons.values.maxOfOrNull { it.height } ?: 0,
+        lines.maxOfOrNull { (it.first?.height ?: 0)+it.second.height+12 } ?: 0)
+    private val copyScale = if(captionHeight>100) 100f/captionHeight else 1f
+    private val footerPaper=Paint().apply { color=light.paper }
+    private val copyY = offerTop-12f-captionHeight*copyScale
+    fun photoBottom(t:Float):Float {
+        val end=if(revised) StudioFilm.RETURN else 8.5f
+        val open=if(firstPhotoLine!=null) 0f else StudioFilm.smooth((t-3.85f)/.82f)
+        val presence=if(captionHeight==0) 0f else open*(1f-StudioFilm.smooth((t-end)/.9f))
+        return min(image.bottom,offerTop-9f)-(captionHeight*copyScale+18f)*presence
+    }
+    fun footer(c:Canvas,t:Float,source:String,mix:Float) {
+        c.drawRect(0f,offerTop,720f,1280f,footerPaper)
+        if(captionHeight>0) {
+            c.save()
+            c.clipRect(0f,copyY-3,720f,offerTop)
+            if(photoBottom(t)<=copyY) c.drawRect(0f,copyY-3,720f,offerTop,footerPaper)
+            c.translate(left,copyY)
+            c.scale(copyScale,copyScale)
+            c.translate(-left,-detailTop)
+            if(revised) filmCopy(c,t,source,mix)
+            else details(c,StudioFilm.pulse(t,5f,8f,.48f))
+            c.restore()
+        }
+        sale(c,1f,1f)
+    }
+
     fun sale(c:Canvas,reveal:Float,respond:Float) {
         if(amount!=null && reveal>0f) {
             val pos = if(square) priceY else priceY+(1-reveal)*7f

@@ -72,31 +72,48 @@ internal class OriginalProductScene(
     }
     private fun backdrop(c:Canvas,t:Float) {
         c.drawColor(paper)
+        val travel=if(video) StudioFilm.pulse(t,0f,25.9f,1.2f) else 0f
+        val swing=travel*sin(t*.78f)
+        c.save()
+        c.clipRect(0f,image.top-12,720f,image.bottom+8)
         when(style) {
             PURE -> {
                 fill(accent)
-                c.drawRoundRect(left, image.centerY()-23, left+5, image.centerY()+23,2f,2f,p)
+                val mid=image.centerY()+image.height()*.31f*swing
+                val half=23f+travel*(1f-cos(t*1.55f))*19f
+                c.drawRoundRect(left, mid-half, left+5, mid+half,2f,2f,p)
+                if(video) {
+                    fill(accent,(travel*24).toInt())
+                    c.drawCircle(image.centerX(),image.centerY(),image.width()*(.45f+.04f*swing),p)
+                }
             }
             HALO -> {
                 val settle=1f-StudioFilm.smooth(t/2.5f)
                 c.save(); c.clipRect(0f,image.top-12,720f,image.bottom+8)
-                val radius=image.width()*.57f
+                val radius=image.width()*(.57f+.038f*swing)
                 val cy=image.centerY()+image.height()*.18f
                 for((i,colour) in listOf("#A85258","#E18C67","#FFD495").withIndex()) {
                     fill(Color.parseColor(colour))
                     p.style=Paint.Style.STROKE; p.strokeWidth=if(square) 31f else 43f
                     val r=radius-i*(if(square)38f else 50f)
                     c.drawArc(RectF(image.centerX()-r,cy-r,image.centerX()+r,cy+r),
-                        155f+settle*18,230f,false,p)
+                        155f+settle*18+swing*(8+i*6),230f,false,p)
+                    if(video) {
+                        fill(0xffffe8bd.toInt(),(travel*235).toInt())
+                        p.style=Paint.Style.STROKE; p.strokeWidth=5f
+                        val angle=162f+(1f-cos(t*.93f-i*.24f))*92f
+                        c.drawArc(RectF(image.centerX()-r,cy-r,image.centerX()+r,cy+r),angle,21f,false,p)
+                    }
                 }
                 c.restore()
             }
             DIAGONAL -> {
                 c.save(); c.clipRect(0f,image.top-8,720f,image.bottom+8)
+                c.translate(0f,swing*image.height()*.09f)
                 fill(Color.parseColor("#E8B94A"))
                 c.drawPath(Path().apply {
                     moveTo(0f,image.top+image.height()*.55f); lineTo(720f,image.top+image.height()*.1f)
-                    lineTo(720f,image.bottom); lineTo(0f,image.bottom); close()
+                    lineTo(720f,image.bottom+100); lineTo(0f,image.bottom+100); close()
                 },p)
                 fill(accent)
                 c.drawPath(Path().apply {
@@ -107,6 +124,7 @@ internal class OriginalProductScene(
             }
             else -> error("Not an original composition")
         }
+        c.restore()
     }
     internal fun heroRect(index:Int=0):RectF {
         val src=shots[index].bounds
@@ -121,7 +139,10 @@ internal class OriginalProductScene(
         val beat=StudioFilm.beat(t,shots.size)
         val focus=if(video) StudioFilm.focus(t,shots.size,beat.progress) else 0f
         // The zoom never exceeds measured source resolution. It reveals genuine pixels.
-        val zoom=1f+focus*(min(shot.detailScale,if(shot.isolated)1.55f else 1.22f)-1f).coerceAtLeast(0f)
+        val zoom=1f+focus*(min(shot.detailScale,if(shot.isolated)1.65f else 1.32f)-1f).coerceAtLeast(0f)
+        val track=StudioFilm.smooth((t-5f)/5f)-StudioFilm.smooth((t-12f)/9f)
+        val fx=target.centerX()+target.width()*(track-.5f)*.54f
+        val fy=target.centerY()+target.height()*(.5f-track)*.42f
         c.save(); c.clipRect(image.left,image.top,image.right,image.bottom+7f)
         val entrance=1-arrival
         c.translate(if(style==DIAGONAL) -60*entrance else 0f,if(style==PURE) 12*entrance else 28*entrance)
@@ -130,12 +151,52 @@ internal class OriginalProductScene(
             c.drawOval(target.left+target.width()*.04f,target.bottom-8,
                 target.right-target.width()*.04f,target.bottom+6,p)
         }
-        c.scale(zoom,zoom,target.centerX(),target.centerY()+target.height()*.08f)
+        // Keep the seller's photo on its own plane. Move the lens between two
+        // real areas of detail without widening the frame around an opaque photo.
+        if(!shot.isolated) c.clipPath(Path().apply { addRoundRect(target,12f,12f,Path.Direction.CW) })
+        c.scale(zoom,zoom,fx,fy)
         fill(Color.WHITE,(255*arrival).toInt())
-        if(!shot.isolated) {
-            c.clipPath(Path().apply { addRoundRect(target,12f,12f,Path.Direction.CW) })
-        }
         c.drawBitmap(shot.bitmap,shot.bounds,target,p)
+        c.restore()
+    }
+    // The cover reaches full opacity at the exact gallery cut. Both sides are
+    // real photographs. A single-photo listing gets two optical reframings.
+    private fun transition(c:Canvas,t:Float,beat:StudioFilm.Beat) {
+        val phase=when {
+            beat.incoming!=beat.outgoing && beat.mix>0f && beat.mix<1f -> beat.mix
+            shots.size==1 && t in 4.5f..5.3f -> (t-4.5f)/.8f
+            shots.size==1 && t in 21.95f..22.75f -> (t-21.95f)/.8f
+            else -> return
+        }
+        c.save()
+        c.clipRect(0f,image.top,720f,image.bottom+7f)
+        val x=StudioFilm.smooth(phase)
+        when(style) {
+            HALO -> {
+                val r=sin(PI*phase).toFloat().pow(5)*hypot(360f,image.height()/2+8f)
+                fill(accent)
+                c.drawCircle(360f,image.centerY(),r,p)
+                fill(paper)
+                c.drawCircle(360f,image.centerY(),(r-18f).coerceAtLeast(0f),p)
+            }
+            DIAGONAL -> {
+                val edge=2120f*x-1060f
+                c.skew(-.32f,0f)
+                val start=edge+.32f*image.centerY()
+                fill(accent)
+                c.drawRect(start,image.top,start+1060f,image.bottom+8,p)
+                fill(0xffe8b94a.toInt())
+                c.drawRect(start+35,image.top,start+1025,image.bottom+8,p)
+            }
+            else -> {
+                val band=if(phase<.5f) 0f else 720f*StudioFilm.smooth((phase-.5f)*2)
+                val end=720f*StudioFilm.smooth(phase*2)
+                fill(paper)
+                c.drawRect(band,image.top,end,image.bottom+8,p)
+                fill(accent)
+                c.drawRect(max(band,end-8),image.top,end,image.bottom+8,p)
+            }
+        }
         c.restore()
     }
     fun draw(c:Canvas,seconds:Float) {
@@ -144,16 +205,15 @@ internal class OriginalProductScene(
         val beat=StudioFilm.beat(t,shots.size)
         // A single real view at every instant; no morphing or combined product silhouettes.
         val index=if(!video) 0 else if(beat.mix<.5f) beat.outgoing else beat.incoming
-        photo(c,index,t,if(video) StudioFilm.smooth(t/1.1f) else 1f)
+        photo(c,index,t,if(video) .78f+.22f*StudioFilm.smooth(t/1.1f) else 1f)
+        if(video) transition(c,t,beat)
         label(c,ad.brand,left,top,width,if(square)20f else 25f,ink)
         AdTextLayout.draw(c,title,titleX,titleY)
-        val sale=if(video) StudioFilm.smooth((t-23.4f)/.8f) else 1f
-        label(c,price,left,priceTop,width,if(square)44f else 62f,ink,sale)
-        val respond=if(video) StudioFilm.smooth((t-25.3f)/.7f) else 1f
-        if(respond>0f) {
-            fill(accent,(255*respond).toInt())
-            c.drawRoundRect(left,ctaTop,right,bottom,if(style==DIAGONAL)4f else 12f,if(style==DIAGONAL)4f else 12f,p)
-            label(c,action,left+20,ctaTop+if(square)14 else 19,width-40,if(square)23f else 28f,onAccent,respond)
-        }
+        // One fixed, high-contrast purchase area across the entire timeline.
+        label(c,price,left,priceTop,width,if(square)44f else 62f,ink)
+        fill(accent)
+        val radius=if(style==DIAGONAL)4f else 12f
+        c.drawRoundRect(left,ctaTop,right,bottom,radius,radius,p)
+        label(c,action,left+20,ctaTop+if(square)14 else 17,width-40,if(square)23f else 32f,onAccent)
     }
 }

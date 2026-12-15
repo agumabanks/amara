@@ -146,6 +146,11 @@ internal class StudioCampaign(
         val t=if(video) seconds.coerceIn(0f,if(revised) ProductAdTemplate.FILM_SECONDS.toFloat() else 15f) else 0f
         val clock=if(video) min(t,if(revised)26f else 11f) else 0f
         light.backdrop(c,stage,clock)
+        if(video) {
+            val scale=((layout.photoBottom(t)-stage.top)/stage.height()).coerceIn(.5f,1f)
+            c.save()
+            c.scale(scale,scale,stage.centerX(),stage.top)
+        }
         val beat=if(revised && video) StudioFilm.beat(t,shots.size) else null
         val productAngle=beat?.incoming ?: if(shots.size>2) 1 else 0
         val (from,to,change)=when {
@@ -210,12 +215,9 @@ internal class StudioCampaign(
             c.drawRect(0f,heroClip.top,720f,heroClip.bottom,paint)
             paint.shader=null
         }
+        if(video) c.restore()
         layout.header(c,if(video)arrive(t/.8f) else 1f)
-        if(beat!=null) {
-            if(t<StudioFilm.PRICE) layout.filmCopy(c,t,shots[beat.incoming].sourceUrl,beat.mix)
-            else layout.sale(c,arrive((t-StudioFilm.PRICE)/.83f),arrive((t-StudioFilm.CONTACT)/.64f))
-        } else if(video && t<11f) {
-            layout.details(c,ease((t-5f)/.46f)*(1-ease((t-7.48f)/.5f)))
-        } else layout.sale(c,if(video)arrive((t-11)/.66f) else 1f,if(video)arrive((t-12.72f)/.53f) else 1f)
+        if(video) layout.footer(c,t,shots[productAngle].sourceUrl,beat?.mix ?: 1f)
+        else layout.sale(c,1f,1f)
     }
 }

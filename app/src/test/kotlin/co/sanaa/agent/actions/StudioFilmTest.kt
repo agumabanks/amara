@@ -48,6 +48,7 @@ class StudioFilmTest {
         }
     }
 
+    // Historical test ID retained for release inventory. Both now appear on frame zero.
     @Test fun everyDesignRevealsPriceThenChatAndHoldsTheFinalFourSeconds() {
         val frame=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
         val photos=listOf(Color.RED,Color.GREEN,Color.BLUE,Color.YELLOW,Color.BLACK).map(::source)
@@ -67,15 +68,15 @@ class StudioFilmTest {
                 for(shift in listOf(0,8,16))
                     assertEquals("$style view $i at $rect rgb ${center.toUInt().toString(16)}",(colour shr shift and 255)>127,(center shr shift and 255)>127)
             }
-            scene.draw(canvas,23.3f)
-            val blank=strip(922,70)
-            scene.draw(canvas,24.7f)
-            val amount=strip(922,70)
-            val noContact=strip(1010,80)
-            assertFalse(blank.contentEquals(amount))
-            scene.draw(canvas,26.1f)
-            assertArrayEquals(amount,strip(922,70))
-            assertFalse(noContact.contentEquals(strip(1010,80)))
+            // The complete offer must match the closing frame even at a cut.
+            scene.draw(canvas,0f)
+            val amount=strip(937,55)
+            val contact=strip(1022,60)
+            for(t in listOf(1.2f,4.96f,7.1f,13.3f,20.1f,23.3f,24.7f,25.4f,26.1f)) {
+                scene.draw(canvas,t)
+                assertArrayEquals("$style price at $t",amount,strip(937,55))
+                assertArrayEquals("$style contact at $t",contact,strip(1022,60))
+            }
             // The hairline specular reflection around a framed photo can travel.
             // Every pixel of the actual product, identity and ordering area must hold.
             fun hero()=IntArray(520*510).also { frame.getPixels(it,0,520,100,345,520,510) }
@@ -153,5 +154,23 @@ class StudioFilmTest {
             "<p>Turnaround: 14 days</p>",3000,"",1,0,null,null,JSONObject().put("offering_type","SERVICE")
                 .put("delivery_timeframe","1 day"))
         assertEquals(listOf("In the pack  ID cards","In the pack  Badges"),StudioCatalogue.details(service,JSONObject()))
+    }
+
+    @Test fun firstFrameUsesActualPriceAndPhoneAndRespectsVisibility() {
+        val shot=source(Color.RED)
+        val bitmap=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
+        fun pixels(spec:AmaraAdSpec,top:Int,h:Int):IntArray {
+            AmaraMotionScene(spec,listOf(shot)).draw(Canvas(bitmap),0f)
+            return IntArray(720*h).also { bitmap.getPixels(it,0,720,0,top,720,h) }
+        }
+        for(style in ProductAdTemplate.entries) {
+            val spec=ad(style)
+            val other=spec.copy(price="670,000/= per piece",whatsapp="+256711111111")
+            assertFalse(style.id,pixels(spec,920,77).contentEquals(pixels(other,920,77)))
+            assertFalse(style.id,pixels(spec,1022,65).contentEquals(pixels(other,1022,65)))
+            spec.studio!!.put("showPrice",false).put("showPhone",false)
+            assertArrayEquals(style.id,pixels(spec,920,168),pixels(other,920,168))
+        }
+        bitmap.recycle();shot.recycle()
     }
 }
