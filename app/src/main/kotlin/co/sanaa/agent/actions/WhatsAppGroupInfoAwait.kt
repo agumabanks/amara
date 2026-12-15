@@ -46,6 +46,19 @@ internal object WhatsAppGroupInfoAwait {
         }
     }
 
+    /** Negative evidence only. A complete subgroup card without a Status tile
+     * cannot authorize a different audience or any action. */
+    class MissingStatus(private val target:String) {
+        private var lastWindow=-1
+        private var consecutive=0
+        fun observe(window:Int, name:String?, statusPresent:Boolean, subgroupCard:Boolean) {
+            if (window!=lastWindow || window<0 || !subgroupCard || statusPresent || name!=target) consecutive=0
+            lastWindow=window
+            if (window>=0 && subgroupCard && !statusPresent && name==target && target.isNotBlank()) consecutive++
+        }
+        fun stable()=consecutive>=4
+    }
+
     data class Info(val fullName: String?, val groupDetails: Boolean)
     suspend fun await(read: () -> Info, settle: suspend () -> Unit, attempts: Int = 40): Info {
         var last = Info(null, false)

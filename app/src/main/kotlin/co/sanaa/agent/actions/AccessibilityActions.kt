@@ -883,7 +883,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     /** Open the selected group's native status composer for the owner. */
-    internal suspend fun openWhatsAppGroupStatus(groupId: String, target: String, allowed: () -> Boolean, ownerRequested:Boolean=true): Boolean {
+    internal suspend fun openWhatsAppGroupStatus(groupId: String, target: String, allowed: () -> Boolean, ownerRequested:Boolean=true,
+        unavailable:()->Unit={}): Boolean {
         val owner = co.sanaa.agent.core.OwnerPower(context)
         fun permitted() = owner.isOn() && allowed()
         fun observed(stage: String): Boolean {
@@ -898,6 +899,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable } ?: return observed("header_unavailable")
         if (!permitted() || !header.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return observed("header_unavailable")
         val control = WhatsAppGroupInfoAwait.StatusControl(target)
+        val missing = WhatsAppGroupInfoAwait.MissingStatus(target)
         var stage = "group_title_unavailable"
         var attempts = 0
         repeat(40) {
@@ -915,8 +917,16 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         it.contentDescription?.toString().orEmpty() }) }
             // Read a fresh root on every pass. Refreshing individual virtual tiles can lose the
             // node even though the same enabled Status control is visible in the new tree.
-            val buttons = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/action_add_group_status")
-                .orEmpty().filter { it.windowId == info?.windowId && it.isVisibleToUser && it.isEnabled && it.isClickable }
+            val statusNodes = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/action_add_group_status").orEmpty()
+            if (it>=36 && attempts==0) {
+                val subgroup=info!=null && statusNodes.isEmpty() &&
+                    listOf("group_details_actions","action_search_chat","parent_group_image","participants_card").all { id ->
+                        info.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any { node ->
+                            node.isVisibleToUser && node.windowId==info.windowId }
+                    }
+                missing.observe(info?.windowId ?: -1,fullName,statusNodes.isNotEmpty(),subgroup)
+            }
+            val buttons = statusNodes.filter { it.windowId == info?.windowId && it.isVisibleToUser && it.isEnabled && it.isClickable }
                 // Android can return the same virtual node repeatedly during layout.
                 // Node equality preserves distinct source IDs even for overlapping controls.
                 .distinct()
@@ -943,6 +953,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 if (attempts >= 2) return observed("status_control_click_rejected")
             }
             delay(250)
+        }
+        if (attempts==0 && missing.stable() && permitted()) {
+            unavailable()
+            return observed("subgroup_status_unavailable")
         }
         return observed(stage)
     }
@@ -1032,7 +1046,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     @RequiresTransaction(reason = "publish the verified video to one exact group Status audience")
     private suspend fun publishGroupVideo(id:String,target:String,uri:Uri,digest:String,duration:String,
-        description:String,caption:String,permitted:()->Boolean):Boolean {
+        description:String,caption:String,permitted:()->Boolean,unavailable:()->Unit):Boolean {
         val gallery=GroupStatusGallery(context)
         val clip=GroupStatusGallery.Clip(uri,digest,duration,description)
         fun allowed()=co.sanaa.agent.core.OwnerPower(context).isOn() &&
@@ -1041,7 +1055,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_video",
                 fields=org.json.JSONObject().put("stage",stage))
         }
-        if(!allowed() || !openWhatsAppGroupStatus(id,target,::allowed,ownerRequested=false))return false
+        if(!allowed() || !openWhatsAppGroupStatus(id,target,::allowed,ownerRequested=false,unavailable=unavailable))return false
         fun tile(root:AccessibilityNodeInfo):AccessibilityNodeInfo? {
             if (root.findAccessibilityNodeInfosByText("Add group status").count {
                     it.isVisibleToUser && it.text?.toString()=="Add group status" }!=1)return null
@@ -3783,7 +3797,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val response = OkHttpClient.Builder().callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
             .build().newCall(Request.Builder().url(imageUrl).build()).execute()
         return response.use { download ->
-            check(download.isSuccessful) { "TikTok image download HTTP ${download.code}" }
+            if (download.code == 404) {
+                // Negative evidence is only consulted before choosing a fresh offering.
+                // A bound job always checks its own exact media again.
+                CatalogueMediaAvailability(context).record(TikTokPhotoSelection.missingKey(imageUrl),false)
+            }
+            check(download.isSuccessful) { "Catalogue image download HTTP ${download.code}" }
             val body = checkNotNull(download.body)
             check(body.contentLength() <= 15L * 1024 * 1024) { "TikTok image too large" }
             check(!body.source().request(15L * 1024 * 1024 + 1)) { "TikTok image too large" }
@@ -5001,7 +5020,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         suspend fun postWhatsAppTextStatus(message: String): Boolean
         suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String): Boolean
         suspend fun publishGroupVideo(id:String,target:String,uri:Uri,digest:String,duration:String,
-            description:String,caption:String,permitted:()->Boolean):Boolean=false
+            description:String,caption:String,permitted:()->Boolean,unavailable:()->Unit):Boolean=false
         suspend fun postScheduledWhatsAppStatus(uri: Uri, mimeType: String, caption: String, canSend: () -> Boolean): Boolean = false
         suspend fun publishInstagram(account:String,caption:String):Boolean
         suspend fun publishYouTubeShort(channel: String, title: String, description: String): Boolean
@@ -5036,8 +5055,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         override suspend fun postWhatsAppTextStatus(message: String): Boolean =
             this@AccessibilityActions.postWhatsAppTextStatus(message)
         override suspend fun publishGroupVideo(id:String,target:String,uri:Uri,digest:String,duration:String,
-            description:String,caption:String,permitted:()->Boolean):Boolean =
-            this@AccessibilityActions.publishGroupVideo(id,target,uri,digest,duration,description,caption,permitted)
+            description:String,caption:String,permitted:()->Boolean,unavailable:()->Unit):Boolean =
+            this@AccessibilityActions.publishGroupVideo(id,target,uri,digest,duration,description,caption,permitted,unavailable)
         override suspend fun postScheduledWhatsAppStatus(uri: Uri, mimeType: String, caption: String, canSend: () -> Boolean): Boolean =
             this@AccessibilityActions.postWhatsAppMediaStatus(uri,mimeType,caption,canSend)
         override suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String): Boolean =

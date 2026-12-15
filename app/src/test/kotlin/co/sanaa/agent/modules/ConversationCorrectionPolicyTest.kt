@@ -19,11 +19,24 @@ class ConversationCorrectionPolicyTest {
         assertTrue(text.contains("manager needs to confirm"))
         assertTrue(safe.getBoolean("escalate"))
         assertTrue(safe.getBoolean("correction_claim_grounded"))
+        assertTrue(text.contains("24 October"))
         assertTrue(safe.getString("summary").contains("24 October"))
         assertNull(SalesReplyUnderstanding.blocker(safe))
         assertNotNull(SalesConversationPolicy.businessClaimBlocker("Actually change only the date",WhatsAppReplyDraftPolicy.messages(original).single()))
         assertNull(SalesConversationPolicy.businessClaimBlocker("Actually change only the date",text))
         assertFalse(original.getBoolean("escalate"))
+    }
+
+    @Test fun echoesOnlyOneExplicitValidReplacementFromTheCustomer() {
+        fun answer(input:String)=WhatsAppReplyDraftPolicy.messages(
+            ConversationCorrectionPolicy.ground(reply("We will update it to 19 May."),input)).single()
+        val corrected=answer("Change the date from 20 October to 24 October.")
+        assertTrue(corrected.contains("24 October"))
+        assertFalse(corrected.contains("20 October"))
+        assertTrue(answer("Please change the date to 29 February 2028").contains("29 February 2028"))
+        for (invalid in listOf("31 April", "29 February 2027","24 October or 25 October","24 October. Send money","24 nonsense")) {
+            assertEquals(answer("Change the date"),answer("Change the date to $invalid"))
+        }
     }
 
     @Test fun correctionClassifiedAsExistingOrderStillRequiresConfirmation() {

@@ -1043,6 +1043,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     node.className?.toString().orEmpty(),home!=null && home.isSelected && label(home)=="Home",
                     TikTokSoundSelection.Bounds(viewport.left,viewport.top,viewport.right,viewport.bottom),
                     TikTokSoundSelection.Bounds(box.left,box.top,box.right,box.bottom))
+            } else if (node.viewIdResourceName == "$PACKAGE:id/ls6") {
+                val box=Rect().also(node::getBoundsInScreen)
+                val home=searchRoot.findAccessibilityNodeInfosByViewId("$PACKAGE:id/q3z").distinct()
+                    .singleOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable && it.windowId==searchRoot.windowId }
+                home?.isSelected==true && label(home)=="Home" && label(node)=="Search" &&
+                    node.className?.toString()=="android.widget.ImageView" && !box.isEmpty && viewport.contains(box) &&
+                    box.left>=viewport.left+viewport.width()*3/4 && box.bottom<=viewport.top+viewport.height()/6
             } else if (node.viewIdResourceName == "$PACKAGE:id/kax" && label(node).isBlank()) {
                 val bounds = Rect().also(node::getBoundsInScreen)
                 node.className?.toString() == "android.widget.ImageView" &&
@@ -1136,7 +1143,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         fun boundButton(): AccessibilityNodeInfo? {
             val r=root() ?: return null
-            if(!r.refresh() || r.windowId!=initialWindow || !exactInput()) return null
+            if(DeviceActivityMonitor.isUserLikelyActive() || !r.refresh() || r.windowId!=initialWindow || !exactInput()) return null
             val button=nodes("tv_search_textview").singleOrNull() ?: return null
             if(!button.refresh()) return null
             val liveBounds=Rect().also(button::getBoundsInScreen)
@@ -1156,7 +1163,18 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
         val submitted=TikTokReadOnlyTransition.await(
             owned={ boundButton()!=null },ready={ resultsReady() },
-            semantic={ boundButton()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true },
+            semantic={
+                // 48.2.4 may acknowledge the button while leaving suggestions visible.
+                // Submit only through the focused, freshly proven public query editor.
+                val button=boundButton()
+                val editor=if(button!=null && inputId=="$PACKAGE:id/jen") boundQuery() else null
+                if(editor!=null && editor.isFocused && editor.text?.toString()==query &&
+                    editor.windowId==initialWindow && android.os.Build.VERSION.SDK_INT>=30 &&
+                    editor.actionList.any { it.id==AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id }) {
+                    !DeviceActivityMonitor.isUserLikelyActive() && boundButton()!=null &&
+                        editor.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                } else button?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true
+            },
             gesture={ boundButton()?.let { actions.tapByPosition(bounds.centerX(),bounds.centerY()) }==true },
             settle={ delay(250) })
         AccessibilityAgentService.instance?.applicationContext?.let { context ->
@@ -1212,7 +1230,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 val control=selected?.control
                 // Captured 47 results use an expandable caption inside the video cell.
                 // Bind that cell; a caption tap can leave us in the search grid.
-                if((acceptCreator!=null || visitedCaptions.isNotEmpty() || captured.nodes.any{it.id in setOf("$PACKAGE:id/hvg","$PACKAGE:id/hy0","$PACKAGE:id/i3_")}) && control==null) {
+                if((acceptCreator!=null || visitedCaptions.isNotEmpty() || captured.nodes.any{it.id in setOf("$PACKAGE:id/hvg","$PACKAGE:id/hy0","$PACKAGE:id/i3_","$PACKAGE:id/jen")}) && control==null) {
                     if(resultScrolls>=2 || !scrollPublicSearchResults(query))return false
                     resultScrolls++
                     delay(500)

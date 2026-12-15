@@ -2,6 +2,14 @@ package co.sanaa.agent.actions
 
 /** Only try images attached to the same signed Soko listing. */
 object TikTokPhotoSelection {
+    // Signed URLs are case-sensitive. Hash the exact bytes before the preference
+    // store normalizes keys. Neither the URL nor its query is persisted.
+    internal fun missingKey(url:String) = "missing-photo:" + BoundTikTokMedia.sha256(url.trim().toByteArray())
+
+    internal fun knownMissing(primary:String, gallery:List<String>, remembered:(String)->Boolean?) =
+        (listOf(primary)+gallery).map(String::trim).filter(String::isNotEmpty).distinct().take(3)
+            .any { remembered(missingKey(it)) == false }
+
     class InsufficientPhotos(val required: Int, val decoded: Int, cause: Exception?) :
         IllegalStateException("This Soko listing needs $required usable photos; decoded $decoded", cause)
 

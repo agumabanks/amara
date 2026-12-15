@@ -111,12 +111,14 @@ internal object TikTokAdaptiveNavigation {
         }
     }
 
-    /** OPPO 47.7.3 can retain Home selection over a complete own-profile body.
+    /** OPPO 47.7.3 and 48.2.4 can retain Home selection over a complete own-profile body.
      * This admits only a read-only window refresh, NEVER an account identity. */
     fun inconsistentOwnProfile(frame:TikTokSoundSelection.Frame?):Boolean {
         if(frame==null)return false
         val nav=tabs(frame) ?: return false
-        val expected=mapOf("Home" to "opf","Friends" to "ope","Create" to "opb","Inbox" to "opg","Profile" to "oph")
+        val current=nav["Profile"]?.id=="$PKG:id/q41"
+        val expected=if(current) mapOf("Home" to "q3z","Friends" to "q3y","Create" to "q3v","Inbox" to "q40","Profile" to "q41")
+            else mapOf("Home" to "opf","Friends" to "ope","Create" to "opb","Inbox" to "opg","Profile" to "oph")
         if(expected.any {(label,id)->nav[label]?.id!="$PKG:id/$id"} ||
             nav["Home"]?.selected!=true || nav["Profile"]?.selected!=false)return false
         val nodes=frame.nodes.filter(frame::usable)
@@ -124,11 +126,11 @@ internal object TikTokAdaptiveNavigation {
         val menu=nodes.singleOrNull {label(it)=="Profile menu" && it.clickable &&
             it.bounds.left>=frame.bounds.left+(frame.bounds.right-frame.bounds.left)*2/3 &&
             it.bounds.bottom<=frame.bounds.top+height/6} ?: return false
-        val name=nodes.singleOrNull {it.id=="$PKG:id/tbv" && it.text.isNotBlank()} ?: return false
-        val handle=nodes.singleOrNull {it.id=="$PKG:id/t92" && label(it).matches(Regex("@[A-Za-z0-9._]{2,40}"))} ?: return false
+        val name=nodes.singleOrNull {it.id=="$PKG:id/"+(if(current)"uq6" else "tbv") && it.text.isNotBlank()} ?: return false
+        val handle=nodes.singleOrNull {it.id=="$PKG:id/"+(if(current)"umb" else "t92") && label(it).matches(Regex("@[A-Za-z0-9._]{2,40}"))} ?: return false
         val stats=listOf("Following","Followers","Likes").map {wanted ->
             nodes.singleOrNull {label(it)==wanted && !it.clickable} ?: return false}
-        val suite=nodes.singleOrNull {it.id=="$PKG:id/alt" && label(it)=="Business Suite"} ?: return false
+        val suite=nodes.singleOrNull {it.id=="$PKG:id/"+(if(current)"c7p" else "alt") && label(it)=="Business Suite"} ?: return false
         val videos=nodes.singleOrNull {label(it)=="Videos" && it.clickable} ?: return false
         val privateVideos=nodes.singleOrNull {label(it)=="Private videos" && it.clickable} ?: return false
         if(name.bounds.bottom>handle.bounds.top || handle.bounds.bottom>stats.minOf {it.bounds.top} ||

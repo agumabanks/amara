@@ -2,9 +2,23 @@ package co.sanaa.agent.actions
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class TikTokPhotoSelectionTest {
+    @Test fun missingSecondaryPhotoIsSkippedOnlyForTheExactUrlUntilExpiry() {
+        val bad="https://example.org/a?signature=Ab"
+        val key=TikTokPhotoSelection.missingKey(bad)
+        assertFalse(key.contains("signature"))
+        fun blocked(url:String)=TikTokPhotoSelection.knownMissing("primary",listOf("primary",url)) {
+            if(it==key) false else null
+        }
+        assertTrue(blocked(bad))
+        assertFalse(blocked(bad.lowercase()))
+        assertFalse(TikTokPhotoSelection.knownMissing(bad,emptyList()) { null })
+        assertFalse(TikTokPhotoSelection.knownMissing("primary",listOf("b","c",bad)) { it!=key })
+    }
     @Test fun cancellationStopsGalleryFallbackImmediately() {
         var attempts = 0
         assertThrows(java.util.concurrent.CancellationException::class.java) {

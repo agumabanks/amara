@@ -213,6 +213,7 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
                 return held("Prior Group Status attempt retained without replay")
             effectKey=item.dedupeKey+":preparation:$round"
         }
+        var statusUnavailable=false
         val outcome=runner.execute(capabilityId=CapabilityIds.POST_WHATSAPP_GROUP_STATUS,
             workKey=item.dedupeKey,idempotencyKey=effectKey,target=destination,content=content,
             inputs=mapOf("shop_scope" to scope,"mediaUri" to clip.uri.toString(),"mimeType" to "video/mp4","caption" to caption),
@@ -220,7 +221,7 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             preflight={ AdStudioSettings(context).publicationReason(video.payload,runtime.soko) ?:
                 if(allowed())null else "Group Status destination or shop changed" },
             act={ actions.transacted {
-                publishGroupVideo(id,target,clip.uri,clip.digest,clip.duration,clip.description,caption,::allowed)
+                publishGroupVideo(id,target,clip.uri,clip.digest,clip.duration,clip.description,caption,::allowed) { statusUnavailable=true }
             } },
             verify={ actions.verifyGroupVideo(target,caption,ad) })
         return when(WorkExecutor.publicationStatus(outcome)) {
@@ -236,6 +237,8 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             else -> {
                 runtime.evaluation.record("whatsapp_group_status_preparation",fields=JSONObject()
                     .put("stage",outcome.javaClass.simpleName).put("send_attempted",false))
+                if(statusUnavailable && outcome is SideEffectOutcome.Failed)
+                    return held("WhatsApp showed no Add group status control for this subgroup. No send attempted. Check again next scheduled slot.")
                 if(outcome is SideEffectOutcome.Failed && GroupStatusSchedule.read(runtime.memory,destination)
                         .retryAfter(minutes)>System.currentTimeMillis())
                     WorkResult(item,WorkStatus.ESCALATED,noExternalAction=true,

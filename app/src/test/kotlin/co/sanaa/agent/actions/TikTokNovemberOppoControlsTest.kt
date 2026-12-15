@@ -80,6 +80,19 @@ class TikTokNovemberOppoControlsTest {
             if(it.id.endsWith("/btm"))it.copy(parent="other",description="Discard") else it}),true))
         assertNull(TikTokPublicVideoReturn.back(frame("oppo-comment-composer"),true))
     }
+    @Test fun oppo4824HomeOverProfileAllowsRefreshButNeverAccountProof() {
+        val original=frame("oppo-stale-home-own-profile")
+        val ids=mapOf("opf" to "q3z","ope" to "q3y","opb" to "q3v","opg" to "q40","oph" to "q41",
+            "tbv" to "uq6","t92" to "umb","alt" to "c7p")
+        val f=original.copy(nodes=original.nodes.map { n ->
+            ids[n.id.substringAfter(":id/")]?.let { n.copy(id="${original.packageName}:id/$it") } ?: n })
+        assertTrue(TikTokAdaptiveNavigation.inconsistentOwnProfile(f))
+        assertNull(TikTokAdaptiveNavigation.ownerHandle(f))
+        for(id in ids.values)assertFalse(TikTokAdaptiveNavigation.inconsistentOwnProfile(
+            f.copy(nodes=f.nodes.filterNot { it.id.endsWith("/$id") })))
+        assertTrue(TikTokSocialControls.globalSearch("${f.packageName}:id/ls6","Search"))
+        assertFalse(TikTokSocialControls.globalSearch("${f.packageName}:id/ls6",""))
+    }
     @Test fun staleHomeSelectionOverCompleteOwnBodyAdmitsRefreshOnly() {
         val f=frame("oppo-stale-home-own-profile")
         assertTrue(TikTokAdaptiveNavigation.inconsistentOwnProfile(f))

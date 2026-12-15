@@ -9,6 +9,7 @@ internal object TikTokSearchResultCard {
         "vq3", "vss" -> "bir"
         "vv9" -> "bo8"
         "vtt" -> "br7"
+        "x5g" -> "d41"
         else -> null
     }
 
@@ -50,10 +51,11 @@ internal object TikTokSearchResultCard {
             if(creatorId!=null) {
                 // TPS450M results have individual nested buttons. Only the
                 // enclosing public video cell under the observed grid can open.
-                if (creatorId=="br7") {
+                if (creatorId=="br7" || creatorId=="d41") {
+                    val (queryId,gridId)=if(creatorId=="d41") "jen" to "ovp" else "i3_" to "njx"
                     val grid=frame.parent(row) ?: return null
-                    if (fields.single().id!="${frame.packageName}:id/i3_" ||
-                        grid.id!="${frame.packageName}:id/njx" || grid.className!="android.widget.GridView" ||
+                    if (fields.single().id!="${frame.packageName}:id/$queryId" ||
+                        grid.id!="${frame.packageName}:id/$gridId" || grid.className!="android.widget.GridView" ||
                         !frame.usable(grid) || !grid.bounds.contains(row.bounds) ||
                         row.className!="android.widget.FrameLayout" || text.className!="android.widget.Button")return null
                 }
@@ -84,7 +86,8 @@ internal object TikTokSearchResultCard {
         val nodes=frame.nodes.filter(frame::usable)
         val fields=nodes.filter {it.editable}.map {TikTokSearchNavigation.Field(it.id,it.text,it.description,false,it.packageName,it.windowId,it.bounds)}
         if(fields.singleOrNull()?.text!=query || !TikTokSearchNavigation.canLeave(frame,fields))return null
-        return nodes.singleOrNull { it.id in setOf("${frame.packageName}:id/nji","${frame.packageName}:id/njm", "${frame.packageName}:id/njx") && it.className=="android.widget.GridView" &&
+        return nodes.singleOrNull { it.id in setOf("${frame.packageName}:id/nji","${frame.packageName}:id/njm", "${frame.packageName}:id/njx", "${frame.packageName}:id/ovp") && it.className=="android.widget.GridView" &&
+            (!it.id.endsWith("/ovp") || fields.single().id=="${frame.packageName}:id/jen") &&
             (!it.id.endsWith("/njx") || fields.single().id=="${frame.packageName}:id/i3_") &&
             it.bounds.top>fields.single().bounds.bottom && it.bounds.bottom-it.bounds.top>=400 }
     }

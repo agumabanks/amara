@@ -80,6 +80,15 @@ class TikTokSearchResultCardTest {
         val choice=TikTokSearchResultCard.select(tablet,query)!!
         assertEquals(cell,choice.control)
         assertSame(grid,TikTokSearchResultCard.scroll(tablet,query))
+        val current=mapOf("i3_" to "jen","c28" to "dds","njx" to "ovp","vtt" to "x5g","br7" to "d41")
+        val oppo=tablet.copy(nodes=tablet.nodes.map { n ->
+            current[n.id.substringAfter(":id/")]?.let { n.copy(id="${tablet.packageName}:id/$it") } ?: n })
+        val result=requireNotNull(TikTokSearchResultCard.select(oppo,query))
+        assertTrue(result.control.id.endsWith("/x5g"))
+        assertTrue(TikTokSearchResultCard.scroll(oppo,query)!!.id.endsWith("/ovp"))
+        assertEquals(result.control,TikTokSearchResultCard.rebind(oppo,query,result))
+        for (id in current.values) assertNull(TikTokSearchResultCard.select(
+            oppo.copy(nodes=oppo.nodes.filterNot { it.id.endsWith("/$id") }),query))
         assertEquals(cell,TikTokSearchResultCard.rebind(tablet,query,choice))
         assertNull(TikTokSearchResultCard.rebind(tablet,"different",choice))
         assertNull(TikTokSearchResultCard.rebind(tablet,query,choice.copy(creator="changed creator")))

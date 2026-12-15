@@ -5,6 +5,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppGroupInfoAwaitTest {
+    @Test fun absentSubgroupTileMustStayAbsentOnTheSameCompleteCard() {
+        val missing=WhatsAppGroupInfoAwait.MissingStatus("Market")
+        fun observe()=missing.observe(1,"Market",false,true)
+        repeat(3) { observe() }
+        assertFalse(missing.stable())
+        observe()
+        assertTrue(missing.stable())
+        missing.observe(1,"Market",true,true)
+        assertFalse(missing.stable())
+        repeat(3) { observe() }
+        missing.observe(2,"Market",false,true)
+        assertFalse(missing.stable())
+        repeat(4) { missing.observe(2,"Market Plus",false,true) }
+        assertFalse(missing.stable())
+        repeat(4) { missing.observe(2,"Market",false,false) }
+        assertFalse(missing.stable())
+    }
+
     @Test fun groupStatusBindsOnlyOneExactAudience() {
         val label = "Group status (Market)"
         assertTrue(WhatsAppGroupInfoAwait.exactStatusAudience("Market", listOf(label)))

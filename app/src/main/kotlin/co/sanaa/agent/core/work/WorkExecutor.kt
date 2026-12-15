@@ -1184,6 +1184,17 @@ class WorkExecutor(
     }
 
     /** Owner-opted-in, shop-bound media Status; an uncertain publish halts future cadence. */
+    private fun checkWhatsAppPhotos(candidate:co.sanaa.agent.api.SokoListing, primary:String) {
+        val availability=co.sanaa.agent.actions.CatalogueMediaAvailability(context)
+        val urls=candidate.raw.optJSONArray("gallery_urls")?.let { gallery ->
+            List(gallery.length()) { gallery.optString(it) }
+        }.orEmpty()
+        check(!co.sanaa.agent.actions.TikTokPhotoSelection.knownMissing(primary,urls) {
+            availability.remembered(it)
+        }) { "A catalogue photo recently returned HTTP 404" }
+        actions.normalizedPhotoBytes(primary, timeoutSeconds = 5L)
+    }
+
     private suspend fun executeWhatsAppMediaStatus(item: WorkItem): WorkResult {
         val runtime = co.sanaa.agent.core.AgentRuntime.get(context)
         fun allowed() = runtime.config.whatsAppStatusEnabled &&
@@ -1248,7 +1259,7 @@ class WorkExecutor(
                     val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
                     photo != null && co.sanaa.agent.modules.AdOfferingPreparation.photoReady {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            actions.normalizedPhotoBytes(photo.imageUrl, timeoutSeconds = 5L)
+                            checkWhatsAppPhotos(candidate,photo.imageUrl)
                         }
                     }
                 },
@@ -1583,7 +1594,7 @@ class WorkExecutor(
                     val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
                     photo != null && co.sanaa.agent.modules.AdOfferingPreparation.photoReady {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            actions.normalizedPhotoBytes(photo.imageUrl, timeoutSeconds = 5L)
+                            checkWhatsAppPhotos(candidate,photo.imageUrl)
                         }
                     }
                 },
