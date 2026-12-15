@@ -177,11 +177,12 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
         return selected?.viewIdResourceName?.substringAfterLast('/')
     }
 
-    private fun reopenInstagram(window:Int,tab:String):Boolean {
+    private fun reopenInstagram(window:Int,tab:String,account:String):Boolean {
         val current=root() ?: return false
         if(current.windowId!=window || blankTabletTab(current)!=tab ||
             !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive())return false
-        val route=Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.instagram.com/"))
+        val url=InstagramMainLaunchPolicy.profileUrl(account) ?: return false
+        val route=Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url))
             .setPackage(PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
             (AccessibilityAgentService.instance ?: context).startActivity(route)
@@ -193,13 +194,35 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
         verifiedProfileAccount="";verifiedProfileAt=0L
         if(!openProfileApplication())return null
         if(actions.waitForForegroundPackage(PACKAGE,30_000)==null)return null
-        val deadline=android.os.SystemClock.elapsedRealtime()+20_000L
+        var deadline=android.os.SystemClock.elapsedRealtime()+20_000L
+        var recoveryAccount:String?=null
         val blank=InstagramBlankNavigation()
         var profileRequested=false
         var preservedEditors=0
         while(android.os.SystemClock.elapsedRealtime()<deadline) {
             if(!OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive())return null
-            refresh();val text=labels()
+            refresh()
+            // The profile route can keep its own activity. Only read it while
+            // settling, without tapping tabs or navigating through an editor.
+            if(recoveryAccount!=null) {
+                val current=root() ?: return null
+                val visible=actions.snapshot().visibleText
+                if(PostingAccountWarning.reason(visible)!=null ||
+                    ProtectedScreenClassifier.classify(visible)!=null || captionFields().isNotEmpty())return null
+                val header=headerAccounts(current).singleOrNull()
+                val controls=visible.any { it in setOf("Edit profile","Professional dashboard","Share profile","Your dashboard") }
+                if(controls && header!=null) {
+                    if(!recoveryAccount.equals(header,true) || current.windowId!=root()?.windowId ||
+                        !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive())return null
+                    verifiedProfileAccount=header
+                    verifiedProfileAt=android.os.SystemClock.elapsedRealtime()
+                    stage("blank_profile_verified")
+                    return header
+                }
+                delay(500)
+                continue
+            }
+            val text=labels()
             if(PostingAccountWarning.reason(text)!=null)return null
             if(preservedEditors<3 && preserveKnownEditor(
                     co.sanaa.agent.core.instagram.InstagramSettings(context).account,text)) {
@@ -216,9 +239,11 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
             }
             val tab=root?.let(::blankTabletTab)
             if(blank.observe(android.os.SystemClock.elapsedRealtime(),root?.windowId ?: -1,tab)) {
-                if(root==null || tab==null || !reopenInstagram(root.windowId,tab))return null
-                stage("blank_navigation_reopened")
-                profileRequested=false
+                val expected=co.sanaa.agent.core.instagram.InstagramSettings(context).account
+                if(root==null || tab==null || !reopenInstagram(root.windowId,tab,expected))return null
+                stage("blank_profile_requested")
+                recoveryAccount=expected
+                deadline=android.os.SystemClock.elapsedRealtime()+20_000L
                 delay(1200)
                 continue
             }

@@ -2,6 +2,11 @@ package co.sanaa.agent.actions
 import org.junit.Assert.*
 import org.junit.Test
 class InstagramMainLaunchPolicyTest {
+    @Test fun profileRecoveryOnlyAllowsAnExactHandlePath() {
+        assertEquals("https://www.instagram.com/shop.ug_2/", InstagramMainLaunchPolicy.profileUrl("shop.ug_2"))
+        for(bad in listOf("",".","..","shop/other","shop?x","shop#x","@shop","shop%2F","a".repeat(31)))
+            assertNull(InstagramMainLaunchPolicy.profileUrl(bad))
+    }
     @Test fun reorderRetainsExistingModalAndEditor() {
         val flags=InstagramMainLaunchPolicy.flags
         assertEquals(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,flags)

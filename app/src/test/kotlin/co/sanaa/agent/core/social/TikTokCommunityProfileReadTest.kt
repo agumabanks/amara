@@ -6,6 +6,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TikTokCommunityProfileReadTest {
+    @Test fun coldLaunchStillNeedsAnObservedAccount() = runBlocking {
+        assertEquals(60_000L,TikTokCommunityProfileRead.MAX_READ_MS)
+        assertSame(TikTokCommunityProfileRead.Result.Unreadable,
+            TikTokCommunityProfileRead.read<String>(priorityReady={false},observe={null},budgetMs=45_001L))
+    }
     @Test fun delayedNativeProfileCanFinishAndStillPreservesItsObservedValue() = runBlocking {
         val value=Any()
         val result=TikTokCommunityProfileRead.read(priorityReady={false},observe={delay(60);value},budgetMs=500)
@@ -31,7 +36,7 @@ class TikTokCommunityProfileReadTest {
         val cancelled=kotlinx.coroutines.CancellationException("owner stopped")
         try { TikTokCommunityProfileRead.read<String>(priorityReady={false},observe={throw cancelled});fail() }
         catch(error:kotlinx.coroutines.CancellationException) { assertEquals(cancelled.message,error.message) }
-        for(limit in listOf(0L,45_001L)) {
+        for(limit in listOf(0L,60_001L)) {
             try { TikTokCommunityProfileRead.read(priorityReady={false},observe={"account"},budgetMs=limit);fail() }
             catch(expected:IllegalArgumentException) { }
         }

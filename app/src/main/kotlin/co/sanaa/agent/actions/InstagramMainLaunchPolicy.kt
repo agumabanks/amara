@@ -1,6 +1,12 @@
 package co.sanaa.agent.actions
 /** Select only the installed enabled exported main entry observed on TS. */
 internal object InstagramMainLaunchPolicy {
+    fun profileUrl(account:String):String? {
+        if(!account.matches(Regex("[A-Za-z0-9_][A-Za-z0-9._]{0,29}")) ||
+            account.endsWith('.') || ".." in account)return null
+        return "https://www.instagram.com/$account/"
+    }
+
     // TPS can retain a share modal above MainTabActivity. Reorder the existing
     // main activity without clearing the editor or resetting Instagram's task.
     const val flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
