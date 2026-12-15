@@ -23,4 +23,16 @@ class InstagramMainLaunchPolicyTest {
         assertNull(InstagramMainLaunchPolicy.choose(listOf(main.copy(activity="com.instagram.mainactivity.LauncherActivity"))))
         assertEquals(main,InstagramMainLaunchPolicy.choose(listOf(main,main)))
     }
+    @Test fun onlyStableBlankNavigationRecoversOnce() {
+        val blank=InstagramBlankNavigation()
+        assertFalse(blank.observe(0,7,"profile_tab"))
+        assertFalse(blank.observe(4000,7,null))
+        assertFalse(blank.observe(5000,7,"profile_tab"))
+        assertFalse(blank.observe(9000,8,"profile_tab"))
+        assertFalse(blank.observe(13000,8,"feed_tab"))
+        assertFalse(blank.observe(16999,8,"feed_tab"))
+        assertTrue(blank.observe(17000,8,"feed_tab"))
+        assertFalse(blank.observe(22000,8,"feed_tab"))
+        assertFalse(blank.observe(26000,8,"direct_tab"))
+    }
 }

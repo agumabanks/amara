@@ -33,6 +33,7 @@ internal object TikTokSoundSelection {
         val checked: Boolean = false,
         val selected: Boolean = false,
         val editable: Boolean = false,
+        val clickLabel: String = "",
     )
 
     data class Frame(val packageName: String, val windowId: Int, val bounds: Bounds, val nodes: List<Node>) {

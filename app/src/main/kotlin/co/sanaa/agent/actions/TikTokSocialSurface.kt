@@ -1456,6 +1456,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                                 val label = "${node.text} ${node.description}".lowercase()
                                 org.json.JSONObject().put("id", node.id).put("path", node.path).put("parent", node.parent)
                                     .put("class", node.className).put("clickable", node.clickable).put("editable", node.editable)
+                                    .put("send_action",node.clickLabel.trim() in setOf("Send","Send comment","Post comment"))
                                     .put("send_label", node.description=="Send").put("send_text",node.text=="Send")
                                     .put("staged_match",node.editable && node.text==response)
                                     .put("comment_label", "comment" in label).put("reply_label", "reply" in label)
@@ -1676,7 +1677,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 ?: return heldAfterStaging("comment_send_control_unavailable_or_ambiguous")
             if(!target.refresh() || target.windowId!=send.windowId ||
                 (tablet && (target.text?.toString().orEmpty()!=send.text ||
-                    target.contentDescription?.toString().orEmpty()!=send.description || !ownerAllowsEditing())) ||
+                    target.contentDescription?.toString().orEmpty()!=send.description ||
+                    tikTokButtonClickLabel(target)!=send.clickLabel || !ownerAllowsEditing())) ||
                 Rect().also(target::getBoundsInScreen)!=Rect(send.bounds.left,send.bounds.top,send.bounds.right,send.bounds.bottom))
                 return heldAfterStaging("comment_send_control_changed")
             return tap(target).also { accepted ->
@@ -1816,4 +1818,12 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         actions.captureScreenshot("tiktok_comment_unverified_${post.key.take(12)}")
         return VerificationEvidence.impossible("Own exact comment was not proven on the bound post",PACKAGE)
     }
+}
+
+// Some native buttons expose their purpose only on the Android click action.
+internal fun tikTokButtonClickLabel(node:AccessibilityNodeInfo):String {
+    if(!node.isClickable || node.className?.toString()!="android.widget.Button")return ""
+    val clicks=node.actionList.filter { it.id==AccessibilityNodeInfo.ACTION_CLICK }
+    if(clicks.size>1)return "ambiguous"
+    return clicks.singleOrNull()?.label?.toString().orEmpty()
 }

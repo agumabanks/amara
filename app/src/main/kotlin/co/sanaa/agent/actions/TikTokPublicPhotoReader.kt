@@ -99,7 +99,9 @@ internal object TikTokPhotoCommentComposer {
         return layout.controls.all {(id,label)->
             nodes.count {it.id=="$P:id/$id" && it.description==label && it.parent==footer.path}==1}
     }
-    private fun sendLabel(node:TikTokSoundSelection.Node) = node.description=="Send" || node.text=="Send"
+    private val sendLabels=setOf("Send","Send comment","Post comment")
+    private fun sendLabel(node:TikTokSoundSelection.Node) =
+        node.description.trim() in sendLabels || node.text.trim() in sendLabels || node.clickLabel.trim() in sendLabels
 
     fun send(frame:TikTokSoundSelection.Frame?,response:String)=findSend(frame,response,false)
 
@@ -125,8 +127,8 @@ internal object TikTokPhotoCommentComposer {
                 !panel.bounds.contains(footer.bounds) || nodes.any { it.className.endsWith("Dialog") ||
                     it.description.startsWith("Reply to") || it.text in setOf("Discard","Next","Post","Save draft") })return null
             return frame.nodes.singleOrNull { it.visible && sendLabel(it) }?.takeIf {
-                frame.usable(it) && (it.text.isBlank() || it.text=="Send") &&
-                    (it.description.isBlank() || it.description=="Send") &&
+                frame.usable(it) && listOf(it.text,it.description,it.clickLabel).all { label ->
+                    label.isBlank() || label.trim() in sendLabels } &&
                     it.id.startsWith("$P:id/") && it.id.length>P.length+4 && it.className=="android.widget.Button" &&
                     it.clickable && it.parent==footer.path && footer.bounds.contains(it.bounds) &&
                     it.bounds.left>=footer.bounds.left+(footer.bounds.right-footer.bounds.left)*3/4 }

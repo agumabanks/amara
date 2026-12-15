@@ -153,11 +153,48 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
             true
         }.getOrDefault(false)
     }
+    // The tablet sometimes renders just the left navigation. Never navigate
+    // away from an editor, dialog, scroller, warning or populated content.
+    private fun blankTabletTab(window:android.view.accessibility.AccessibilityNodeInfo):String? {
+        if(window.packageName?.toString()!=PACKAGE)return null
+        val nodes=mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
+        fun collect(node:android.view.accessibility.AccessibilityNodeInfo,depth:Int):Boolean {
+            if(depth>32 || nodes.size>=64 || node.windowId!=window.windowId)return false
+            if(node.isVisibleToUser) {
+                if(node.packageName?.toString()!=PACKAGE || node.isEditable || node.isScrollable ||
+                    !node.text.isNullOrBlank() || node.className?.toString()?.endsWith("Dialog")==true)return false
+                nodes+=node
+            }
+            for(i in 0 until node.childCount)if(!collect(node.getChild(i) ?: return false,depth+1))return false
+            return true
+        }
+        if(!collect(window,0))return null
+        fun unique(id:String)=nodes.singleOrNull { it.viewIdResourceName=="$PACKAGE:id/$id" }
+        unique("ls_nav_bar") ?: return null
+        val home=unique("feed_tab") ?: return null
+        val profile=unique("profile_tab") ?: return null
+        val selected=listOf(home,profile).singleOrNull { it.isSelected && it.isEnabled && it.isClickable }
+        return selected?.viewIdResourceName?.substringAfterLast('/')
+    }
+
+    private fun reopenInstagram(window:Int,tab:String):Boolean {
+        val current=root() ?: return false
+        if(current.windowId!=window || blankTabletTab(current)!=tab ||
+            !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive())return false
+        val route=Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.instagram.com/"))
+            .setPackage(PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            (AccessibilityAgentService.instance ?: context).startActivity(route)
+            true
+        }.getOrDefault(false)
+    }
+
     suspend fun detectAccount():String? {
         verifiedProfileAccount="";verifiedProfileAt=0L
         if(!openProfileApplication())return null
         if(actions.waitForForegroundPackage(PACKAGE,30_000)==null)return null
         val deadline=android.os.SystemClock.elapsedRealtime()+20_000L
+        val blank=InstagramBlankNavigation()
         var profileRequested=false
         var preservedEditors=0
         while(android.os.SystemClock.elapsedRealtime()<deadline) {
@@ -176,6 +213,14 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
                 co.sanaa.agent.core.EvaluationJournal(context).record("instagram_account_detection",fields=org.json.JSONObject()
                     .put("owner_controls",true).put("unique_header_account",true).put("publication_attempted",false))
                 return account
+            }
+            val tab=root?.let(::blankTabletTab)
+            if(blank.observe(android.os.SystemClock.elapsedRealtime(),root?.windowId ?: -1,tab)) {
+                if(root==null || tab==null || !reopenInstagram(root.windowId,tab))return null
+                stage("blank_navigation_reopened")
+                profileRequested=false
+                delay(1200)
+                continue
             }
             if(!profileRequested)profileRequested=actions.clickExactLabel("Profile","Profile tab","Your profile") ||
                 actions.clickViewId("$PACKAGE:id/profile_tab")

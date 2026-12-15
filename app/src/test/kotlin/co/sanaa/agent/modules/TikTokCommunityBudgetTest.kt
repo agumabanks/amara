@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TikTokCommunityBudgetTest {
+    @org.junit.Test fun slowProfileLeavesReconciliationUnclaimed() {
+        val budget=TikTokCommunityBudget(1000)
+        org.junit.Assert.assertTrue(budget.canReconcile(21000))
+        assertEquals(45000L,budget.discoveryAllowance(21000+45000L,true))
+        org.junit.Assert.assertFalse(budget.canReconcile(21001))
+        assertEquals(55000L,budget.discoveryAllowance(56000,true))
+    }
+
     @Test fun slowPreparationStillLeavesTimeForAModelDecision() {
         val b=TikTokCommunityBudget(1000)
         b.discoveryReady(91000)

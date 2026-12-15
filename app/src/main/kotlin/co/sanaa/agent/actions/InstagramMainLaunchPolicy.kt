@@ -11,3 +11,27 @@ internal object InstagramMainLaunchPolicy {
             it.enabled && it.exported
     }.distinct().singleOrNull()
 }
+
+/** One recovery per account read. Ignore transient loading and changes of window or tab. */
+internal class InstagramBlankNavigation {
+    private var first:Long?=null
+    private var previous:Pair<Int,String>?=null
+    private var attempted=false
+    fun observe(now:Long, window:Int, tab:String?):Boolean {
+        if(attempted)return false
+        if(window<0 || tab !in setOf("feed_tab","profile_tab")) {
+            previous=null
+            first=null
+            return false
+        }
+        val key=window to tab.orEmpty()
+        if(previous!=key) {
+            previous=key
+            first=now
+            return false
+        }
+        if(now-(first ?: now)<4000L)return false
+        attempted=true
+        return true
+    }
+}

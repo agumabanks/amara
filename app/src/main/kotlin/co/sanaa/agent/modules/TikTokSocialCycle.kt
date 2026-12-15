@@ -62,7 +62,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
         fun otherCreator(creator:String)=!TikTokProfileIdentity.isOwnCreator(creator,
             profile.optString("display_name"),profile.optString("handle"))
         // At most one read-only reconciliation, no more than once per claim per six hours.
-        (if (afterPost) null else store.nextReconciliation(shopScope = shopScope, accountHandle = profile.optString("handle")))?.let { claim ->
+        (if (afterPost || !budget.canReconcile(android.os.SystemClock.elapsedRealtime())) null else store.nextReconciliation(shopScope = shopScope, accountHandle = profile.optString("handle")))?.let { claim ->
             val reconciliation = IncomingReplyRead.await(45_000L,{runtime.workQueue.hasReadyIncomingReply()}) {
                 if (!surface.discover(claim.creator)) return@await false
                 for (i in 0 until 3) {
@@ -103,7 +103,11 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             val discoveryStarted = android.os.SystemClock.elapsedRealtime()
             val allowance=budget.discoveryAllowance(discoveryStarted,timing.getBoolean(timingKey,true) ||
                 runtime.fleetConversationLearning.slowSearch(shopScope,runtime.config.backendUrl))
-            if(allowance<15_000L)break
+            if(allowance<15_000L) {
+                if(offset==0) return JSONObject().put("interaction_outcome","BUDGET_DEFERRED")
+                    .put("observed_this_cycle",0)
+                break
+            }
             val discoveryResult=when(val read=IncomingReplyRead.await(allowance,{runtime.workQueue.hasReadyIncomingReply()}) {surface.discover(query, acceptCreator = ::otherCreator)}) {
                 is IncomingReplyRead.Result.Ready -> read.value
                 IncomingReplyRead.Result.Yielded -> return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK").put("observed_this_cycle",0)

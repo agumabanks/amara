@@ -4072,7 +4072,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 node.viewIdResourceName.orEmpty(), node.className?.toString().orEmpty(),
                 node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty(), bounds(node),
                 node.isVisibleToUser, node.isEnabled, node.isClickable, node.isCheckable, node.isChecked,
-                node.isSelected, node.isEditable)
+                node.isSelected, node.isEditable, tikTokButtonClickLabel(node))
             for (index in 0 until node.childCount) {
                 val child = checkNotNull(node.getChild(index)) { "CHILD_UNAVAILABLE" }
                 visit(child, "$path/$index", path, depth + 1)
