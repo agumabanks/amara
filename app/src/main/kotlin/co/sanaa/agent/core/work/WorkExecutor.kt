@@ -1192,7 +1192,9 @@ class WorkExecutor(
         check(!co.sanaa.agent.actions.TikTokPhotoSelection.knownMissing(primary,urls) {
             availability.remembered(it)
         }) { "A catalogue photo recently returned HTTP 404" }
-        actions.normalizedPhotoBytes(primary, timeoutSeconds = 5L)
+        for(url in co.sanaa.agent.actions.TikTokPhotoSelection.requiredSlots(primary,urls)) {
+            actions.normalizedPhotoBytes(url, timeoutSeconds = 5L)
+        }
     }
 
     private suspend fun executeWhatsAppMediaStatus(item: WorkItem): WorkResult {

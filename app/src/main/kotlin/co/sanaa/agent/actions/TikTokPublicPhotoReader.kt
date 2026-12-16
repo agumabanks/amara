@@ -51,7 +51,9 @@ internal object TikTokPhotoCommentComposer {
     private const val P=TikTokSoundSelection.PACKAGE
     private data class Layout(val editor:String, val panel:String, val footer:String, val send:String,
                               val controls:List<Pair<String,String>>)
+    const val PHONE_EDITOR="$P:id/g4y"
     private val layouts = listOf(
+        Layout("g4y","jjo","y4b","elo",listOf("nh2" to "Stickers","n_s" to "Mention someone","o1s" to "Microphone")),
         Layout("el7", "i2u", "wq4", "d32", listOf("m5h" to "Stickers", "ly5" to "Mention someone", "mp7" to "Microphone")),
         Layout("es8", "i8a", "wtb", "", listOf("m61" to "Stickers", "lyo" to "Mention someone", "mpr" to "Microphone")),
         Layout("erj", "i73", "wuo", "d9a", listOf("m5d" to "Stickers", "ly1" to "Mention someone", "mp5" to "Microphone")),
@@ -63,6 +65,21 @@ internal object TikTokPhotoCommentComposer {
     private fun activeEditor(frame: TikTokSoundSelection.Frame): TikTokSoundSelection.Node? {
         val fields = frame.nodes.filter { it.visible && it.editable }
         val active = fields.singleOrNull { it.clickable && frame.usable(it) } ?: return null
+        if(active.id==PHONE_EDITOR) {
+            // 48.2.4 exposes a disabled input behind the keyboard. Its exact
+            // placeholder, Close header and position distinguish it from a draft.
+            val copy=fields.singleOrNull { !it.clickable } ?: return null
+            val panel=frame.nodes.singleOrNull { frame.usable(it) && it.id=="$P:id/jjo" &&
+                frame.inside(active,it) && it.bounds.contains(active.bounds) } ?: return null
+            val close=frame.nodes.singleOrNull { frame.usable(it) && it.id=="$P:id/ddr" &&
+                it.description=="Close" && it.clickable && it.className=="android.widget.ImageView" } ?: return null
+            val sheet=frame.parent(close)?.takeIf { it.id=="$P:id/g3s" }?.let(frame::parent) ?: return null
+            if(fields.size!=2 || !frame.usable(copy) || copy.id!=active.id || copy.text!="Add comment..." ||
+                copy.className!="android.widget.EditText" || !frame.usable(sheet) || sheet.id!="$P:id/k5d" ||
+                !frame.inside(copy,sheet) || frame.inside(active,sheet) || close.bounds.bottom>active.bounds.top ||
+                copy.bounds.top<panel.bounds.bottom || listOf(active,copy).any { frame.parent(it)?.id!="$P:id/g4w" })return null
+            return active
+        }
         if (fields.size == 1) return active
         val inactive = fields.singleOrNull { !it.clickable } ?: return null
         if (fields.size != 2 || !frame.usable(inactive) || active.id != "$P:id/erj" ||
@@ -92,6 +109,11 @@ internal object TikTokPhotoCommentComposer {
             !(editor.text.isBlank() || editor.text=="Add comment..." && placeholderShown))return false
         val panel=nodes.singleOrNull {it.id=="$P:id/${layout.panel}" && frame.inside(editor,it)} ?: return false
         val footer=nodes.singleOrNull {it.id=="$P:id/${layout.footer}" && frame.inside(it,panel) && it.bounds.top>=editor.bounds.bottom} ?: return false
+        if(editor.id==PHONE_EDITOR && (!placeholderShown || !panel.bounds.contains(footer.bounds) ||
+            nodes.any { it.className.endsWith("Dialog") || it.description.startsWith("Reply to") || sendLabel(it) } ||
+            frame.nodes.count { it.visible && it.windowId==frame.windowId && it.packageName==P && it.id=="$P:id/elo" &&
+                it.className=="android.widget.Button" && it.clickable && !it.enabled && it.parent==footer.path &&
+                footer.bounds.contains(it.bounds) }!=1))return false
         if(editor.id==TikTokCommentSheetReturn.TABLET_EDITOR &&
             (!placeholderShown || frame.parent(editor)?.id!="$P:id/es6" || !panel.bounds.contains(editor.bounds) ||
                 !panel.bounds.contains(footer.bounds) || nodes.any { it.className.endsWith("Dialog") ||
@@ -105,7 +127,7 @@ internal object TikTokPhotoCommentComposer {
 
     fun send(frame:TikTokSoundSelection.Frame?,response:String)=findSend(frame,response,false)
 
-    private fun findSend(frame:TikTokSoundSelection.Frame?,response:String,boundTablet:Boolean):TikTokSoundSelection.Node? {
+    private fun findSend(frame:TikTokSoundSelection.Frame?,response:String,boundStrict:Boolean):TikTokSoundSelection.Node? {
         if(frame?.packageName!=P || response.isBlank())return null
         val nodes=frame.nodes.filter(frame::usable)
         val editor=activeEditor(frame) ?: return null
@@ -116,18 +138,21 @@ internal object TikTokPhotoCommentComposer {
         for((id,label) in layout.controls) {
             // Some keyboards replace the microphone with Send after staging. This
             // variant is valid only after the complete empty footer was bound.
-            if(boundTablet && editor.id==TikTokCommentSheetReturn.TABLET_EDITOR && label=="Microphone" &&
+            if(boundStrict && editor.id==TikTokCommentSheetReturn.TABLET_EDITOR && label=="Microphone" &&
                 frame.nodes.none { it.visible && (it.id=="$P:id/$id" || it.description==label) })continue
             if(nodes.count {it.id=="$P:id/$id" && it.description==label && it.parent==footer.path}!=1)return null
         }
         // No guessed obfuscated Send ID. The tablet must expose a unique
         // labelled native button in the same composer after staging.
-        if(editor.id==TikTokCommentSheetReturn.TABLET_EDITOR) {
-            if(frame.parent(editor)?.id!="$P:id/es6" || !panel.bounds.contains(editor.bounds) ||
+        if(editor.id==TikTokCommentSheetReturn.TABLET_EDITOR || editor.id==PHONE_EDITOR) {
+            if(editor.id==PHONE_EDITOR && !boundStrict)return null
+            val wrapper=if(editor.id==PHONE_EDITOR)"g4w" else "es6"
+            if(frame.parent(editor)?.id!="$P:id/$wrapper" || !panel.bounds.contains(editor.bounds) ||
                 !panel.bounds.contains(footer.bounds) || nodes.any { it.className.endsWith("Dialog") ||
                     it.description.startsWith("Reply to") || it.text in setOf("Discard","Next","Post","Save draft") })return null
             return frame.nodes.singleOrNull { it.visible && sendLabel(it) }?.takeIf {
-                frame.usable(it) && listOf(it.text,it.description,it.clickLabel).all { label ->
+                frame.usable(it) && (editor.id!=PHONE_EDITOR || it.id=="$P:id/elo") &&
+                    listOf(it.text,it.description,it.clickLabel).all { label ->
                     label.isBlank() || label.trim() in sendLabels } &&
                     it.id.startsWith("$P:id/") && it.id.length>P.length+4 && it.className=="android.widget.Button" &&
                     it.clickable && it.parent==footer.path && footer.bounds.contains(it.bounds) &&
@@ -144,11 +169,16 @@ internal object TikTokPhotoCommentComposer {
         val original = activeEditor(before) ?: return null
         val staged = activeEditor(after) ?: return null
         if (original.id != staged.id || original.path != staged.path || original.parent != staged.parent) return null
-        if(original.id==TikTokCommentSheetReturn.TABLET_EDITOR) {
+        val strict=original.id==TikTokCommentSheetReturn.TABLET_EDITOR || original.id==PHONE_EDITOR
+        if(original.id==PHONE_EDITOR) {
+            val control=before.nodes.singleOrNull { it.visible && it.id=="$P:id/elo" } ?: return null
+            if(after.nodes.singleOrNull { it.visible && it.id==control.id }?.path!=control.path)return null
+        }
+        if(strict) {
             val labels=after.nodes.filter { it.visible }.flatMap {listOf(it.text,it.description)}
             if(PostingAccountWarning.reason(labels)!=null ||
                 co.sanaa.agent.core.ProtectedScreenClassifier.classify(labels)!=null)return null
         }
-        return findSend(after, response, original.id==TikTokCommentSheetReturn.TABLET_EDITOR)
+        return findSend(after, response, strict)
     }
 }

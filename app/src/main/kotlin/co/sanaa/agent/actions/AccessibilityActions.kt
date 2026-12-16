@@ -1468,15 +1468,23 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if(frame.windowId!=check.windowId || frame.bounds!=check.bounds ||
                 WhatsAppStatusNavigation.idleUpdatesTab(check)!=tab)return blocked("updates_changed")
             val box=Rect(tab.bounds.left,tab.bounds.top,tab.bounds.right,tab.bounds.bottom)
-            val button=live.findAccessibilityNodeInfosByViewId(tab.id).distinct().singleOrNull {
-                it.isVisibleToUser && it.windowId==tab.windowId && Rect().also(it::getBoundsInScreen)==box
-            } ?: return blocked("updates_target_missing")
-            if(!button.refresh() || !button.isClickable || !button.isEnabled || button.isSelected ||
+            // The navigation container has no resource ID on TPS. Resolve
+            // the twice-observed path and recheck the label before clicking.
+            var button=live
+            for(index in tab.path.split('/').drop(1))
+                button=button.getChild(index.toInt()) ?: return blocked("updates_target_missing")
+            if(!button.refresh() || !button.isVisibleToUser || button.windowId!=tab.windowId ||
+                button.packageName?.toString()!="com.whatsapp" || button.viewIdResourceName.orEmpty()!=tab.id ||
+                button.className?.toString()!=tab.className ||
+                button.findAccessibilityNodeInfosByText("Updates").count { it.isVisibleToUser && it.text?.toString()=="Updates" &&
+                    it.viewIdResourceName=="com.whatsapp:id/navigation_bar_item_small_label_view" }!=1 ||
+                !button.isClickable || !button.isEnabled || button.isSelected ||
                 Rect().also(button::getBoundsInScreen)!=box || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
                 co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() ||
                 !button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return blocked("updates_not_opened")
             for(i in 0 until 10) {
                 delay(250)
+                AccessibilityAgentService.instance?.refreshScreenObservation()
                 val next=whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: continue
                 if(WhatsAppStatusNavigation.publishedLabel(next)!=null)break
             }
@@ -3921,9 +3929,16 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
      * suppress cancellation. This cannot publish or substitute a pinned item. */
     suspend fun catalogueAdPhotosReady(imageUrl: String, ad: co.sanaa.agent.modules.AmaraAdSpec): Boolean =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val fingerprint=listOf(imageUrl, ad.gallery.distinct().joinToString("|"), ad.stampWording,
+            val full=co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)
+            val fixed=full || co.sanaa.agent.modules.ProductPhotoCrops.needsExactOrder(ad) ||
+                co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
+                (ad.studio?.optBoolean(co.sanaa.agent.modules.AdStudioPolicy.PORTRAIT_ART)==true &&
+                    co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad))
+            val required=if(fixed) TikTokPhotoSelection.requiredSlots(imageUrl,ad.gallery,full) else emptyList()
+            val fingerprint=listOf("layout-v2",fixed.toString(),full.toString(),imageUrl, ad.gallery.distinct().joinToString("|"), ad.stampWording,
                 ad.format, ad.motion?.version.orEmpty(), ad.catalogueTitle, ad.brand).joinToString("\u0000")
             val availability=CatalogueMediaAvailability(context)
+            if(required.any { availability.remembered(TikTokPhotoSelection.missingKey(it))==false })return@withContext false
             availability.remembered(fingerprint)?.let { return@withContext it }
             val ready=try {
                 co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(ad)
@@ -3932,7 +3947,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     minOf(3, available) else 1
                 if (minimum < 1) return@withContext false
                 val photoJob=kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
-                TikTokPhotoSelection.decode(imageUrl, ad.gallery, minimum, minimum = minimum) { url ->
+                val probe:(String)->Unit = { url ->
                     photoJob?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Photo candidate check cancelled") }
                     normalizedPhotoBytes(url, timeoutSeconds = 5L).also { bytes ->
                         photoJob?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Photo candidate check cancelled") }
@@ -3940,6 +3955,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     }
                     Unit // Do not retain several decoded photographs just to test availability.
                 }
+                if(fixed) required.forEach(probe)
+                else TikTokPhotoSelection.decode(imageUrl,ad.gallery,minimum,minimum,probe)
                 true
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -4007,7 +4024,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     currentPortrait && co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad)) {
                     // Detail coordinates require the exact primary image. Do not silently substitute another angle.
                     val photos = if(fullGallery) StudioGallery.load(imageUrl,ad,decodePhoto)
-                        else (listOf(imageUrl) + ad.gallery).filter(String::isNotBlank).distinct().take(3).map(decodePhoto)
+                        else TikTokPhotoSelection.requiredSlots(imageUrl,ad.gallery).map(decodePhoto)
                     if (!video) AmaraAdRenderer.render(photos, ad)
                     else {
                         val temp=File.createTempFile("sanaa-motion-", ".mp4", context.cacheDir)

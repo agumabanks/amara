@@ -7,6 +7,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class TikTokPhotoSelectionTest {
+    @Test fun fixedSlotsMatchRenderOrderAndNeverShiftAfterMissingImages() {
+        val urls=listOf("primary","second","third","fourth")
+        assertEquals(urls.take(3),TikTokPhotoSelection.requiredSlots("primary",urls))
+        assertEquals(urls,TikTokPhotoSelection.requiredSlots("primary",urls,true))
+        assertEquals(listOf("primary"),TikTokPhotoSelection.requiredSlots("primary",emptyList(),true))
+        assertEquals(listOf("primary","second"),TikTokPhotoSelection.requiredSlots("primary",listOf("","second","second")))
+    }
+
     @Test fun missingSecondaryPhotoIsSkippedOnlyForTheExactUrlUntilExpiry() {
         val bad="https://example.org/a?signature=Ab"
         val key=TikTokPhotoSelection.missingKey(bad)

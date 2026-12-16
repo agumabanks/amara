@@ -176,6 +176,24 @@ internal object TikTokCommentSheetReturn {
         val visible = frame.nodes.filter { it.visible }
         val labels = visible.flatMap { listOf(it.text, it.description) }
         if (PostingAccountWarning.reason(labels) != null || ProtectedScreenClassifier.classify(labels) != null) return null
+        if (visible.any { it.id==TikTokPhotoCommentComposer.PHONE_EDITOR && it.editable }) {
+            if(!placeholderShown || visible.any { it.className.endsWith("Dialog") || it.description.startsWith("Reply to") ||
+                    it.id=="$PACKAGE:id/jjo" || it.id=="$PACKAGE:id/elo" ||
+                    it.description in setOf("Send","Discard") || it.text in setOf("Send","Post","Next","Discard") })return null
+            val editor=visible.singleOrNull { it.editable } ?: return null
+            val close=visible.singleOrNull { it.id=="$PACKAGE:id/ddr" } ?: return null
+            val header=frame.parent(close) ?: return null
+            val sheet=frame.parent(header) ?: return null
+            if(!listOf(editor,close,header,sheet).all(frame::usable) || editor.text!="Add comment..." ||
+                editor.className!="android.widget.EditText" || frame.parent(editor)?.id!="$PACKAGE:id/g4w" ||
+                header.id!="$PACKAGE:id/g3s" || sheet.id!="$PACKAGE:id/k5d" || !frame.inside(editor,sheet) ||
+                !sheet.bounds.contains(editor.bounds) || !header.bounds.contains(close.bounds) ||
+                !sheet.bounds.contains(header.bounds) || header.bounds.bottom>editor.bounds.top ||
+                sheet.bounds.top<=frame.bounds.top)return null
+            return close.takeIf { it.clickable && it.className=="android.widget.ImageView" &&
+                it.description=="Close" && it.text.isBlank() && it.bounds.left>=sheet.bounds.left+
+                    (sheet.bounds.right-sheet.bounds.left)*3/4 }
+        }
         if (visible.any { it.id == TABLET_EDITOR && it.editable }) return tabletClose(frame,placeholderShown)
         if (visible.any { it.id == "$PACKAGE:id/erj" && it.editable }) return currentCommentsClose(frame, placeholderShown)
         if (visible.any { it.id == FEED_EDITOR_ID && it.editable }) {

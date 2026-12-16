@@ -10,6 +10,11 @@ object TikTokPhotoSelection {
         (listOf(primary)+gallery).map(String::trim).filter(String::isNotEmpty).distinct().take(3)
             .any { remembered(missingKey(it)) == false }
 
+    /** Exact-order layouts cannot fill a broken slot from a later gallery angle. */
+    internal fun requiredSlots(primary:String, gallery:List<String>, full:Boolean=false):List<String> =
+        if(full) gallery.ifEmpty { listOf(primary) }
+        else (listOf(primary)+gallery).filter(String::isNotBlank).distinct().take(3)
+
     class InsufficientPhotos(val required: Int, val decoded: Int, cause: Exception?) :
         IllegalStateException("This Soko listing needs $required usable photos; decoded $decoded", cause)
 

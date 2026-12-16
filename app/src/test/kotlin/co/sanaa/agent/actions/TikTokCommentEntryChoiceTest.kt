@@ -2,6 +2,53 @@ package co.sanaa.agent.actions
 import org.junit.Assert.*
 import org.junit.Test
 class TikTokCommentEntryChoiceTest {
+    @Test fun nativePhoneOverlayRequiresTheEmptySheetAndAnExplicitSendLabel() {
+        val pkg=TikTokSoundSelection.PACKAGE
+        val screen=TikTokSoundSelection.Bounds(0,0,720,1544)
+        fun n(path:String,id:String,top:Int,bottom:Int)=TikTokSoundSelection.Node(path,path.substringBeforeLast('/',""),
+            pkg,5,"$pkg:id/$id","android.widget.FrameLayout","","",screen.copy(top=top,bottom=bottom))
+        val input=n("p/w/e","g4y",773,891).copy(className="android.widget.EditText",clickable=true,editable=true,text="Add comment...")
+        val copy=input.copy(path="s/w/e",parent="s/w",bounds=screen.copy(top=1486),clickable=false)
+        val button=n("p/f/b","elo",938,1010).copy(className="android.widget.Button",clickable=true,enabled=false,
+            bounds=TikTokSoundSelection.Bounds(576,938,693,1010))
+        val controls=listOf(n("s","k5d",379,1544),n("s/w","g4w",1468,1544),copy,n("s/c","g3s",379,487),
+            n("s/c/x","ddr",402,465).copy(className="android.widget.ImageView",description="Close",clickable=true),
+            n("p","jjo",664,1028),n("p/w","g4w",755,938),n("p/f","y4b",938,1019),
+            n("p/f/a","nh2",938,1019).copy(description="Stickers"),
+            n("p/f/m","n_s",938,1019).copy(description="Mention someone"),
+            n("p/f/v","o1s",938,1019).copy(description="Microphone"))
+        fun frame(nodes:List<TikTokSoundSelection.Node>)=TikTokSoundSelection.Frame(pkg,5,screen,nodes)
+        val closedKeyboard=frame(controls.filter { it.path.startsWith("s/") || it.path=="s" }.map {
+            if(it.path=="s/c/x")it.copy(bounds=it.bounds.copy(left=634,right=697)) else it })
+        assertEquals("Close",TikTokCommentSheetReturn.close(closedKeyboard,true)?.description)
+        assertNull(TikTokCommentSheetReturn.close(closedKeyboard,false))
+        assertNull(TikTokCommentSheetReturn.close(closedKeyboard.copy(nodes=closedKeyboard.nodes+input),true))
+        val before=frame(controls+input+button)
+        val send=button.copy(enabled=true,description="Send")
+        val typed=controls+input.copy(text="Response")
+        fun bind(after:List<TikTokSoundSelection.Node>)=TikTokPhotoCommentComposer.boundSend(before,frame(after),"Response")
+        assertTrue(TikTokPhotoCommentComposer.canLeaveEmpty(before,true))
+        assertEquals(send,bind(typed+send))
+        assertNull(bind(typed+send.copy(description="")))
+        assertNull(bind(typed+send.copy(description="Share")))
+        assertNull(bind(typed+send.copy(path="p/f/other")))
+        assertNull(bind(typed-copy+copy.copy(text="Draft")+send))
+        assertNull(bind(typed-copy+send))
+        assertNull(bind(typed+send+send))
+        assertNull(bind(typed+send.copy(windowId=8)))
+    }
+
+    @Test fun currentPhoneFeedRequiresTheExactCommentAction() {
+        val id=TikTokSoundSelection.PACKAGE+":id/g_d"
+        fun matches(label:String)=TikTokCommentEntryChoice.observedCommentButton(id,"android.widget.Button",label)
+        assertTrue(matches("Read or add comments. 14 comments"))
+        assertFalse(matches("14 comments"))
+        assertFalse(matches("Reply to comment"))
+        assertFalse(matches("Share video"))
+        assertFalse(matches(""))
+        assertEquals(TikTokCommentEntryChoice.Choice.NONE,TikTokCommentEntryChoice.choose(2,1))
+    }
+
     @Test fun visibleSheetCountAcceptsOnlyANativeCountLabel() {
         assertTrue(TikTokCommentEntryChoice.visibleCommentCount("\u2068134 comments\u2069"))
         assertTrue(TikTokCommentEntryChoice.visibleCommentCount("1.4K comments"))

@@ -24,6 +24,19 @@ internal object WhatsAppStatusNavigation {
         return ownerLabel(frame)
     }
 
+    // TPS exposes a long-press microphone as a non-clickable ImageButton.
+    // It is evidence of an idle footer only, never a navigation target.
+    private fun idleVoice(frame:TikTokSoundSelection.Frame,mic:TikTokSoundSelection.Node):Boolean {
+        if(mic.clickable)return true
+        val container=frame.parent(mic) ?: return false
+        val action=frame.parent(container) ?: return false
+        return mic.className=="android.widget.ImageButton" && frame.usable(container) && frame.usable(action) &&
+            container.id=="com.whatsapp:id/send_container" && container.bounds==mic.bounds &&
+            action.id=="com.whatsapp:id/conversation_entry_action_button" && action.bounds==mic.bounds &&
+            !container.clickable && !action.clickable && !mic.editable &&
+            frame.nodes.none { it.visible && it.path!=mic.path && frame.inside(it,container) && it.path!=container.path }
+    }
+
     /** The split Chats pane can retain a literal Message hint with its hint flag
      * cleared. Require an independent navigation tab and the idle voice footer. */
     fun idleUpdatesTab(frame:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
@@ -40,9 +53,14 @@ internal object WhatsAppStatusNavigation {
         if(!frame.usable(entry) || entry.id!="com.whatsapp:id/entry" || entry.className!="android.widget.EditText" ||
             host.bounds.right>chat.bounds.left || !frame.inside(footer,chat) || !chat.bounds.contains(footer.bounds) ||
             !frame.inside(entry,footer) || !footer.bounds.contains(entry.bounds) || !frame.inside(mic,footer) ||
-            !footer.bounds.contains(mic.bounds) || !mic.clickable || !WhatsAppStatusProof.emptyChat(entry.text,false,1,false))return null
+            !footer.bounds.contains(mic.bounds) || !idleVoice(frame,mic) || !WhatsAppStatusProof.emptyChat(entry.text,false,1,false))return null
         val label=nodes.singleOrNull { it.text=="Updates" && it.id=="com.whatsapp:id/navigation_bar_item_small_label_view" } ?: return null
         val tab=frame.action(label) ?: return null
+        if(tab.id.isEmpty()) {
+            val bar=one("bottom_nav") ?: return null
+            if(!frame.inside(tab,bar) || !bar.bounds.contains(tab.bounds) ||
+                tab.className!="android.widget.FrameLayout" || tab.bounds==bar.bounds)return null
+        }
         return tab.takeIf { frame.usable(it) && it.clickable && !it.selected && it.bounds.contains(label.bounds) &&
             it.bounds.right<=chat.bounds.left && !frame.inside(it,chat) }
     }
@@ -63,7 +81,7 @@ internal object WhatsAppStatusNavigation {
             pane.bounds.right > chat.bounds.left || !frame.inside(updates, pane) || !pane.bounds.contains(updates.bounds) ||
             !frame.inside(footer, chat) || !chat.bounds.contains(footer.bounds) ||
             !frame.inside(entry, footer) || !footer.bounds.contains(entry.bounds) ||
-            !frame.inside(mic, footer) || !footer.bounds.contains(mic.bounds) || !mic.clickable ||
+            !frame.inside(mic, footer) || !footer.bounds.contains(mic.bounds) || !idleVoice(frame,mic) ||
             nodes.any { it.id == "com.whatsapp:id/send" || it.clickable && it.description.equals("Send", true) } ||
             !WhatsAppComposerDraft.isEmpty(entry.text, false, "", voiceVisible = true, sendVisible = false)) return null
         return ownerLabel(frame)?.takeIf { frame.inside(it, updates) && updates.bounds.contains(it.bounds) }
