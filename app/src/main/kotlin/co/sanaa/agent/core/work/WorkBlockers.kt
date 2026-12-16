@@ -124,7 +124,7 @@ class WorkBlockers(private val context: Context) {
     fun admitted(item: WorkItem) = clear("wait:${scope(item)}")
 
     fun outcome(result: WorkResult, recovery: RecoveryDecision? = null) {
-        val key = "failure:${scope(result.item)}"
+        val key = failureKey(result.item, result.failure?.summary.orEmpty())
         if (result.status == WorkStatus.DONE) {
             resolveSuccess(result.item,System.currentTimeMillis(),"Completed and verified by the task executor")
             return
@@ -166,6 +166,10 @@ class WorkBlockers(private val context: Context) {
     /** Legacy keys are resolved only for the same destination after a newer verified success. */
     fun resolveSuccess(item: WorkItem, verifiedAt: Long, evidence: String) {
         val oldDestination=listOf("group_target","chat_key","contact_id").joinToString(":") { item.payload.optString(it) }
+        val receipt = receiptKey(item)
+        if (prefs.contains(receipt) && runCatching {
+                JSONObject(prefs.getString(receipt,"{}")!!).getLong("observedAt") <= verifiedAt
+            }.getOrDefault(false)) clear(receipt,evidence)
         val scopes=mutableSetOf(scope(item))
         if(item.kind != WorkKind.WA_REPLY_INBOUND &&
             !(item.kind == WorkKind.WA_BROADCAST && item.payload.optString("group_id").isNotBlank()))
@@ -255,6 +259,15 @@ class WorkBlockers(private val context: Context) {
         else -> BlockerCategory.GENERIC
     }
 
+
+        // A later post can prove platform recovery, never a different delivery.
+        private fun receiptKey(item:WorkItem) =
+            "failure:${item.kind}:receipt:${co.sanaa.agent.core.ContentHashing.hash(item.dedupeKey)}"
+        private fun failureKey(item:WorkItem, reason:String):String =
+            if (item.kind in setOf(WorkKind.INSTAGRAM_PUBLISH, WorkKind.TIKTOK_POST_PUBLISH,
+                    WorkKind.TIKTOK_STORY_PUBLISH, WorkKind.YOUTUBE_SHORT_PUBLISH) &&
+                (reason.contains("Uncertain(") || reason.contains("Any external effect is unproven")))
+                receiptKey(item) else "failure:${scope(item)}"
 
         internal fun scope(item: WorkItem): String {
             val fields = listOf("group_target", "chat_key", "contact_id", "target", "conversation_identity", "manager_report", "manager_command_candidate")

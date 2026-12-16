@@ -576,8 +576,8 @@ class AmaraWorkLoop(
             val timeoutMs = itemTimeoutMs(item.kind)
             // Keep the claim valid throughout execution and the queue update after it returns.
             if (!queue.markInFlight(item.dedupeKey, leaseMs = maxOf(300_000L, timeoutMs + 30_000L))) continue
-            blockers.admitted(item)
-            val result = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            safelyReport { blockers.admitted(item) }
+            val result = isolateClaim(item) { kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
                 executionBoundary {
                     try {
                         safelyReport { onChosen(item, session.snapshot.currentHour) }
@@ -589,6 +589,8 @@ class AmaraWorkLoop(
                             stepIndex = 0, stepCount = 0, retryCount = item.attempt))
                         if (Capability.SCREEN in item.requires) {
                             co.sanaa.agent.core.ScreenController.withScreenAwake(executor.context, timeoutMs + 5_000L) {
+                                if (item.attempt in 1..3)
+                                    co.sanaa.agent.services.AccessibilityAgentService.instance?.refreshScreenObservation()
                                 executor.execute(item)
                             }
                         } else executor.execute(item)
@@ -601,6 +603,7 @@ class AmaraWorkLoop(
                 screenSecondsUsed = if (Capability.SCREEN in item.requires) (timeoutMs / 1000).toInt() else 0,
                 failure = FailureInfo(FailureClass.UNKNOWN,
                     "Task exceeded its time budget; saved for review. Any external effect is unproven and must not be blindly retried.", false))
+            }
             if (result.yieldedBeforeDispatch) {
                 val memory = co.sanaa.agent.core.AgentRuntime.get(executor.context).memory
                 val released = queue.releaseForIncomingReply(result, { memory.findSideEffectTransaction(it) != null })
@@ -725,6 +728,16 @@ class AmaraWorkLoop(
         internal fun ownerYieldSummary(phoneControlBound: Boolean): String = if(phoneControlBound)
             "Cycle observed the phone in use and yielded to the owner"
             else "Phone control is disconnected; restore Accessibility to resume screen work"
+        /** A claimed task can throw outside the executor (screen wake, boundary or cleanup).
+         * Leave the original transaction intact and settle only this occurrence. */
+        internal suspend fun isolateClaim(item:WorkItem, run:suspend ()->WorkResult):WorkResult =
+            try { run() } catch (cancelled:CancellationException) {
+                throw cancelled
+            } catch (failure:Exception) {
+                WorkResult(item, WorkStatus.ESCALATED, failure=FailureInfo(FailureClass.UNKNOWN,
+                    "Task interrupted by ${failure.javaClass.simpleName}. Any external effect is unproven. Review before retrying.",false))
+            }
+
         internal fun isolateAfterOutcome(item: WorkItem, excludedKinds: MutableSet<WorkKind>, excludedKeys: MutableSet<String>) {
             when (item.kind) {
                 WorkKind.WA_REPLY_INBOUND -> excludedKeys.add(item.dedupeKey)

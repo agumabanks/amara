@@ -13,7 +13,16 @@ class DistributionRecoveryLimitTest {
             assertFalse(WorkExecutor.recoveryExhausted(work, 3))
             assertTrue(WorkExecutor.recoveryExhausted(work, 4))
         }
-        assertFalse(WorkExecutor.recoveryExhausted(item(Domain.SOKO, WorkKind.SOKO_AUDIT), 4))
+        assertTrue(WorkExecutor.recoveryExhausted(item(Domain.SOKO, WorkKind.SOKO_AUDIT), 4))
+    }
+
+    @Test fun everyDomainEndsRecoveryByFourthFailedAttempt() {
+        for (domain in Domain.values()) for (kind in WorkKind.values()) {
+            val task=item(domain,kind)
+            assertFalse(WorkExecutor.recoveryExhausted(task,3))
+            assertTrue(WorkExecutor.recoveryExhausted(task,4))
+            assertTrue(WorkExecutor.recoveryExhausted(task,5))
+        }
     }
 
     @Test fun reopeningInboundContextDoesNotCreateThreeMoreAttempts() {

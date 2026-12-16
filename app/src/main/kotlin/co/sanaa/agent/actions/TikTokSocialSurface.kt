@@ -948,7 +948,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
     }
 
     suspend fun home(): Boolean {
-        if(!actions.openTikTok() || actions.waitForForegroundPackage(PACKAGE)==null) return false
+        // Discovery often follows a verified profile read. Relaunching the
+        // foreground task can rebuild the tablet feed under a stale tab tree.
+        if(root()==null && (!actions.openTikTok() || actions.waitForForegroundPackage(PACKAGE)==null)) return false
         var readerDismissals = 0
         var nativeComposerDismissals=0
         for(attempt in 0 until 6) {
@@ -957,9 +959,16 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             // The profile grid on slower devices can take several seconds per traversal.
             // Reuse the one observed tree to skip unrelated video/composer probes.
             val ownerProfile=current.none { it.isEditable } && ownerHeaderHandle(current)!=null
-            if(!ownerProfile && nativeComposerDismissals<2 && dismissEmptyNativeCommentComposer()) {
+            if(!ownerProfile && current.any { it.isEditable } && nativeComposerDismissals<2 && dismissEmptyNativeCommentComposer()) {
                 nativeComposerDismissals++;delay(250);refreshProfileTree();continue
             }
+            // On a complete tablet feed there is no need to build several
+            // more full accessibility frames for the public-video and query probes.
+            if(!ownerProfile && current.none { it.isEditable } &&
+                current.any { it.viewIdResourceName=="$PACKAGE:id/kfv" } &&
+                !commentReaderNeedsRecovery(current) && !profileNavigationHeld(current) &&
+                root()?.let(actions::tikTokSoundFrame)?.let(TikTokAdaptiveNavigation::staleTabletHome)!=null &&
+                homeVisible(current)) return true
             if(!ownerProfile && current.none { it.viewIdResourceName=="$PACKAGE:id/eut" } && leaveObservedPublicVideo()) { delay(600);refreshProfileTree();continue }
             // The exact empty reader can remain attached when Home is selected.
             // A typed comment or publication editor must never be left by this path.

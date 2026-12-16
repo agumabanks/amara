@@ -18,6 +18,18 @@ class WorkBlockersTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private fun item(kind: WorkKind = WorkKind.TIKTOK_POST_PUBLISH) = WorkItem("task", Domain.TIKTOK, kind,
         baseValueKes = 1.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 1)
+    @Test fun laterInstagramSuccessDoesNotResolveAnotherPostsUncertainReceipt() {
+        val store=WorkBlockers(context)
+        val first=item(WorkKind.INSTAGRAM_PUBLISH).copy(domain=Domain.INSTAGRAM)
+        val other=first.copy(dedupeKey="other")
+        store.outcome(WorkResult(first, WorkStatus.ESCALATED, failure=FailureInfo(
+            FailureClass.UNKNOWN,"Instagram: Uncertain(reason=Missing receipt)",false)))
+        store.outcome(WorkResult(other,WorkStatus.DONE))
+        assertTrue(store.rows().single()["ownerAction"]==true)
+        store.outcome(WorkResult(first,WorkStatus.DONE))
+        assertTrue(store.rows().isEmpty())
+    }
+
     @Before fun reset() {
         context.getSharedPreferences("work_blockers", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("resolved_work_blockers", Context.MODE_PRIVATE).edit().clear().commit()

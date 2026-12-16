@@ -6,6 +6,10 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class TikTokOwnStorySurfaceTest {
+    @Test fun missingViewerRefreshIsBoundedAndStopsEarlyAfterOpening() {
+        assertEquals(listOf(3,6,9),(0..80).filter { TikTokOwnStorySurface.refreshMissingViewer(it,false) })
+        assertEquals(listOf(3),(0..80).filter { TikTokOwnStorySurface.refreshMissingViewer(it,true) })
+    }
     @Test fun lateUploadRecheckReservesTimeForProof() {
         assertEquals(22000L,TikTokOwnStorySurface.delayedRecheck(9000,29000))
         assertEquals(8000L,TikTokOwnStorySurface.delayedRecheck(40000,49000))

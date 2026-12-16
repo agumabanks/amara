@@ -4432,6 +4432,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         return@repeat
                     }
                     if (++missing >= (if (viewerOpened) 4 else 12)) return@withTimeoutOrNull null
+                    if (TikTokOwnStorySurface.refreshMissingViewer(missing,viewerOpened) && ownerAllowsReading())
+                        AccessibilityAgentService.instance?.refreshScreenObservation()
                     delay(350)
                     return@repeat
                 }

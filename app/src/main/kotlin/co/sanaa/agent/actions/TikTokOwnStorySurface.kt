@@ -7,6 +7,10 @@ internal object TikTokOwnStorySurface {
     private const val PKG = TikTokSoundSelection.PACKAGE
     private fun usable(frame: TikTokSoundSelection.Frame): List<TikTokSoundSelection.Node> =
         frame.nodes.filter(frame::usable)
+    // Refresh the observation cache only. Never reopen the composer or tap a slide here.
+    fun refreshMissingViewer(misses:Int,opened:Boolean) =
+        misses==3 || (!opened && (misses==6 || misses==9))
+
     fun isOwnViewer(frame: TikTokSoundSelection.Frame?): Boolean {
         if (frame?.packageName != PKG) return false
         val nodes = usable(frame)

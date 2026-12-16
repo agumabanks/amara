@@ -217,7 +217,9 @@ class WorkExecutor(
         // The review queue resets attempt when reopening a proven pre-send reply.
         // That one additional preparation is the final chance for this inbound message.
         internal fun recoveryExhausted(item: WorkItem, attempt: Int): Boolean =
-            (attempt >= 4 && (item.domain == Domain.WHATSAPP || item.domain == Domain.TIKTOK)) ||
+            // The durable counter belongs to one occurrence. Provider delays,
+            // unrelated destinations and later scheduled occurrences stay independent.
+            attempt >= 4 ||
                 (item.kind == WorkKind.WA_REPLY_INBOUND && (item.payload.optInt("context_recovery_count") >= 1 ||
                     item.payload.optInt("rounds_before_resume").coerceIn(0,4)+attempt>=4))
 
