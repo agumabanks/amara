@@ -14,13 +14,20 @@ object IncomingReplyRead {
         if(replyReady())return Result.Yielded
         return withTimeoutOrNull(timeoutMs) {
             coroutineScope {
-                val operation=async {read()}
+                // Enter the read's cleanup scope before a dispatcher queue can
+                // consume the timeout. A cancelled parent must still prevent entry.
+                val operation=async(start=CoroutineStart.UNDISPATCHED) {
+                    ensureActive()
+                    read()
+                }
                 while(!operation.isCompleted) {
                     if(replyReady()) {
                         operation.cancelAndJoin()
                         return@coroutineScope Result.Yielded
                     }
-                    delay(200)
+                    // Return as soon as the read completes, even with less than
+                    // one polling interval left on the outer deadline.
+                    withTimeoutOrNull(200L) { operation.join() }
                 }
                 Result.Ready(operation.await())
             }

@@ -21,6 +21,10 @@ class IncomingReplyReadTest {
         assertEquals(IncomingReplyRead.Result.Ready("verified profile"),IncomingReplyRead.await(1000,{false}) {"verified profile"})
         assertEquals(IncomingReplyRead.Result.Ready(null),IncomingReplyRead.await(1000,{false}) {null})
     }
+    @Test fun aCompletedReadIsNotLostBetweenPollingIntervals()=runBlocking {
+        val result=IncomingReplyRead.await(150,{false}) {yield(); "read"}
+        assertEquals(IncomingReplyRead.Result.Ready("read"),result)
+    }
     @Test fun aReadTimeoutCleansUpWithoutPretendingAnIncomingWasHandled()=runBlocking {
         var cleaned=false
         val result=IncomingReplyRead.await(30,{false}) {try {awaitCancellation()}finally {cleaned=true}}
