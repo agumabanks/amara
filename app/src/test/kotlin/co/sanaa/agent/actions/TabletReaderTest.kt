@@ -20,6 +20,25 @@ class TabletReaderTest {
         n("0/h/a/w/n","wtx",Bounds(300,493,451,552),"23 comments",type="TextView"),
         n("0/h/a/r","er3",header),close,n("0/f","es6",Bounds(0,1136,800,1216)),editor)
     private fun frame(nodes:List<Node>)=Frame(p,7,screen,nodes)
+    @Test fun bareCommentsIsOnlyAcceptedOnTheCompleteEmptyTabletReader() {
+        val bare=sheet.map { when(it.id) {
+            "$p:id/wtx" -> it.copy(text="Comments")
+            editor.id -> it.copy(clickable=true)
+            else -> it
+        } }
+        assertFalse(TikTokCommentEntryChoice.visibleCommentCount("Comments"))
+        assertEquals(close,TikTokCommentSheetReturn.close(frame(bare),true))
+        assertEquals(editor.path,TikTokCommentEntryChoice.tabletSheet(frame(bare),true)?.path)
+        for (invalid in listOf(bare-close,bare+close,
+            bare.map { if(it.id==editor.id) it.copy(text="My draft") else it },
+            bare.map { if(it.id=="$p:id/wtx") it.copy(clickable=true) else it },
+            bare.map { if(it==close) it.copy(windowId=8) else it })) {
+            assertNull(TikTokCommentSheetReturn.close(frame(invalid),true))
+            assertNull(TikTokCommentEntryChoice.tabletSheet(frame(invalid),true))
+        }
+        assertNull(TikTokCommentEntryChoice.tabletSheet(frame(bare),false))
+    }
+
     @Test fun onlySheetCloseIsEligibleWithTwoIdenticalIds() {
         val back=close.copy(path="1/b",parent="1",description="",bounds=Bounds(5,32,74,101))
         assertEquals(close,TikTokCommentSheetReturn.close(frame(sheet+back),true))

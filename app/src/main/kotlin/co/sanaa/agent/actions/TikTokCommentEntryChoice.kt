@@ -33,6 +33,10 @@ internal object TikTokCommentEntryChoice {
         if(!frame.usable(editor) || !editor.clickable || editor.id!="$pkg:id/es8" ||
             editor.className!="android.widget.EditText" || editor.text !in setOf("","Add comment...") ||
             frame.parent(editor)?.id!="$pkg:id/es6")return null
+        // A bare title is insufficient on its own. Require the complete empty
+        // reader proof, including the matching Close, before allowing focus.
+        if (frame.nodes.any { it.visible && it.id=="$pkg:id/wtx" && it.text.trim()=="Comments" })
+            return editor.takeIf { TikTokCommentSheetReturn.close(frame,hint)!=null }
         val header=frame.nodes.singleOrNull { frame.usable(it) && it.className=="android.widget.TextView" &&
             it.id.startsWith("$pkg:id/") && !it.clickable && visibleCommentCount(it.text) &&
             it.bounds.bottom<=editor.bounds.top } ?: return null

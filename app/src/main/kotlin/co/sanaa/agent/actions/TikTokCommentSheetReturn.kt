@@ -158,7 +158,10 @@ internal object TikTokCommentSheetReturn {
             it.id=="$PACKAGE:id/$id" && frame.usable(it) && it.bounds.contains(node.bounds) }
         val footer=parent(editor,"es6") ?: return null
         val count=visible.singleOrNull { it.id=="$PACKAGE:id/wtx" }?.takeIf { frame.usable(it) &&
-            it.className=="android.widget.TextView" && commentCount(it.text) } ?: return null
+            it.className=="android.widget.TextView" && (commentCount(it.text) ||
+                // TPS shows a bare title on a zero-response video. Only the exact
+                // tablet hierarchy and matching Close control below can admit it.
+                (!it.clickable && it.text.trim()=="Comments")) } ?: return null
         val header=parent(parent(count,"wty") ?: return null,"eut") ?: return null
         val panel=parent(parent(header,"euu") ?: return null,"ofq") ?: return null
         if(!frame.inside(footer,panel) || !panel.bounds.contains(footer.bounds) ||
