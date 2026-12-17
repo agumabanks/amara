@@ -52,8 +52,7 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             TikTokCommunityProfileRead.Result.TimedOut -> return JSONObject()
                 .put("blocked","Own TikTok profile read timed out; no comment dispatched")
             TikTokCommunityProfileRead.Result.Unreadable -> return JSONObject()
-                .put("blocked", if (surface.draftNeedsOwner) co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE
-                    else "Own TikTok profile identity unavailable")
+                .put("blocked", surface.draftBlocker ?: "Own TikTok profile identity unavailable")
         }
         val selectedHandle=runtime.dailyPosting.tikTokHandle()
         if(selectedHandle.isNotBlank() && !profile.optString("handle").equals(selectedHandle,true))

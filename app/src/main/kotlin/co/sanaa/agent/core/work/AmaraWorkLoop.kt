@@ -110,6 +110,7 @@ class AmaraWorkLoop(
         startedAt.compareAndSet(0L, System.currentTimeMillis())
         val waitObserver = scope.launch {
             val monitor = ReplyWaitMonitor(executor.context, queue)
+            val sampling = ReplyWaitMonitor.Sampling()
             while (isActive) {
                 try {
                     val config = co.sanaa.agent.core.SecureConfig(executor.context)
@@ -121,7 +122,10 @@ class AmaraWorkLoop(
                         currentState == LoopState.EXECUTING -> "DEVICE_BUSY"
                         else -> "ADMISSION_CHECK"
                     }
-                    monitor.observe(reason)
+                    val enabled = config.whatsAppAutomationEnabled && config.whatsAppInboundEnabled
+                    if (sampling.due(enabled, android.os.SystemClock.elapsedRealtime())) {
+                        monitor.observe(reason, intervalMs = sampling.intervalMs(enabled))
+                    }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {
                     co.sanaa.agent.core.EvaluationJournal(executor.context).record("reply_wait_monitor_failed",

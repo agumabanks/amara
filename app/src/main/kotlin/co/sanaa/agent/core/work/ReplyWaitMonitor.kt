@@ -17,9 +17,23 @@ internal class ReplyWaitMonitor(
         WorkBlockers(context).clear("whatsapp:overdue_inquiries", "No monitored inquiry remains overdue; no delivery inferred")
     },
 ) {
+    // Poll consent on every tick so resuming needs no restart. Preserve the
+    // original clocks and explicitly attribute long gaps to UNKNOWN.
+    internal class Sampling {
+        private var lastPaused:Long? = null
+        fun intervalMs(enabled:Boolean) = if (enabled) 5_000L else 60_000L
+        fun due(enabled:Boolean, elapsed:Long):Boolean {
+            if (enabled) { lastPaused=null; return true }
+            val last=lastPaused
+            if (last!=null && elapsed-last in 0L until intervalMs(false)) return false
+            lastPaused=elapsed
+            return true
+        }
+    }
+
     /** Sampling is deliberately honest: gaps over 15s are UNKNOWN, not attributed
      * to the last observed blocker. Original intake clocks survive rescans/restarts. */
-    fun observe(deviceReason: String, now: Long = System.currentTimeMillis()): JSONObject {
+    fun observe(deviceReason: String, now: Long = System.currentTimeMillis(), intervalMs:Long = 5_000L): JSONObject {
         require(deviceReason in DEVICE_REASONS)
         val excluded = mutableSetOf<String>()
         val work = queue.readableDatabase.rawQuery(
@@ -48,12 +62,16 @@ internal class ReplyWaitMonitor(
             var unreadable = 0
             db.beginTransaction()
             try {
-                db.rawQuery("SELECT id,first_seen,message_at,state,payload FROM intake WHERE state IN ('RECEIVED','QUEUED','QUEUE_RECORDED','DEFERRED','NEEDS_REVIEW')", null).use { c ->
+                val pending = "state IN ('RECEIVED','QUEUED','QUEUE_RECORDED','DEFERRED','NEEDS_REVIEW')"
+                // Count metadata-only notices inside SQLite instead of copying
+                // thousands of identical payloads into the Android cursor.
+                unreadable = android.database.DatabaseUtils.longForQuery(db,
+                    "SELECT COUNT(*) FROM intake WHERE $pending AND payload='{}'", null).toInt()
+                db.rawQuery("SELECT id,first_seen,message_at,state,payload FROM intake WHERE $pending AND payload<>'{}'", null).use { c ->
                     while (c.moveToNext()) {
                         // Unparsed notices carry no author or conversation. Keep them
                         // for review without inventing a waiting customer or a reply.
                         val raw = c.getString(4)
-                        if (raw == "{}") { unreadable++; continue }
                         val payload = runCatching { JSONObject(raw) }.getOrNull()
                         if (payload == null || !payload.has("is_group")) { unreadable++; continue }
                         if (payload.optBoolean("is_group") || payload.optBoolean("is_missed_call") ||
@@ -85,7 +103,7 @@ internal class ReplyWaitMonitor(
             } finally { db.endTransaction() }
             if (count > 0) alert(count, oldest) else clear()
             JSONObject().put("unreadable_notices", unreadable).put("overdue_inquiries", count).put("oldest_observed_age_ms", oldest)
-                .put("sampled_at", now).put("sample_interval_ms", 5_000).put("customer_delivery_inferred", false)
+                .put("sampled_at", now).put("sample_interval_ms", intervalMs).put("customer_delivery_inferred", false)
         }
     }
 

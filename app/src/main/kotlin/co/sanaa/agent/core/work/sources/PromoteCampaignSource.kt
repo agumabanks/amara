@@ -20,13 +20,13 @@ class PromoteCampaignSource(
 
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
         if (!enabled() || !snapshot.canSendExternal || snapshot.quietHours) return emptyList()
+        val currentTime = now()
+        val active = store.activeFor(PromoteDestination.WHATSAPP_GROUPS, currentTime)
+        if (active.isEmpty()) return emptyList()
         val localDevice = deviceId().takeIf(String::isNotBlank) ?: return emptyList()
         val localShop = shopScope()
         val groupById = groups().filter { it.id.isNotBlank() && it.name.isNotBlank() }.associateBy { it.id }
-        val currentTime = now()
-        store.settleExpired(currentTime)
-        return store.campaigns().asSequence()
-            .filter { it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE }
+        return active.asSequence()
             .filter { it.shopScope.isBlank() || (localShop.isNotBlank() && it.shopScope == localShop) }
             .flatMap { campaign ->
                 PromoteSchedule.dueSlots(campaign, currentTime, store.claimedIndexes(campaign.id)) { slot ->
@@ -73,12 +73,13 @@ class PromoteTikTokCampaignSource(
 
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
         if (!enabled() || !snapshot.canSendExternal || snapshot.ownerActive || snapshot.quietHours) return emptyList()
+        val currentTime = now()
+        val active = store.activeFor(PromoteDestination.TIKTOK, currentTime)
+        if (active.isEmpty()) return emptyList()
         val localDevice = deviceId().takeIf(String::isNotBlank) ?: return emptyList()
         val posting = account() ?: return emptyList()
-        val currentTime = now()
-        store.settleExpired(currentTime)
-        return store.campaigns().asSequence()
-            .filter { it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE && (it.shopScope.isBlank() || it.shopScope==posting.shop) }
+        return active.asSequence()
+            .filter { it.shopScope.isBlank() || it.shopScope==posting.shop }
             .flatMap { campaign ->
                 PromoteSchedule.dueSlots(campaign, currentTime, store.claimedIndexes(campaign.id)) { slot ->
                     slot.target.destination == PromoteDestination.TIKTOK && slot.target.deviceId == localDevice &&

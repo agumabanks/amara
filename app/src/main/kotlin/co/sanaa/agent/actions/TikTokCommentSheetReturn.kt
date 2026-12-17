@@ -147,6 +147,15 @@ internal object TikTokCommentSheetReturn {
     /** TPS exposes two c27 icons at once. The top left one belongs to the
      * underlying video. Only the labelled one beside this count can close the reader. */
     const val TABLET_EDITOR = "$PACKAGE:id/es8"
+    /** A retained, non-empty tablet editor needs owner review. Never close or
+     * focus the sheet based on this classification. */
+    fun retainedDraft(frame:TikTokSoundSelection.Frame, hint:Boolean):Boolean {
+        if(hint || frame.packageName!=PACKAGE || frame.windowId<0)return false
+        val editor=frame.nodes.singleOrNull { it.visible && it.editable } ?: return false
+        if(!frame.usable(editor) || editor.id!=TABLET_EDITOR || editor.className!="android.widget.EditText" ||
+            editor.text.isBlank() || editor.text=="Add comment..." || frame.parent(editor)?.id!="$PACKAGE:id/es6")return false
+        return frame.nodes.any { frame.usable(it) && it.id=="$PACKAGE:id/eut" && it.bounds.bottom<=editor.bounds.top }
+    }
     private fun tabletClose(frame:TikTokSoundSelection.Frame, hint:Boolean):TikTokSoundSelection.Node? {
         val visible=frame.nodes.filter { it.visible }
         if(!hint || visible.any { it.className.endsWith("Dialog") || it.description.startsWith("Reply to") ||

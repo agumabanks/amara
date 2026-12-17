@@ -150,4 +150,26 @@ class ReplyWaitMonitorTest {
             assertEquals("QUEUED", intake.state(id)) // No invented verified-answer disposition.
         } }
     }
+
+    @Test fun pausedSamplingResumesImmediatelyAndNeverInventsWaitTime() {
+        val sampling=ReplyWaitMonitor.Sampling()
+        assertTrue(sampling.due(false,0))
+        repeat(11) { assertFalse(sampling.due(false,5000L*(it+1))) }
+        assertTrue(sampling.due(false,60000))
+        assertTrue(sampling.due(true,65000))
+        assertTrue(sampling.due(true,70000))
+        assertTrue(sampling.due(false,75000))
+        WorkQueue(context).use { q -> WhatsAppIntakeStore(context).use { intake ->
+            admit(q,intake)
+            repeat(50) { intake.unparsed("unknown-$it",1000,"no_readable_incoming_message",1000) }
+            val monitor=ReplyWaitMonitor(context,q,{_,_->},{})
+            monitor.observe("DEVICE_BUSY",1000,60000)
+            val snapshot=monitor.observe("DEVICE_BUSY",61000,60000)
+            assertEquals(50,snapshot.getInt("unreadable_notices"))
+            assertEquals(1,snapshot.getInt("overdue_inquiries"))
+            assertEquals(60000L,snapshot.getLong("sample_interval_ms"))
+            assertEquals(60000L,intake.waitEvidence().getJSONObject(0)
+                .getJSONObject("sampled_durations_ms").getLong("UNKNOWN"))
+        } }
+    }
 }

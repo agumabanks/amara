@@ -2027,6 +2027,10 @@ class WorkExecutor(
             val surface=co.sanaa.agent.actions.TikTokSocialSurface(actions)
             val mayPreserveDraft = runtime.memory.findSideEffectTransaction(item.dedupeKey) == null
             val first=surface.profile(allowDraftRecovery=mayPreserveDraft)?.optString("handle").orEmpty()
+            surface.draftBlocker?.let { reason ->
+                return WorkResult(item, WorkStatus.ESCALATED, noExternalAction=true,
+                    failure=FailureInfo(FailureClass.POLICY_BLOCKED, reason, false))
+            }
             val second = TikTokActiveProfilePolicy.confirm(first, ::mayObserve) {
                 // A late resume prompt may first appear during confirmation.
                 // Keep the original reservation check and both handle reads.
@@ -2064,14 +2068,17 @@ class WorkExecutor(
         val profileReader = co.sanaa.agent.actions.TikTokSocialSurface(actions)
         suspend fun checkDailyIdentity(scope: String): String? = DailyPostingIdentity.blocker(
             item.payload.optString("posting_account"),item.payload.optString("posting_shop"),scope,
-            observeHandle={ profileReader.profile(allowDraftRecovery=false)?.optString("handle") },
+            observeHandle={ if (profileReader.draftBlocker!=null) null
+                else profileReader.profile(allowDraftRecovery=false)?.optString("handle") },
             settle={ kotlinx.coroutines.delay(600) })
         if(item.payload.optString("daily_plan").isNotBlank() || item.payload.optString("posting_account").isNotBlank()) {
             stage("account_check_started")
             checkDailyIdentity(runtime.currentShopScope())?.let { reason ->
                 stage("account_check_held")
-                if (profileReader.draftNeedsOwner) return WorkResult(item, WorkStatus.ESCALATED,
-                    failure = FailureInfo(FailureClass.POLICY_BLOCKED, co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE, false))
+                profileReader.draftBlocker?.let { blocker ->
+                    return WorkResult(item, WorkStatus.ESCALATED, noExternalAction=true,
+                        failure = FailureInfo(FailureClass.POLICY_BLOCKED, blocker, false))
+                }
                 return TikTokPreparationRecovery.failure(item,reason,
                     runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null)
             }

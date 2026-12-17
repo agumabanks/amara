@@ -5,6 +5,12 @@ import co.sanaa.agent.core.ContentHashing
 /** One fresh, read-only viewer. Do not mix a timestamp, caption and audience from different rows. */
 internal object WhatsAppStatusProof {
     private const val P="com.whatsapp"
+    /** Reopen just the read-only, exact group viewer if WhatsApp returned to
+     * the chat or ignored the first tap. Never leave a viewer or touch Send. */
+    fun canInspectAgain(taps:Int, sinceTap:Long, age:Long, stage:String, hasViewer:Boolean):Boolean =
+        taps==1 && sinceTap>=3500L && age in 3500L..35000L && !hasViewer &&
+            stage in setOf("no_viewer","editor")
+
     fun videoAge(label:String):Long? {
         val clean=label.replace(Regex("[\\u200e\\u200f]"),"").replace(Regex("[\\s\\p{Z}]+")," ")
             .trim().removeSuffix("•").trim()
@@ -53,8 +59,9 @@ internal object WhatsAppStatusProof {
                         label.id!="$P:id/recipients_title" && label.text.trimEnd()==group.trimEnd()))return "different_audience"
             }
         }
-        val label=if(tablet)date.text.replace(Regex("[\u200e\u200f]"),"").trim()
-            .removeSuffix("•").removeSuffix("·").trim() else date.text
+        val label=if(tablet)date.text.replace(Regex("[\u200e\u200f\u061c]"),"").trim()
+            .removeSuffix("•").removeSuffix("·").trim()
+            .replace(Regex("[\\s\\p{Z}]+")," ") else date.text
         val seconds=if(tablet && label.equals("Now",true))0L else videoAge(label)
         // The post can become visible after upload, and the viewer can retain
         // its opening age throughout OCR. A newer timestamp is admissible only

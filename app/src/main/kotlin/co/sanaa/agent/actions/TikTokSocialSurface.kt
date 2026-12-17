@@ -285,6 +285,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         val initialRoot = root() ?: return false
         val before = actions.tikTokSoundFrame(initialRoot) ?: return false
         val initialPlaceholder = emptyCommentPlaceholder(initialRoot)
+        if (TikTokCommentSheetReturn.retainedDraft(before, initialPlaceholder)) {
+            draftBlocker = TikTokDraftResume.COMMENT_MESSAGE
+            recordProfileTransition("comment_draft_needs_owner",true)
+            return false
+        }
         val close = TikTokCommentSheetReturn.close(before, initialPlaceholder)
         AccessibilityAgentService.instance?.applicationContext?.let { context ->
             EvaluationJournal(context).record("tiktok_profile_comment_sheet_check", fields = JSONObject()
@@ -521,7 +526,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     }
                 })
                 .put("window_frames", org.json.JSONArray().apply {
-                    if(stage=="header_unreadable") {
+                    if(stage=="header_unreadable" && TikTokProfileReadEvidence.sampling.due(android.os.SystemClock.elapsedRealtime())) {
                         val service=AccessibilityAgentService.instance
                         for(window in service?.windows.orEmpty().take(8)) {
                             val windowRoot=window.root ?: continue
@@ -613,11 +618,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return saved
     }
 
-    var draftNeedsOwner = false
+    var draftBlocker: String? = null
         private set
 
     suspend fun profile(allowDraftRecovery: Boolean = true): JSONObject? {
-        draftNeedsOwner = false
+        draftBlocker = null
         return readOwnProfile(allowDraftRecovery, allowWindowRefresh = true)
     }
 
@@ -632,8 +637,8 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 current.findAccessibilityNodeInfosByText(TikTokDraftResume.PROMPT).none { it.isVisibleToUser }) return@mapNotNull null
             actions.tikTokSoundFrame(current)
         }.count(TikTokDraftResume::needsOwner)
-        if (prompts != 1) return false
-        draftNeedsOwner = true
+        if (prompts == 0) return false
+        draftBlocker = TikTokDraftResume.OWNER_MESSAGE
         recordProfileTransition("draft_needs_owner", true)
         return true
     }
@@ -727,7 +732,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     EvaluationJournal(context).record("tiktok_profile_comment_sheet_recovery", fields = JSONObject()
                         .put("close_dispatched", dismissed).put("publication_attempted", false))
                 }
-                if (!dismissed) return null
+                if (!dismissed) {
+                    // A partially attached reader can expose the editor before
+                    // its header. Retry observation once, never a draft.
+                    if (draftBlocker!=null || commentDismissAttempts!=1 || !refreshProfileTree()) return null
+                    delay(450)
+                    continue
+                }
                 delay(600)
                 continue
             }

@@ -53,4 +53,30 @@ class TikTokDraftResume300Test {
         assertNull(TikTokDraftResume.save(f.copy(nodes=f.nodes.dropLast(1))))
         assertNull(TikTokDraftResume.save(frame("unknown","save","edit")))
     }
+
+    @Test fun oppo4824OnlyPreservesTheExactStableDraftPopup() {
+        val raw=frame("w22","wmv","w1y")
+        val f=raw.copy(nodes=raw.nodes.map {
+            if(it.path=="title") it.copy(className="android.widget.TextView") else it
+        })
+        assertTrue(TikTokDraftResume.needsOwner(f))
+        assertNull(TikTokDraftResume.save(f))
+        assertEquals("Save draft",TikTokDraftResume.stableSave(f,f)?.text)
+        for(bad in listOf(
+            f.copy(windowId=57), f.copy(nodes=f.nodes+f.nodes[1]),
+            f.copy(nodes=f.nodes+f.nodes[0].copy(path="extra",text="Send")),
+            f.copy(nodes=f.nodes+f.nodes[0].copy(path="field",editable=true)),
+            f.copy(nodes=f.nodes.map { if(it.path=="edit") it.copy(parent="other") else it }),
+            f.copy(nodes=f.nodes.map { if(it.path=="title") it.copy(id="$pkg:id/ur3") else it }),
+            f.copy(nodes=f.nodes.map { if(it.path=="save") it.copy(enabled=false) else it }),
+            f.copy(nodes=f.nodes.map { if(it.path=="save") it.copy(bounds=f.nodes[2].bounds) else it })
+        )) assertNull(TikTokDraftResume.stableSave(f,bad))
+    }
+
+    @Test fun repeatedHeaderMissesDoNotSerializeEveryWindowAgain() {
+        val sampling=TikTokProfileReadEvidence.Sampling()
+        assertTrue(sampling.due(500L))
+        repeat(90) { assertFalse(sampling.due(500L+it*10_000L)) }
+        assertTrue(sampling.due(900_500L))
+    }
 }

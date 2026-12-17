@@ -151,7 +151,7 @@ class WhatsAppStatusProofTest {
             node("group_status_poster_bottom_bar","0/1/1/2"),node("views_pill","0/1/1/2/0"))
         fun result(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.proof(a,"offer",1000,6000,"Market",true)
         assertEquals("needs_video_artwork",result(f))
-        for(label in listOf("Now •","\u200eJust now ·\u200f","5 seconds ago •","5\u202fsec •","\u200e5s\u200f •")) {
+        for(label in listOf("Now •","\u061cJust   now ·","\u200eJust now ·\u200f","5 seconds ago •","5\u202fsec •","\u200e5s\u200f •")) {
             val variant=f.copy(nodes=f.nodes.map { if(it.id.endsWith("/date"))it.copy(text=label) else it })
             assertEquals("needs_video_artwork",result(variant))
             assertEquals("owner_missing",WhatsAppStatusProof.proof(variant,"offer",1000,6000,"Other",true))
@@ -176,5 +176,16 @@ class WhatsAppStatusProofTest {
         assertTrue(TikTokOwnStorySurface.matchesArtwork(lines,"Gold basket","45000","Amara"))
         assertFalse(TikTokOwnStorySurface.matchesArtwork(lines,"Gold basket","4500","Amara"))
         assertFalse(TikTokOwnStorySurface.matchesArtwork(lines,"Gold basket","45000",""))
+    }
+
+    @Test fun viewerCanBeRecheckedOnceOnlyAfterItReturnsToChat() {
+        assertTrue(WhatsAppStatusProof.canInspectAgain(1,3500,12000,"no_viewer",false))
+        assertTrue(WhatsAppStatusProof.canInspectAgain(1,4000,22000,"editor",false))
+        for(stage in listOf("published","wrong_time","different_audience","upload_incomplete","owner_missing"))
+            assertFalse(WhatsAppStatusProof.canInspectAgain(1,4000,15000,stage,false))
+        assertFalse(WhatsAppStatusProof.canInspectAgain(1,4000,15000,"editor",true))
+        assertFalse(WhatsAppStatusProof.canInspectAgain(2,4000,15000,"no_viewer",false))
+        assertFalse(WhatsAppStatusProof.canInspectAgain(1,3000,15000,"no_viewer",false))
+        assertFalse(WhatsAppStatusProof.canInspectAgain(1,4000,36000,"no_viewer",false))
     }
 }

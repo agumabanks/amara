@@ -117,4 +117,17 @@ class TabletReaderTest {
         assertEquals(3000L,TikTokOwnStorySurface.recheckDelay(32000,42000))
         assertEquals(1000L,TikTokOwnStorySurface.recheckDelay(49000,80000))
     }
+
+    @Test fun retainedTabletTextIsHeldForReviewWithoutClosingTheReader() {
+        val draft=frame(sheet-editor+editor.copy(text="Unsent response"))
+        assertTrue(TikTokCommentSheetReturn.retainedDraft(draft,false))
+        assertNull(TikTokCommentSheetReturn.close(draft,false))
+        assertFalse(TikTokCommentSheetReturn.retainedDraft(frame(sheet),true))
+        assertFalse(TikTokCommentSheetReturn.retainedDraft(frame(sheet),false))
+        assertFalse(TikTokCommentSheetReturn.retainedDraft(draft.copy(windowId=9),false))
+        val message=TikTokDraftResume.COMMENT_MESSAGE
+        val observation=co.sanaa.agent.modules.TikTokCommunityObservation
+        assertEquals(co.sanaa.agent.core.work.WorkStatus.ESCALATED,observation.status("",message))
+        assertFalse(observation.failure("",message)!!.recoverable)
+    }
 }

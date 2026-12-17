@@ -5,6 +5,18 @@ import org.json.JSONObject
 
 /** Bounded read-only account-navigation evidence, including separate native pop-up windows. */
 internal object TikTokProfileReadEvidence {
+    // Keep individual stage counters, but avoid repeatedly serializing the
+    // same accessibility trees while a header remains unavailable.
+    internal class Sampling {
+        private var last:Long? = null
+        @Synchronized fun due(now:Long):Boolean {
+            val previous=last
+            if(previous!=null && now-previous in 0L until 900_000L)return false
+            last=now
+            return true
+        }
+    }
+    val sampling=Sampling()
     fun capture(frame:TikTokSoundSelection.Frame):JSONObject {
         fun bounds(b:TikTokSoundSelection.Bounds)=JSONArray(listOf(b.left,b.top,b.right,b.bottom))
         return JSONObject().put("package",frame.packageName).put("window_id",frame.windowId)

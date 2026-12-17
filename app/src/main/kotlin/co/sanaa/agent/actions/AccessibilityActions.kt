@@ -1192,7 +1192,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     private var groupVideoAttempt=0L
     internal suspend fun verifyGroupVideo(target:String,caption:String,ad:co.sanaa.agent.modules.AmaraAdSpec):co.sanaa.agent.core.VerificationEvidence {
         var opened=false
-        var attempted=false
+        var viewerTaps=0
+        var lastTap=0L
         var ownerChecked=false
         var returnedAt=0L
         var returnRequested=false
@@ -1206,6 +1207,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         var expanded=false
         var reason="no_viewer"
         val refreshViewer=extraObservation("group_viewer")
+        var refreshedAt=0L
         val deadline=android.os.SystemClock.elapsedRealtime()+45000L
         fun allowed()=co.sanaa.agent.core.OwnerPower(context).isOn() &&
             !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
@@ -1224,7 +1226,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         while(android.os.SystemClock.elapsedRealtime()<deadline && allowed()) {
             delay(700)
             if(!allowed())break
-            if(returnedAt>0L || refreshViewer && (opened || ownerChecked)) AccessibilityAgentService.instance?.refreshScreenObservation()
+            val elapsedNow=android.os.SystemClock.elapsedRealtime()
+            // The chat and the viewer can share a stale Android tree. Renew
+            // observations while waiting for the owner, timestamp and video.
+            if (returnedAt>0L || (viewerTaps>0 || ownerChecked) &&
+                (refreshViewer || elapsedNow-refreshedAt>=1500L)) {
+                AccessibilityAgentService.instance?.refreshScreenObservation()
+                refreshedAt=elapsedNow
+            }
             val root=whatsAppStatusRoot() ?: continue
             val frame=tikTokSoundFrame(root) ?: continue
             reason=WhatsAppStatusProof.proof(frame,caption,groupVideoAttempt,System.currentTimeMillis(),target,opened)
@@ -1237,7 +1246,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         .put("age_seconds",seconds ?: -1L).put("elapsed_ms",System.currentTimeMillis()-groupVideoAttempt)
                         .put("send_attempted",false))
             }
-            if(reason=="needs_video_artwork" && artworkReads<4 && allowed()) {
+            if(reason=="needs_video_artwork" && artworkReads<6 && allowed()) {
                 artworkReads++
                 val lines=reader.read("com.whatsapp")
                 val after=whatsAppStatusRoot()?.let(::tikTokSoundFrame) ?: continue
@@ -1268,13 +1277,16 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 expanded=expandOwnStatusCaption(caption,groupVideoAttempt)
                 continue
             }
-            if(!attempted && reason in setOf("no_viewer","editor") &&
-                frame.visible("com.whatsapp:id/status_container").isEmpty()) {
+            val viewerVisible=frame.visible("com.whatsapp:id/status_container").isNotEmpty()
+            val recheck=WhatsAppStatusProof.canInspectAgain(viewerTaps,elapsedNow-lastTap,
+                System.currentTimeMillis()-groupVideoAttempt,reason,viewerVisible)
+            if((viewerTaps==0 || recheck) && reason in setOf("no_viewer","editor") && !viewerVisible) {
                 if(!noDraft(root)) {
                     if(bestMissing=="no_viewer")bestMissing="draft_not_excluded"
                     continue
                 }
                 val control=WhatsAppStatusProof.viewerAction(frame,target)
+                if(recheck && control==null)continue
                 if(control==null) {
                     val age=System.currentTimeMillis()-groupVideoAttempt
                     val info=WhatsAppStatusProof.info(frame,target)
@@ -1347,7 +1359,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 if(!node.refresh() || Rect().also(node::getBoundsInScreen)!=
                     Rect(control.bounds.left,control.bounds.top,control.bounds.right,control.bounds.bottom) || !node.isEnabled || !node.isClickable || node.viewIdResourceName!=control.id ||
                     node.contentDescription?.toString()!=control.description || !allowed())continue
-                attempted=true
+                viewerTaps++
+                lastTap=android.os.SystemClock.elapsedRealtime()
                 opened=node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             }
         }

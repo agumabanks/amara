@@ -529,7 +529,8 @@ class AgentEventOutbox(private val context: Context,
     }
 
     internal fun safeReasonCode(summary: String?): String? {
-        if (summary == co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE) return "draft_needs_owner"
+        if (summary == co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE ||
+            summary == co.sanaa.agent.actions.TikTokDraftResume.COMMENT_MESSAGE) return "draft_needs_owner"
         val message = summary?.lowercase() ?: return null
         return when {
             message.startsWith("could not open and verify the exact whatsapp chat:") ->

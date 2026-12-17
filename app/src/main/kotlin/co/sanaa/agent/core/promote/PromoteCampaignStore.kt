@@ -83,6 +83,17 @@ class PromoteCampaignStore(context: Context) :
     @Synchronized fun campaign(id: String): PromoteCampaign? = readableDatabase.rawQuery(
         "SELECT payload FROM campaigns WHERE id=?", arrayOf(id),
     ).use { c -> if(c.moveToFirst()) decode(JSONObject(c.getString(0))) else null }
+    /** Skip completed history, remote identity refresh and contact scans on idle cycles.
+     * Paused campaigns still need expiry even when there are no active campaigns. */
+    @Synchronized internal fun activeFor(destination: PromoteDestination, now: Long): List<PromoteCampaign> {
+        val open = readableDatabase.rawQuery(
+            "SELECT payload FROM campaigns WHERE status IN ('ACTIVE','PAUSED') ORDER BY updated_at DESC", null
+        ).use { c -> buildList { while(c.moveToNext()) add(decode(JSONObject(c.getString(0)))) } }
+        if (open.any { it.endsAtMillis <= now }) settleExpired(now)
+        return open.filter { it.status == PromoteStatus.ACTIVE && it.startsAtMillis <= now &&
+            now < it.endsAtMillis && it.targets.any { target -> target.destination == destination } }
+    }
+
     @Synchronized fun campaigns(): List<PromoteCampaign> = readableDatabase.rawQuery(
         "SELECT payload FROM campaigns ORDER BY updated_at DESC", null,
     ).use { c -> buildList { while(c.moveToNext()) add(decode(JSONObject(c.getString(0)))) } }
