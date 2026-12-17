@@ -27,8 +27,10 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
                 val renewed = awaitSameShopProof(expectedScope, read = {
                     if (OwnerPower(context).isOn()) read(context) else null
                 }, settle = { kotlinx.coroutines.delay(3_000) })
-                if (renewed != null) acknowledgeScope(context, renewed)
-                renewed
+                // The wait ran outside the identity lock. Never let a slow renewal
+                // overwrite a more recent switch observed by another feature.
+                if (renewed == null || !OwnerPower(context).isOn()) null
+                else readFresh(context, 150L).takeIf { it.scope == expectedScope }
             }
 
         internal suspend fun awaitSameShopProof(expectedScope: String, read: () -> TerminalShopIdentity?,
@@ -61,21 +63,21 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
             acknowledgeScope(context, refreshed, event = "terminal_identity_refreshed")
             return refreshed
         }
-        internal fun acknowledgeScope(context: Context, identity: TerminalShopIdentity, event: String = "terminal_identity_observed") {
+        @Synchronized internal fun acknowledgeScope(context: Context, identity: TerminalShopIdentity, event: String = "terminal_identity_observed") {
+            // Queue isolation and persistence must succeed before consumers see
+            // the new shop. Only diagnostic writes are best effort.
+            val prefs = context.getSharedPreferences("terminal_shop_identity", Context.MODE_PRIVATE)
+            val previous = prefs.getString("scope", null)
+            if (previous != identity.scope) {
+                co.sanaa.agent.core.work.WorkQueue(context).use { it.quarantineOtherShopAds(identity.scope) }
+            }
+            val changed = previous != identity.scope || prefs.getString("name", null) != identity.name ||
+                prefs.getLong("expires_at", -1L) != identity.expiresAt
+            if (changed) check(prefs.edit().putString("scope", identity.scope)
+                .putString("name", identity.name).putLong("expires_at", identity.expiresAt).commit())
+            if (!changed && event == "terminal_identity_observed") return
             runCatching {
-                val prefs = context.getSharedPreferences("terminal_shop_identity", Context.MODE_PRIVATE)
-                val previous = prefs.getString("scope", null)
-                if (previous != identity.scope) {
-                    co.sanaa.agent.core.work.WorkQueue(context).use { it.quarantineOtherShopAds(identity.scope) }
-                }
-                val changed = previous != identity.scope || prefs.getString("name", null) != identity.name ||
-                    prefs.getLong("expires_at", -1L) != identity.expiresAt
-                if (changed) check(prefs.edit().putString("scope", identity.scope)
-                    .putString("name", identity.name).putLong("expires_at", identity.expiresAt).commit())
-                // A signed proof is read many times before it expires. Preserve
-                // each new proof and refresh, without repeating the same journal
-                // row and SharedPreferences write on every read.
-                if (changed || event != "terminal_identity_observed") EvaluationJournal(context).record(event, fields = JSONObject()
+                EvaluationJournal(context).record(event, fields = JSONObject()
                     .put("shop_scope", identity.scope).put("shop_changed", previous != null && previous != identity.scope)
                     .put("expires_at", identity.expiresAt))
                 if (previous != null && previous != identity.scope) {
@@ -84,7 +86,7 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
                 }
             }
         }
-        fun read(context: Context): TerminalShopIdentity {
+        private fun read(context: Context): TerminalShopIdentity {
             val uri = Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara/identity")
             val assertion = TerminalProviderAccess.read(context, uri) { client ->
                 client.query(uri, arrayOf("assertion"), null, null, null)

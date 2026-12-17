@@ -2283,9 +2283,9 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
         arrayOf(currentVerifiedShopScope() ?: "", limit.coerceIn(1, 100).toString()),
     ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
 
-    fun currentVerifiedShopName(): String? = runCatching { TerminalShopIdentity.read(appContext).name }.getOrNull()
+    fun currentVerifiedShopName(): String? = runCatching { TerminalShopIdentity.readFresh(appContext).name }.getOrNull()
 
-    private fun currentVerifiedShopScope(): String? = runCatching { TerminalShopIdentity.read(appContext).scope }.getOrNull()
+    private fun currentVerifiedShopScope(): String? = runCatching { TerminalShopIdentity.readFresh(appContext).scope }.getOrNull()
 
     @Synchronized
     fun conversationHistory(contact: String, limit: Int = 30): List<MemoryChatMessage> {

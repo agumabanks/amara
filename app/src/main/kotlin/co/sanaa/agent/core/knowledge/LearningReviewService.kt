@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 /** First verified adapter is signed Terminal identity. Draft profiles cannot grant tenant authority. */
 internal class LearningReviewService(private val context:Context,
-    private val identity:()->TerminalShopIdentity={ TerminalShopIdentity.read(context) },
+    private val identity:()->TerminalShopIdentity={ TerminalShopIdentity.readFresh(context) },
     private val clock:()->Long=System::currentTimeMillis) {
     private val consent=LearningObservationConsent(context)
     data class Preparation(val scope:String,val name:String,val generation:Int)

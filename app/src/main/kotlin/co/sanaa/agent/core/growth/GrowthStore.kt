@@ -125,7 +125,7 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
             buildList<Long> { while(it.moveToNext()) add(it.getLong(0)) }
         }
         val saved = report()
-        val scope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.read(context).scope }.getOrNull()
+        val scope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope }.getOrNull()
         val report = if (MarketGrowthReview.reportMatchesScope(saved,scope)) saved else JSONObject()
 
         return mapOf("promotionOutcomes" to promotions, "replyOutcomes" to replies,

@@ -64,4 +64,13 @@ class GroupStatusEnrollmentTest {
         file("group-status-follow-shop-v1").delete()
         assertNull(GroupStatusEnrollment.resolve(context) { "3:4" })
     }
+
+    @Test fun previouslyObservedShopCannotPreventReadingSignedSelection() {
+        file("distribution-v1").writeText(ContentHashing.hash("3:4"))
+        observe("1:2")
+        assertEquals("3:4",GroupStatusEnrollment.resolve(context) { observe("3:4") })
+        assertNull(GroupStatusEnrollment.resolve(context) { observe("5:6") })
+        assertTrue(DistributionHistory.enabled(context,"3:4"))
+        assertFalse(DistributionHistory.enabled(context,"5:6"))
+    }
 }

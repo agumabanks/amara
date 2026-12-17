@@ -12,7 +12,7 @@ import java.util.UUID
 
 /** Owner-entered drafts only. These records never replace Terminal identity or grant action authority. */
 class BusinessProfileStore(private val context: Context, private val codec: SecretCodec = AndroidKeystoreCodec(),
-    private val terminalIdentity: () -> TerminalShopIdentity = { TerminalShopIdentity.read(context) }) {
+    private val terminalIdentity: () -> TerminalShopIdentity = { TerminalShopIdentity.readFresh(context) }) {
     private val prefs = context.getSharedPreferences("business_profile_drafts", Context.MODE_PRIVATE)
 
     fun list(): List<JSONObject> = synchronized(lock) {

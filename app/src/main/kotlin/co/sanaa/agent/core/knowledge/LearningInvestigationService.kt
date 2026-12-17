@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Called for generation only inside the native one-use owner authorization callback. */
 internal class LearningInvestigationService(private val context:Context,private val config:SecureConfig=SecureConfig(context),
-    private val identity:()->TerminalShopIdentity={ TerminalShopIdentity.read(context) },
+    private val identity:()->TerminalShopIdentity={ TerminalShopIdentity.readFresh(context) },
     private val clock:()->Long=System::currentTimeMillis,private val elapsed:()->Long=android.os.SystemClock::elapsedRealtime) {
     class Preparation(val context:LearningInvestigationContract.Context,val name:String,val consent:LearningObservationConsent.Snapshot) {
         val used=AtomicBoolean(false)

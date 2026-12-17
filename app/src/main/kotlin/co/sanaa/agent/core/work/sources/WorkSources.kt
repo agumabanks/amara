@@ -181,6 +181,7 @@ class TikTokWorkSource(
             ))
         }
 
+        if (!snapshot.shopPlanningAvailable) return items
         // The owner's selected cadence is honored all day only under the explicit
         // always-on switch; otherwise it is restricted to the peak window.
         if (dailyMode()) {

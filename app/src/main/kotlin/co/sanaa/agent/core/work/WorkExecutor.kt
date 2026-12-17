@@ -1225,6 +1225,9 @@ class WorkExecutor(
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
             failure = FailureInfo(FailureClass.APP_STATE, "Signed Terminal shop is unavailable; no Status attempted", false)) }
+        if (ShopPlanning.conflicts(item.payload, shop.scope)) return WorkResult(item, WorkStatus.SKIPPED,
+            noExternalAction = true, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                "The shop changed after scheduling this Status. No send attempted.", false))
         val audience = "wa-status:${shop.scope}"
         val excluded=co.sanaa.agent.core.OwnerStatusCampaignRestart(context).exclusions(shop.scope)
         val boost = item.payload.optString("promote_campaign_id").takeIf(String::isNotBlank)?.let(runtime.promoteCampaigns::campaign)
@@ -1403,6 +1406,9 @@ class WorkExecutor(
         val reviewShop = try { recoverTerminalShop(expectedScope) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { null }
+        if (reviewShop != null && ShopPlanning.conflicts(item.payload, reviewShop.scope))
+            return WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
+                failure = FailureInfo(FailureClass.POLICY_BLOCKED, "The group job belongs to another shop.", false))
         val campaignScope = reviewShop?.scope.orEmpty()
         val previousEffects = runtime.memory.groupRecoveryCandidates(groupEntry.aliases + target)
         val campaignWorkAt = if (campaign != null && campaign.requestKey == item.dedupeKey) maxOf(item.createdAt, campaign.at) else item.createdAt
@@ -2018,6 +2024,9 @@ class WorkExecutor(
         // Old transactions, saved ads and daily slots never move to another account.
         val previousAccount=runtime.dailyPosting.tikTokHandle()
         val initialShop=runtime.currentShopScope()
+        if (ShopPlanning.conflicts(item.payload, initialShop)) return WorkResult(item, WorkStatus.SKIPPED,
+            noExternalAction = true, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                "The TikTok job belongs to another shop.", false))
         val storedShop=runtime.dailyPosting.storedSettingsAccount("tiktok",previousAccount)?.shop.orEmpty()
         fun mayObserve()=TikTokActiveProfilePolicy.canObserve(
             co.sanaa.agent.core.OwnerPower(context).isOn(),config.tikTokTestMode || promoteSlot != null,

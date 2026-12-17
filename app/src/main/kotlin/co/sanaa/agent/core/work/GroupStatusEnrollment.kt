@@ -35,10 +35,11 @@ internal object GroupStatusEnrollment {
     /** Only the background scheduler resolves the signed identity. UI hints
      * cannot authorize a job. Dispatch independently verifies the same shop. */
     fun resolve(context: Context, verifiedShop: () -> String): String? {
-        val hint = TerminalShopIdentity.observedScopeHint(context)
+        // The last observation may belong to a different login. Check device
+        // enrollment first, then evaluate the approved scope against live proof.
         if (optedIn(context)) {
             if (!followsShop(context)) return null
-        } else if (hint == null || !DistributionHistory.enabled(context, hint)) return null
+        } else if (!File(context.noBackupFilesDir, "distribution-v1").isFile) return null
         val current = try {
             verifiedShop()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {

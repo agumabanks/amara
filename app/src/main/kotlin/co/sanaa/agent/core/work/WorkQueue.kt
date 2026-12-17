@@ -132,13 +132,12 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         var count = 0
         db.beginTransaction()
         try {
-            val rows = db.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE status='PENDING' AND kind IN ('WA_BROADCAST','TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','YOUTUBE_SHORT_PUBLISH')", null).use { c ->
+            val rows = db.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE status='PENDING' AND kind IN ('WA_BROADCAST','TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','YOUTUBE_SHORT_PUBLISH','INSTAGRAM_PUBLISH')", null).use { c ->
                 buildList { while(c.moveToNext()) add(c.getString(0) to c.getString(1)) }
             }
             for ((key, raw) in rows) {
                 val payload = org.json.JSONObject(raw)
-                val old = payload.optString("shop_scope")
-                if (old.isBlank() || old == scope) continue
+                if (!ShopPlanning.conflicts(payload, scope)) continue
                 payload.put("review_reason", "Shop changed; old-shop promotion quarantined. Inspect any existing receipt before reuse.")
                     .put("quarantined_for_scope", scope).put("review_at", System.currentTimeMillis())
                 db.execSQL("UPDATE work_items SET status='NEEDS_REVIEW',payload=? WHERE dedupe_key=? AND status='PENDING'", arrayOf(payload.toString(),key))
@@ -186,7 +185,9 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             arrayOf(key),
         ).use { rows ->
             rows.moveToFirst() && runCatching {
-                org.json.JSONObject(rows.getString(0)).optString("review_reason") == IncomingReplyCheckpoint.REVIEW_REASON
+                val payload = org.json.JSONObject(rows.getString(0))
+                payload.optString("review_reason") == IncomingReplyCheckpoint.REVIEW_REASON ||
+                    payload.optString("quarantined_for_scope").isNotBlank()
             }.getOrDefault(false)
         }
         return interrupted && !hasEffect(key)

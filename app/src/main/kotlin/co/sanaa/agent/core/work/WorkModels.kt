@@ -130,6 +130,8 @@ data class WorldSnapshot(
     val messagesSentToday: Int,
     val screenMinutesUsedToday: Int,
     val groqCallsToday: Int,
+    // Failed or superseded selection must not consume a new daily slot.
+    val shopPlanningAvailable: Boolean = true,
 ) {
     val canSendExternal: Boolean get() = networkAvailable && !ownerActive && !quietHours
 }

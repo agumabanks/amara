@@ -40,8 +40,19 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
     private suspend fun observation(includeSurface: Boolean,replyContactHash:String?) {
         val context = applicationContext
         val runtime = AgentRuntime.get(context).awaitReady()
+        val shopCheck = org.json.JSONObject().put("signed",false)
         runCatching {
-            val scope=co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope
+            val scope=runtime.currentShopScope()
+            // Report agreement without exporting the shop, handles, grants or proof.
+            fun checkAccount(platform:String,handle:String):String {
+                val account=runtime.dailyPosting.storedSettingsAccount(platform, handle) ?: return "unbound"
+                return if (account.shop == scope) "current" else "different"
+            }
+            shopCheck.put("signed",true)
+                .put("tiktok",checkAccount("tiktok",runtime.dailyPosting.tikTokHandle()))
+                .put("youtube",checkAccount("youtube",co.sanaa.agent.core.shorts.ShortsSettings(context).channel))
+                .put("group_status_enrolled",co.sanaa.agent.core.work.GroupStatusEnrollment.enabled(context,scope))
+                .put("selection_matches",co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context)==scope)
             val now=System.currentTimeMillis()
             val entries=runtime.contacts.listAll()
             val samples=co.sanaa.agent.modules.ConversationLearningProfile.eligible(
@@ -111,6 +122,7 @@ class OwnerDiagnosticExportWorker(context: Context, parameters: WorkerParameters
             uncertainCounts.put(capability, rows.count { it.state == co.sanaa.agent.core.SideEffectState.UNCERTAIN })
         }
         runtime.evaluation.record("module_readiness", fields = org.json.JSONObject()
+            .put("current_shop",shopCheck)
             .put("settings", org.json.JSONObject(settings))
             .put("health", org.json.JSONObject(runtime.health.snapshot()))
             .put("model_credentials", org.json.JSONObject()

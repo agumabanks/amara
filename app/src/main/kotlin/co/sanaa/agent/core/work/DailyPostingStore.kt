@@ -155,22 +155,24 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         event("fixed:$platform:$selectedHandle","posting_shop_followed",JSONObject().put("old_shop",old.shop).put("new_shop",scope).put("old_content_reused",false),System.currentTimeMillis())
         return next
     }
-    /** Read-only settings identity; never grants execution or dispatch permission. */
+    /** The owner chose an account. Its saved shop is only a legacy offline
+     * fallback. All new planning follows the same signed observation as General.
+     * Account keys, existing daily plans and already claimed slots never move. */
     fun storedSettingsAccount(platform: String, selectedHandle: String): PostingAccount? {
         if(platform !in setOf("tiktok","youtube")) return null
         val handle=prefs.getString("account:$platform","").orEmpty()
         val shop=prefs.getString("shop:$platform","").orEmpty()
         if(!handle.matches(Regex("@[A-Za-z0-9._-]{2,100}")) || !handle.equals(selectedHandle,true) ||
             !shop.matches(Regex("[1-9][0-9]*:[1-9][0-9]*"))) return null
-        return PostingAccount(platform,handle,shop)
+        val selected = co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context) ?: shop
+        return PostingAccount(platform,handle,selected)
     }
     /** Internal planning may use a previously owner-bound shop while offline.
      * It authorizes no external action; execution and dispatch recheck fresh identity. */
     fun ensureActivePlans(now: Long=System.currentTimeMillis(), platformEnabled: (String) -> Boolean) {
         for(platform in listOf("tiktok","youtube")) if(mode(platform)=="daily" && platformEnabled(platform)) {
             val handle=prefs.getString("account:$platform","").orEmpty()
-            val shop=prefs.getString("shop:$platform","").orEmpty()
-            if(handle.isNotBlank() && shop.isNotBlank()) ensurePlan(PostingAccount(platform,handle,shop),now)
+            storedSettingsAccount(platform, handle)?.let { ensurePlan(it,now) }
         }
     }
     private fun event(plan: String, name: String, data: JSONObject, now: Long) {

@@ -6,7 +6,7 @@ import androidx.security.crypto.MasterKey
 import org.json.JSONObject
 
 class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
-    private val shopIdentityPrefs = context.getSharedPreferences("terminal_shop_identity", Context.MODE_PRIVATE)
+    private val observedShop = { TerminalShopIdentity.observedScopeHint(context.applicationContext) }
     private val ownerPower = OwnerPower(context)
     fun ownerAllowsWork(): Boolean = ownerPower.isOn()
     /** Remote work holds are checked at dispatch; config sync retains its owner gate. */
@@ -97,7 +97,7 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
             // Repeated backend config sync is not owner consent to move an old
             // brief to a newly logged-in shop. Preserve its original binding.
             val scope=if(bounded==businessBrief) prefs.getString("business_brief_scope", "").orEmpty()
-                else shopIdentityPrefs.getString("scope", "").orEmpty()
+                else observedShop().orEmpty()
             prefs.edit().putString("business_brief", bounded)
                 .putString("business_brief_scope", scope).apply()
         }

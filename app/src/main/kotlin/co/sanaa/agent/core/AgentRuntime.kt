@@ -61,7 +61,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     val applicationContext: Context get() = context
     /** Preserve shop isolation when notification listeners persist conversation events. */
     fun verifiedConversationKey(conversationId: String): String? = runCatching {
-        val shop = TerminalShopIdentity.read(context)
+        val shop = currentShopIdentity()
         "${shop.scope}:$conversationId"
     }.getOrNull()
     val config = SecureConfig(context, useEncryptedPrefs = useEncryptedPrefs)
@@ -76,7 +76,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     val clientCoverage = ClientInquiryCoverage(context)
     val backend = BackendSync(context, config, memory)
     val groq = GroqClient(config, memory)
-    val soko = SokoApiClient(config) { TerminalShopIdentity.readFresh(context) }
+    val soko = SokoApiClient(config, ::currentShopIdentity)
     fun currentShopIdentity(): TerminalShopIdentity = TerminalShopIdentity.readFresh(context)
     fun currentShopScope(): String = currentShopIdentity().scope
     val actions = AccessibilityActions(context, memory)
@@ -98,7 +98,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             else if (capability == CapabilityIds.NOTIFY_OWNER_WHATSAPP) {
                 BusinessChannelPolicy.managerBlocker(config.managerWhatsApp,inputs)
             } else runCatching {
-                BusinessChannelPolicy.shopBlocker(capability,inputs,TerminalShopIdentity.readFresh(context).scope)
+                BusinessChannelPolicy.shopBlocker(capability,inputs,currentShopScope())
             }.getOrElse { "Business automation held: ${it.message ?: "Terminal identity unavailable"}" }
         }
         evaluationObserver = { status, capability, key ->
@@ -200,7 +200,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             liveHealth = {
                 val device = runCatching { actions.isAvailable() }.getOrDefault(false)
                 val whatsapp = runCatching { context.packageManager.getPackageInfo("com.whatsapp", 0); true }.getOrDefault(false)
-                val shop = runCatching { TerminalShopIdentity.read(context); true }.getOrDefault(false)
+                val shop = runCatching { currentShopIdentity(); true }.getOrDefault(false)
                 co.sanaa.agent.core.commerce.DailyCommercialCycle.HealthSignals(
                     deviceSessionHealthy = device, sokoReachable = shop,
                     whatsappChannelHealthy = device && whatsapp,
@@ -306,7 +306,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
     val sokoInventory = SokoInventoryModule(config, actions, memory, pin = { sokoPin() })
     val sokoIntelligence = SokoIntelligenceModule(config, actions, memory, groq, pin = { sokoPin() }, credentialAudit = sokoCredentialAuditor)
     val sokoFull = SokoFullIntelligence(config, actions, memory, groq, pin = { sokoPin() }, credentialAudit = sokoCredentialAuditor)
-    val sokoEdit = SokoEditModule(config, actions, memory, sideEffects, shopScope={TerminalShopIdentity.readFresh(context).scope})
+    val sokoEdit = SokoEditModule(config, actions, memory, sideEffects, shopScope=::currentShopScope)
     val visualListing = VisualListingIntelligence(groq, memory)
     val tiktok = TikTokSkill(config, actions, memory, groq, socialLearning = { tikTokSocialStore.recentLearning().toString() })
     val health: AgentHealthMonitor = AgentHealthMonitor(
@@ -485,7 +485,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             SalesPilotLedger(context).use { it.record(key, scope, "admission", outcome,
                 kind = "WA_REPLY_INBOUND", reasonCode = reason) }
         },
-        shopIdentity = { TerminalShopIdentity.readFresh(context) },
+        shopIdentity = ::currentShopIdentity,
         catalogue = { soko.promotableOfferings().map {
             if(it.raw.optString("offering_type")=="SERVICE") it.title+" — "+co.sanaa.agent.modules.AmaraAdSpec.price(it)
             else it.summary()
@@ -502,7 +502,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         },
         // Unscoped context files can contain private material from a previous shop.
         // Only explicitly saved, shop-bound owner guidance belongs in customer prompts.
-        ownerContext = { config.businessBriefForShop(TerminalShopIdentity.readFresh(context).scope) },
+        ownerContext = { config.businessBriefForShop(currentShopScope()) },
         groupContext = { groupSettings.context(it) },
         groupReplyAllowed = { id, message -> contacts.byId(id)?.let { groupSettings.allows(it, "reply") && groupSettings.acceptsReply(it, message) } == true })
     val sokoCatalog = SokoCatalogModule(actions, chatStore, pinProvider = { sokoPin() }, backend = soko)
@@ -594,7 +594,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                     if(config.tikTokStoriesEnabled) add("tiktok_story")
                     if(config.sokoAutoSync) add("market")
                 })
-                dailyPosting.ensureActivePlans { platform ->
+                if (snapshot.shopPlanningAvailable) dailyPosting.ensureActivePlans { platform ->
                     if(platform=="tiktok") config.tikTokTestMode else co.sanaa.agent.core.shorts.ShortsSettings(context).enabled
                 }
                 dailyPosting.pendingPauseNotifications().forEach { (plan,message) ->
@@ -707,9 +707,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             },
             communityIntervalMinutes = { if(activityCycle.enabled) businessCycleIntervalMinutes else 30L },
             fixedPayload = {
-                val hint=co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context)
-                val account = if(activityCycle.enabled && hint!=null) dailyPosting.followObservedShop("tiktok",dailyPosting.tikTokHandle(),hint)
-                    else dailyPosting.storedSettingsAccount("tiktok", dailyPosting.tikTokHandle())
+                val account = dailyPosting.storedSettingsAccount("tiktok", dailyPosting.tikTokHandle())
                 org.json.JSONObject().also { payload -> if (account != null) payload
                     .put("posting_platform", "tiktok").put("posting_account", account.handle)
                     .put("posting_shop", account.shop) }
@@ -756,6 +754,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         queue = workQueue,
         inspectionHold = co.sanaa.agent.core.work.InspectionHold(context),
         sources = workSources,
+        currentShopScope = ::currentShopScope,
         budgeter = phoneTimeBudgeter,
         governor = safetyGovernor,
         ownerMonitor = ownerPresenceMonitor,
@@ -925,7 +924,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         try {
             promoteCampaigns.settleExpired()
             if(config.telemetryOptIn && config.configSyncEnabled && promoteCampaigns.hasPendingObservations()) {
-                val scope=TerminalShopIdentity.readFresh(context).scope
+                val scope=currentShopScope()
                 promoteCampaigns.pendingObservations(scope).forEach { row ->
                     if(backend.eventOutbox.enqueueCampaignObservation(row)) promoteCampaigns.acknowledgeObservation(row.id)
                 }
@@ -975,11 +974,11 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             attempt { memoryBackup.backupNow() }
         attempt { backend.syncEvents() }
         if(config.telemetryOptIn && config.configSyncEnabled) attempt {
-            val scope=TerminalShopIdentity.readFresh(context).scope
+            val scope=currentShopScope()
             fleetConversationLearning.accept(scope,config.backendUrl,backend.conversationLearning(scope))
         }
         if(config.telemetryOptIn && config.configSyncEnabled && config.ownerAllowsWork()) attempt {
-            val scope=TerminalShopIdentity.readFresh(context).scope
+            val scope=currentShopScope()
             if (co.sanaa.agent.core.work.DistributionSetup.observe(this@AgentRuntime,scope)) requestEventSync()
         }
         attempt { backend.syncHeartbeats() }

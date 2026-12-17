@@ -67,6 +67,7 @@ class ShortsWorkSource(private val context: Context) : WorkSource {
             return emptyList()
         }
         WorkBlockers(context).clear("youtube-rate-cap","Local YouTube receipt count is below the current daily cap")
+        if (!snapshot.shopPlanningAvailable) return emptyList()
         // Keep proposals local even when Terminal is refreshing its signed lease.
         // ShortsPublisher rechecks the exact fresh shop before preparation and upload.
         val proposalAccount=if(daily) runtime.dailyPosting.boundProposalAccount("youtube",settings.channel) else null

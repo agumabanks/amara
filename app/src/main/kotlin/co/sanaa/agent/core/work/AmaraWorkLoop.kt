@@ -60,6 +60,7 @@ class AmaraWorkLoop(
     private val onEscalation: suspend (WorkItem, String) -> Unit = { _, _ -> },
     private val inspectionHold: InspectionHold? = null,
     private val observeProgress: () -> Unit = {},
+    private val currentShopScope: () -> String,
 ) {
     private val wakeSignal = Channel<WakeReason>(Channel.CONFLATED)
     @Volatile private var inspectionUntil = 0L
@@ -413,6 +414,8 @@ class AmaraWorkLoop(
 
     private suspend fun discoverAndEnqueue(snapshot: WorldSnapshot) {
         refreshInboundAdmission()
+        if (queue.hasPriorityIncomingReply()) return
+        val selected = withContext(Dispatchers.IO) { ShopPlanning.select(currentShopScope) }
         for (source in sources) {
             // Sources may claim scheduled opportunities while proposing. Finish
             // the current proposal, but do not start another ahead of a fresh enquiry.
@@ -420,10 +423,15 @@ class AmaraWorkLoop(
             if (queue.hasPriorityIncomingReply()) return
             val sourceName="${source.domain}:${source.javaClass.simpleName}"
             try {
-                val items = boundedProposal { source.propose(snapshot) }
+                val available = selected != null &&
+                    selected == co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(executor.context)
+                val items = boundedProposal { source.propose(snapshot.copy(shopPlanningAvailable = available)) }
                     ?: throw IllegalStateException("Work source exceeded its 15-second proposal budget; other sources continue")
                 for (item in items) {
-                    queue.offer(item)
+                    val planned = ShopPlanning.admit(
+                        item, selected, co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(executor.context)
+                    ) ?: continue
+                    queue.offer(planned)
                 }
                 queue.sourceRecovered(sourceName)
             } catch (e: Exception) {
