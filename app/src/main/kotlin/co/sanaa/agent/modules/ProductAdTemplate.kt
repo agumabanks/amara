@@ -9,7 +9,7 @@ internal enum class ProductAdTemplate(val id: String, val label: String, val des
     PRISM("prism-glass", "Prism Glass", "Pearl light, a refracted glass edge and editorial type."),
     ORBIT("orbit-glass", "Orbit Glass", "A deep night sky, a moving light trail and a sculpted halo."),
     DEPTH("depth-3d", "Depth 3D", "A sculpted stage with a moving camera and layered arches."),
-    KINETIC("kinetic-focus", "Kinetic Focus", "Rhythmic type reveals and punchy changes of scale."),
+    KINETIC("kinetic-focus", "Kinetic Focus", "Full-size photography, moving bands of colour and a clean, quiet price."),
     PURE("pure-space", "Pure Space", "An off-centre hero on warm white with a restrained accent."),
     HALO("signature-halo", "Signature Halo", "Layered colour arcs behind the hero and bold type."),
     DIAGONAL("diagonal-deal", "Diagonal Deal", "Diagonal retail staging with a clear horizontal catalogue price.");
@@ -24,8 +24,13 @@ internal enum class ProductAdTemplate(val id: String, val label: String, val des
         const val FILM_SECONDS = 30
         fun studio(ad: AmaraAdSpec) = forArtwork(ad)?.originalRelease == true || forArtwork(ad) != null && ad.studio?.optString(ART_KEY) in setOf(FIRST_STUDIO,REVISION)
         fun fullGallery(ad: AmaraAdSpec) = forArtwork(ad)?.originalRelease == true || forArtwork(ad) != null && ad.studio?.optString(ART_KEY) == REVISION
+        const val FOCUS_KEY = "kinetic_revision"
+        const val FOCUS_REVISION = "kinetic-focus-v2"
+        fun focus(ad: AmaraAdSpec) = forArtwork(ad)==KINETIC && fullGallery(ad) &&
+            ad.studio?.optString(FOCUS_KEY)==FOCUS_REVISION
         fun revision(ad: AmaraAdSpec): String = when {
             forArtwork(ad)?.originalRelease == true -> ORIGINAL_REVISION
+            focus(ad) -> FOCUS_REVISION
             studio(ad) -> ad.studio!!.getString(ART_KEY)
             current(ad) != null -> PREVIOUS
             else -> "product-motion-v6"

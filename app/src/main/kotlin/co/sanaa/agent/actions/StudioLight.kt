@@ -8,7 +8,7 @@ import kotlin.math.*
 /** A continuous backdrop. Optical layers live behind the product, away from sales copy. */
 internal class StudioLight(
     val style: ProductAdTemplate, val square: Boolean, theme: String,
-    colour: Int, private val framed: Boolean
+    colour: Int, private val framed: Boolean, val focus: Boolean=false
 ) {
     val h = if (square) 720f else 1280f
     private val legacy = ProductStage(style,square,theme,colour)
@@ -22,8 +22,9 @@ internal class StudioLight(
     private val highlight = Color.rgb(154,244,253)
     private val berry = Color.rgb(68,37,105)
     private val frost = style == FROSTED
-    private val custom = style == ORBIT || style == PRISM || frost
+    private val custom = focus || style == ORBIT || style == PRISM || frost
     val paper = when {
+        focus -> if(light) Color.rgb(246,248,251) else Color.rgb(12,21,36)
         !custom -> legacy.paper
         style == ORBIT -> if(light) Color.rgb(226,246,252) else night
         style == PRISM -> if(light) pearl else Color.rgb(23,16,39)
@@ -36,6 +37,7 @@ internal class StudioLight(
         else -> Color.rgb(18,23,32)
     }
     val accent = when {
+        focus -> if(light) mix(Color.rgb(21,67,180),colour,.17f) else mix(Color.rgb(137,214,255),colour,.17f)
         !custom -> legacy.accent
         style == ORBIT -> if(light) Color.rgb(15,49,89) else highlight
         style == PRISM -> if(light) berry else Color.rgb(231,208,255)
@@ -79,6 +81,20 @@ internal class StudioLight(
         val scale = if(square) 1f else 1.37f
         val mid = centre
         when(style) {
+            KINETIC -> {
+                // A moving pair of folded bands tracks the photograph, leaving the type zones clear.
+                glow(c,520f,mid,590f,340f*scale,tint,if(light) 66 else 82)
+                c.save()
+                c.rotate(-19f,360f,mid)
+                val y=mid+travel*25f
+                solid(accent,if(light) 38 else 47)
+                c.drawRect(-180f,y-142f,900f,y+127f,p)
+                solid(accent,if(light) 165 else 131)
+                c.drawRect(-180f,y+127f,900f,y+143f,p)
+                solid(accent,111)
+                c.drawRect(-180f,y+152f,900f,y+156f,p)
+                c.restore()
+            }
             ORBIT -> {
                 glow(c,405f+67f*travel,mid+28,534f,339f*scale,if(light) highlight else Color.rgb(28,85,155),205)
                 glow(c,88f,mid+136,352f,241f*scale,tint,if(light)39 else 72)
@@ -209,6 +225,14 @@ internal class StudioLight(
         glow(c,box.centerX()-5,y-4,w*.32f,6f,Color.BLACK,opacity*46/100)
     }
     fun rim(c: Canvas, box: RectF, radius: Float, opacity: Int, t: Float) {
+        if(focus) {
+            for(i in 5 downTo 1) {
+                val offset=i*1.6f
+                solid(night,opacity/42)
+                c.drawRoundRect(box.left-offset,box.top,box.right+offset,box.bottom+offset*1.4f,radius,radius,p)
+            }
+            return
+        }
         val trim = RectF(box).apply { inset(-3f,-3f) }
         val l = box.left
         val edge = if(style==PRISM) Color.rgb(148,185,246) else accent

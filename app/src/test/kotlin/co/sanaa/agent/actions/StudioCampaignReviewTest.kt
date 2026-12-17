@@ -44,7 +44,8 @@ class StudioCampaignReviewTest {
             val listing = SokoListing(id,row.getString("catalogue_title"),row.getString("description"),
                 row.getString("amount").removeSuffix("/=").replace(",","").toLong(),"",urls.size,0,null,urls.first(),raw)
             for (style in ProductAdTemplate.entries) {
-                if (designs!=null && style.id !in designs) continue
+                val grid=System.getenv("TIKTOK_GRID")?.split(',')?.getOrNull(i)==style.id
+                if (!grid && designs!=null && style.id !in designs) continue
                 val prefix = "$id-${style.id}"
                 val base = AmaraAdSpec.from(listing,artworkTemplate=style.id)
                 fun ad(channel: String): AmaraAdSpec {
@@ -59,17 +60,26 @@ class StudioCampaignReviewTest {
                 }
                 val poster=ad("groups")
                 val selected=StudioGallery.load(urls.first(),poster,originals::getValue)
+                if(grid && designs!=null && style.id !in designs) {
+                    out.resolve("$prefix-tiktok.jpg").writeBytes(
+                        AdStudioPreview.frames(ad("tiktok"),selected,firstFrameOnly=true,detailed=true).first())
+                    continue
+                }
                 out.resolve("$prefix.jpg").writeBytes(AmaraAdRenderer.render(selected,poster))
                 if (System.getenv("SQUARE_ONLY")=="1") continue
                 val story = ad("status")
                 out.resolve("$prefix-story.jpg").writeBytes(AmaraAdRenderer.render(selected,story.copy(format="photo",motion=null)))
                 if (System.getenv("FRAMES")=="1") {
+                    out.resolve("$prefix-tiktok.jpg").writeBytes(
+                        AdStudioPreview.frames(ad("tiktok"),selected,firstFrameOnly=true,detailed=true).first())
                     AdStudioPreview.frames(story,selected,detailed=true).forEachIndexed { index, frame ->
                         out.resolve("$prefix-f$index.jpg").writeBytes(frame)
                     }
                     val shorts=co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(ad("youtube"))
                     out.resolve("$prefix-shorts.jpg").writeBytes(AdStudioPreview.frames(shorts,selected,detailed=true).last())
                 }
+                if ("$prefix-tiktok" in films)
+                    NativeArtworkReviewVideo.write(ad("tiktok"),selected,out.resolve("$prefix-tiktok.mp4"))
                 if (prefix in films) NativeArtworkReviewVideo.write(story,selected,out.resolve("$prefix.mp4"))
             }
         }

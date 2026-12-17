@@ -17,6 +17,7 @@ object AdTemplateRegistry {
             .put("collection", collection).put("isNew", isNew)
             .put("artRevision", when {
                 ProductAdTemplate.fromId(id)?.originalRelease == true -> ProductAdTemplate.ORIGINAL_REVISION
+                id == ProductAdTemplate.KINETIC.id -> ProductAdTemplate.FOCUS_REVISION
                 ProductAdTemplate.fromId(id) != null -> ProductAdTemplate.REVISION
                 isNew -> SANAA_REVISION
                 id.startsWith("square-") -> SQUARE_REVISION

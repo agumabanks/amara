@@ -93,7 +93,8 @@ class ProofOfConceptReceiver internal constructor(
         }
         if(intent.action=="co.sanaa.agent.action.RELIABILITY_READ_PROBE") {
             val mode=intent.getStringExtra("mode").orEmpty()
-            if(mode !in setOf("social","catalogue","coordination","youtube_public"))return
+            if(mode=="kinetic" && !co.sanaa.agent.BuildConfig.DEBUG)return
+            if(mode !in setOf("social","catalogue","coordination","youtube_public","kinetic"))return
             androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("reliability-read-$mode",
                 androidx.work.ExistingWorkPolicy.KEEP,
                 androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.ReliabilityReadWorker>()

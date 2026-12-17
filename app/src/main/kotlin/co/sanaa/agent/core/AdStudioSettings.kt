@@ -66,8 +66,11 @@ class AdStudioSettings(private val context:Context) {
         val bindings=rotation.optJSONObject("bindings") ?: JSONObject()
         val binding=ContentHashing.hash(key)
         val previous=rotation.optString("last")
-        val choices=eligible.filter {it!=previous}.ifEmpty {eligible}
+        val recent=rotation.optJSONArray("recent")?.let { a -> (0 until a.length()).map(a::getString) }
+            ?: listOf(previous).filter(String::isNotEmpty)
         val template=bindings.optString(binding).takeIf {it in eligible} ?: run {
+            val choices=if(channel=="tiktok") TikTokRotation.choices(eligible,AdStudioLibrary(context).recentTikTok(scope),recent)
+                else eligible.filter {it!=previous}.ifEmpty {eligible}
             val seed = Math.floorMod(key.hashCode(),choices.size)
             val rotated = choices.drop(seed) + choices.take(seed)
             // Keep the owner's non-product rotation and a fraction of exploration slots.
@@ -82,6 +85,7 @@ class AdStudioSettings(private val context:Context) {
         }.also {
             bindings.put(binding,it)
             while(bindings.length()>64)bindings.remove(bindings.keys().next())
+            if(channel=="tiktok") rotation.put("recent",JSONArray((listOf(it)+recent).take(TikTokRotation.WINDOW)))
             rotation.put("last",it).put("bindings",bindings)
             check(prefs.edit().putString(rotationKey,rotation.toString()).commit())
         }
@@ -165,5 +169,21 @@ class AdStudioSettings(private val context:Context) {
                 return "Catalogue stock changed since this promotion was prepared"
             return null
         }
+    }
+}
+
+internal object TikTokRotation {
+    const val WINDOW=10
+
+    /** Both histories are newest first. Pending renders can break ties, but
+     * never age a published design out of the verified window. */
+    fun choices(enabled:List<String>,verified:List<String>,prepared:List<String>):List<String> {
+        fun leastRecent(pool:List<String>,history:List<String>):List<String> {
+            val recent=history.take(WINDOW)
+            return pool.filterNot { it in recent }.ifEmpty {
+                listOf(pool.maxBy { recent.indexOf(it) })
+            }
+        }
+        return leastRecent(leastRecent(enabled,verified),prepared)
     }
 }

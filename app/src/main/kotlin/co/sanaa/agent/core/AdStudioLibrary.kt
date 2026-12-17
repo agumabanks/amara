@@ -18,6 +18,24 @@ class AdStudioLibrary(private val context:Context) {
             .put("channel",ad.studio?.optString("channel").orEmpty()).put("caption",caption))
         check(prefs.edit().putString(scope,JSONArray(rows.take(80)).toString()).commit())
     }
+    /** Most recent verified TikToks in this shop, even across Studio preference changes.
+     * The gallery supplies the design, but only the delivery receipt proves publication. */
+    internal fun recentTikTok(scope:String):List<String> {
+        val designs=synchronized(lock) {
+            rows(scope).filter { it.optString("channel")=="tiktok" }
+                .associate { it.getString("key") to it.getString("template") }
+        }
+        if(designs.isEmpty()) return emptyList()
+        val sql="""SELECT idempotency_key FROM side_effect_transactions
+            WHERE capability=? AND state='VERIFIED' AND idempotency_key IN (${designs.keys.joinToString(",") { "?" }})
+            ORDER BY updated_at DESC, idempotency_key DESC LIMIT ${TikTokRotation.WINDOW}"""
+        return AmaraMemory(context).use { memory ->
+            memory.readableDatabase.rawQuery(sql,(listOf(CapabilityIds.POST_TIKTOK)+designs.keys).toTypedArray()).use { c ->
+                buildList { while(c.moveToNext()) add(designs.getValue(c.getString(0))) }
+            }
+        }
+    }
+
     /** Prefer directly attributed, active sales tied to an exact creative key.
      * With no such evidence only reduce repeat exposure. Never assign account-wide results. */
     internal fun performance(scope: String, channel: String, listing: String): Map<String,Double> {

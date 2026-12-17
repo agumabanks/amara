@@ -1,6 +1,7 @@
 package co.sanaa.agent.actions
 
 import android.graphics.*
+import co.sanaa.agent.modules.ProductAdTemplate
 import co.sanaa.agent.modules.AmaraAdSpec
 import co.sanaa.agent.modules.AdPromotion
 import co.sanaa.agent.modules.AdStudioPolicy
@@ -32,6 +33,11 @@ object AdStudioPreview {
         } finally {output.recycle();bitmaps.forEach(Bitmap::recycle)}
     }
     fun sample(channel:String,template:String):ByteArray {
+        val channelArtwork=sampleArtwork(channel,template)
+        return frames(channelArtwork,
+            listOf(samplePhoto(ProductAdTemplate.fromId(template)?.originalRelease==true)), firstFrameOnly = true).first()
+    }
+    internal fun sampleArtwork(channel:String,template:String):AmaraAdSpec {
         require(channel in AdStudioPolicy.channels && template in AdStudioPolicy.templates(channel))
         val ad=AmaraAdSpec("Studio headphones","UGX 50,000",null,"SAMPLE STUDIO",template=template,
             format=if(channel=="groups")"photo" else "video",aspect=if(channel=="groups")"square" else "portrait",
@@ -41,6 +47,8 @@ object AdStudioPreview {
             studio=org.json.JSONObject().put("channel",channel).also {
                 if(co.sanaa.agent.modules.ProductAdTemplate.fromId(template)!=null)
                     it.put(co.sanaa.agent.modules.ProductAdTemplate.ART_KEY,co.sanaa.agent.modules.ProductAdTemplate.REVISION)
+                if(template==ProductAdTemplate.KINETIC.id)
+                    it.put(ProductAdTemplate.FOCUS_KEY,ProductAdTemplate.FOCUS_REVISION)
                 if(co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(template))
                     it.put("sanaa_art_revision",co.sanaa.agent.modules.AdTemplateRegistry.SANAA_REVISION)
             })
@@ -50,9 +58,7 @@ object AdStudioPreview {
         val artwork = AdStudioPolicy.finishArtwork(
             ad.copy(promotion = terms, availability = if (offer) "Catalogue availability" else ""), channel,
         )
-        val channelArtwork=if(channel=="youtube")co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(artwork) else artwork
-        return frames(channelArtwork,
-            listOf(samplePhoto(co.sanaa.agent.modules.ProductAdTemplate.fromId(template)?.originalRelease==true)), firstFrameOnly = true).first()
+        return if(channel=="youtube")co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(artwork) else artwork
     }
     fun samplePhoto():ByteArray = samplePhoto(false)
     private fun samplePhoto(transparent:Boolean):ByteArray {

@@ -42,7 +42,7 @@ internal object ProductDirection {
             tech.containsMatchIn(key) -> listOf(ORBIT, DEPTH, MIDNIGHT)
             dining.containsMatchIn(key) -> listOf(BRIGHT, DEPTH, KINETIC)
             fitness.containsMatchIn(key) -> listOf(SPORT, KINETIC, MIDNIGHT)
-            listing.raw.optString("offering_type") == "SERVICE" -> listOf(KINETIC, BRIGHT, PRISM)
+            channel != "tiktok" && listing.raw.optString("offering_type") == "SERVICE" -> listOf(KINETIC, BRIGHT, PRISM)
             else -> emptyList()
         }
         val multiple = (listing.raw.optJSONArray(StudioCatalogue.GALLERY)?.length() ?: 0)>1 || listing.photoCount > 1 || (listing.raw.optJSONArray("gallery_urls")?.length() ?: 0) > 1
@@ -51,6 +51,7 @@ internal object ProductDirection {
             val affinity = favoured.indexOf(t).let { if (it < 0) 0 else 6 - it * 2 }
             val placement = when (channel) {
                 "groups", "status" -> if (t in listOf(BRIGHT, FROSTED, MIDNIGHT)) 1 else 0
+                "tiktok" -> if (t in listOf(SPORT, ORBIT)) 1 else 0
                 else -> if (t in listOf(KINETIC, SPORT, ORBIT)) 1 else 0
             }
             val target = when {

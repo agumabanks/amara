@@ -15,6 +15,19 @@ class ReliabilityReadWorker(context:Context,parameters:WorkerParameters):Corouti
         val runtime=AgentRuntime.get(applicationContext).awaitReady()
         val mode=inputData.getString("mode").orEmpty()
         val result=JSONObject().put("mode",mode).put("started_at",System.currentTimeMillis()).put("publication_attempted",false)
+        // Purely local samples. No queue lease, UI interaction or change to the inspection hold.
+        if(mode=="kinetic") {
+            if(!co.sanaa.agent.BuildConfig.DEBUG)return Result.failure()
+            val file=java.io.File(applicationContext.cacheDir,"kinetic-review.json")
+            try {
+                co.sanaa.agent.actions.SanaaFonts.initialize(applicationContext)
+                result.put("checks",co.sanaa.agent.actions.KineticReview.render())
+            } catch(e:Exception) {
+                result.put("failure_kind",e.javaClass.simpleName)
+            }
+            file.writeText(result.toString())
+            return Result.success()
+        }
         runtime.workLoop.pauseForInspection(300_000)
         try {
             withTimeout(240_000) {

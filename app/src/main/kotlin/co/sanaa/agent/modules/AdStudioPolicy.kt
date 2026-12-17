@@ -102,6 +102,7 @@ object AdStudioPolicy {
             .put(JSONArray(ad.gallery)).put(ad.aspect).put(ad.format).put(ad.youtubeLinkFree)
             .put(options.optString("channel")).put(options.optString("product_fact"))
         if (ProductAdTemplate.fullGallery(ad)) fields.put(options.optJSONArray(StudioCatalogue.DETAILS) ?: JSONArray())
+        if (ProductAdTemplate.focus(ad)) fields.put(ProductAdTemplate.FOCUS_REVISION)
         optionalFields.forEach { fields.put(options.optBoolean(it,true)) }
         return java.security.MessageDigest.getInstance("SHA-256").digest(fields.toString().toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -132,6 +133,8 @@ object AdStudioPolicy {
         val metadata=JSONObject(row.toString()).put("scope",scope).put("channel",channel).put("revision",revision)
         if (ProductAdTemplate.fromId(template) != null) {
             metadata.put(ProductAdTemplate.ART_KEY, ProductAdTemplate.REVISION).put("product_listing_id", listing.id)
+            if (template == ProductAdTemplate.KINETIC.id)
+                metadata.put(ProductAdTemplate.FOCUS_KEY, ProductAdTemplate.FOCUS_REVISION)
             metadata.put("product_snapshot", productSnapshot(listing, metadata))
             metadata.put(StudioCatalogue.DETAILS,JSONArray(StudioCatalogue.details(listing,row)))
             if (row.getBoolean("showDescription")) metadata.put("product_fact", clean(OfferingEvidence.fact(listing,90)))

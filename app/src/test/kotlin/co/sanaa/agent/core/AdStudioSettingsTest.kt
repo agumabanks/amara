@@ -44,6 +44,35 @@ class AdStudioSettingsTest {
         s.save("7:8",1,channels);assertNotNull(s.staleReason(JSONObject().put("shop_scope","7:8").put("ad",first.ad.toJson())))
         assertEquals("7:8",first.ad.studio!!.getString("scope"))
     }
+    @Test fun tikTokVerifiedWindowHasPriorityAndSmallPoolsUseLeastRecent() {
+        val designs=(0..10).map { "style-$it" }
+        assertEquals(listOf(designs.last()),TikTokRotation.choices(designs,designs,designs.reversed()))
+        assertEquals(listOf("a"),TikTokRotation.choices(listOf("a","b","c"),listOf("b","c","b","a"),emptyList()))
+        assertEquals(listOf("a"),TikTokRotation.choices(listOf("a"),listOf("a"),listOf("a")))
+        assertEquals(listOf("b"),TikTokRotation.choices(listOf("a","b"),emptyList(),listOf("a","b")))
+        val listing=item().copy(title="Annual Report Design",raw=JSONObject().put("offering_type","SERVICE"))
+        val pair=listOf("prism-glass","kinetic-focus")
+        assertEquals(pair,ProductDirection.ranked(listing,"tiktok",pair))
+    }
+    @Test fun tikTokPendingJobsRotateAndRetriesKeepTheirDesign() {
+        val s=store()
+        val channels=s.read("7:8").getJSONObject("channels")
+        val enabled=ProductAdTemplate.entries.map { it.id }
+        channels.getJSONObject("tiktok").put("templates",JSONArray(enabled))
+        s.save("7:8",0,channels)
+        val ad=AmaraAdSpec.from(item(),businessName="Example Shop")
+        fun pick(i:Int)=s.prepare("7:8","tiktok","job-$i",item(),ad,"").ad
+        val batch=(1..11).map(::pick)
+        assertEquals(enabled.toSet(),batch.map { it.template }.toSet())
+        assertEquals(batch.first().template,pick(1).template)
+        val focus=batch.single { it.template=="kinetic-focus" }
+        assertTrue(ProductAdTemplate.focus(focus))
+        assertTrue(AdStudioPolicy.artworkMatches(focus.toJson(),""))
+        val changed=focus.toJson()
+        changed.getJSONObject("studio").remove(ProductAdTemplate.FOCUS_KEY)
+        assertFalse(AdStudioPolicy.artworkMatches(changed,""))
+        assertEquals(ProductAdTemplate.REVISION,ProductAdTemplate.revision(AmaraAdSpec.fromJson(changed)))
+    }
     @Test fun defaultsDoNotRewriteExistingArtworkOrCaptionAndPausedChannelDoesNotPrepare() {
         val s=store();val ad=AmaraAdSpec.from(item(),businessName="Example Shop")
         val default=s.prepare("7:8","groups","a",item(),ad,"Original exact caption")

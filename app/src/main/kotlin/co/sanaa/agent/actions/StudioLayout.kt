@@ -22,6 +22,7 @@ internal class StudioLayout(
     private val revised = ProductAdTemplate.fullGallery(ad)
     private val status = !square && !brief.shorts &&
         (ad.studio?.optString("channel")=="status" || ad.motion?.placement=="status")
+    private val focus = light.focus
     private val service = ad.offeringType=="SERVICE"
     private val bold = brief.font("ExtraBold")
     private val medium = brief.font("SemiBold")
@@ -37,13 +38,13 @@ internal class StudioLayout(
     private val left = if(square) 30f else 50f
     private val right = if(square) 690f else if(status) 665f else 599f
     private val width = right-left
-    private val top = if(square) 15f else 101f
+    private val top = if(square) 15f else if(focus && !status) 124f else 101f
     val safe = RectF(left,top,right,if(square) 703f else if(status) 1096f else 1043f)
     val blocks = mutableMapOf<String,RectF>()
     private val paintPrice = if(StudioLight.contrast(light.accent,light.paper)>=4.5 && style in setOf(ORBIT,PRISM,MIDNIGHT))
         light.accent else ink
-    private val section = ProductDirection.display(brief.title,brief.hooks,service)
-    private val slogan = section.headline.let { if(style in setOf(KINETIC,SPORT)) it.uppercase(Locale.ROOT) else it }
+    private val section = if(focus) ProductDirection.Copy(brief.title,"","") else ProductDirection.display(brief.title,brief.hooks,service)
+    private val slogan = section.headline.let { if(!focus && style in setOf(KINETIC,SPORT)) it.uppercase(Locale.ROOT) else it }
     private val label = section.identity
     private val pricing = ProductDirection.price(if(brief.price) ad.price else "")
     private val parts = AdPriceDisplay.parts(if (brief.price) ad.price else "")
@@ -73,15 +74,23 @@ internal class StudioLayout(
     private val subtitle = label.takeIf(String::isNotEmpty)?.let {
         fit(it,typeWidth-4,if(square) 46f else 64f,if(square) 21f else 26f,if(square) 17f else 20f,medium,ink,2)
     }
-    private val title = CommercialTitle.fit(slogan,(typeWidth-5).toInt(),if(compact) 48 else if(square) 84 else 157,
+    private val titleRoom = when {
+        compact -> 48
+        square -> 84
+        // Reserve room for a wrapped shop name and the largest price with unit.
+        focus -> min(138, (if(status) 344 else 291)-headingY.toInt())
+        else -> 157
+    }
+    internal val title = CommercialTitle.fit(slogan,(typeWidth-5).toInt(),titleRoom,
         when {
             compact && subtitle!=null -> 37f
             square && style==SPORT -> 62f
             square && subtitle!=null -> 40f
             square -> 41f
+            focus -> 64f
             style==SPORT -> 103f
             else -> 76f
-        }, if(square) 19f else 23f,ink)
+        }, if(square) 19f else 23f,ink,focus=focus)
     private val textHeight = title.height+(subtitle?.let{it.height+1} ?: 0)
     private val headingHeight = if(compact) max(textHeight,logo.height+brand.height) else textHeight
     private val titleY = headingY+(headingHeight-textHeight)*.5f
@@ -97,28 +106,29 @@ internal class StudioLayout(
     private val buttonLeft = right-buttonWidth
     private val stack = square && number.isNotEmpty()
     private val routeSpace = if(phone==null || stack) 0f else buttonWidth*(if(revised) .68f else .43f)
+    private val contactInk = if(focus) ink else light.onAccent
     private val contact = phone?.let {
         val text = if(revised && it.startsWith("+256") && it.length==13)
             "+256 "+it.drop(4).chunked(3).joinToString(" ") else it
         fit(text,if(stack) buttonWidth-73 else routeSpace-(if(revised)18 else 14),
             if(revised) (if(square)40f else 55f) else if(square)28f else 36f,
-            if(revised) (if(square)32f else 44f) else if(square)22f else 25f,
-            if(revised)21f else 18f,if(revised)bold else medium,light.onAccent)
+            if(focus) (if(square) 28f else 36f) else if(revised) (if(square)32f else 44f) else if(square)22f else 25f,
+            if(revised)21f else 18f,if(revised && !focus)bold else medium,contactInk)
     }
     private val cta = fit(action,buttonWidth-routeSpace-if(phone!=null) 72 else 42,
         if(stack && !revised && phone!=null)26f else 39f,if(revised) (if(stack)24f else 31f) else if(square)21f else 26f,
-        18f,bold,light.onAccent)
+        18f,bold,if(focus) light.accent else contactInk)
     private val priceWidth = if(square) width-buttonWidth-16 else width
     private val amount = number.takeIf(String::isNotBlank)?.let {
         val high=if(revised) (if(square) 68f else 93f) else if(square) (if(meta.isEmpty()) 54f else 41f) else 66f
-        val size=if(revised) (if(square) 62f else 86f) else if(square) 40f else 63f
+        val size=if(focus) (if(square) 46f else 59f) else if(revised) (if(square) 62f else 86f) else if(square) 40f else 63f
         fit(it,priceWidth,high,size,if(square) 25f else 31f,bold,paintPrice).also { block ->
-            if(revised) block.paint.isFakeBoldText=true
+            if(revised && !focus) block.paint.isFakeBoldText=true
         }
     }
     private val terms = meta.takeIf(String::isNotBlank)?.let {
-        fit(it,priceWidth,if(revised) 30f else if(square)21f else 27f,if(revised) (if(square)22f else 27f)
-            else if(square)19f else 23f,if(square)16f else 18f,if(revised)bold else medium,ink)
+        fit(it,priceWidth,if(revised) 30f else if(square)21f else 27f,if(focus) (if(square) 19f else 22f) else if(revised) (if(square)22f else 27f)
+            else if(square)19f else 23f,if(square)16f else 18f,if(revised && !focus)bold else medium,if(focus)light.accent else ink)
     }
     private val priceHeight = (amount?.height ?: 0) + (terms?.height ?: 0)
     private val priceY = if(square) {
@@ -134,7 +144,7 @@ internal class StudioLayout(
     val image = RectF(if(square) 24f else 29f,
         max(if(square) 73f else 216f,headingEnd+if(square) 12 else 18),
         if(square) 696f else if(status) 688f else 607f,
-        if(square) 629f else if(status) 903f else 854f)
+        if(focus) min(buttonTop-12f,priceEdge-12f) else if(square) 629f else if(status) 903f else 854f)
     val detailTop = image.bottom+20f
     private val lines = if(!revised || square || !brief.details) emptyList() else {
         val facts=ad.studio?.optJSONArray(StudioCatalogue.DETAILS)
@@ -187,6 +197,7 @@ internal class StudioLayout(
             "The title leaves too little room for a clear product photograph."
         }
         require((amount==null || StudioLight.contrast(paintPrice,light.paper)>=4.5) &&
+            (!focus || StudioLight.contrast(light.accent,light.paper)>=4.5) &&
             StudioLight.contrast(ink,light.paper)>=4.5 && StudioLight.contrast(light.onAccent,light.accent)>=4.5) {
             "Choose a stronger text contrast."
         }
@@ -242,7 +253,7 @@ internal class StudioLayout(
         draw(c,logo,mark,markY)
         val indent = if(style==PRISM) 3f else 0f
         c.save()
-        val scale = 1f-(if(style==KINETIC || style==SPORT) .19f else .04f)*(1-arrival)
+        val scale = 1f-(if(focus) 0f else if(style==KINETIC || style==SPORT) .19f else .04f)*(1-arrival)
         c.scale(scale,scale,left,titleY+title.height/2f)
         draw(c,title,left+indent,titleY)
         c.restore()
@@ -283,7 +294,7 @@ internal class StudioLayout(
         c.save()
         c.translate(x,y)
         if(revised) c.scale(1.25f,1.25f)
-        p.color=light.onAccent
+        p.color=if(focus) light.accent else light.onAccent
         p.alpha=alpha
         p.style=Paint.Style.STROKE
         p.strokeWidth=2.6f
@@ -346,7 +357,7 @@ internal class StudioLayout(
     fun sale(c:Canvas,reveal:Float,respond:Float) {
         if(amount!=null && reveal>0f) {
             val pos = if(square) priceY else priceY+(1-reveal)*7f
-            if (revised) {
+            if (revised && !focus) {
                 val edge = priceEdge+pos-priceY
                 val w = max(amount.getLineWidth(0),terms?.getLineWidth(0) ?: 0f)
                 val end = min(left+w+22,if(square)buttonLeft-9 else right)
@@ -378,7 +389,11 @@ internal class StudioLayout(
             ORBIT -> if(revised && stack) 26f else buttonHeight/2
             else -> 17f
         }
-        c.drawRoundRect(buttonLeft,buttonTop,right,safe.bottom,radius,radius,p)
+        if(focus) {
+            p.alpha=alpha/4
+            if(stack) c.drawRect(buttonLeft-7,buttonTop+4,buttonLeft-5,safe.bottom-4,p)
+            else c.drawRect(left,buttonTop,right,buttonTop+2,p)
+        } else c.drawRoundRect(buttonLeft,buttonTop,right,safe.bottom,radius,radius,p)
         if(contact!=null) {
             val start=buttonLeft+if(revised) 66f else if(square) 58f else 62f
             icon(c,buttonLeft+if(revised) 34f else 31f,cy,alpha)
@@ -388,7 +403,7 @@ internal class StudioLayout(
                 if(revised) {
                     val x=start+cta.getLineWidth(0)+12
                     val mid=y+cta.height*.54f
-                    p.color=light.onAccent
+                    p.color=if(focus) light.accent else light.onAccent
                     p.alpha=alpha
                     p.style=Paint.Style.STROKE
                     p.strokeWidth=2.3f

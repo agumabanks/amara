@@ -29,6 +29,26 @@ class AdStudioLibraryTest {
             assertEquals(SideEffectState.UNCERTAIN,memory.findSideEffectTransaction("unknown-work-key")!!.state)
         }
     }
+    @Test fun kineticHistoryUsesTenVerifiedShopTikToksInDeliveryOrder() {
+        val c=ApplicationProvider.getApplicationContext<Context>()
+        c.deleteDatabase(AmaraMemory.DATABASE_NAME)
+        c.getSharedPreferences("ad_studio_library",Context.MODE_PRIVATE).edit().clear().commit()
+        val gallery=AdStudioLibrary(c)
+        val file=File(c.cacheDir,"test.mp4").apply { writeBytes(byteArrayOf(1)) }
+        AmaraMemory(c).use { memory ->
+            for(i in 15 downTo 1) {
+                val ad=AmaraAdSpec("Chair","1,000/=",null,"Shop",template="style-$i",
+                    studio=org.json.JSONObject().put("channel",if(i==14) "status" else "tiktok"))
+                gallery.record(if(i==13)"7:9" else "7:8","work$i",file,ad,"")
+                val capability=if(i==12)CapabilityIds.POST_WHATSAPP_MEDIA_STATUS else CapabilityIds.POST_TIKTOK
+                val state=if(i==15) SideEffectState.UNCERTAIN else SideEffectState.VERIFIED
+                memory.upsertSideEffectTransaction(SideEffectTransaction("work$i",capability,"target","hash",
+                    null,state,1,i.toLong()+1,"result"))
+            }
+        }
+        assertEquals((11 downTo 2).map { "style-$it" },gallery.recentTikTok("7:8"))
+        assertEquals(listOf("style-13"),gallery.recentTikTok("7:9"))
+    }
     @Test fun performanceRequiresTheRightShopListingChannelVerifiedPostAndDirectSale() {
         val c = ApplicationProvider.getApplicationContext<Context>()
         c.deleteDatabase(AmaraMemory.DATABASE_NAME)

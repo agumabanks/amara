@@ -29,13 +29,13 @@ internal class StudioCampaign(
             listOf(best)+views.filterNot { it===best } else views
     }
     internal val gallerySize get()=shots.size
-    private val light = StudioLight(style,square,ProductBrief(ad).theme,shots.first().colour,!shots.first().isolated)
+    private val light = StudioLight(style,square,ProductBrief(ad).theme,shots.first().colour,!shots.first().isolated,ProductAdTemplate.focus(ad))
     internal val layout = StudioLayout(ad,style,square,light,shots.map { it.sourceUrl })
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val shaderMatrix = Matrix()
     private val shaders = shots.map { BitmapShader(it.bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP) }
     private val stage = layout.image
-    private val lively = style==SPORT || style==KINETIC
+    private val lively = style==SPORT || (style==KINETIC && !light.focus)
     private val orbit = style==ORBIT
     private fun ease(x:Float): Float = x.coerceIn(0f,1f).let {it*it*(3-2*it)}
     private fun arrive(x:Float) = 1f-(1-x.coerceIn(0f,1f)).pow(4)
@@ -87,12 +87,12 @@ internal class StudioCampaign(
         }
         val zoom=1f+macro*(min(shot.detailScale,ceiling)-1f)
         val shift = if (lively) .18f else .06f
-        val approach=1f-(if(lively) .23f else if(orbit) .19f else .12f)*s-.025f*abs(drift)-abs(phase)*shift
+        val approach=1f-(if(light.focus) .028f else if(lively) .23f else if(orbit) .19f else .12f)*s-.025f*abs(drift)-abs(phase)*shift
         val w=base.width()*approach
         val h=base.height()*approach
         val slide=phase*(if(lively) 115f else if(orbit) 54f else 24f)
         val x=centre+slide+drift*(if(orbit)7f else 3f)
-        val y=base.centerY()+4*drift+if(square)0f else s*21f
+        val y=base.centerY()+4*drift+if(square || light.focus)0f else s*21f
         val rect=RectF(x-w/2,y-h/2,x+w/2,y+h/2)
         val opacity=(255*alpha).roundToInt()
         val pan=if(beat==null) macro*sin((t-6.43f)*1.12f) else macro*sin((t-7.1f)*.65f)
@@ -105,7 +105,7 @@ internal class StudioCampaign(
         if (!shot.isolated) {
             // Zoom inside a stationary frame only for the detail beat. Return
             // to the full photograph for the hero, price and order scenes.
-            val radius=min(36f,min(w,h)*(if(service) .063f else .07f))
+            val radius=min(if(light.focus) 13f else 36f,min(w,h)*(if(service) .063f else .07f))
             light.rim(c,rect,radius,opacity,if(revised) min(t,26f) else t)
             val factor=w/src.width()*zoom
             shaderMatrix.setScale(factor,factor)
@@ -119,7 +119,7 @@ internal class StudioCampaign(
             val tilt = when(style) {
                 ORBIT -> -6*s+1.6f*drift
                 PRISM -> 3*s+1.15f*drift
-                SPORT,KINETIC -> -10*s+1.7f*drift
+                SPORT,KINETIC -> if(light.focus) 0f else -10*s+1.7f*drift
                 else -> 0f
             }
             c.rotate(tilt,x,y)
@@ -127,7 +127,7 @@ internal class StudioCampaign(
             c.scale(zoom,zoom,x,y)
             // A short exposure trail only on fast entrance and angle moves.
             val speed=abs(phase)*.82f+s*.4f
-            if (speed>.06f) {
+            if (!light.focus && speed>.06f) {
                 val direction=if(phase<0f) -1 else 1
                 for (i in 3 downTo 1) {
                     c.save()

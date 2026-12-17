@@ -9,7 +9,7 @@ import android.text.TextPaint
 /** Only artwork titles use this policy. Prices, contacts and catalogue records are untouched. */
 internal object CommercialTitle {
     fun fit(value:String, width:Int, maxHeight:Int, maximum:Float, minimum:Float, color:Int,
-            alignment:Layout.Alignment = Layout.Alignment.ALIGN_NORMAL):StaticLayout {
+            alignment:Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, focus:Boolean=false):StaticLayout {
         val clean = value.replace(Regex("\\s+")," ").trim()
         require(clean.isNotEmpty() && width>0 && maxHeight>0)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -19,7 +19,7 @@ internal object CommercialTitle {
         }
         fun measure(text:String, size:Float):StaticLayout? {
             paint.textSize=size
-            if(text.split(' ').any {paint.measureText(it)>width-1}) return null
+            if(!(focus && ' ' !in text) && text.split(' ').any {paint.measureText(it)>width-1}) return null
             val l=StaticLayout.Builder.obtain(text,0,text.length,paint,width)
                 .setAlignment(alignment).setIncludePad(false)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
@@ -36,6 +36,15 @@ internal object CommercialTitle {
                 if(measure(text,mid.toFloat())!=null) { best=mid;low=mid+1 } else high=mid-1
             }
             return if(best==0) null else measure(text,best.toFloat())
+        }
+        if(focus) {
+            // Drop only generic sales padding before reducing the type. Keep model
+            // numbers, units, product variants and the original catalogue record.
+            measure(clean,maximum)?.let { return it }
+            val concise=clean.replace(Regex("(?i)^(?:(?:professional|premium|high[- ]quality|best quality) )+"),"")
+                .replace(Regex("(?i) (?:available now|order now|for sale)[.!]?$"),"").trim()
+            if(concise!=clean && concise.split(' ').size>=2) largest(concise)?.let { return it }
+            return requireNotNull(largest(clean)) { "Supply a shorter display title for this placement" }
         }
         largest(clean)?.let { return it }
         // Keep a complete product name when a long description follows a separator.
