@@ -134,6 +134,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
 
     fun openWhatsAppChat(phone: String, message: String): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         if (!isAvailable()) return false
         val normalized = phone.filter(Char::isDigit).let { if (it.startsWith("0")) "256${it.drop(1)}" else it }
         return runCatching {
@@ -182,6 +183,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         private set
 
     private suspend fun sendInCurrentChatGuarded(message: String, canDispatch: () -> Boolean): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         val service = AccessibilityAgentService.instance ?: return false
         val root = service.rootInActiveWindow ?: return false
         if (root.packageName?.toString() != "com.whatsapp") return false
@@ -230,6 +232,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         lastTextSendPreState = ChatPreState(oldMessage.inReadOnlyBubble, oldMessage.deliveryState)
         if (!canDispatch() || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
             !sameConversation(service.rootInActiveWindow)) return false
+        if (WhatsAppSessionGuard.held(context)) return false
         if (!trigger.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             throw IllegalStateException("WhatsApp send trigger returned no acknowledgement; dispatch is uncertain")
         waitForScreenChange(beforeSend, 2_500)
@@ -628,6 +631,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     suspend fun sharePreparedSokoAdToWhatsApp(target: String): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         if (!snapshot().contains("SOKO STUDIO")) return false
         if (!clickAndLearn(SOKO_PACKAGE, "open_ad_share", "Share now")) return false
         if (!waitUntilContains("Ready to Share", 10_000)) { Log.w(TAG, "Soko Studio: Ready to Share timed out"); return false }
@@ -729,6 +733,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             collectVisibleLabels(recipients).none { Regex("Status(?: \\(\\d+ excluded\\))?").matches(it.trim()) }) return false
         val send = live.findAccessibilityNodeInfosByViewId("com.whatsapp:id/send")
             .singleOrNull { it.isVisibleToUser && it.isClickable && it.isEnabled && it.contentDescription?.toString() == "Send" } ?: return false
+        if (WhatsAppSessionGuard.held(context)) return false
         if (!send.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             throw IllegalStateException("Status send was not acknowledged; do not repeat")
         mediaStatusSentAt = System.currentTimeMillis()
@@ -741,6 +746,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     @RequiresTransaction(reason = "public media Status publish")
     private suspend fun postWhatsAppMediaStatus(uri: Uri, mimeType: String, caption: String = "", canSend: () -> Boolean = { true }): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         extraStatusAudience=false
         mediaStatusSentAt = 0L
         if (!isAvailable()) return false
@@ -761,7 +767,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             AccessibilityAgentService.instance?.refreshScreenObservation()
             return foregroundRoot()?.takeIf { it.refresh() }?.let(::tikTokSoundFrame)
         }
-        fun pickerAllowed() = co.sanaa.agent.core.OwnerPower(context).isOn() &&
+        fun pickerAllowed() = !WhatsAppSessionGuard.held(context) && co.sanaa.agent.core.OwnerPower(context).isOn() &&
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
         val initial = WhatsAppStatusPicker.awaitPicker(::pickerFrame, ::pickerAllowed) { delay(250) }
             ?: return statusPreparationFailed("picker_root_missing",caption)
@@ -822,7 +828,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 accepted
             },
             sendFinal = {
-                fun permitted()=canSend() && co.sanaa.agent.core.OwnerPower(context).isOn() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
+                fun permitted() = !WhatsAppSessionGuard.held(context) && canSend() && co.sanaa.agent.core.OwnerPower(context).isOn() && co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
                 val ready=awaitWhatsAppFinalComposer(permitted=::permitted)
                 val root=ready?.surface
                 val frame=ready?.frame
@@ -865,6 +871,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private fun whatsAppStatusRoot():AccessibilityNodeInfo? {
+        if (WhatsAppSessionGuard.held(context)) return null
         AccessibilityAgentService.instance?.refreshScreenObservation()
         return foregroundRoot()?.takeIf {it.packageName?.toString()=="com.whatsapp" && it.refresh()}
     }
@@ -1049,7 +1056,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         description:String,caption:String,permitted:()->Boolean,unavailable:()->Unit):Boolean {
         val gallery=GroupStatusGallery(context)
         val clip=GroupStatusGallery.Clip(uri,digest,duration,description)
-        fun allowed()=co.sanaa.agent.core.OwnerPower(context).isOn() &&
+        fun allowed() = !WhatsAppSessionGuard.held(context) && co.sanaa.agent.core.OwnerPower(context).isOn() &&
             !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() && permitted()
         fun log(stage:String) {
             co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_video",
@@ -1616,6 +1623,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     internal suspend fun openWhatsAppOrigin(identity: String, label: String, inbound: String): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         whatsAppOriginSession = null
         lastWhatsAppNavigationFailure = ""
         // Equal labels and inbound text cannot identify a notification origin.
@@ -1868,6 +1876,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         openWhatsAppGroup(groupId, target, ownerRequested = false)
 
     internal suspend fun openWhatsAppGroup(groupId: String, target: String, ownerRequested: Boolean): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         if (groupId.isBlank() || target.isBlank() || !co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         return WhatsAppGroupNavigation.open(
             groupIdHash = co.sanaa.agent.core.ContentHashing.hash(groupId),
@@ -1958,6 +1967,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     private suspend fun openWhatsAppTarget(contact: String, searchChats: Boolean, ownerRequested: Boolean = false,
         memory: WhatsAppGroupSearchMemory? = null): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         lastWhatsAppNavigationFailure = ""
         if (contact.isBlank()) return false
         if (WhatsAppTargetMatching.phone(contact) != null) {
@@ -1985,13 +1995,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         // ACTION_SET_TEXT may succeed before the old node reflects the new value.
         // Read a fresh tree before deciding that the search input is unavailable.
         val searchQuery = WhatsAppTargetMatching.searchQuery(contact)
-        if (!fillWhatsAppSearch(searchQuery)) return failed("enter contact")
+        if (!fillWhatsAppSearch(searchQuery, ownerRequested)) return failed("enter contact")
         val searchKeyboard = AccessibilityAgentService.instance?.windows.orEmpty().any {
             it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
                 !Rect().also(it::getBoundsInScreen).isEmpty
         }
         if (searchKeyboard) {
-            if (!co.sanaa.agent.core.OwnerPower(context).isOn() || snapshot().packageName != "com.whatsapp" || !globalBack())
+            if (!searchAllowed(ownerRequested) || !globalBack())
                 return failed("close observed search keyboard")
             delay(300)
             // Closing the keyboard can momentarily remove the accessibility root.
@@ -2013,11 +2023,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         val queries=if(searchChats)WhatsAppTargetMatching.searchQueries(contact) else listOf(searchQuery)
         val opened=WhatsAppExactSearch.open(queries,
-            foreground={snapshot().packageName=="com.whatsapp" && co.sanaa.agent.core.OwnerPower(context).isOn() &&
-                (ownerRequested || !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())},
+            foreground={ searchAllowed(ownerRequested) },
             // The first query was already written and revalidated above.
             // A transient tree refresh must never write it a third time.
-            enter={ it == searchQuery || fillWhatsAppSearch(it) },
+            enter={ it == searchQuery || fillWhatsAppSearch(it, ownerRequested) },
             exact={query -> ensureExactWhatsAppConversation(contact) || clickSearchResult(contact,query, requireBoundQuery = true)},
             confirm={ ensureExactWhatsAppConversation(contact).also { verified ->
                 co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_search_selection_confirmed",
@@ -2038,6 +2047,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         isExactWhatsAppConversation(contact, requireComposer = true)
 
     internal fun isExactWhatsAppConversation(contact: String, requireComposer: Boolean): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         if (root.packageName?.toString() != "com.whatsapp") return false
         val composer = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
@@ -2077,6 +2087,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     /** A shortened toolbar label is only a locator. The group-info title proves the full name. */
     private suspend fun ensureExactWhatsAppConversation(target: String, requireComposer: Boolean = true): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         if (isExactWhatsAppConversation(target, requireComposer)) return true
         groupChatProof = null
         val before = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
@@ -2444,6 +2455,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     @RequiresTransaction(reason = "attachment dispatch")
     private suspend fun sendWhatsAppAttachment(target: String, uri: Uri, mimeType: String, caption: String = "", canSend: () -> Boolean = { true }): Boolean {
+        if (WhatsAppSessionGuard.held(context)) return false
         lastWhatsAppPhotoBlocker = null
         val ownerPower=co.sanaa.agent.core.OwnerPower(context)
         suspend fun stopped(stage: String): Boolean {
@@ -2454,7 +2466,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             return false
         }
         if (!isAvailable()) return stopped("accessibility")
-        fun allowedToImport() = ownerPower.isOn() && !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+        fun allowedToImport() = !WhatsAppSessionGuard.held(context) && ownerPower.isOn() && !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null
         fun visibly(root:AccessibilityNodeInfo, id:String) =
             root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").filter { it.isVisibleToUser && it.windowId==root.windowId }
@@ -2561,7 +2573,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             })
         }
         delay(400)
-        fun permitted() = ownerPower.isOn() && canSend() &&
+        fun permitted() = !WhatsAppSessionGuard.held(context) && ownerPower.isOn() && canSend() &&
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker() == null
         val dispatched = WhatsAppMediaStatusFlow.publish(
             preview = {
@@ -3063,16 +3075,17 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return accepted
     }
 
-    private fun searchAllowed(ownerRequested: Boolean) = snapshot().packageName == "com.whatsapp" &&
+    private fun searchAllowed(ownerRequested: Boolean) = !WhatsAppSessionGuard.held(context) && snapshot().packageName == "com.whatsapp" &&
         co.sanaa.agent.core.OwnerPower(context).isOn() &&
         (ownerRequested || !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())
 
     private suspend fun openWhatsAppSearch(searchChats: Boolean, ownerRequested: Boolean,
         memory: WhatsAppGroupSearchMemory?): Boolean {
+        if (!searchAllowed(ownerRequested)) return false
         groupChatProof = null
-        if (!searchChats && whatsappPickerReady()) return openWhatsAppPickerSearch()
-        if (!ensureWhatsAppHome()) return false
-        if (!searchChats) return openWhatsAppPickerSearch()
+        if (!searchChats && whatsappPickerReady()) return openWhatsAppPickerSearch { searchAllowed(ownerRequested) }
+        if (!ensureWhatsAppHome(ownerRequested)) return false
+        if (!searchChats) return openWhatsAppPickerSearch { searchAllowed(ownerRequested) }
         suspend fun attempt(picker: Boolean): Boolean {
             if (!searchAllowed(ownerRequested)) return false
             memory?.attemptedPicker = picker
@@ -3098,7 +3111,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return WhatsAppSearchTransition.withFallback(
             primary = { attempt(pickerFirst) },
             foreground = { searchAllowed(ownerRequested) },
-            fallback = { ensureWhatsAppHome() && attempt(!pickerFirst) }
+            fallback = { ensureWhatsAppHome(ownerRequested) && attempt(!pickerFirst) }
         )
     }
 
@@ -3274,7 +3287,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return outcome == VerifiedTextEntry.Outcome.VERIFIED
     }
 
-    private suspend fun fillWhatsAppSearch(query: String): Boolean {
+    private suspend fun fillWhatsAppSearch(query: String, ownerRequested: Boolean): Boolean {
         var rejected = ""
         var geometryChanged = false
         var rejectedFacts = org.json.JSONObject()
@@ -3314,7 +3327,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val window=first.windowId;val id=captured.viewIdResourceName.orEmpty()
         val initialBounds=Rect().also(captured::getBoundsInScreen)
         fun field(): AccessibilityNodeInfo? {
-            if(!co.sanaa.agent.core.OwnerPower(context).isOn()) {rejected="owner_off";return null}
+            if(!searchAllowed(ownerRequested)) {rejected="search_unavailable";return null}
             val root=foregroundRoot()
             if(root==null || root.windowId!=window || !root.refresh()) {rejected="root_or_window_changed";return null}
             return select(root,id)?.also { geometryChanged=geometryChanged || Rect().also(it::getBoundsInScreen)!=initialBounds }
@@ -3327,9 +3340,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             observed = { observation(it.name.lowercase(java.util.Locale.ROOT)) })
     }
 
-    private suspend fun ensureWhatsAppHome(): Boolean {
+    private suspend fun ensureWhatsAppHome(ownerRequested: Boolean = false): Boolean {
         val service = AccessibilityAgentService.instance ?: return false
         repeat(16) {
+            if (WhatsAppSessionGuard.held(context) || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                (!ownerRequested && co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())) return false
+            val observed = service.rootInActiveWindow
+            if (observed != null && WhatsAppSessionGuard.blockedOnScreen(context, observed)) return false
             dismissCommonWhatsAppObstruction()
             val root = service.rootInActiveWindow
             if (root?.packageName?.toString() != "com.whatsapp") {
@@ -3342,7 +3359,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 if (home && listOf("entry", "send", "result_list", "contact_picker_layout").none { role ->
                     root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$role").any { it.isVisibleToUser }
                 } && !whatsappSearchSurfaceReady()) return true
-                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                // Never back through registration, an unidentified loading page, or another app.
+                val knownSurface = listOf("entry", "conversation_contact_name", "contact_picker_layout",
+                    "group_title", "status_container", "result_list", "search_input", "search_view_edit_text",
+                    "search_bar_input", "search_src_text", "menuitem_search", "fab").any { id ->
+                    root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any { it.isVisibleToUser && it.windowId == root.windowId }
+                }
+                if (knownSurface && searchAllowed(ownerRequested) && service.rootInActiveWindow?.windowId == root.windowId)
+                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             }
             delay(400)
         }
@@ -4660,6 +4684,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     private fun youtubeMutationAllowed(label: String = "", positional: Boolean = false): Boolean {
         if(ownerCredentialSurface())return false
         val currentPackage=foregroundRoot()?.packageName?.toString().orEmpty()
+        if(currentPackage == "com.whatsapp" && WhatsAppSessionGuard.held(context))return false
         if(currentPackage !in co.sanaa.agent.core.shorts.YouTubePolicyGuard.PACKAGES) return true
         val screen = snapshot()
         if(screen.packageName != currentPackage) return false
@@ -4794,6 +4819,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     private fun launchPackage(packageName: String, extraFlags: Int = 0): Boolean = runCatching {
+        if(packageName == "com.whatsapp" && WhatsAppSessionGuard.held(context)) return false
         if(ownerCredentialSurface())return false
         if(packageName in co.sanaa.agent.core.shorts.YouTubePolicyGuard.PACKAGES &&
             co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state()!=co.sanaa.agent.core.shorts.YouTubePolicyStore.State.OWNER_REVIEWED)return false
@@ -4805,6 +4831,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
 
     private fun failed(step: String): Boolean {
         lastWhatsAppNavigationFailure = when {
+            WhatsAppSessionGuard.held(context) -> WhatsAppSessionGuard.REASON
             step.startsWith("open exact contact") -> "search_result: no single exact contact result"
             step.startsWith("verify target") -> "conversation_header: target/composer could not be verified"
             step == "open Search" -> "search_surface: search control unavailable after bounded recovery"
@@ -4816,6 +4843,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     }
 
     @Volatile var lastWhatsAppNavigationFailure: String = ""
+        get() = if (WhatsAppSessionGuard.held(context)) WhatsAppSessionGuard.REASON else field
         private set
 
     internal suspend fun pause(kind: InteractionKind) = delay(HumanPacing.delayMillis(kind))

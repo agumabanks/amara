@@ -60,7 +60,15 @@ class WorkExecutor(
                 else if(schedule.mode(platform)=="daily") "Unscheduled publishing held while daily mode is selected; choose interval mode for a manual override" else null
             if(reason!=null) return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
         }
-        val attempted = try {
+        val sessionHold = when (item.kind) {
+            WorkKind.WA_REPLY_INBOUND, WorkKind.WA_FOLLOWUP, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER ->
+                co.sanaa.agent.actions.WhatsAppSessionGuard.workBlocker(context, item.createdAt)
+            else -> null
+        }
+        val attempted = if (sessionHold != null) {
+            WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
+                failure = FailureInfo(FailureClass.POLICY_BLOCKED, sessionHold, false))
+        } else try {
             co.sanaa.agent.core.AgentRuntime.get(context).modeManager.forWork(item.kind.name)
             val checkpointRuntime = co.sanaa.agent.core.AgentRuntime.get(context)
             IncomingReplyCheckpoint.yield(item, checkpointRuntime.workQueue,
@@ -1539,6 +1547,9 @@ class WorkExecutor(
                     groupRead is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.ReadOnly -> "Group posting restricted: only admins can post; ask a group admin for access"
                     else -> "Exact group conversation could not be verified: ${actions.lastWhatsAppNavigationFailure.take(180)}"
                 }
+                if (co.sanaa.agent.actions.WhatsAppSessionGuard.held(context))
+                    return WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
+                        failure = FailureInfo(FailureClass.POLICY_BLOCKED, co.sanaa.agent.actions.WhatsAppSessionGuard.REASON, false))
                 val review = runtime.groupSettings.failedRecovery(groupEntry, checkDetail)
                 val next = if (review) "four failed rounds, review this group" else "next check per backoff schedule"
                 return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
@@ -1554,8 +1565,13 @@ class WorkExecutor(
         }
         val shop = reviewShop ?: return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(
             FailureClass.APP_STATE, "Terminal shop verification unavailable after bounded recovery; no group send attempted", false))
-        if (!actions.openWhatsAppGroup(groupId, target)) return WorkResult(item, WorkStatus.FAILED,
-            failure = FailureInfo(FailureClass.UI_MISMATCH, "Exact group conversation unavailable before send: ${actions.lastWhatsAppNavigationFailure}; no send attempted", true))
+        if (!actions.openWhatsAppGroup(groupId, target)) {
+            if (co.sanaa.agent.actions.WhatsAppSessionGuard.held(context))
+                return WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
+                    failure = FailureInfo(FailureClass.POLICY_BLOCKED, co.sanaa.agent.actions.WhatsAppSessionGuard.REASON, false))
+            return WorkResult(item, WorkStatus.FAILED,
+                failure = FailureInfo(FailureClass.UI_MISMATCH, "Exact group conversation unavailable before send: ${actions.lastWhatsAppNavigationFailure}; no send attempted", true))
+        }
         val readable = actions.verifyGroupReadable(groupId, target)
         if (readable !is co.sanaa.agent.actions.WhatsAppNavigationOutcome.ReadVerification.Readable)
             return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
