@@ -449,10 +449,13 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
 
     private fun profileNavigationHeld(values: List<AccessibilityNodeInfo>): Boolean {
         val warning = PostingAccountWarning.reason(values.map(::label))
-        val editable = values.filter {
-            it.isEditable && !(it.viewIdResourceName == "$PACKAGE:id/sk0" &&
-                it.text?.toString().orEmpty() in setOf("", "Add comment..."))
-        }
+        val inputs=values.filter { it.isEditable }
+        val legacy=inputs.singleOrNull()
+        val confirmedLegacy=legacy!=null && legacy.viewIdResourceName=="$PACKAGE:id/sk0" &&
+            !legacy.isFocused && legacy.text?.toString().orEmpty() in setOf("", "Add comment...") &&
+            TikTokCommentHint.shown(legacy.isShowingHintText,legacy.hintText?.toString(),legacy.text?.toString()) &&
+            actions.confirmedTikTokExpandedPhoto()?.windowId==legacy.windowId
+        val editable=if(confirmedLegacy) emptyList() else inputs
         // The bounded generic reader supports Search and feed surfaces. A public
         // query is preserved by Back; focused publication drafts remain protected.
         val frame=if(editable.isNotEmpty()) root()?.let(actions::tikTokSoundFrame) else null
