@@ -23,6 +23,24 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             require(round in 0..3)
             return if(round==0)base else "$base:gallery:$round"
         }
+        /** A missing receipt inside an existing chain is not proof that the next
+         * preparation is free. Check all four keys, including past a gap. */
+        fun nextPreparation(base:String,destination:String,contentHash:String,
+                            find:(String)->SideEffectTransaction?):String? {
+            var next:String?=null
+            for(round in 0..3) {
+                val key=if(round==0)base else "$base:preparation:$round"
+                val previous=find(key)
+                if(previous==null) {
+                    if(next==null)next=key
+                } else if(next!=null || previous.idempotencyKey!=key ||
+                    previous.state!=SideEffectState.FAILED || previous.evidence!=EXTERNAL_TRIGGER_NEVER_DISPATCHED ||
+                    previous.capability!=CapabilityIds.POST_WHATSAPP_GROUP_STATUS || previous.target!=destination ||
+                    previous.contentHash!=contentHash) return null
+            }
+            return next
+        }
+
         fun canReplaceCollision(prior:JSONObject,scope:String,id:String,target:String,minutes:Int,
             collisions:Set<String>,completed:Boolean,claimed:Boolean):Boolean =
             completed && !claimed && prior.optBoolean("group_status_video") &&
@@ -127,7 +145,19 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             Triple(entry,minutes,history)
         }
         if(groups.isEmpty())return emptyList()
-        val collisions=GroupStatusGallery(context).collisions()
+        val gallery=GroupStatusGallery(context)
+        gallery.accessBlocker()?.let { reason ->
+            // No gallery-wide uniqueness check is possible. Record only a due,
+            // unoccupied slot, leaving it available if the owner restores access.
+            for((entry,minutes,_) in groups) {
+                val round=slot(scope,entry,minutes,now,emptySet()) ?: continue
+                val base=key(scope,entry.id,now,minutes)
+                runCatching { publicationHolds.record(preparationKey(base,round),
+                    PublicationObservation.missingOriginal(scope,entry.id,base).put("reason",reason),now) }
+            }
+            return emptyList()
+        }
+        val collisions=gallery.collisions()
         val available=groups.mapNotNull { group ->
             slot(scope,group.first,group.second,now,collisions)?.let { round -> group to round }
         }
@@ -176,7 +206,18 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             return held("An earlier Group Status is already queued for this group")
         if(runtime.currentShopScope()!=scope || !SokoSharedFolder(context).hasSokoTree())
             return held("Group Status shop or Soko folder changed")
-        val video=sources(scope,now).singleOrNull { it.source==source && it.digest==p.optString("video_digest") }
+        val gallery=GroupStatusGallery(context)
+        fun galleryHold(code:String)=held(when(code) {
+            "GALLERY_API_UNSUPPORTED" -> "Group Status requires an Android gallery with full video indexing."
+            else -> "Group Status cannot check video uniqueness. Review video access in Android settings."
+        })
+        gallery.accessBlocker()?.let { return galleryHold(it) }
+        val expectedDigest=p.optString("video_digest")
+        val content="video-sha256:$expectedDigest"
+        fun availableKey()=nextPreparation(item.dedupeKey,destination,ContentHashing.hash(content),
+            runtime.memory::findSideEffectTransaction)
+        val effectKey=availableKey() ?: return held("Prior Group Status attempt retained without replay")
+        val video=sources(scope,now).singleOrNull { it.source==source && it.digest==expectedDigest }
             ?: return held("Original Soko video is unavailable or has changed")
         if (p.optString("listing_id")!=video.payload.optString("listing_id") ||
             p.optJSONObject("ad")?.toString()!=video.payload.getJSONObject("ad").toString())
@@ -188,22 +229,13 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             ?: return held("Group Status listing no longer available")
         if(!runtime.groupSettings.acceptsOffer(entry,listing) || !runtime.groupSettings.acceptsUploadedOffer(entry,caption))
             return held("Group topics changed")
-        val content="video-sha256:${video.digest}"
         val duplicate=runtime.memory.readableDatabase.rawQuery(
             "SELECT 1 FROM side_effect_transactions WHERE capability=? AND target=? AND content_hash=? AND state NOT IN ('FAILED','CANCELLED','EXPIRED') LIMIT 1",
             arrayOf(CapabilityIds.POST_WHATSAPP_GROUP_STATUS,destination,ContentHashing.hash(content))).use { it.moveToFirst() }
         if(duplicate)return held("Group Status already attempted for this video")
-        val gallery=GroupStatusGallery(context)
-        val clip=gallery.stage(video) ?: run {
-            if(video.digest in gallery.collisions() && runtime.memory.findSideEffectTransaction(item.dedupeKey)==null) {
-                runtime.evaluation.record("whatsapp_group_status_collision",fields=JSONObject()
-                    .put("gallery_round",round).put("send_attempted",false))
-                return held("Soko original shares a gallery label. Select another eligible ad before Send.")
-            }
-            return held("Gallery cannot uniquely identify the original Soko ad",true)
-        }
         fun allowed()=runtime.contacts.byId(id)?.let { live ->
-            live.displayName==target && permitted(scope,live) && runtime.groupSettings.acceptsOffer(live,listing) &&
+            WhatsAppSessionGuard.workBlocker(context,item.createdAt)==null &&
+                live.displayName==target && permitted(scope,live) && runtime.groupSettings.acceptsOffer(live,listing) &&
                 runtime.groupSettings.acceptsUploadedOffer(live,caption) && runtime.groupSettings.statusInterval(live)==minutes &&
                 SokoSharedFolder(context).hasSokoTree() &&
                 runtime.config.remoteWorkPaused==false && !runtime.config.systemLockout &&
@@ -211,16 +243,18 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
                 runCatching { runtime.currentShopScope()==scope }.getOrDefault(false) &&
                 AdStudioSettings(context).staleReason(video.payload)==null
         }==true
-        // A fresh preparation is permitted only with explicit non-dispatch proof.
-        var effectKey=item.dedupeKey
-        for(round in 1..4) {
-            val previous=runtime.memory.findSideEffectTransaction(effectKey) ?: break
-            if(previous.state!=SideEffectState.FAILED || previous.evidence!=EXTERNAL_TRIGGER_NEVER_DISPATCHED ||
-                previous.capability!=CapabilityIds.POST_WHATSAPP_GROUP_STATUS || previous.target!=destination ||
-                previous.contentHash!=ContentHashing.hash(content) || round>=4)
-                return held("Prior Group Status attempt retained without replay")
-            effectKey=item.dedupeKey+":preparation:$round"
+        if(!allowed())return held("Group Status permissions or destination changed before gallery preparation")
+        val clip=gallery.stage(video) ?: run {
+            gallery.accessBlocker()?.let { return galleryHold(it) }
+            if(video.digest in gallery.collisions() && runtime.memory.findSideEffectTransaction(item.dedupeKey)==null) {
+                runtime.evaluation.record("whatsapp_group_status_collision",fields=JSONObject()
+                    .put("gallery_round",round).put("send_attempted",false))
+                return held("Soko original shares a gallery label. Select another eligible ad before Send.")
+            }
+            return held("Gallery cannot uniquely identify the original Soko ad",true)
         }
+        // A media scan may settle after another worker has acquired the claim.
+        if(availableKey()!=effectKey)return held("Prior Group Status attempt retained without replay")
         var statusUnavailable=false
         val outcome=runner.execute(capabilityId=CapabilityIds.POST_WHATSAPP_GROUP_STATUS,
             workKey=item.dedupeKey,idempotencyKey=effectKey,target=destination,content=content,

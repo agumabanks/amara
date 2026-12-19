@@ -8,6 +8,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GroupStatusVideoTest {
+    @Test fun galleryAccessIsDistinctFromMissingOrCollidingMedia() {
+        assertEquals("GALLERY_API_UNSUPPORTED",GroupStatusGallery.accessBlocker(28,true))
+        for(sdk in listOf(29,32,33,35)) {
+            assertEquals("GALLERY_VIDEO_PERMISSION_MISSING",GroupStatusGallery.accessBlocker(sdk,false))
+            assertNull(GroupStatusGallery.accessBlocker(sdk,true))
+        }
+    }
+
+    @Test fun preparationRequiresContiguousExactNonDispatchProofBeforeGalleryExport() {
+        val keys=listOf("base","base:preparation:1","base:preparation:2","base:preparation:3")
+        val failed=SideEffectTransaction("base",CapabilityIds.POST_WHATSAPP_GROUP_STATUS,"group",
+            "digest",null,SideEffectState.FAILED,1,2,EXTERNAL_TRIGGER_NEVER_DISPATCHED)
+        fun next(vararg rows:SideEffectTransaction)=GroupStatusDistribution.nextPreparation("base","group","digest") { key ->
+            rows.singleOrNull { it.idempotencyKey==key }
+        }
+        for(n in 0..4) {
+            val rows=keys.take(n).map { failed.copy(idempotencyKey=it) }
+            assertEquals(keys.getOrNull(n),next(*rows.toTypedArray()))
+        }
+        for(state in SideEffectState.entries.filterNot { it==SideEffectState.FAILED })
+            assertNull(next(failed.copy(state=state)))
+        assertNull(next(failed.copy(evidence="")))
+        assertNull(next(failed.copy(capability=CapabilityIds.POST_TIKTOK)))
+        assertNull(next(failed.copy(target="other")))
+        assertNull(next(failed.copy(contentHash="other")))
+        assertNull(next(failed.copy(idempotencyKey=keys[1])))
+        assertNull(next(failed,failed.copy(idempotencyKey=keys[3],state=SideEffectState.UNCERTAIN)))
+    }
+
     @Test fun receiptObservationUsesOnlyRecognizedCodes() {
         val missing=GroupStatusSchedule.reason("UNCERTAIN","Group Status receipt missing (wrong_time). Do not replay.")
         assertEquals("group_status_missing_time",GroupStatusSchedule.reportCode("group_status_missing_$missing"))
