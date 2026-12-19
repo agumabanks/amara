@@ -193,6 +193,34 @@ class SideEffectTransactionTest {
         }
     }
 
+    @Test fun groupVerificationCannotOverwriteAConcurrentOrphanHold(): Unit = runBlocking {
+        for (stage in listOf(SideEffectState.ACTING, SideEffectState.VERIFICATION_PENDING)) {
+            val ledger = FakeLedger()
+            val projected = mutableListOf<String>()
+            val runner = SideEffectRunner(ledger).apply {
+                receiptObserver = { state, _, _, _, _, _ -> projected.add(state); Unit }
+            }
+            val key = "interrupted-group"
+            var sends = 0
+            var checks = 0
+            fun interrupt(at: SideEffectState) {
+                if (stage == at) {
+                    assertEquals(stage, ledger.find(key)?.state)
+                    ledger.transition(key, SideEffectState.UNCERTAIN, "Interrupted dispatch")
+                }
+            }
+            suspend fun run() = runner.execute(CapabilityIds.BROADCAST_GROUP_WHATSAPP, key, "Group", "Offer",
+                act = { sends++; interrupt(SideEffectState.ACTING); true },
+                verify = { checks++; interrupt(SideEffectState.VERIFICATION_PENDING); evidence(true) })
+            assertTrue(run() is SideEffectOutcome.Uncertain)
+            assertFalse("A late verifier must not project delivery", "VERIFIED" in projected)
+            assertEquals("Interrupted dispatch", ledger.find(key)?.evidence)
+            assertEquals(if (stage == SideEffectState.ACTING) 0 else 1, checks)
+            assertTrue(run() is SideEffectOutcome.Uncertain)
+            assertEquals(1, sends)
+        }
+    }
+
     private class FakeLedger : SideEffectLedger {
         val store = java.util.concurrent.ConcurrentHashMap<String, SideEffectTransaction>()
         val rejectedTransitions = mutableListOf<Triple<String, SideEffectState, String>>()

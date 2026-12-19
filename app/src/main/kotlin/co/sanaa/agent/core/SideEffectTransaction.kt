@@ -312,6 +312,19 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
                     else SideEffectOutcome.Rejected("The dispatch claim no longer exists; nothing was sent.")
             }
             observed("ACTING", capabilityId, idempotencyKey, target, contentHash, workKey)
+            // An orphan sweep can close the transaction while an external action or
+            // verifier is suspended. Project only the state the durable ledger accepted.
+            // A lost write must never claim delivery or authorize a fresh preparation.
+            fun advanceAfterAct(state: SideEffectState, proof: String): Boolean {
+                if (!ledger.transition(idempotencyKey, state, proof)) return false
+                val saved = ledger.find(idempotencyKey) ?: return false
+                if (saved.state != state || saved.idempotencyKey != idempotencyKey ||
+                    saved.capability != capabilityId || saved.contentHash != contentHash || saved.target != target) return false
+                observed(state.name, capabilityId, idempotencyKey, target, contentHash, workKey)
+                return true
+            }
+            fun interrupted() = SideEffectOutcome.Uncertain(
+                "The durable transaction changed during dispatch or verification. Review without replay.")
             val deadlineMs = clock() + spec.timeoutMs
             fun overDeadline(): Boolean = clock() > deadlineMs
             // Contract: act() returns false ONLY when the external trigger provably never
@@ -330,12 +343,11 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             }
             if (!acted) {
                 val proof = EXTERNAL_TRIGGER_NEVER_DISPATCHED
-                ledger.transition(idempotencyKey, SideEffectState.FAILED, proof)
-                observed("FAILED", capabilityId, idempotencyKey, target, contentHash, workKey)
+                if (!advanceAfterAct(SideEffectState.FAILED, proof)) return interrupted()
                 return SideEffectOutcome.Failed(proof.removePrefix("Action reported the "))
             }
-            ledger.transition(idempotencyKey, SideEffectState.VERIFICATION_PENDING, "Verifying post-state against the verification contract.")
-            observed("VERIFICATION_PENDING", capabilityId, idempotencyKey, target, contentHash, workKey)
+            if (!advanceAfterAct(SideEffectState.VERIFICATION_PENDING,
+                    "Verifying post-state against the verification contract.")) return interrupted()
             val evidence = runCatching { verify() }.getOrElse {
                 if (it is kotlinx.coroutines.CancellationException) throw it
                 VerificationEvidence.impossible("Verifier itself failed: ${it.message ?: "unknown"}")
@@ -364,8 +376,7 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
                 "deliveryState=${evidence.deliveryState ?: "none"}",
                 "blocker=${evidence.blocker?.let(Redactor::redact)?.take(300) ?: "none"}",
             ).joinToString("; ")
-            ledger.finalize(idempotencyKey, finalState, redactedEvidence)
-            observed(finalState.name, capabilityId, idempotencyKey, target, contentHash, workKey)
+            if (!advanceAfterAct(finalState, redactedEvidence)) return interrupted()
             return when (finalState) {
                 SideEffectState.VERIFIED -> SideEffectOutcome.Verified(evidence)
                 SideEffectState.FAILED -> SideEffectOutcome.Failed(evidence.blocker ?: "Verification proved no effect occurred.")
