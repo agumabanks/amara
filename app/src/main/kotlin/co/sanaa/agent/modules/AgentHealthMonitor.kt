@@ -86,6 +86,7 @@ class AgentHealthMonitor(
             youtube.enabled, youtubePolicyState in setOf("OWNER_REVIEWED", "NOT_CONFIGURED"), youtubeReceiptHeld || memory == null,
         )
         val blockers = buildList {
+            if (co.sanaa.agent.actions.WhatsAppSessionGuard.held(context)) add(co.sanaa.agent.actions.WhatsAppSessionGuard.REASON)
             progress.filter { it["status"] in setOf("STALLED", "NEEDS_OWNER", "CLOCK_CHANGED") }.forEach {
                 add("${it["channel"]}${it["destination"]?.toString()?.takeIf(String::isNotBlank)?.let { name -> " ($name)" }.orEmpty()}: ${if (it["status"] == "CLOCK_CHANGED") "device clock changed; progress timing needs review" else
                     "expected work has no verified result for ${it["eligibleMinutesWithoutResult"]} eligible minutes. " +
@@ -237,13 +238,16 @@ class AgentHealthMonitor(
         val operationalSummary = currentBlockers.joinToString("; ").ifBlank { "No operational blockers" }
         healthPrefs.edit().putString("last_summary", operationalSummary).putLong("last_at", System.currentTimeMillis()).apply()
         alertDelivery.reconcile(currentBlockers)
-        val newAlerts = alertDelivery.due(currentBlockers, now, ALERT_INTERVAL_MS)
+        // The account hold has its own one-per-episode local notification. Never
+        // ask the unavailable WhatsApp account to deliver its own recovery alert.
+        val newAlerts = alertDelivery.due(currentBlockers.filterNot { it == co.sanaa.agent.actions.WhatsAppSessionGuard.REASON }, now, ALERT_INTERVAL_MS)
         if (newAlerts.isNotEmpty() && shouldAlert(now = System.currentTimeMillis(), signature = alertSignature(newAlerts))) {
             reporter.report("Amara needs attention", operationalSummary, NotificationReporter.Priority.ACTION_NEEDED)
             val source = "operational:${now / ALERT_INTERVAL_MS}:${co.sanaa.agent.core.ContentHashing.hash(alertSignature(currentBlockers))}"
             val body = co.sanaa.agent.core.work.ManagerReportWork.blockerMessage(newAlerts, recoveryRequested)
             val key = co.sanaa.agent.core.work.ManagerReportWork.from(co.sanaa.agent.core.SecureConfig(context).managerWhatsApp, source, body)?.dedupeKey
-            val admitted = runCatching { managerReport(source, body) }.getOrDefault(false)
+            val admitted = !co.sanaa.agent.actions.WhatsAppSessionGuard.held(context) &&
+                runCatching { managerReport(source, body) }.getOrDefault(false)
             healthPrefs.edit().putLong("last_owner_alert_at", now).putString("last_owner_alert_key", key)
                 .putString("last_owner_alert_status", if (admitted) "QUEUED_NOT_VERIFIED" else if(co.sanaa.agent.core.SecureConfig(context).managerWhatsApp.isBlank()) "DISABLED_BY_OWNER" else "NOT_ADMITTED_CHECK_CONFIGURATION").commit()
             if(admitted) alertDelivery.recordAdmitted(newAlerts)

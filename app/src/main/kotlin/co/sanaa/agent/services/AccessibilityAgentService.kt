@@ -21,6 +21,7 @@ open class AccessibilityAgentService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         interrupted = false
+        co.sanaa.agent.actions.WhatsAppSessionGuard.invalidateHome()
         instance = this
         runCatching {
             serviceInfo = serviceInfo?.also(::configurePhoneControlInfo)
@@ -61,6 +62,9 @@ open class AccessibilityAgentService : AccessibilityService() {
             DeviceActivityMonitor.observe(event.eventType, eventUptimeMillis = event.eventTime,
                 editableTextChange = event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
                     event.source?.let { it.isEditable && it.isFocused } == true)
+            if (event.packageName?.toString() == "com.whatsapp") {
+                co.sanaa.agent.actions.WhatsAppSessionGuard.observe(applicationContext, event) { rootInActiveWindow }
+            }
             if (event.packageName?.toString() == "com.zhiliaoapp.musically" &&
                 event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
                 val text = event.text.joinToString("\n")
@@ -126,7 +130,10 @@ open class AccessibilityAgentService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        if (instance === this) instance = null
+        if (instance === this) {
+            co.sanaa.agent.actions.WhatsAppSessionGuard.invalidateHome()
+            instance = null
+        }
         scope.cancel()
         super.onDestroy()
         android.util.Log.w("SanaaA11y", "Accessibility service destroyed; waiting for Android to reconnect")
