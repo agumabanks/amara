@@ -9,6 +9,28 @@ internal object WhatsAppStatusNavigation {
             "com.whatsapp:id/navigation_bar_item_large_label_view","com.whatsapp:id/navigation_bar_item_small_label_view")
     }
 
+    /** After leaving a single-pane group chat there is no composer. Resolve only
+     * the unselected Updates tab on a verified phone Chats screen, never a row. */
+    fun phoneUpdatesTab(frame:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
+        if (!app(frame) || WhatsAppMediaStatusFlow.draftOrDiscardVisible(frame) ||
+            frame.nodes.any { it.visible && (it.editable || it.description in setOf("Send","Discard") ||
+                it.className.endsWith("Dialog") || it.id in setOf("com.whatsapp:id/status_container",
+                    "com.whatsapp:id/entry","com.whatsapp:id/send","com.whatsapp:id/media_composer_layout",
+                    "com.whatsapp:id/result_list","com.whatsapp:id/contact_picker_layout",
+                    "com.whatsapp:id/recipient_chips","android:id/button1","android:id/button2")) }) return null
+        val nodes=frame.nodes.filter(frame::usable)
+        if(nodes.count { it.id=="com.whatsapp:id/fab" && it.description=="New chat" && it.clickable }!=1 ||
+            nodes.count { it.id=="android:id/list" }!=1 || nodes.none { it.description=="WhatsApp" })return null
+        val bar=nodes.singleOrNull { it.id=="com.whatsapp:id/bottom_nav" } ?: return null
+        if(bar.bounds.top<frame.bounds.top+(frame.bounds.bottom-frame.bounds.top)*3/4)return null
+        val label=nodes.singleOrNull {
+            it.id=="com.whatsapp:id/navigation_bar_item_small_label_view" && it.text=="Updates"
+        } ?: return null
+        val tab=frame.action(label) ?: return null
+        return tab.takeIf { it.className=="android.widget.FrameLayout" && !it.selected && !label.selected &&
+            frame.inside(it,bar) && it.bounds!=bar.bounds && bar.bounds.contains(it.bounds) }
+    }
+
     fun canReopenChats(frame: TikTokSoundSelection.Frame): Boolean {
         if (!app(frame) || frame.nodes.any { it.visible && it.editable }) return false
         val nodes = frame.nodes.filter(frame::usable)

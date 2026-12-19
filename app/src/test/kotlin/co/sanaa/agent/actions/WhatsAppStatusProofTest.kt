@@ -10,6 +10,67 @@ class WhatsAppStatusProofTest {
             "com.whatsapp:id/$id",if(click)"android.widget.Button" else "android.widget.TextView",text,description,bounds,clickable=click)
     private fun frame(vararg nodes:TikTokSoundSelection.Node)=TikTokSoundSelection.Frame("com.whatsapp",1,bounds,nodes.toList())
 
+    @Test fun groupEvidenceCannotBorrowAViewCountFromAnotherSlide() {
+        val viewer=frame(node("playback_pager","0"),node("root_view","0/1"),node("status_container","0/1/1"),
+            node("name","0/1/2","You"),node("date","0/1/3","Just now"),
+            node("caption","0/1/1/1","Fresh offer"),node("views_pill","0/1/1/2"))
+        fun read(f:TikTokSoundSelection.Frame)=WhatsAppStatusProof.proof(f,"Fresh offer",1000,1500,"Market",true)
+        assertEquals("published",read(viewer))
+        val other=viewer.copy(nodes=viewer.nodes.dropLast(1)+node("views_pill","0/2/1/2"))
+        assertEquals("owner_missing",read(other))
+        val wrongAudience=viewer.copy(nodes=viewer.nodes+node("group_title","0/1/4","Other"))
+        assertEquals("different_audience",read(wrongAudience))
+    }
+
+    @Test fun splitChatsWaitsForSettlingAndStopsAtSixMovesOrTheEnd() {
+        val scan=WhatsAppStatusProof.ChatScan()
+        assertFalse(scan.settled(1700,2000))
+        assertFalse(scan.settled(2500,1200))
+        assertTrue(scan.settled(2500,1500))
+        repeat(2) { assertTrue(scan.backward); scan.moved(true) }
+        repeat(4) { assertFalse(scan.backward); assertTrue(scan.available); scan.moved(true) }
+        assertFalse(scan.available)
+        val short=WhatsAppStatusProof.ChatScan()
+        short.moved(false)
+        assertFalse(short.backward)
+        short.moved(false)
+        assertFalse(short.available)
+    }
+
+    @Test fun artworkCannotBorrowAHeaderOrBelongToARecycledViewer() {
+        val video=node("status_playback_video","0/1").copy(bounds=bounds.copy(left=40,right=680))
+        val date=node("date","0/2","5s").copy(bounds=bounds.copy(bottom=93))
+        val f=frame(video,date,node("name","0/3","Market").copy(bounds=bounds.copy(bottom=65)),
+            node("views_pill","0/4").copy(bounds=bounds.copy(top=1390)),
+            node("group_status_poster_bottom_bar","0/5").copy(bounds=bounds.copy(top=1370)),
+            node("status_container","0"),node("status_music_wave","0/6"))
+        val scene=WhatsAppStatusProof.artworkScene(f)!!
+        assertEquals(bounds.copy(left=40,right=680,top=93,bottom=1370),scene.area)
+        assertEquals(scene,WhatsAppStatusProof.artworkScene(f.copy(nodes=f.nodes.reversed())))
+        assertNotEquals(scene,WhatsAppStatusProof.artworkScene(f.copy(nodes=f.nodes-date+date.copy(text="8s"))))
+        assertNotEquals(scene,WhatsAppStatusProof.artworkScene(f.copy(nodes=f.nodes-video+video.copy(path="0/7"))))
+        assertNull(WhatsAppStatusProof.artworkScene(f.copy(nodes=f.nodes+video)))
+        assertNull(WhatsAppStatusProof.artworkScene(f.copy(nodes=f.nodes-video)))
+        assertNull(WhatsAppStatusProof.artworkScene(f.copy(nodes=f.nodes-date+date.copy(bounds=bounds))))
+    }
+
+    @Test fun expandingGroupCaptionRequiresFreshOwnerAndExactAudience() {
+        val expected="Synthetic order for printed cards and tags"
+        val f=frame(node("playback_pager","0"),node("root_view","0/1"),node("status_container","0/1/1"),
+            node("name","0/1/2","My status"),node("date","0/1/3","Just now"),
+            node("caption","0/1/1/1","Synthetic order for printed… Read more"),
+            node("recipients_title","0/1/4","Group status (Market )"))
+        fun read(view:TikTokSoundSelection.Frame=f,group:String="Market",now:Long=12000)=
+            WhatsAppStatusCaption.candidate(view,expected,1000,now,group,true)
+        assertNotNull(read())
+        assertNull(read(group="Other"))
+        assertNull(read(now=200000))
+        assertNull(read(f.copy(nodes=f.nodes+node("pending","0/1/8","Sending…"))))
+        assertNull(read(f.copy(nodes=f.nodes.map { if(it.id.endsWith("/name"))it.copy(text="Other") else it })))
+        assertNull(read(f.copy(nodes=f.nodes.map { if(it.id.endsWith("/caption"))it.copy(path="0/3") else it })))
+        assertEquals("caption_mismatch",WhatsAppStatusProof.proof(f,expected,1000,12000,"Market",true))
+    }
+
     @Test fun observedTabletDateOrderBindsOnlyExactClip() {
         val expected="Video, 0:15, date 12 December 2026 23:07"
         assertTrue(GroupStatusGallery.labelMatches(expected,expected))

@@ -23,6 +23,30 @@ class WhatsAppStatusNavigationTest {
         return TikTokSoundSelection.Frame("com.whatsapp", window, TikTokSoundSelection.Bounds(0, 0, 720, 1600), nodes)
     }
 
+    @Test fun afterReturningFromAGroupThePhoneNeedsAnIdleAndUniqueBottomTab() {
+        val chat=frame("chats-without-tabs.xml")
+        val box=TikTokSoundSelection.Bounds(0,1420,720,1600)
+        val bar=chat.nodes.first().copy(path="0/5",parent="0",id="com.whatsapp:id/bottom_nav",bounds=box)
+        val tab=bar.copy(path="0/5/1",parent=bar.path,id="",clickable=true,bounds=box.copy(left=180,right=360))
+        val label=tab.copy(path="0/5/1/0",parent=tab.path,clickable=false,text="Updates",
+            id="com.whatsapp:id/navigation_bar_item_small_label_view")
+        val phone=chat.copy(nodes=chat.nodes+bar+tab+label)
+        fun candidate(f:TikTokSoundSelection.Frame)=WhatsAppStatusNavigation.phoneUpdatesTab(f)
+        assertNull(WhatsAppStatusNavigation.idleUpdatesTab(phone))
+        assertEquals(tab,candidate(phone))
+        assertNull(candidate(chat))
+        assertNull(candidate(phone.copy(packageName="com.whatsapp.w4b")))
+        assertNull(candidate(phone.copy(nodes=phone.nodes-bar)))
+        assertNull(candidate(phone.copy(nodes=phone.nodes.filterNot { it.description=="New chat" })))
+        for (invalid in listOf(tab.copy(selected=true),tab.copy(windowId=55),tab.copy(enabled=false),
+            tab.copy(bounds=box),tab.copy(clickable=false)))
+            assertNull(candidate(phone.copy(nodes=phone.nodes-tab+invalid)))
+        for (overlay in listOf(label.copy(path="other"),bar.copy(id="com.whatsapp:id/result_list"),
+            bar.copy(id="com.whatsapp:id/status_container"),bar.copy(className="android.app.Dialog",id=""),
+            bar.copy(id="",editable=true),bar.copy(id="",text="Discard video?"),bar.copy(id="",description="Send")))
+            assertNull(candidate(phone.copy(nodes=phone.nodes+overlay)))
+    }
+
     @Test fun onlyObservedEmptyChatsWithoutTabsCanReopen() {
         val f = frame("chats-without-tabs.xml")
         assertTrue(WhatsAppStatusNavigation.canReopenChats(f))

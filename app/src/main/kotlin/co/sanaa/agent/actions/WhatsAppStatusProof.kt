@@ -11,6 +11,36 @@ internal object WhatsAppStatusProof {
         taps==1 && sinceTap>=3500L && age in 3500L..35000L && !hasViewer &&
             stage in setOf("no_viewer","editor")
 
+    // A tablet can retain the scroll position of a previous group. Keep the
+    // six-move budget and stay in the proven pane during its settling delay.
+    class ChatScan {
+        private var moves=0
+        var backward=true
+            private set
+        val available get()=moves<6
+        fun settled(sinceReturn:Long,sinceScroll:Long)=sinceReturn>=1800L && sinceScroll>=1500L
+        fun moved(accepted:Boolean) {
+            moves++
+            if(backward && (!accepted || moves>=2)) backward=false
+            else if(!backward && !accepted) moves=6
+        }
+    }
+
+    // Only after proof() binds the owner, group, time, video and music. Reject a
+    // recycled slide even if the new slide has the same verification stage.
+    data class ArtworkScene(val area:TikTokSoundSelection.Bounds,val anchors:Map<String,TikTokSoundSelection.Node>)
+    fun artworkScene(frame:TikTokSoundSelection.Frame):ArtworkScene? {
+        val anchors=listOf("status_container","status_playback_video","name","date","views_pill",
+            "group_status_poster_bottom_bar","status_music_wave").associateWith { id ->
+            frame.visible("$P:id/$id").singleOrNull()?.takeIf(frame::usable) ?: return null
+        }
+        fun bounds(id:String)=anchors.getValue(id).bounds
+        val video=bounds("status_playback_video")
+        val top=maxOf(video.top,bounds("name").bottom,bounds("date").bottom)
+        val bottom=minOf(video.bottom,bounds("views_pill").top,bounds("group_status_poster_bottom_bar").top)
+        return ArtworkScene(video.copy(top=top,bottom=bottom).takeIf { it.valid } ?: return null,anchors)
+    }
+
     fun videoAge(label:String):Long? {
         val clean=label.replace(Regex("[\\u200e\\u200f]"),"").replace(Regex("[\\s\\p{Z}]+")," ")
             .trim().removeSuffix("•").trim()
@@ -31,6 +61,7 @@ internal object WhatsAppStatusProof {
             frame.parent(it)?.id=="$P:id/playback_pager" } ?: body
         val owner=one("name") ?: return "owner_missing"
         val date=one("date") ?: return "date_missing"
+        val ownViews=one("views_pill")?.let { frame.inside(it,body) }==true
         val dual=nodes.filter { it.id=="$P:id/wds_dual_profile_photo" }
         val tablet=group!=null && group.isNotBlank() && !WhatsAppTargetMatching.isTruncated(group) &&
             fromGroupViewer && owner.text.trimEnd()==group.trimEnd() && viewer!=body &&
@@ -42,7 +73,7 @@ internal object WhatsAppStatusProof {
                 one(id)?.let { frame.inside(it,body) }==true
             } && one("status_music_wave")?.let { frame.inside(it,viewer) }==true
         if(!frame.inside(owner,viewer) || !frame.inside(date,viewer) ||
-            (!tablet && owner.text!="My status" && !(group!=null && owner.text=="You" && one("views_pill")!=null)))return "owner_missing"
+            (!tablet && owner.text!="My status" && !(group!=null && owner.text=="You" && ownViews)))return "owner_missing"
         if(nodes.any { n -> listOf(n.text,n.description).any { it.trim().lowercase() in
                 setOf("sending","sending…","sending...","uploading","uploading…","retry","failed to send","couldn't send","tap to retry") } })
             return "upload_incomplete"
@@ -52,7 +83,7 @@ internal object WhatsAppStatusProof {
         } else {
             if(group.isBlank())return "different_audience"
             if(audience.isEmpty()) {
-                if(!fromGroupViewer || one("views_pill")==null)return "audience_missing"
+                if(!fromGroupViewer || !ownViews)return "audience_missing"
             } else {
                 val label=audience.singleOrNull() ?: return "different_audience"
                 if(!frame.inside(label,viewer) || !(WhatsAppGroupInfoAwait.exactStatusAudience(group,listOf(label.text)) ||
