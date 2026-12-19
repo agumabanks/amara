@@ -154,9 +154,10 @@ class CommitmentStore(private val appContext: Context) : SQLiteOpenHelper(appCon
      * Confirmed commitments whose reminder is due inside the lead window and not yet
      * dispatched for this revision. Cancellation wins over stale work before dispatch.
      */
-    fun dueReminders(now: Long = System.currentTimeMillis(), limit: Int = 5): List<Commitment> =
+    fun dueReminders(now: Long = System.currentTimeMillis(), limit: Int = 5, createdAfter: Long = Long.MIN_VALUE): List<Commitment> =
         readableDatabase.query("commitments", null,
-            "confirmation_status=? AND agreed_at>?", arrayOf(Confirmation.AGREED, now.toString()), null, null, "agreed_at ASC").use { c ->
+            "confirmation_status=? AND agreed_at>? AND created_at>?",
+            arrayOf(Confirmation.AGREED, now.toString(), createdAfter.toString()), null, null, "agreed_at ASC").use { c ->
             buildList {
                 while (c.moveToNext() && size < limit.coerceIn(1, 20)) {
                     val commitment = row(c)
@@ -201,6 +202,8 @@ class CommitmentStore(private val appContext: Context) : SQLiteOpenHelper(appCon
                 current.confirmationStatus != Confirmation.AGREED ||
                 current.agreedAt - current.reminderLeadMinutes * 60_000 != dueAt ||
                 current.agreedAt <= System.currentTimeMillis()) return false
+            if (current.reminderRecipients == "customer" &&
+                co.sanaa.agent.actions.WhatsAppSessionGuard.workBlocker(appContext, current.createdAt) != null) return false
             val inserted: Long = db.insertWithOnConflict("reminder_instances", null, ContentValues().apply {
                 put("commitment_id", id); put("revision", revision); put("instance", instance)
                 put("due_at", dueAt); put("state", "CLAIMED"); put("outcome", "")

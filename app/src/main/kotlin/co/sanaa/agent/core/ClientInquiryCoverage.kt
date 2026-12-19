@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
+import co.sanaa.agent.actions.WhatsAppSessionGuard
 
 /** New verified business conversations only. Historical unscoped chat is never enrolled. */
 class ClientInquiryCoverage(private val context:Context):SQLiteOpenHelper(context,"amara_client_coverage.db",null,2),java.io.Closeable {
@@ -86,7 +87,11 @@ class ClientInquiryCoverage(private val context:Context):SQLiteOpenHelper(contex
    ledger.event(opportunity,"DISPATCHED","FOLLOWUP_VERIFIED",now,certainty="VERIFIED")
   }
  }
+ // Filter before the SQL limit. A full page of old leads must not hide a new inquiry.
+ internal fun sessionCutoff():Long = if(WhatsAppSessionGuard.held(context)) Long.MAX_VALUE
+  else WhatsAppSessionGuard.lastReviewedAt(context)
  fun followUpEligible(lead:JSONObject,now:Long=System.currentTimeMillis()):Boolean =
+  WhatsAppSessionGuard.workBlocker(context, lead.optLong("last_inbound"))==null &&
   lead.optString("state")=="WAITING_CLIENT" && lead.optInt("followups")<MAX_FOLLOWUPS &&
    lead.optLong("followup_started_at")>0 && now>=lead.optLong("due_at") &&
    now-lead.optLong("followup_started_at")<WINDOW
@@ -108,6 +113,6 @@ class ClientInquiryCoverage(private val context:Context):SQLiteOpenHelper(contex
  fun row(key:String):JSONObject?=readableDatabase.rawQuery("SELECT * FROM coverage WHERE chat_key=?",arrayOf(key)).use {c->if(!c.moveToFirst())null else JSONObject().apply {c.columnNames.forEachIndexed {i,n->put(n,if(c.getType(i)==android.database.Cursor.FIELD_TYPE_INTEGER)c.getLong(i) else c.getString(i))}}}
  fun checked(key:String,now:Long=System.currentTimeMillis()) {writableDatabase.execSQL("UPDATE coverage SET last_checked=? WHERE chat_key=?",arrayOf<Any>(now,key))}
  fun settled(scope:String):List<String> = readableDatabase.rawQuery("SELECT chat_key FROM coverage WHERE scope=? AND state IN ('OWNER_HANDLED','PERSONAL','CLOSED','NO_REPLY_NEEDED')",arrayOf(scope)).use {c->buildList {while(c.moveToNext())add(c.getString(0))}}
- fun active(scope:String,now:Long=System.currentTimeMillis()):List<JSONObject> = readableDatabase.rawQuery("SELECT chat_key FROM coverage WHERE scope=? AND (state IN ('WAITING_CLIENT','NEEDS_REPLY','OWNER_REVIEW') OR (state='OWNER_HANDLED' AND last_inbound>=?)) ORDER BY last_checked ASC,updated_at ASC LIMIT 100",arrayOf(scope,(now-WINDOW).toString())).use {c->buildList {while(c.moveToNext())row(c.getString(0))?.let(::add)}}
- fun due(scope:String,now:Long=System.currentTimeMillis()):List<JSONObject> = readableDatabase.rawQuery("SELECT chat_key FROM coverage WHERE scope=? AND state IN ('WAITING_CLIENT','NEEDS_REPLY','OWNER_REVIEW') AND due_at<=? ORDER BY due_at LIMIT 50",arrayOf(scope,now.toString())).use {c->buildList {while(c.moveToNext())row(c.getString(0))?.let(::add)}}
+ fun active(scope:String,now:Long=System.currentTimeMillis(),inboundAfter:Long=Long.MIN_VALUE):List<JSONObject> = readableDatabase.rawQuery("SELECT chat_key FROM coverage WHERE scope=? AND last_inbound>? AND (state IN ('WAITING_CLIENT','NEEDS_REPLY','OWNER_REVIEW') OR (state='OWNER_HANDLED' AND last_inbound>=?)) ORDER BY last_checked ASC,updated_at ASC LIMIT 100",arrayOf(scope,inboundAfter.toString(),(now-WINDOW).toString())).use {c->buildList {while(c.moveToNext())row(c.getString(0))?.let(::add)}}
+ fun due(scope:String,now:Long=System.currentTimeMillis(),inboundAfter:Long=Long.MIN_VALUE):List<JSONObject> = readableDatabase.rawQuery("SELECT chat_key FROM coverage WHERE scope=? AND last_inbound>? AND state IN ('WAITING_CLIENT','NEEDS_REPLY','OWNER_REVIEW') AND due_at<=? ORDER BY due_at LIMIT 50",arrayOf(scope,inboundAfter.toString(),now.toString())).use {c->buildList {while(c.moveToNext())row(c.getString(0))?.let(::add)}}
 }
