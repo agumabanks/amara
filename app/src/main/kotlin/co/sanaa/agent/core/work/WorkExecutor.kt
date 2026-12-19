@@ -653,12 +653,13 @@ class WorkExecutor(
         if(!chatKey.startsWith("$scope:") || item.payload.optString("shop_scope")!=scope)
             return WorkResult(item,WorkStatus.ESCALATED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Follow-up shop binding is missing or changed",false))
         val lead=runtime.clientCoverage.row(chatKey)
-        if(lead==null || !runtime.clientCoverage.followUpEligible(lead) || lead.optInt("followups")!=item.payload.optInt("expected_followups",-1) || lead.optString("source_key")!=item.payload.optString("coverage_source"))
-            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Lead changed or owner handled it; no follow-up"))
+            ?: return WorkResult(item, WorkStatus.DONE, outcomeFacts = listOf("Lead is no longer available"))
         fun sessionBlocker() = WhatsAppSessionGuard.workBlocker(context, item.createdAt, lead.optLong("last_inbound"))
         fun blocked(reason: String) = WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
             failure = FailureInfo(FailureClass.POLICY_BLOCKED, reason, false))
         sessionBlocker()?.let { return blocked(it) }
+        if(!runtime.clientCoverage.followUpEligible(lead) || lead.optInt("followups")!=item.payload.optInt("expected_followups",-1) || lead.optString("source_key")!=item.payload.optString("coverage_source"))
+            return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Lead changed or owner handled it; no follow-up"))
         fun currentRoute()=co.sanaa.agent.modules.WhatsAppFollowUpIdentity.route(runtime.contacts,chatKey,scope,
             runtime.workQueue.boundPayload(lead.optString("source_key")))
         val route=currentRoute()
