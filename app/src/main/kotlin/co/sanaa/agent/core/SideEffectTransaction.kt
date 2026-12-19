@@ -229,6 +229,7 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
         val contentHash = ContentHashing.hash(content)
 
         // ---- Duplicate / uncertainty protection ----
+        if (target.length > 300) return SideEffectOutcome.Rejected("The destination exceeds the transaction ledger limit.")
         val existing = ledger.find(idempotencyKey)
         when {
             existing != null && existing.capability != capabilityId ->
@@ -266,6 +267,17 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             return SideEffectOutcome.Rejected("The transaction could not be claimed for '$capabilityId' ($idempotencyKey); refusing to act.")
         }
         observed("CLAIMED", capabilityId, idempotencyKey, target, contentHash, workKey)
+        // An orphan sweep can close the transaction while an external action or
+        // verifier is suspended. Project only the state the durable ledger accepted.
+        // A lost write must never claim delivery or authorize a fresh preparation.
+        fun advanceAfterAct(state: SideEffectState, proof: String): Boolean {
+            if (!ledger.transition(idempotencyKey, state, proof)) return false
+            val saved = ledger.find(idempotencyKey) ?: return false
+            if (saved.state != state || saved.idempotencyKey != idempotencyKey ||
+                saved.capability != capabilityId || saved.contentHash != contentHash || saved.target != target) return false
+            observed(state.name, capabilityId, idempotencyKey, target, contentHash, workKey)
+            return true
+        }
         try {
             // Preflight runs while still CLAIMED and BEFORE the approval is consumed: a
             // rejected preflight proves nothing was dispatched, so an otherwise-valid
@@ -312,17 +324,6 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
                     else SideEffectOutcome.Rejected("The dispatch claim no longer exists; nothing was sent.")
             }
             observed("ACTING", capabilityId, idempotencyKey, target, contentHash, workKey)
-            // An orphan sweep can close the transaction while an external action or
-            // verifier is suspended. Project only the state the durable ledger accepted.
-            // A lost write must never claim delivery or authorize a fresh preparation.
-            fun advanceAfterAct(state: SideEffectState, proof: String): Boolean {
-                if (!ledger.transition(idempotencyKey, state, proof)) return false
-                val saved = ledger.find(idempotencyKey) ?: return false
-                if (saved.state != state || saved.idempotencyKey != idempotencyKey ||
-                    saved.capability != capabilityId || saved.contentHash != contentHash || saved.target != target) return false
-                observed(state.name, capabilityId, idempotencyKey, target, contentHash, workKey)
-                return true
-            }
             fun interrupted() = SideEffectOutcome.Uncertain(
                 "The durable transaction changed during dispatch or verification. Review without replay.")
             val deadlineMs = clock() + spec.timeoutMs
@@ -333,9 +334,8 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             val acted: Boolean = try {
                 act()
             } catch (error: Throwable) {
-                ledger.transition(idempotencyKey, SideEffectState.UNCERTAIN,
+                advanceAfterAct(SideEffectState.UNCERTAIN,
                     "Exception during external action: ${Redactor.redact(error.message ?: error.javaClass.simpleName)}")
-                observed("UNCERTAIN", capabilityId, idempotencyKey, target, contentHash, workKey)
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 return SideEffectOutcome.Uncertain(
                     "The action was interrupted mid-flight (${error.message ?: "unknown"}); whether it took effect could not be proven.",
@@ -355,13 +355,12 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             if (overDeadline() && evidence.verified) {
                 // The effect happened but proof arrived after the capability deadline:
                 // record honestly as UNCERTAIN with timeout evidence (terminal state).
-                ledger.finalize(
-                    idempotencyKey, SideEffectState.UNCERTAIN,
+                advanceAfterAct(
+                    SideEffectState.UNCERTAIN,
                     "Verification completed after the ${spec.timeoutMs}ms deadline for '$capabilityId'; result kept unproven.",
                 )
-                observed("UNCERTAIN", capabilityId, idempotencyKey, target, contentHash, workKey)
                 return SideEffectOutcome.Uncertain(
-                    "The ${'$'}capabilityId result could only be proven after its ${spec.timeoutMs}ms deadline, so it is recorded unproven.",
+                    "The $capabilityId result could only be proven after its ${spec.timeoutMs}ms deadline, so it is recorded unproven.",
                 )
             }
             val finalState = when {
@@ -391,8 +390,7 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             // The act boundary already records cancellation uncertainty. Do not
             // emit a second transition for the same interrupted attempt.
             if (ledger.find(idempotencyKey)?.state != SideEffectState.UNCERTAIN) {
-                ledger.finalize(idempotencyKey, SideEffectState.UNCERTAIN, "Unexpected termination during transaction: ${Redactor.redact(t.message ?: t.javaClass.simpleName)}")
-                observed("UNCERTAIN", capabilityId, idempotencyKey, target, contentHash, workKey)
+                advanceAfterAct(SideEffectState.UNCERTAIN, "Unexpected termination during transaction: ${Redactor.redact(t.message ?: t.javaClass.simpleName)}")
             }
             if (t is kotlinx.coroutines.CancellationException) throw t
             return SideEffectOutcome.Uncertain("The transaction ended unexpectedly; the effect could not be proven.")

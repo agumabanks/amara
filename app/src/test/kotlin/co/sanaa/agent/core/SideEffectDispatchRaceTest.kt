@@ -35,6 +35,18 @@ class SideEffectDispatchRaceTest {
         }
     }
 
+    @Test fun competingInsertCannotChangeDestinationOrOverwriteEvidence() {
+        AmaraMemory(ApplicationProvider.getApplicationContext()).use { db ->
+            val tx = SideEffectTransaction("race-target", CapabilityIds.REPLY_WHATSAPP, "First",
+                ContentHashing.hash("Message"), null, SideEffectState.CLAIMED, 1, 1, "Original")
+            assertFalse(db.upsertSideEffectTransaction(tx.copy(target = "x".repeat(301))))
+            assertTrue(db.upsertSideEffectTransaction(tx))
+            assertFalse(db.upsertSideEffectTransaction(tx.copy(target = "Second")))
+            assertFalse(db.upsertSideEffectTransaction(tx.copy(evidence = "Replaced")))
+            assertEquals(tx, db.findSideEffectTransaction(tx.idempotencyKey))
+        }
+    }
+
     @Test fun separateDatabaseHelpersCannotReacquireActing() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         AmaraMemory(context).use { first ->

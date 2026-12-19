@@ -1656,31 +1656,28 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
     /** Inserts a new transaction; fails when the key already exists (no silent overwrite). */
     @Synchronized
     fun upsertSideEffectTransaction(transaction: SideEffectTransaction): Boolean {
-        val existing = findSideEffectTransaction(transaction.idempotencyKey) ?: run {
-            writableDatabase.execSQL(
-                """INSERT INTO side_effect_transactions(
-                       idempotency_key, created_at, updated_at, capability, target, content_hash, approval_id, state, evidence)
-                   VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)""".trimIndent(),
-                arrayOf<Any?>(
-                    transaction.idempotencyKey, transaction.createdAt, transaction.updatedAt, transaction.capability,
-                    transaction.target.take(300), transaction.contentHash, transaction.approvalId, transaction.state.name,
-                    transaction.evidence.take(2_000),
-                ),
-            )
-            return true
+        if (transaction.target.length > 300) return false
+        // New claims are insert-only. The runner explicitly transitions a
+        // previously inspected claim, never replacing a competing binding.
+        return writableDatabase.compileStatement(
+            """INSERT OR IGNORE INTO side_effect_transactions(
+                idempotency_key, created_at, updated_at, capability, target, content_hash, approval_id, state, evidence)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (SELECT 1 FROM side_effect_transactions WHERE idempotency_key IN (?, ?))""",
+        ).use { statement ->
+            statement.bindString(1, transaction.idempotencyKey)
+            statement.bindLong(2, transaction.createdAt)
+            statement.bindLong(3, transaction.updatedAt)
+            statement.bindString(4, transaction.capability)
+            statement.bindString(5, transaction.target)
+            statement.bindString(6, transaction.contentHash)
+            transaction.approvalId?.let { statement.bindLong(7, it) } ?: statement.bindNull(7)
+            statement.bindString(8, transaction.state.name)
+            statement.bindString(9, transaction.evidence.take(2_000))
+            statement.bindString(10, transaction.idempotencyKey)
+            statement.bindString(11, Redactor.redact(transaction.idempotencyKey))
+            statement.executeInsert() != -1L
         }
-        // Re-claim is legal only within identical capability/content while pre-acting.
-        if (existing.capability != transaction.capability || existing.contentHash != transaction.contentHash) return false
-        if (!SideEffectState.canTransition(existing.state, transaction.state)) return false
-        writableDatabase.execSQL(
-            """UPDATE side_effect_transactions SET updated_at = ?, target = ?, approval_id = ?, state = ?, evidence = ?
-               WHERE idempotency_key = ? AND state = ?""",
-            arrayOf<Any?>(
-                clockNow(), transaction.target.take(300), transaction.approvalId, transaction.state.name,
-                transaction.evidence.take(2_000), existing.idempotencyKey, existing.state.name,
-            ),
-        )
-        return true
     }
 
     /** Atomic across ledger wrappers and database connections; ACTING is never reacquired. */
@@ -1705,7 +1702,7 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
         // A second helper may have completed or swept the row since find().
         // Only the exact observed state can move. A late callback must never
         // rewrite a final receipt, even with the same outcome.
-        if (existing.state.terminal) return false
+        if (existing.state.terminal || existing.state == SideEffectState.UNCERTAIN) return false
         return writableDatabase.compileStatement(
             """UPDATE side_effect_transactions SET state = ?, updated_at = ?, evidence = ?
                WHERE idempotency_key = ? AND state = ?""",
