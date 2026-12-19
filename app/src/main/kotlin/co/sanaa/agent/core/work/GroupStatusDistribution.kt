@@ -9,6 +9,9 @@ import java.io.File
 internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSource {
     override val domain=Domain.WHATSAPP
     private val context get()=runtime.applicationContext
+    private val publicationHolds = PublicationHoldJournal { key, fields ->
+        runtime.evaluation.record("publication_held_before_queue",key,fields)
+    }
     companion object {
         const val DAY=86_400_000L
         fun identity(scope:String,groupId:String)=ContentHashing.hash("$scope:$groupId")
@@ -137,8 +140,13 @@ internal class GroupStatusDistribution(private val runtime:AgentRuntime):WorkSou
             val used=history.attempts.map { it.hash }.toSet()
             val video=sources.firstOrNull { ContentHashing.hash("video-sha256:"+it.digest) !in used &&
                 runtime.groupSettings.acceptsUploadedOffer(entry,it.payload.optString("caption")) }
-                ?: return@mapNotNull null
-            WorkItem(preparationKey(key(scope,entry.id,now,minutes),round),domain,WorkKind.WA_BROADCAST,
+            val base=key(scope,entry.id,now,minutes)
+            if(video==null) {
+                runCatching { publicationHolds.record(preparationKey(base,round),
+                    PublicationObservation.missingOriginal(scope,entry.id,base),now) }
+                return@mapNotNull null
+            }
+            WorkItem(preparationKey(base,round),domain,WorkKind.WA_BROADCAST,
                 payload(scope,entry.id,entry.displayName,video,runtime.config.whatsAppAlwaysOn).put("status_minutes",minutes).put("gallery_round",round),
                 baseValueKes=180.0,urgencyHalfLifeHours=8.0,estimatedScreenSeconds=80,
                 requires=setOf(Capability.NETWORK,Capability.SCREEN,Capability.CONSENT_TIER_2),

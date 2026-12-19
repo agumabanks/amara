@@ -279,7 +279,9 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             (item.payload.optBoolean("trusted_whatsapp_notification") || item.payload.optBoolean("verified_origin_screen"))) {
             co.sanaa.agent.core.WhatsAppIntakeStore(context).use { it.retainWorkReference(item) }
         }
+        val publication = runCatching { PublicationObservation.fields(item) }.getOrNull()
         evaluation.record("offered", item.dedupeKey, org.json.JSONObject().put("kind", item.kind.name)
+            .put("publication",publication)
             .put("observed_at", item.payload.optLong("inbound_observed_at"))
             .put("eligible_at", item.payload.optLong("owner_takeover_at")))
 

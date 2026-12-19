@@ -62,6 +62,9 @@ class AmaraWorkLoop(
     private val observeProgress: () -> Unit = {},
     private val currentShopScope: () -> String,
 ) {
+    private val publicationHolds = PublicationHoldJournal { key, fields ->
+        co.sanaa.agent.core.EvaluationJournal(executor.context).record("publication_held_before_queue",key,fields)
+    }
     private val wakeSignal = Channel<WakeReason>(Channel.CONFLATED)
     @Volatile private var inspectionUntil = 0L
     fun pauseForInspection(durationMs: Long) {
@@ -428,9 +431,21 @@ class AmaraWorkLoop(
                 val items = boundedProposal { source.propose(snapshot.copy(shopPlanningAvailable = available)) }
                     ?: throw IllegalStateException("Work source exceeded its 15-second proposal budget; other sources continue")
                 for (item in items) {
-                    val planned = ShopPlanning.admit(
-                        item, selected, co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(executor.context)
-                    ) ?: continue
+                    val observed = co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(executor.context)
+                    val planned = ShopPlanning.admit(item, selected, observed)
+                    if (planned == null) {
+                        safelyReport {
+                            PublicationObservation.fields(item)?.let { fields ->
+                                val reason = when {
+                                    selected == null || observed == null -> "SHOP_UNAVAILABLE"
+                                    selected != observed || ShopPlanning.conflicts(item.payload,selected) -> "SHOP_CHANGED"
+                                    else -> "ORIGIN_UNBOUND"
+                                }
+                                publicationHolds.record(item.dedupeKey,fields.put("reason",reason),System.currentTimeMillis())
+                            }
+                        }
+                        continue
+                    }
                     queue.offer(planned)
                 }
                 queue.sourceRecovered(sourceName)

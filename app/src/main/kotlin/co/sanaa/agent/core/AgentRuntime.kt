@@ -105,6 +105,12 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             evaluation.record("external_effect", key, org.json.JSONObject().put("status", status).put("capability", capability))
         }
         receiptObserver = { status, capability, key, target, contentHash, workKey ->
+            // Some preparation keys differ from the final transaction key. Preserve
+            // that relationship locally even when the optional backend is disabled.
+            if (workKey.isNotBlank() && workKey != key) runCatching {
+                evaluation.record("effect_work_link",key,org.json.JSONObject()
+                    .put("work_ref",ContentHashing.hash(workKey)).put("capability",capability))
+            }
             if (config.telemetryOptIn && config.configSyncEnabled && status in
                 setOf("CLAIMED","VERIFICATION_PENDING","VERIFIED","UNCERTAIN")) {
                 val queued=runCatching {
