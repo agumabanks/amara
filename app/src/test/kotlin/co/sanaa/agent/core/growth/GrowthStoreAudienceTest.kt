@@ -146,4 +146,23 @@ class GrowthStoreAudienceTest {
         }
     }
 
+
+    @Test fun rejectedLayoutRotatesWithoutPoisoningTheListingOrCaseSensitiveRepairs() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("amara_growth.db")
+        val item=SokoListing("chair","Office chair","",120000,"Furniture",1,0,2,
+            "https://example.com/chair.jpg?sig=Ab",JSONObject().put("slug","chair"))
+        val audience="tiktok:708:128"
+        GrowthStore(context).use { store ->
+            store.recordLayoutRejection("one",audience,item)
+            assertEquals("other",store.selectForAudience(listOf(item,item.copy(id="other")),audience){0}?.id)
+            assertEquals("chair",store.selectForAudience(listOf(item),audience){0}?.id)
+            store.recordMediaRejection("two",audience,item)
+            assertNull(store.selectForAudience(listOf(item),audience){0})
+            val repaired=item.copy(imageUrl="https://example.com/chair.jpg?sig=ab")
+            assertEquals("chair",store.selectForAudience(listOf(repaired),audience){0}?.id)
+            assertTrue(store.verifiedHistory(audience).isEmpty())
+            assertTrue(store.unresolvedListingIds(audience).isEmpty())
+        }
+    }
 }
