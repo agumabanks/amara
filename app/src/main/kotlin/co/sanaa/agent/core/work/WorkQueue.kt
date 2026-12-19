@@ -614,8 +614,9 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
 
         // Park WhatsApp before SQL ranking and LIMIT. A held reply must not
         // interrupt unrelated work or be consumed as a completed occurrence.
-        val unavailable = if (co.sanaa.agent.actions.WhatsAppSessionGuard.held(context))
-            excludeKinds + regularWhatsAppKinds else excludeKinds
+        val held = co.sanaa.agent.actions.WhatsAppSessionGuard.held(context)
+        val domainExclude = if (held) " AND domain != 'WHATSAPP'" else ""
+        val unavailable = if (held) excludeKinds + regularWhatsAppKinds else excludeKinds
         val kindExclude = if (unavailable.isNotEmpty()) {
             " AND kind NOT IN (${unavailable.joinToString(",") { "'${it.name}'" }})"
         } else ""
@@ -631,6 +632,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                  AND (not_before = 0 OR not_before <= ?)
                  AND (in_flight_until IS NULL OR in_flight_until < ?)
                  AND (deadline IS NULL OR deadline >= ?)
+                 $domainExclude
                  $kindExclude
                  $keyExclude
                  $createdAfter

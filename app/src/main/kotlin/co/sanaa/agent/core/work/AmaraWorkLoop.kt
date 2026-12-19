@@ -424,6 +424,8 @@ class AmaraWorkLoop(
             // the current proposal, but do not start another ahead of a fresh enquiry.
             // Older intake backlog must not prevent due work from being admitted.
             if (queue.hasPriorityIncomingReply()) return
+            if (source.domain == Domain.WHATSAPP &&
+                co.sanaa.agent.actions.WhatsAppSessionGuard.held(executor.context)) continue
             val sourceName="${source.domain}:${source.javaClass.simpleName}"
             try {
                 val available = selected != null &&
@@ -431,6 +433,16 @@ class AmaraWorkLoop(
                 val items = boundedProposal { source.propose(snapshot.copy(shopPlanningAvailable = available)) }
                     ?: throw IllegalStateException("Work source exceeded its 15-second proposal budget; other sources continue")
                 for (item in items) {
+                    if ((item.domain == Domain.WHATSAPP || item.kind in regularWhatsAppKinds) &&
+                        co.sanaa.agent.actions.WhatsAppSessionGuard.held(executor.context)) {
+                        safelyReport {
+                            PublicationObservation.fields(item)?.let { fields ->
+                                publicationHolds.record(item.dedupeKey, fields.put("reason","WHATSAPP_SESSION_REQUIRED"),
+                                    System.currentTimeMillis())
+                            }
+                        }
+                        continue
+                    }
                     val observed = co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(executor.context)
                     val planned = ShopPlanning.admit(item, selected, observed)
                     if (planned == null) {

@@ -60,8 +60,8 @@ class WorkExecutor(
                 else if(schedule.mode(platform)=="daily") "Unscheduled publishing held while daily mode is selected; choose interval mode for a manual override" else null
             if(reason!=null) return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
         }
-        val sessionHold = when (item.kind) {
-            in regularWhatsAppKinds -> {
+        val sessionHold = when {
+            item.kind in regularWhatsAppKinds || item.domain == Domain.WHATSAPP -> {
                 val guard = co.sanaa.agent.actions.WhatsAppSessionGuard
                 if (item.payload.optBoolean("inbound") || item.payload.optBoolean("manager_command_candidate"))
                     guard.workBlocker(context, item.createdAt, item.payload.optLong("inbound_observed_at"),

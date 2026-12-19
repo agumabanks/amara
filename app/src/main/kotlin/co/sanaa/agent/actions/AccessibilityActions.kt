@@ -1224,7 +1224,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val refreshViewer=extraObservation("group_viewer")
         var refreshedAt=0L
         val deadline=android.os.SystemClock.elapsedRealtime()+45000L
-        fun allowed()=android.os.SystemClock.elapsedRealtime()<deadline &&
+        fun allowed()=!WhatsAppSessionGuard.held(context) && android.os.SystemClock.elapsedRealtime()<deadline &&
             co.sanaa.agent.core.OwnerPower(context).isOn() &&
             !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
@@ -2207,7 +2207,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
      * moved off screen. It cannot mint the proof used by an original reply. */
     internal suspend fun inspectWhatsAppOriginConversation(identity:String,label:String):WhatsAppChatContext? {
         whatsAppOriginSession=null
-        fun allowed()=co.sanaa.agent.core.OwnerPower(context).isOn() &&
+        fun allowed()=!WhatsAppSessionGuard.held(context) && co.sanaa.agent.core.OwnerPower(context).isOn() &&
             !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker()==null
         return WhatsAppRoutedInspection.read(identity,label,::allowed,

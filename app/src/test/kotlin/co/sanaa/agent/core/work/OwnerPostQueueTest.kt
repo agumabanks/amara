@@ -25,6 +25,7 @@ class OwnerPostQueueTest {
                 q.offer(item(kind.name, JSONObject().put("inbound", kind == WorkKind.WA_REPLY_INBOUND))
                     .copy(domain = Domain.WHATSAPP, kind = kind, createdAt = now))
             }
+            q.offer(item("coverage").copy(domain = Domain.WHATSAPP, kind = WorkKind.INTERNAL_HEALTH_CHECK, createdAt = now))
             assertTrue(q.hasPriorityIncomingReply(now))
             assertTrue(q.hasReadyCustomerOrPost(now))
             guard.latch(context)
@@ -38,7 +39,7 @@ class OwnerPostQueueTest {
         }
         WorkQueue(context).use { q ->
             assertEquals("feed", q.peekBest(now)?.dedupeKey)
-            assertEquals(regularWhatsAppKinds, q.allPending().filter { it.domain == Domain.WHATSAPP }.map { it.kind }.toSet())
+            assertEquals(regularWhatsAppKinds + WorkKind.INTERNAL_HEALTH_CHECK, q.allPending().filter { it.domain == Domain.WHATSAPP }.map { it.kind }.toSet())
         }
     }
 
