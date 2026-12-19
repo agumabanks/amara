@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import co.sanaa.agent.actions.AccessibilityActions
 import co.sanaa.agent.actions.CataloguePhotoChecks
+import co.sanaa.agent.actions.WhatsAppSessionGuard
 import co.sanaa.agent.core.promote.PromoteSchedule
 import co.sanaa.agent.core.promote.SlotOutcome
 import co.sanaa.agent.core.SideEffectOutcome
@@ -370,6 +371,8 @@ class WorkExecutor(
                 commitment.participants.optJSONObject(0)?.optString("target") != target ||
                 commitment.agreedAt - commitment.reminderLeadMinutes * 60_000L != dueAt)
                 return held("Meeting details changed or were cancelled")
+            fun sessionBlocker() = WhatsAppSessionGuard.workBlocker(context, item.createdAt, commitment.createdAt)
+            sessionBlocker()?.let { return held(it) }
             val now = System.currentTimeMillis()
             if (target.isBlank() || now < dueAt || now >= commitment.agreedAt || now > dueAt + 5 * 60_000L)
                 return held("Reminder window passed or target is missing; no late message sent")
@@ -396,7 +399,7 @@ class WorkExecutor(
                 target = target, content = message,
                 preflight = {
                     val fresh = store.byId(id)
-                    when {
+                    sessionBlocker() ?: when {
                         !runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppFollowUpsEnabled -> "Customer reminders are disabled"
                         fresh == null || fresh.revision != revision ||
                             fresh.confirmationStatus != co.sanaa.agent.core.CommitmentStore.Confirmation.AGREED -> "Meeting was changed or cancelled"
@@ -407,7 +410,7 @@ class WorkExecutor(
                         else -> commercialFollowUpBlocker(runtime, target, message)
                     }
                 },
-                act = { actions.transacted { sendToWhatsAppContact(target, message) } },
+                act = { sessionBlocker() == null && actions.transacted { sendToWhatsAppContact(target, message) } },
                 verify = { co.sanaa.agent.actions.TargetBoundVerifiers(actions).evaluateCurrentChat(target, message) },
             )
             return when (outcome) {
@@ -566,6 +569,10 @@ class WorkExecutor(
         val lead=runtime.clientCoverage.row(chatKey)
         if(item.payload.optString("shop_scope")!=scope || !chatKey.startsWith("$scope:") || lead==null || lead.optString("state") !in setOf("WAITING_CLIENT","NEEDS_REPLY","OWNER_REVIEW","OWNER_HANDLED"))
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Conversation no longer requires a coverage check"))
+        WhatsAppSessionGuard.workBlocker(context, item.createdAt, lead.optLong("last_inbound"))?.let {
+            return WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
+                failure = FailureInfo(FailureClass.POLICY_BLOCKED, it, false))
+        }
         runtime.clientCoverage.checked(chatKey)
         runtime.groq.replyPreparationBlocker()?.let { blocked ->
             runtime.workBlockers.flag("client-coverage:"+co.sanaa.agent.core.ContentHashing.hash(chatKey),
@@ -648,6 +655,10 @@ class WorkExecutor(
         val lead=runtime.clientCoverage.row(chatKey)
         if(lead==null || !runtime.clientCoverage.followUpEligible(lead) || lead.optInt("followups")!=item.payload.optInt("expected_followups",-1) || lead.optString("source_key")!=item.payload.optString("coverage_source"))
             return WorkResult(item,WorkStatus.DONE,outcomeFacts=listOf("Lead changed or owner handled it; no follow-up"))
+        fun sessionBlocker() = WhatsAppSessionGuard.workBlocker(context, item.createdAt, lead.optLong("last_inbound"))
+        fun blocked(reason: String) = WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
+            failure = FailureInfo(FailureClass.POLICY_BLOCKED, reason, false))
+        sessionBlocker()?.let { return blocked(it) }
         fun currentRoute()=co.sanaa.agent.modules.WhatsAppFollowUpIdentity.route(runtime.contacts,chatKey,scope,
             runtime.workQueue.boundPayload(lead.optString("source_key")))
         val route=currentRoute()
@@ -674,6 +685,7 @@ class WorkExecutor(
         if(item.attempt>0 && item.payload.optString("message").isBlank() &&
             runtime.memory.findSideEffectTransaction(item.dedupeKey)!=null) return WorkResult(item,WorkStatus.ESCALATED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Legacy follow-up retry has no persisted draft; reconcile prior attempts first",false))
+        sessionBlocker()?.let { return blocked(it) }
         val summary = item.payload.optString("summary", "").trim()
         val message = item.payload.optString("message", "").trim().ifBlank {
             if (summary.isBlank()) return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.PRECONDITION_GONE, "No grounded conversation summary"))
@@ -723,6 +735,7 @@ class WorkExecutor(
             return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED, blocker, recoverable = false))
         }
 
+        sessionBlocker()?.let { return blocked(it) }
         val boundPayload=org.json.JSONObject(item.payload.toString()).put("message",message)
         if(!runtime.workQueue.bindFollowUpPayload(item.dedupeKey,boundPayload)) return WorkResult(item,WorkStatus.ESCALATED,
             failure=FailureInfo(FailureClass.PRECONDITION_GONE,"Follow-up draft could not be durably bound",false))
@@ -734,7 +747,7 @@ class WorkExecutor(
             content = message,
             inputs = mapOf("shop_scope" to scope,"target" to target,"content" to message),
             preflight = {
-                if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppFollowUpsEnabled)
+                sessionBlocker() ?: if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppFollowUpsEnabled)
                     "WhatsApp follow-ups disabled before dispatch"
                 else if(currentRoute()!=route || origin!=null && !actions.isVerifiedWhatsAppOrigin(target,origin.message))
                     "Follow-up identity changed before dispatch"
@@ -748,7 +761,7 @@ class WorkExecutor(
                     co.sanaa.agent.actions.WhatsAppThreadEvidence.read(actions.foregroundRoot()))) "Owner or client changed the thread; follow-up held"
                 else commercialFollowUpBlocker(runtime, target, message)
             },
-            act = { if(origin!=null) {
+            act = { if (sessionBlocker() != null) false else if(origin!=null) {
                 if(!actions.isVerifiedWhatsAppOrigin(target,origin.message))false
                 else actions.transacted { sendInCurrentChat(message,target) }
             } else actions.transacted { sendToWhatsAppContact(target, message) } },
