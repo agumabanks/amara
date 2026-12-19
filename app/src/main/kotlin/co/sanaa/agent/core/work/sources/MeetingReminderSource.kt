@@ -1,6 +1,7 @@
 package co.sanaa.agent.core.work.sources
 
 import android.content.Context
+import co.sanaa.agent.actions.WhatsAppSessionGuard
 import co.sanaa.agent.core.CommitmentStore
 import co.sanaa.agent.core.work.*
 import org.json.JSONObject
@@ -13,10 +14,11 @@ class MeetingReminderSource(
     override val domain = Domain.WHATSAPP
 
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
-        if (!enabled() || !snapshot.canSendExternal) return emptyList()
+        if (!enabled() || !snapshot.canSendExternal || WhatsAppSessionGuard.held(context)) return emptyList()
         val now = System.currentTimeMillis()
         return CommitmentStore(context).useStore { store ->
-            store.dueReminders(now).mapNotNull { commitment ->
+            // Editing the subject or moving a meeting cannot renew its account binding.
+            store.dueReminders(now, createdAfter = WhatsAppSessionGuard.lastReviewedAt(context)).mapNotNull { commitment ->
                 val target = commitment.participants.optJSONObject(0)?.optString("target").orEmpty()
                 if (target.isBlank() || commitment.reminderRecipients != "customer" ||
                     commitment.timezone.isBlank() || commitment.agreedAt <= now ||
