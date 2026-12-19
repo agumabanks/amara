@@ -13,6 +13,35 @@ class TikTokNovemberOppoControlsTest {
         assertFalse(TikTokCommentHint.shown(true,"Different hint","Add comment..."))
         assertFalse(TikTokCommentHint.shown(true,null,"Unsent owner comment"))
     }
+    @Test fun staleSdkHintCannotHideTypedText() {
+        assertTrue(TikTokCommentHint.shown(true,"Add comment...","Add comment..."))
+        assertTrue(TikTokCommentHint.shown(true,"Add comment...",""))
+        assertFalse(TikTokCommentHint.shown(true,"Add comment...","Unsent owner comment"))
+        assertFalse(TikTokCommentHint.shown(true,"Add comment...","Add comment... edited"))
+    }
+    @Test fun staleEmptyFieldCannotAuthorizeLeavingChangedDraftOrAnotherWindow() {
+        val raw=frame("oppo-feed")
+        val edit=TikTokSoundSelection.Node("empty",null,raw.packageName,1,"","android.widget.EditText","","",
+            TikTokSoundSelection.Bounds(10,1300,500,1350),editable=true)
+        val field=TikTokProfileFeedNavigation.Field("","","",false,raw.packageName,1,edit.bounds)
+        fun allowed(vararg current:TikTokSoundSelection.Node)=TikTokProfileFeedNavigation.canLeave(
+            raw.copy(nodes=raw.nodes+current),listOf(field))
+        assertTrue(allowed(edit))
+        assertFalse(allowed(edit.copy(text="Owner draft")))
+        assertFalse(allowed(edit.copy(id=raw.packageName+":id/caption")))
+        assertFalse(allowed(edit.copy(description="Caption")))
+        assertFalse(allowed(edit,edit.copy(path="other",windowId=2,text="Owner draft")))
+        assertFalse(allowed(edit,edit.copy(path="other",enabled=false,text="Owner draft")))
+        assertFalse(allowed(edit,edit.copy(path="submit",editable=false,description="Send")))
+        assertFalse(allowed(edit,edit.copy(path="warning",editable=false,className="android.app.Dialog")))
+    }
+    @Test fun anonymousHintFlagAloneCannotHideArbitraryEditorContent() {
+        val raw=frame("oppo-feed")
+        val edit=TikTokSoundSelection.Node("empty",null,raw.packageName,1,"","android.widget.EditText","Owner draft","",
+            TikTokSoundSelection.Bounds(10,1300,500,1350),editable=true)
+        val input=TikTokProfileFeedNavigation.Field("",edit.text,"",false,raw.packageName,1,edit.bounds,showingHint=true)
+        assertFalse(TikTokProfileFeedNavigation.canLeave(raw.copy(nodes=raw.nodes+edit),listOf(input)))
+    }
     @Test fun foregroundPhotoIgnoresInactiveCacheOnlyWithIndependentEmptyEditorProof() {
         val original=frame("oppo-expanded-photo")
         val staleEditor=original.nodes.single {it.editable}.copy(id="${original.packageName}:id/el7",
