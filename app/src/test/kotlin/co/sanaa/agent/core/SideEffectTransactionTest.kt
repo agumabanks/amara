@@ -19,6 +19,46 @@ import org.junit.Test
  * separately by AmaraMemoryTest (Robolectric).
  */
 class SideEffectTransactionTest {
+    @Test fun losingPreflightCannotReportCancellationOverVerifiedDelivery() = runBlocking {
+        val ledger = FakeLedger()
+        val receipts = mutableListOf<String>()
+        val runner = SideEffectRunner(ledger).apply {
+            receiptObserver = { state, _, _, _, _, _ -> receipts += state }
+        }
+        var sends = 0
+        val result = runner.execute(CapabilityIds.REPLY_WHATSAPP, "overlap", "Customer", "Hello",
+            preflight = {
+                val winner = runner.execute(CapabilityIds.REPLY_WHATSAPP, "overlap", "Customer", "Hello",
+                    act = { sends++; true }, verify = { evidence(true) })
+                assertTrue(winner is SideEffectOutcome.Verified)
+                "The second worker lost its foreground"
+            }, act = { sends++; true }, verify = { evidence(true) })
+        assertEquals(1, sends)
+        assertEquals(SideEffectState.VERIFIED, ledger.find("overlap")?.state)
+        assertEquals("VERIFIED", receipts.last())
+        assertFalse("CANCELLED" in receipts)
+        assertTrue(result is SideEffectOutcome.Uncertain)
+    }
+
+    @Test fun cancelledPreflightCannotSweepAnotherWorkersActingClaim() = runBlocking {
+        val ledger = FakeLedger()
+        val projected = mutableListOf<String>()
+        val runner = SideEffectRunner(ledger).apply {
+            evaluationObserver = { state, _, _ -> projected += state }
+        }
+        try {
+            runner.execute(CapabilityIds.REPLY_WHATSAPP, "shared", "Customer", "Hello",
+                preflight = {
+                    check(ledger.beginActing("shared", "Owned by another worker"))
+                    throw kotlinx.coroutines.CancellationException("Losing worker interrupted")
+                }, act = { error("No dispatch") }, verify = { error("No verification") })
+            throw AssertionError("Cancellation swallowed")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertEquals(SideEffectState.ACTING, ledger.find("shared")?.state)
+            assertEquals(listOf("CLAIMED"), projected)
+        }
+    }
+
     @Test fun reusedKeyCannotClaimSuccessForAnotherRecipient() = runBlocking {
         val runner = SideEffectRunner(FakeLedger())
         var sends = 0

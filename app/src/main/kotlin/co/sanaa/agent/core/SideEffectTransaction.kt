@@ -270,7 +270,7 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
         // An orphan sweep can close the transaction while an external action or
         // verifier is suspended. Project only the state the durable ledger accepted.
         // A lost write must never claim delivery or authorize a fresh preparation.
-        fun advanceAfterAct(state: SideEffectState, proof: String): Boolean {
+        fun advanceAndObserve(state: SideEffectState, proof: String): Boolean {
             if (!ledger.transition(idempotencyKey, state, proof)) return false
             val saved = ledger.find(idempotencyKey) ?: return false
             if (saved.state != state || saved.idempotencyKey != idempotencyKey ||
@@ -278,32 +278,31 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             observed(state.name, capabilityId, idempotencyKey, target, contentHash, workKey)
             return true
         }
+        fun interrupted() = SideEffectOutcome.Uncertain(
+            "The durable transaction changed during preparation, dispatch or verification. Review without replay.")
+        var actingHere = false
         try {
             // Preflight runs while still CLAIMED and BEFORE the approval is consumed: a
             // rejected preflight proves nothing was dispatched, so an otherwise-valid
             // approval survives for the corrected attempt (policy may override by
             // consuming inside the preflight itself when it wants one-shot semantics).
             if (!ownerAllowsWork()) {
-                ledger.transition(idempotencyKey, SideEffectState.CANCELLED, "Amara is off by owner request")
-                observed("CANCELLED", capabilityId, idempotencyKey, target, contentHash, workKey)
+                if (!advanceAndObserve(SideEffectState.CANCELLED, "Amara is off by owner request")) return interrupted()
                 return SideEffectOutcome.Rejected("Amara is off by owner request")
             }
             preflight?.let { check ->
                 val blocker = check()
                 if (blocker != null) {
-                    ledger.transition(idempotencyKey, SideEffectState.CANCELLED, Redactor.redact(blocker))
-                    observed("CANCELLED", capabilityId, idempotencyKey, target, contentHash, workKey)
+                    if (!advanceAndObserve(SideEffectState.CANCELLED, Redactor.redact(blocker))) return interrupted()
                     return SideEffectOutcome.Failed(blocker)
                 }
             }
             if (!ownerAllowsWork()) {
-                ledger.transition(idempotencyKey, SideEffectState.CANCELLED, "Owner turned Amara off during preflight")
-                observed("CANCELLED", capabilityId, idempotencyKey, target, contentHash, workKey)
+                if (!advanceAndObserve(SideEffectState.CANCELLED, "Owner turned Amara off during preflight")) return interrupted()
                 return SideEffectOutcome.Rejected("Amara is off by owner request")
             }
             businessScopeGuard(capabilityId, inputs)?.let { blocker ->
-                ledger.transition(idempotencyKey, SideEffectState.CANCELLED, Redactor.redact(blocker))
-                observed("CANCELLED", capabilityId, idempotencyKey, target, contentHash, workKey)
+                if (!advanceAndObserve(SideEffectState.CANCELLED, Redactor.redact(blocker))) return interrupted()
                 return SideEffectOutcome.Rejected(blocker)
             }
             // FINAL PRE-ACT BOUNDARY: the approval is validated AND consumed atomically
@@ -311,8 +310,7 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             // binding mismatch, and exhausted execution counts all cancel cleanly.
             currentCoroutineContext().ensureActive()
             if (approvalId != null && !approvalValidator(approvalId)) {
-                ledger.transition(idempotencyKey, SideEffectState.CANCELLED, "Approval expired, revoked, mismatched, or exhausted at the pre-act boundary.")
-                observed("CANCELLED", capabilityId, idempotencyKey, target, contentHash, workKey)
+                if (!advanceAndObserve(SideEffectState.CANCELLED, "Approval expired, revoked, mismatched, or exhausted at the pre-act boundary.")) return interrupted()
                 return SideEffectOutcome.Failed("The approval was not consumable at the final boundary; nothing was done.")
             }
             currentCoroutineContext().ensureActive()
@@ -323,9 +321,8 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
                 return if (state != null) SideEffectOutcome.DuplicateBlocked(state)
                     else SideEffectOutcome.Rejected("The dispatch claim no longer exists; nothing was sent.")
             }
+            actingHere = true
             observed("ACTING", capabilityId, idempotencyKey, target, contentHash, workKey)
-            fun interrupted() = SideEffectOutcome.Uncertain(
-                "The durable transaction changed during dispatch or verification. Review without replay.")
             val deadlineMs = clock() + spec.timeoutMs
             fun overDeadline(): Boolean = clock() > deadlineMs
             // Contract: act() returns false ONLY when the external trigger provably never
@@ -334,7 +331,7 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             val acted: Boolean = try {
                 act()
             } catch (error: Throwable) {
-                advanceAfterAct(SideEffectState.UNCERTAIN,
+                advanceAndObserve(SideEffectState.UNCERTAIN,
                     "Exception during external action: ${Redactor.redact(error.message ?: error.javaClass.simpleName)}")
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 return SideEffectOutcome.Uncertain(
@@ -343,10 +340,10 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             }
             if (!acted) {
                 val proof = EXTERNAL_TRIGGER_NEVER_DISPATCHED
-                if (!advanceAfterAct(SideEffectState.FAILED, proof)) return interrupted()
+                if (!advanceAndObserve(SideEffectState.FAILED, proof)) return interrupted()
                 return SideEffectOutcome.Failed(proof.removePrefix("Action reported the "))
             }
-            if (!advanceAfterAct(SideEffectState.VERIFICATION_PENDING,
+            if (!advanceAndObserve(SideEffectState.VERIFICATION_PENDING,
                     "Verifying post-state against the verification contract.")) return interrupted()
             val evidence = runCatching { verify() }.getOrElse {
                 if (it is kotlinx.coroutines.CancellationException) throw it
@@ -355,7 +352,7 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
             if (overDeadline() && evidence.verified) {
                 // The effect happened but proof arrived after the capability deadline:
                 // record honestly as UNCERTAIN with timeout evidence (terminal state).
-                advanceAfterAct(
+                advanceAndObserve(
                     SideEffectState.UNCERTAIN,
                     "Verification completed after the ${spec.timeoutMs}ms deadline for '$capabilityId'; result kept unproven.",
                 )
@@ -375,22 +372,24 @@ class SideEffectRunner(private val ledger: SideEffectLedger, private val clock: 
                 "deliveryState=${evidence.deliveryState ?: "none"}",
                 "blocker=${evidence.blocker?.let(Redactor::redact)?.take(300) ?: "none"}",
             ).joinToString("; ")
-            if (!advanceAfterAct(finalState, redactedEvidence)) return interrupted()
+            if (!advanceAndObserve(finalState, redactedEvidence)) return interrupted()
             return when (finalState) {
                 SideEffectState.VERIFIED -> SideEffectOutcome.Verified(evidence)
                 SideEffectState.FAILED -> SideEffectOutcome.Failed(evidence.blocker ?: "Verification proved no effect occurred.")
                 else -> SideEffectOutcome.Uncertain("Could not prove whether the action took effect. ${evidence.blocker ?: ""}".trim())
             }
         } catch (t: Throwable) {
-            if (t is kotlinx.coroutines.CancellationException && ledger.find(idempotencyKey)?.state == SideEffectState.CLAIMED) {
-                ledger.transition(idempotencyKey, SideEffectState.CANCELLED, "Cancelled before external dispatch; nothing was sent.")
-                observed("CANCELLED", capabilityId, idempotencyKey, target, contentHash, workKey)
-                throw t
+            // A second worker may own ACTING. A cancelled or failed preflight
+            // may only cancel the still-unclaimed dispatch of this same binding.
+            if (!actingHere) {
+                advanceAndObserve(SideEffectState.CANCELLED, "Interrupted before external dispatch.")
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                return interrupted()
             }
             // The act boundary already records cancellation uncertainty. Do not
             // emit a second transition for the same interrupted attempt.
             if (ledger.find(idempotencyKey)?.state != SideEffectState.UNCERTAIN) {
-                advanceAfterAct(SideEffectState.UNCERTAIN, "Unexpected termination during transaction: ${Redactor.redact(t.message ?: t.javaClass.simpleName)}")
+                advanceAndObserve(SideEffectState.UNCERTAIN, "Unexpected termination during transaction: ${Redactor.redact(t.message ?: t.javaClass.simpleName)}")
             }
             if (t is kotlinx.coroutines.CancellationException) throw t
             return SideEffectOutcome.Uncertain("The transaction ended unexpectedly; the effect could not be proven.")
