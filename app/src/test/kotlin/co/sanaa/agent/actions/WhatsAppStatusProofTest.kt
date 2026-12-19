@@ -22,6 +22,45 @@ class WhatsAppStatusProofTest {
         assertEquals("different_audience",read(wrongAudience))
     }
 
+    private fun personalSlide() = frame(node("playback_pager","0"),node("root_view","0/1"),
+        node("status_container","0/1/1"),node("name","0/1/2","My status"),
+        node("date","0/1/3","Just now"),node("caption","0/1/1/1","Fresh offer"),
+        node("views_pill","0/1/1/2"))
+
+    private fun readAfterGroupTap(f:TikTokSoundSelection.Frame) =
+        WhatsAppStatusProof.proof(f,"Fresh offer",1000,1500,"Market",true)
+
+    @Test fun aGroupTapCannotTurnAPersonalSlideIntoAGroupReceipt() {
+        val f=personalSlide()
+        assertEquals("published",WhatsAppStatusProof.proof(f,"Fresh offer",1000,1500))
+        assertEquals("audience_missing",readAfterGroupTap(f))
+        val audience=node("recipients_title","0/1/4","Group status (Market )")
+        assertEquals("published",readAfterGroupTap(f.copy(nodes=f.nodes+audience)))
+    }
+
+    @Test fun aDisabledOrClippedUploadWarningStillBlocksVerification() {
+        val f=personalSlide()
+        val audience=node("recipients_title","0/1/4","Group status (Market )")
+        val viewer=f.copy(nodes=f.nodes+audience)
+        val warning=node("progress","0/1/5","Sending…").copy(enabled=false)
+        fun status(marker:TikTokSoundSelection.Node)=readAfterGroupTap(viewer.copy(nodes=viewer.nodes+marker))
+        assertEquals("upload_incomplete",status(warning))
+        assertEquals("upload_incomplete",status(warning.copy(text="",description="Failed to send")))
+        assertEquals("upload_incomplete",status(warning.copy(enabled=true,bounds=bounds.copy(left=-1))))
+        assertEquals("published",status(warning.copy(visible=false)))
+        assertEquals("published",status(warning.copy(windowId=2)))
+    }
+
+    @Test fun disabledAudienceCannotSupplyProofOrHideConflictingDestination() {
+        val f=personalSlide()
+        val audience=node("recipients_title","0/1/4","Group status (Market )")
+        val other=node("group_title","0/1/5","Other").copy(enabled=false)
+        assertEquals("different_audience",readAfterGroupTap(f.copy(nodes=f.nodes+audience+other)))
+        assertEquals("different_audience",readAfterGroupTap(f.copy(nodes=f.nodes+audience.copy(enabled=false))))
+        val self=f.nodes.map { if(it.id.endsWith("/name")) it.copy(text="You") else it }
+        assertEquals("different_audience",readAfterGroupTap(f.copy(nodes=self+other)))
+    }
+
     @Test fun splitChatsWaitsForSettlingAndStopsAtSixMovesOrTheEnd() {
         val scan=WhatsAppStatusProof.ChatScan()
         assertFalse(scan.settled(1700,2000))
