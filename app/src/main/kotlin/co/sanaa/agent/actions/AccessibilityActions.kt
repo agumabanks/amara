@@ -3823,7 +3823,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 // A bound job always checks its own exact media again.
                 CatalogueMediaAvailability(context).record(TikTokPhotoSelection.missingKey(imageUrl),false)
             }
-            check(download.isSuccessful) { "Catalogue image download HTTP ${download.code}" }
+            if (!download.isSuccessful) throw CataloguePhotoHttpError(download.code)
             val body = checkNotNull(download.body)
             check(body.contentLength() <= 15L * 1024 * 1024) { "TikTok image too large" }
             check(!body.source().request(15L * 1024 * 1024 + 1)) { "TikTok image too large" }
@@ -3937,48 +3937,66 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return accepted
     }
 
-    /** Reversible candidate check before a recurring ad is bound to a listing.
-     * Probe only this listing's photos, retain the gallery requirement and never
-     * suppress cancellation. This cannot publish or substitute a pinned item. */
-    suspend fun catalogueAdPhotosReady(imageUrl: String, ad: co.sanaa.agent.modules.AmaraAdSpec): Boolean =
+    private fun photoFailure(plan: CataloguePhotoPlan, url: String, stage: String, code: Int, key: String) {
+        co.sanaa.agent.core.EvaluationJournal(context).record("catalogue_photo_failure", key,
+            org.json.JSONObject().put("stage",stage).put("http_status",code)
+                .put("layout_hash",plan.fingerprint).put("slot",plan.urls.indexOf(url)+1)
+                .put("slot_count",plan.urls.size).put("fixed",plan.fixed)
+                .put("asset_hash",BoundTikTokMedia.sha256(url.toByteArray())))
+    }
+
+    /** The candidate can use flexible photos. After Studio selects a layout,
+     * recheck the actual fixed slots before binding a fresh publication. */
+    suspend fun catalogueAdPhotosReady(imageUrl: String, ad: co.sanaa.agent.modules.AmaraAdSpec,
+        checks: CataloguePhotoChecks = CataloguePhotoChecks(), finalKey: String? = null): Boolean =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val full=co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)
-            val fixed=full || co.sanaa.agent.modules.ProductPhotoCrops.needsExactOrder(ad) ||
-                co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
-                (ad.studio?.optBoolean(co.sanaa.agent.modules.AdStudioPolicy.PORTRAIT_ART)==true &&
-                    co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad))
-            val required=if(fixed) TikTokPhotoSelection.requiredSlots(imageUrl,ad.gallery,full) else emptyList()
-            val fingerprint=listOf("layout-v2",fixed.toString(),full.toString(),imageUrl, ad.gallery.distinct().joinToString("|"), ad.stampWording,
-                ad.format, ad.motion?.version.orEmpty(), ad.catalogueTitle, ad.brand).joinToString("\u0000")
-            val availability=CatalogueMediaAvailability(context)
-            if(required.any { availability.remembered(TikTokPhotoSelection.missingKey(it))==false })return@withContext false
-            availability.remembered(fingerprint)?.let { return@withContext it }
+            val plan = CataloguePhotoPlan(imageUrl, ad)
+            if (!plan.aligned) return@withContext false
+            if (finalKey != null && !plan.fixed) return@withContext true
+            val availability = CatalogueMediaAvailability(context)
+            plan.missing { availability.remembered(it) }?.let {
+                photoFailure(plan,it,"held_missing",404,finalKey.orEmpty())
+                return@withContext false
+            }
+            // Only a preliminary candidate can rely on a previous probe.
+            if (finalKey == null) availability.remembered(plan.fingerprint)?.let { return@withContext it }
             val ready=try {
                 co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(ad)
-                val available = (listOf(imageUrl) + ad.gallery).filter(String::isNotBlank).distinct().size
                 val minimum = if (ad.format != "photo" && ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION)
-                    minOf(3, available) else 1
+                    minOf(3, plan.urls.size) else 1
                 if (minimum < 1) return@withContext false
                 val photoJob=kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
                 val probe:(String)->Unit = { url ->
                     photoJob?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Photo candidate check cancelled") }
-                    normalizedPhotoBytes(url, timeoutSeconds = 5L).also { bytes ->
+                    if (!plan.fixed && availability.remembered(TikTokPhotoSelection.missingKey(url)) == false) {
+                        photoFailure(plan,url,"held_missing",404,finalKey.orEmpty())
+                        throw CataloguePhotoHttpError(404) // flexible candidates may try another angle
+                    }
+                    val expected = co.sanaa.agent.modules.SanaaPhotoEvidence.sourceHash(ad,url)
+                    val contextHash = if (plan.full) StudioView.key(url) else null
+                    checks.probe(url, expected != null || contextHash != null || ad.stampWording.isNotBlank()) {
+                        val bytes = try {
+                            normalizedPhotoBytes(url,5L,expected,co.sanaa.agent.modules.ProductAdTemplate.studio(ad))
+                        } catch (e: CataloguePhotoHttpError) {
+                            photoFailure(plan,url,if (finalKey == null) "candidate" else "pre_bind",e.code,finalKey.orEmpty())
+                            throw e
+                        }
                         photoJob?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Photo candidate check cancelled") }
+                        require(contextHash == null || BoundTikTokMedia.sha256(bytes) == contextHash)
                         require(ad.stampWording.isBlank() || LocalStampPhotoText.matches(bytes, ad.stampWording))
                     }
-                    Unit // Do not retain several decoded photographs just to test availability.
                 }
-                if(fixed) required.forEach(probe)
+                if(plan.fixed) plan.required.forEach(probe)
                 else TikTokPhotoSelection.decode(imageUrl,ad.gallery,minimum,minimum,probe)
                 true
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is kotlinx.coroutines.CancellationException || e is InterruptedException) throw e
                 false
             }
-            availability.record(fingerprint,ready)
-            co.sanaa.agent.core.EvaluationJournal(context).record("catalogue_media_candidate_read",fields=org.json.JSONObject()
-                .put("fingerprint",co.sanaa.agent.core.ContentHashing.hash(fingerprint)).put("ready",ready)
-                .put("photo_count",(listOf(imageUrl)+ad.gallery).filter(String::isNotBlank).distinct().size)
+            if (finalKey == null) availability.record(plan.fingerprint,ready)
+            co.sanaa.agent.core.EvaluationJournal(context).record("catalogue_media_candidate_read",finalKey.orEmpty(),
+                org.json.JSONObject().put("fingerprint",plan.fingerprint).put("ready",ready)
+                .put("photo_count",plan.urls.size).put("final_layout",finalKey != null)
                 .put("publication_attempted",false))
             ready
         }
@@ -3987,8 +4005,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         ensureActive()
         if(co.sanaa.agent.modules.ProductAdTemplate.current(ad) != null || co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
             ad.studio?.optBoolean(co.sanaa.agent.modules.AdStudioPolicy.PORTRAIT_ART) == true) SanaaFonts.initialize(context)
-        val exactProductOrder = co.sanaa.agent.modules.ProductPhotoCrops.needsExactOrder(ad)
-        require(!(exactProductOrder || co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad)) || imageUrl == ad.gallery.first()) {
+        val plan = CataloguePhotoPlan(imageUrl,ad)
+        require(plan.aligned) {
             "The annotated primary photo changed; review this creative before preparation"
         }
         co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(ad)
@@ -4006,8 +4024,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             ensureActive()
             val decodePhoto: (String) -> ByteArray = { url ->
                 ensureActive()
-                normalizedPhotoBytes(url,45L,co.sanaa.agent.modules.SanaaPhotoEvidence.sourceHash(ad, url),
-                    co.sanaa.agent.modules.ProductAdTemplate.studio(ad)).also { bytes ->
+                try {
+                    normalizedPhotoBytes(url,45L,co.sanaa.agent.modules.SanaaPhotoEvidence.sourceHash(ad, url),
+                        co.sanaa.agent.modules.ProductAdTemplate.studio(ad))
+                } catch (e: CataloguePhotoHttpError) {
+                    photoFailure(plan,url,"render",e.code,bindingKey)
+                    throw e
+                }.also { bytes ->
                     ensureActive()
                     if(ad.stampWording.isNotBlank()) {
                         val matches=LocalStampPhotoText.matches(bytes,ad.stampWording)
@@ -4032,12 +4055,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 }) {
                 val currentPortrait = ad.studio?.optBoolean(co.sanaa.agent.modules.AdStudioPolicy.PORTRAIT_ART) == true
                 val productArtwork = co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null
-                val fullGallery=co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)
-                if (fullGallery || exactProductOrder || co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) ||
-                    currentPortrait && co.sanaa.agent.modules.SanaaPhotoEvidence.reviewedPrimary(ad)) {
+                if (plan.fixed) {
                     // Detail coordinates require the exact primary image. Do not silently substitute another angle.
-                    val photos = if(fullGallery) StudioGallery.load(imageUrl,ad,decodePhoto)
-                        else TikTokPhotoSelection.requiredSlots(imageUrl,ad.gallery).map(decodePhoto)
+                    val photos = if(plan.full) StudioGallery.load(imageUrl,ad,decodePhoto)
+                        else plan.required.map(decodePhoto)
                     if (!video) AmaraAdRenderer.render(photos, ad)
                     else {
                         val temp=File.createTempFile("sanaa-motion-", ".mp4", context.cacheDir)

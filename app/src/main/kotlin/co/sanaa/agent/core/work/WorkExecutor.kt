@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import co.sanaa.agent.actions.AccessibilityActions
+import co.sanaa.agent.actions.CataloguePhotoChecks
 import co.sanaa.agent.core.promote.PromoteSchedule
 import co.sanaa.agent.core.promote.SlotOutcome
 import co.sanaa.agent.core.SideEffectOutcome
@@ -1186,7 +1187,7 @@ class WorkExecutor(
     }
 
     /** Owner-opted-in, shop-bound media Status; an uncertain publish halts future cadence. */
-    private fun checkWhatsAppPhotos(candidate:co.sanaa.agent.api.SokoListing, primary:String) {
+    private fun checkWhatsAppPhotos(candidate:co.sanaa.agent.api.SokoListing, primary:String, checks: CataloguePhotoChecks) {
         val availability=co.sanaa.agent.actions.CatalogueMediaAvailability(context)
         val urls=candidate.raw.optJSONArray("gallery_urls")?.let { gallery ->
             List(gallery.length()) { gallery.optString(it) }
@@ -1195,8 +1196,17 @@ class WorkExecutor(
             availability.remembered(it)
         }) { "A catalogue photo recently returned HTTP 404" }
         for(url in co.sanaa.agent.actions.TikTokPhotoSelection.requiredSlots(primary,urls)) {
-            actions.normalizedPhotoBytes(url, timeoutSeconds = 5L)
+            checks.probe(url,false) { actions.normalizedPhotoBytes(url, timeoutSeconds = 5L) }
         }
+    }
+
+    /** Only new artwork comes here. Never replace a pinned offer or change a saved publication. */
+    private suspend fun finalPhotoHold(item: WorkItem, primary: String, ad: co.sanaa.agent.modules.AmaraAdSpec,
+        checks: CataloguePhotoChecks): WorkResult? {
+        if (actions.catalogueAdPhotosReady(primary,ad,checks,item.dedupeKey)) return null
+        return WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
+            failure = FailureInfo(FailureClass.PRECONDITION_GONE,
+                "The selected design requires an unavailable catalogue photo. No publication attempted.", false))
     }
 
     private suspend fun executeWhatsAppMediaStatus(item: WorkItem): WorkResult {
@@ -1258,6 +1268,7 @@ class WorkExecutor(
             catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
                 failure = FailureInfo(FailureClass.TRANSIENT_NETWORK, "No verified shop catalogue; no Status attempted", false)) }
             runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(offerings))
+            val photoChecks = CataloguePhotoChecks()
             val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings.filterNot {it.id in excluded.first},
                 select = { candidates -> runtime.growthStore.selectForAudience(candidates, audience) },
                 headline = { candidate -> co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey) },
@@ -1266,7 +1277,7 @@ class WorkExecutor(
                     val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
                     photo != null && co.sanaa.agent.modules.AdOfferingPreparation.photoReady {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            checkWhatsAppPhotos(candidate,photo.imageUrl)
+                            checkWhatsAppPhotos(candidate,photo.imageUrl,photoChecks)
                         }
                     }
                 },
@@ -1285,6 +1296,10 @@ class WorkExecutor(
                 listing, co.sanaa.agent.modules.AmaraCreativeDirector.Channel.STATUS, item.dedupeKey.hashCode())
             co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shop.scope,"status",item.dedupeKey,listing,ad!!,caption,runtime.soko).let {
                 ad=it.ad;caption=it.caption
+            }
+            finalPhotoHold(item,imageUrl,ad!!,photoChecks)?.let {
+                runtime.growthStore.recordLayoutRejection(item.dedupeKey,audience,listing)
+                return it
             }
             val bound = org.json.JSONObject(item.payload.toString()).put("message", caption)
                 .put("image_url", imageUrl).put("ad", ad!!.toJson())
@@ -1591,6 +1606,7 @@ class WorkExecutor(
                         FailureClass.TRANSIENT_NETWORK, "Pre-send catalogue network failure; no send attempted", true))
                 }
             runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(offerings))
+            val photoChecks = CataloguePhotoChecks()
             val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings,
                 pinnedId = item.payload.optString("promote_primary_listing_id"),
                 select = { candidates -> runtime.growthStore.selectForAudience(candidates,
@@ -1604,7 +1620,7 @@ class WorkExecutor(
                     val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
                     photo != null && co.sanaa.agent.modules.AdOfferingPreparation.photoReady {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            checkWhatsAppPhotos(candidate,photo.imageUrl)
+                            checkWhatsAppPhotos(candidate,photo.imageUrl,photoChecks)
                         }
                     }
                 },
@@ -1638,6 +1654,10 @@ class WorkExecutor(
                 .put("design",groupAd!!.template).put("theme",if(groupAd!!.background==1) "dark" else "light")
                 .put("shop_scope_hash",co.sanaa.agent.core.ContentHashing.hash(shop.scope)).put("dispatch_started",false))
             imageUrl = promoteCreative?.imageUrl ?: content!!.imageUrl
+            finalPhotoHold(item,imageUrl,groupAd!!.copy(format="photo"),photoChecks)?.let {
+                if (promoteSlot == null) runtime.growthStore.recordLayoutRejection(item.dedupeKey,rotationAudience,listing)
+                return it
+            }
             runtime.growthStore.bind(item.dedupeKey, rotationAudience, listing)
             val bound = org.json.JSONObject(item.payload.toString()).put("message", message).put("listing_id", listing.id)
                 .put("image_url", imageUrl).put("ad",groupAd!!.toJson()).put("shop_scope",shop.scope)
@@ -2150,6 +2170,7 @@ class WorkExecutor(
             return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.PRECONDITION_GONE,
                 "All eligible products were posted within six hours; waiting for fresh catalogue content rather than repeating an ad.", false))
         }
+        val photoChecks = CataloguePhotoChecks()
         val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(
             listings, requestedListingId,
             select = { candidates ->
@@ -2177,7 +2198,7 @@ class WorkExecutor(
                     val content = co.sanaa.agent.modules.TikTokProductContent.from(candidate, config.publicAdWhatsApp,
                         candidate.raw.optString("shop_name"), co.sanaa.agent.modules.AdHeadline.fallback(candidate.title),
                         creativeVariant = promoteSlot?.creativeVariant ?: item.dedupeKey.hashCode(), motionVersion = version)
-                    content != null && actions.catalogueAdPhotosReady(content.imageUrl, content.ad)
+                    content != null && actions.catalogueAdPhotosReady(content.imageUrl, content.ad, photoChecks)
                 } catch (_: co.sanaa.agent.modules.AdHeadlineUnavailable) {
                     true // The following copy stage may supply a valid short model headline.
                 }
@@ -2234,6 +2255,13 @@ class WorkExecutor(
         }
         val caption = productContent.caption
         stage("creative_ready")
+        if (!bound) {
+            stage("final_photo_check_started")
+            finalPhotoHold(item,productContent.imageUrl,productContent.ad,photoChecks)?.let {
+                if (promoteSlot == null) runtime.growthStore.recordLayoutRejection(item.dedupeKey,audience,listing)
+                return it
+            }
+        }
 
         val boundPayload = org.json.JSONObject(item.payload.toString())
             .put("shop_scope", shopScope).put("listing_id", listing.id).put("caption", caption)
