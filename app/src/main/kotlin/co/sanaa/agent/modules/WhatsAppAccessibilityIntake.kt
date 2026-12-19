@@ -8,7 +8,7 @@ internal object WhatsAppAccessibilityIntake {
         packageName == "com.whatsapp" && creator == "com.whatsapp" && !shortcut.isNullOrBlank() &&
             messageAt > 0 && now - messageAt in 0..3_600_000L
 
-    fun read(notification: Notification, now: Long): List<WhatsAppInbound> {
+    fun read(context: android.content.Context, notification: Notification, now: Long): List<WhatsAppInbound> {
         val creator=notification.contentIntent?.creatorPackage
         val shortcut=notification.shortcutId
         val parsed=WhatsAppNotificationParser.parseAll(notification).filter {
@@ -16,6 +16,6 @@ internal object WhatsAppAccessibilityIntake {
         }
         if(parsed.isEmpty()) return emptyList()
         return parsed.map { incoming -> incoming.copy(conversationIdentity=
-            WhatsAppConversationRoutes.registerOwnedNotification(notification,incoming.isGroup)) }
+            WhatsAppConversationRoutes.registerOwnedNotification(context,notification,incoming)) }
     }
 }

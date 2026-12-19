@@ -40,17 +40,17 @@ class WhatsAppAccessibilityIntakeTest {
         val style=Notification.MessagingStyle("Owner").addMessage("Synthetic question",1000,person)
         val notification=Notification.Builder(context,"test").setShortcutId("synthetic-shortcut")
             .setContentIntent(intent).setStyle(style).build()
-        val captured=WhatsAppAccessibilityIntake.read(notification,2000).single()
+        val captured=WhatsAppAccessibilityIntake.read(context,notification,2000).single()
         assertEquals(1000L,captured.messageTimestamp)
         assertEquals("Synthetic question",captured.message)
         val expected=WhatsAppNotificationParser.parseAll(notification).single().copy(
             conversationIdentity=WhatsAppConversationRoutes.identity("synthetic-shortcut","listener-key",false))
         assertEquals(expected.signature,captured.signature)
-        assertTrue(WhatsAppAccessibilityIntake.read(notification,3_601_001).isEmpty())
+        assertTrue(WhatsAppAccessibilityIntake.read(context,notification,3_601_001).isEmpty())
         notification.flags=notification.flags or Notification.FLAG_GROUP_SUMMARY
-        assertTrue(WhatsAppAccessibilityIntake.read(notification,2000).isEmpty())
+        assertTrue(WhatsAppAccessibilityIntake.read(context,notification,2000).isEmpty())
         notification.flags=notification.flags and Notification.FLAG_GROUP_SUMMARY.inv()
         shadowOf(intent).setCreatorPackage("other.app")
-        assertTrue(WhatsAppAccessibilityIntake.read(notification,2000).isEmpty())
+        assertTrue(WhatsAppAccessibilityIntake.read(context,notification,2000).isEmpty())
     }
 }

@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import co.sanaa.agent.core.ContentHashing
 import co.sanaa.agent.core.owner.OwnerActionChallenge
 import co.sanaa.agent.notifications.NotificationReporter
+import co.sanaa.agent.modules.WhatsAppConversationRoutes
 
 /**
  * Negative access evidence for the regular WhatsApp package only. Nothing here
@@ -29,6 +30,7 @@ internal object WhatsAppSessionGuard {
     private fun prefs(context: Context) = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
 
     @Synchronized fun held(context: Context) = prefs(context).contains(INCIDENT)
+    @Synchronized internal fun lastReviewedAt(context: Context): Long = prefs(context).getLong(REVIEWED, 0L)
 
     // Android may re-deliver an old active notification after listener reconnect.
     // Re-admission time cannot prove the original message belongs to this session.
@@ -88,6 +90,7 @@ internal object WhatsAppSessionGuard {
         val first = !state.contains(INCIDENT)
         if (!first && home == null) return false
         invalidateHome()
+        WhatsAppConversationRoutes.clearSession()
         // Invalidate any outstanding challenge on renewed loss of access.
         state.edit().putString(INCIDENT, java.util.UUID.randomUUID().toString()).apply()
         if (first) runCatching {
@@ -113,6 +116,7 @@ internal object WhatsAppSessionGuard {
     @Synchronized internal fun recordReview(context: Context, shop: String, request: OwnerActionChallenge.Request,
                                              now: Long = SystemClock.elapsedRealtime()) {
         check(reviewRequest(context, shop, now) == request)
+        WhatsAppConversationRoutes.clearSession()
         val state = prefs(context)
         if (!state.edit().remove(INCIDENT).putLong(REVIEWED, System.currentTimeMillis()).commit()) {
             // SharedPreferences can change in-memory state before reporting a disk failure.

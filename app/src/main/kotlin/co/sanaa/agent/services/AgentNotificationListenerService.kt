@@ -4,6 +4,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import co.sanaa.agent.core.AgentRuntime
+import co.sanaa.agent.actions.WhatsAppSessionGuard
+import co.sanaa.agent.modules.WhatsAppConversationRoutes
 import co.sanaa.agent.modules.WhatsAppNotificationParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,13 +89,20 @@ class AgentNotificationListenerService : NotificationListenerService() {
 
     private fun propose(sbn: StatusBarNotification, parsed: co.sanaa.agent.modules.WhatsAppInbound) {
         val inbound = parsed.copy(messageTimestamp = parsed.messageTimestamp.takeIf { it>0 } ?: sbn.postTime,
-            conversationIdentity = co.sanaa.agent.modules.WhatsAppConversationRoutes.register(
-                sbn, parsed.isGroup, expectedName = parsed.target))
+            conversationIdentity = WhatsAppConversationRoutes.register(applicationContext, sbn, parsed))
         val now = System.currentTimeMillis()
         // Commit receipt before runtime initialization or any policy filtering.
         // Queue tombstones, rather than an in-memory 30-second cache, dedupe work.
         co.sanaa.agent.core.WhatsAppIntakeStore(applicationContext).use { intake ->
             val id = intake.received(inbound, sbn.key, now)
+            // Preserve the receipt identity, but a repost must not replace an
+            // unknown or previous-session message time after owner review.
+            val reviewed = WhatsAppSessionGuard.lastReviewedAt(applicationContext)
+            if (reviewed > 0 && minOf(sbn.postTime, parsed.messageTimestamp) <= reviewed &&
+                inbound.messageTimestamp > reviewed) {
+                if (intake.state(id) == "RECEIVED") intake.disposition(id, "HELD_POLICY", "whatsapp_prior_session")
+                return
+            }
             val age = now - inbound.messageTimestamp
             if (age !in 0..3_600_000L) {
                 if (intake.state(id) in setOf("RECEIVED", "NEEDS_REVIEW"))
@@ -123,10 +132,11 @@ class AgentNotificationListenerService : NotificationListenerService() {
 
     /** Rebuild only WhatsApp-owned routes; never send or enqueue a reply here. */
     fun refreshWhatsAppRoutes() {
+        if (WhatsAppSessionGuard.held(applicationContext)) return
         runCatching { activeNotifications }.getOrNull().orEmpty()
             .filter { it.packageName == "com.whatsapp" }.forEach { sbn ->
-                WhatsAppNotificationParser.parseAll(sbn.notification).lastOrNull()?.let {
-                    co.sanaa.agent.modules.WhatsAppConversationRoutes.register(sbn, it.isGroup, expectedName = it.target)
+                runCatching { WhatsAppNotificationParser.parseAll(sbn.notification) }.getOrNull()?.lastOrNull()?.let {
+                    WhatsAppConversationRoutes.register(applicationContext, sbn, it)
                 }
             }
     }
