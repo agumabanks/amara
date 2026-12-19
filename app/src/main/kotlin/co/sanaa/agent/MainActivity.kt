@@ -238,6 +238,24 @@ class MainActivity : FlutterActivity() {
                             "Review the current public business facts and configured model before granting draft-processing consent.",null) }
                     }
                 }
+                "reviewWhatsAppSession" -> CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        require(call.argument<Boolean>("accountChecked") == true)
+                        val guard = co.sanaa.agent.actions.WhatsAppSessionGuard
+                        val shop = co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext)
+                        val request = guard.reviewRequest(applicationContext, shop.scope)
+                        withContext(Dispatchers.Main) {
+                            val flow = ownerAuthorization ?: co.sanaa.agent.core.owner.OwnerAuthorizationFlow(this@MainActivity).also { ownerAuthorization = it }
+                            flow.request(request, "Confirm you checked the intended regular WhatsApp account for ${shop.name}. Only new eligible work may resume. Existing settings stay unchanged.", result) {
+                                val current = co.sanaa.agent.core.TerminalShopIdentity.readFresh(applicationContext)
+                                guard.recordReview(applicationContext, current.scope, request)
+                                true
+                            }
+                        }
+                    } catch (_: Exception) {
+                        withContext(Dispatchers.Main) { result.error("WHATSAPP_REVIEW_UNAVAILABLE", "Check Terminal and open Chats in regular WhatsApp before reviewing.", null) }
+                    }
+                }
                 "reviewYouTubePolicy" -> CoroutineScope(Dispatchers.IO).launch {
                     try {
                         require(call.argument<Boolean>("noRestrictionsConfirmed") == true)
@@ -1924,6 +1942,7 @@ class MainActivity : FlutterActivity() {
                     val basic = if (detailsOnly) emptyMap() else settings.getAll(includeManagerUpdates = false) + mapOf(
                         "appVersion" to BuildConfig.VERSION_NAME,
                         "appBuild" to BuildConfig.VERSION_CODE,
+                        "whatsAppSessionHeld" to co.sanaa.agent.actions.WhatsAppSessionGuard.held(applicationContext),
                         "deviceModel" to listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
                             .filter(String::isNotBlank).joinToString(" "),
                         "publicationReportingEnabled" to co.sanaa.agent.core.PublicationReportingControl(applicationContext).enabled(),

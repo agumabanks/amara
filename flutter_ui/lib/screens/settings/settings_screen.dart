@@ -15,6 +15,7 @@ import '../../widgets/friendly_error.dart';
 import '../../bridge/agent_channel.dart';
 import '../../widgets/whatsapp_reply_health_card.dart';
 import '../../widgets/youtube_policy_review_tile.dart';
+import '../../widgets/whatsapp_session_review_tile.dart';
 import '../commercial/commercial_screen.dart';
 import '../contacts/contact_permissions_screen.dart';
 import '../permissions/phone_access_screen.dart';
@@ -1602,6 +1603,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       description:
                           'Autopilot controls replies and follow-ups. Status and group ads have separate switches.',
                       children: [
+                        if (_settings['whatsAppSessionHeld'] == true)
+                          WhatsAppSessionReviewTile(
+                            onReviewed: () => _loadSettings(),
+                          ),
                         _buildToggleRow(
                           'Autopilot',
                           _settings['whatsAppEnabled'] == true,
