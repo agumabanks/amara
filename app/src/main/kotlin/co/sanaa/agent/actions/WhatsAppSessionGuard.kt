@@ -30,11 +30,14 @@ internal object WhatsAppSessionGuard {
 
     @Synchronized fun held(context: Context) = prefs(context).contains(INCIDENT)
 
-    fun workBlocker(context: Context, createdAt: Long): String? {
+    // Android may re-deliver an old active notification after listener reconnect.
+    // Re-admission time cannot prove the original message belongs to this session.
+    @Synchronized fun workBlocker(context: Context, createdAt: Long,
+                                  observedAt: Long = createdAt, messageAt: Long = createdAt): String? {
         val state = prefs(context)
         return when {
             held(context) -> REASON
-            state.contains(REVIEWED) && createdAt <= state.getLong(REVIEWED, 0L) ->
+            state.contains(REVIEWED) && minOf(createdAt, observedAt, messageAt) <= state.getLong(REVIEWED, 0L) ->
                 "whatsapp_prior_session: Earlier WhatsApp work stays held after account review."
             else -> null
         }
@@ -60,8 +63,11 @@ internal object WhatsAppSessionGuard {
         if (known && WhatsAppSessionEvidence.registrationWindow(event.packageName?.toString(), activity, event.windowId, root.packageName?.toString(), root.windowId)) {
             latch(context)
         } else if (held(context) && root.refresh() && root.windowId == event.windowId &&
-            root.packageName?.toString() == PACKAGE && WhatsAppSessionEvidence.chatsHome { visible(root, it) }) {
-            sawHome(context, now)
+            root.packageName?.toString() == PACKAGE) {
+            when {
+                WhatsAppSessionEvidence.registrationControls { visible(root, it) } -> latch(context)
+                WhatsAppSessionEvidence.chatsHome { visible(root, it) } -> sawHome(context, now)
+            }
         }
     }
 
@@ -73,7 +79,6 @@ internal object WhatsAppSessionGuard {
     /** Cold bind may miss the original state event. Check only registration-specific roles. */
     fun blockedOnScreen(context: Context, root: AccessibilityNodeInfo): Boolean {
         if (root.packageName?.toString() != PACKAGE) return false
-        if (held(context)) return true
         if (root.windowId >= 0 && WhatsAppSessionEvidence.registrationControls { visible(root, it) }) latch(context)
         return held(context)
     }

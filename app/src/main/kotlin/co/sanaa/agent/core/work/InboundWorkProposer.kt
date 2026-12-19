@@ -44,6 +44,14 @@ object InboundWorkProposer {
                 ageMs=if(inbound.messageTimestamp>0) observedAt-inbound.messageTimestamp else 0,
                 kind=if(inbound.isGroup) "WA_GROUP" else "WA_DIRECT")
         } }
+        co.sanaa.agent.actions.WhatsAppSessionGuard.workBlocker(runtime.applicationContext,
+            observedAt, observedAt, inbound.messageTimestamp)?.let { hold ->
+            val reason = hold.substringBefore(':')
+            InboundInquiryMeasurement.disposition(runtime.applicationContext, inquiry,
+                "BLOCKED", reason.uppercase(), reason.uppercase(), observedAt)
+            retained("HELD_POLICY", reason)
+            return
+        }
         // Discover group identities even while replies are off, so the owner can
         // find and configure them. Listening does not imply permission to reply.
         if(inbound.isGroup && inbound.conversationIdentity.isNotBlank()) {

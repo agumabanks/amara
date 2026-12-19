@@ -59,6 +59,20 @@ class WhatsAppSessionGuardTest {
         assertTrue(guard.latch(context))
     }
 
+    @Test fun lateReadmissionCannotRefreshOldOrUndatedNotificationAfterReview() {
+        val later = Long.MAX_VALUE
+        assertNull(guard.workBlocker(context, later, later, 0L))
+        guard.latch(context)
+        assertEquals(guard.REASON, guard.workBlocker(context, later, later, later))
+        guard.sawHome(context, 100L)
+        val request = guard.reviewRequest(context, "shop", 120L)
+        guard.recordReview(context, "shop", request, 130L)
+        assertNotNull(guard.workBlocker(context, later, later, 1L))
+        assertNotNull(guard.workBlocker(context, later, 1L, later))
+        assertNotNull(guard.workBlocker(context, later, later, 0L))
+        assertNull(guard.workBlocker(context, later, later, later))
+    }
+
     @Test fun restartExpiryAndClockReversalPreserveHold() {
         guard.latch(context)
         guard.sawHome(context,500L)

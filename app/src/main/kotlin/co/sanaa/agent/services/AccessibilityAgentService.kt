@@ -126,6 +126,7 @@ open class AccessibilityAgentService : AccessibilityService() {
 
     override fun onInterrupt() {
         interrupted = true
+        co.sanaa.agent.actions.WhatsAppSessionGuard.invalidateHome()
         android.util.Log.w("SanaaA11y", "Accessibility service interrupted; screen work is blocked until events resume")
     }
 

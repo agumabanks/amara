@@ -61,8 +61,13 @@ class WorkExecutor(
             if(reason!=null) return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,reason,false))
         }
         val sessionHold = when (item.kind) {
-            WorkKind.WA_REPLY_INBOUND, WorkKind.WA_FOLLOWUP, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER ->
-                co.sanaa.agent.actions.WhatsAppSessionGuard.workBlocker(context, item.createdAt)
+            in regularWhatsAppKinds -> {
+                val guard = co.sanaa.agent.actions.WhatsAppSessionGuard
+                if (item.payload.optBoolean("inbound") || item.payload.optBoolean("manager_command_candidate"))
+                    guard.workBlocker(context, item.createdAt, item.payload.optLong("inbound_observed_at"),
+                        item.payload.optLong("inbound_message_at"))
+                else guard.workBlocker(context, item.createdAt)
+            }
             else -> null
         }
         val attempted = if (sessionHold != null) {

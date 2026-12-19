@@ -16,6 +16,32 @@ class OwnerPostQueueTest {
         key, Domain.TIKTOK, WorkKind.TIKTOK_POST_PUBLISH, payload,
         baseValueKes = 100.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 120, attempt = attempt)
 
+    @Test fun sessionLossParksWhatsAppWithoutInterruptingOtherChannels() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val guard = co.sanaa.agent.actions.WhatsAppSessionGuard
+        val now = System.currentTimeMillis()
+        WorkQueue(context).use { q ->
+            regularWhatsAppKinds.forEach { kind ->
+                q.offer(item(kind.name, JSONObject().put("inbound", kind == WorkKind.WA_REPLY_INBOUND))
+                    .copy(domain = Domain.WHATSAPP, kind = kind, createdAt = now))
+            }
+            assertTrue(q.hasPriorityIncomingReply(now))
+            assertTrue(q.hasReadyCustomerOrPost(now))
+            guard.latch(context)
+            assertFalse(q.hasPriorityIncomingReply(now))
+            assertFalse(q.hasReadyCustomerOrPost(now))
+            assertNull(q.peekBest(now))
+            q.offer(item("feed").copy(createdAt = now))
+            assertEquals("feed", q.peekBest(now)?.dedupeKey)
+            assertTrue(q.hasReadyCustomerOrPost(now))
+            assertNull(q.peekBest(now, excludeKinds = setOf(WorkKind.TIKTOK_POST_PUBLISH)))
+        }
+        WorkQueue(context).use { q ->
+            assertEquals("feed", q.peekBest(now)?.dedupeKey)
+            assertEquals(regularWhatsAppKinds, q.allPending().filter { it.domain == Domain.WHATSAPP }.map { it.kind }.toSet())
+        }
+    }
+
     @Test fun scheduledRefreshPreservesOwnerRequestsPreparedMediaAndRetriesAcrossRestart() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         WorkQueue(context).use { queue ->

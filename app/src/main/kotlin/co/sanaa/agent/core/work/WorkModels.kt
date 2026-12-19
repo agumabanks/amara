@@ -25,6 +25,10 @@ enum class WorkKind {
     INTERNAL_LEDGER_COMPACTION, INTERNAL_HEALTH_CHECK, INTERNAL_CONFIG_SYNC
 }
 
+internal val regularWhatsAppKinds = setOf(
+    WorkKind.WA_REPLY_INBOUND, WorkKind.WA_FOLLOWUP, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER,
+)
+
 /**
  * Risk tier for a work item.
  */

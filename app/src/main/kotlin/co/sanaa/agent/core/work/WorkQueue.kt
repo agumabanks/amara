@@ -161,7 +161,11 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         arrayOf(now.toString(),now.toString()),
     ).use { cursor ->
         var ready = false
-        while (cursor.moveToNext()) if (kindAllowed(WorkKind.valueOf(cursor.getString(0)))) ready = true
+        val held = co.sanaa.agent.actions.WhatsAppSessionGuard.held(context)
+        while (cursor.moveToNext()) {
+            val kind = WorkKind.valueOf(cursor.getString(0))
+            if ((!held || kind !in regularWhatsAppKinds) && kindAllowed(kind)) ready = true
+        }
         ready
     }
 
@@ -608,8 +612,12 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         val notBefore = now
         val notInFlight = now
 
-        val kindExclude = if (excludeKinds.isNotEmpty()) {
-            " AND kind NOT IN (${excludeKinds.joinToString(",") { "'${it.name}'" }})"
+        // Park WhatsApp before SQL ranking and LIMIT. A held reply must not
+        // interrupt unrelated work or be consumed as a completed occurrence.
+        val unavailable = if (co.sanaa.agent.actions.WhatsAppSessionGuard.held(context))
+            excludeKinds + regularWhatsAppKinds else excludeKinds
+        val kindExclude = if (unavailable.isNotEmpty()) {
+            " AND kind NOT IN (${unavailable.joinToString(",") { "'${it.name}'" }})"
         } else ""
 
         val keyExclude = if (excludeKeys.isEmpty()) "" else " AND dedupe_key NOT IN (${excludeKeys.joinToString(",") { "?" }})"
