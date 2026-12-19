@@ -4002,25 +4002,29 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         return accepted
     }
 
-    private fun photoFailure(plan: CataloguePhotoPlan, url: String, stage: String, code: Int, key: String) {
+    private fun photoFailure(plan: CataloguePhotoPlan, url: String, stage: String, code: Int, key: String) =
+        photoFailure(plan.urls, url, stage, code, key, plan.fingerprint, plan.fixed)
+
+    internal fun photoFailure(urls: List<String>, url: String, stage: String, code: Int, key: String,
+                              layout: String? = null, fixed: Boolean = true) {
         co.sanaa.agent.core.EvaluationJournal(context).record("catalogue_photo_failure", key,
             org.json.JSONObject().put("stage",stage).put("http_status",code)
-                .put("layout_hash",plan.fingerprint).put("slot",plan.urls.indexOf(url)+1)
-                .put("slot_count",plan.urls.size).put("fixed",plan.fixed)
+                .put("layout_hash",layout).put("slot",urls.indexOf(url)+1)
+                .put("slot_count",urls.size).put("fixed",fixed)
                 .put("asset_hash",BoundTikTokMedia.sha256(url.toByteArray())))
     }
 
     /** The candidate can use flexible photos. After Studio selects a layout,
      * recheck the actual fixed slots before binding a fresh publication. */
     suspend fun catalogueAdPhotosReady(imageUrl: String, ad: co.sanaa.agent.modules.AmaraAdSpec,
-        checks: CataloguePhotoChecks = CataloguePhotoChecks(), finalKey: String? = null): Boolean =
+        checks: CataloguePhotoChecks = CataloguePhotoChecks(), finalKey: String? = null,
+        observationKey: String = finalKey.orEmpty()): Boolean =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val plan = CataloguePhotoPlan(imageUrl, ad)
             if (!plan.aligned) return@withContext false
-            if (finalKey != null && !plan.fixed) return@withContext true
             val availability = CatalogueMediaAvailability(context)
             plan.missing { availability.remembered(it) }?.let {
-                photoFailure(plan,it,"held_missing",404,finalKey.orEmpty())
+                photoFailure(plan,it,"held_missing",404,observationKey)
                 return@withContext false
             }
             // Only a preliminary candidate can rely on a previous probe.
@@ -4034,7 +4038,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 val probe:(String)->Unit = { url ->
                     photoJob?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Photo candidate check cancelled") }
                     if (!plan.fixed && availability.remembered(TikTokPhotoSelection.missingKey(url)) == false) {
-                        photoFailure(plan,url,"held_missing",404,finalKey.orEmpty())
+                        photoFailure(plan,url,"held_missing",404,observationKey)
                         throw CataloguePhotoHttpError(404) // flexible candidates may try another angle
                     }
                     val expected = co.sanaa.agent.modules.SanaaPhotoEvidence.sourceHash(ad,url)
@@ -4043,7 +4047,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         val bytes = try {
                             normalizedPhotoBytes(url,5L,expected,co.sanaa.agent.modules.ProductAdTemplate.studio(ad))
                         } catch (e: CataloguePhotoHttpError) {
-                            photoFailure(plan,url,if (finalKey == null) "candidate" else "pre_bind",e.code,finalKey.orEmpty())
+                            photoFailure(plan,url,if (finalKey == null) "candidate" else "pre_bind",e.code,observationKey)
                             throw e
                         }
                         photoJob?.let { if (!it.isActive) throw kotlinx.coroutines.CancellationException("Photo candidate check cancelled") }
@@ -4059,7 +4063,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 false
             }
             if (finalKey == null) availability.record(plan.fingerprint,ready)
-            co.sanaa.agent.core.EvaluationJournal(context).record("catalogue_media_candidate_read",finalKey.orEmpty(),
+            co.sanaa.agent.core.EvaluationJournal(context).record("catalogue_media_candidate_read",observationKey,
                 org.json.JSONObject().put("fingerprint",plan.fingerprint).put("ready",ready)
                 .put("photo_count",plan.urls.size).put("final_layout",finalKey != null)
                 .put("publication_attempted",false))

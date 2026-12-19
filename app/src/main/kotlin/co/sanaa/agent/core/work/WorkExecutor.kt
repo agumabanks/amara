@@ -1200,16 +1200,26 @@ class WorkExecutor(
     }
 
     /** Owner-opted-in, shop-bound media Status; an uncertain publish halts future cadence. */
-    private fun checkWhatsAppPhotos(candidate:co.sanaa.agent.api.SokoListing, primary:String, checks: CataloguePhotoChecks) {
+    private fun checkWhatsAppPhotos(key: String, candidate:co.sanaa.agent.api.SokoListing, primary:String, checks: CataloguePhotoChecks) {
         val availability=co.sanaa.agent.actions.CatalogueMediaAvailability(context)
         val urls=candidate.raw.optJSONArray("gallery_urls")?.let { gallery ->
             List(gallery.length()) { gallery.optString(it) }
         }.orEmpty()
-        check(!co.sanaa.agent.actions.TikTokPhotoSelection.knownMissing(primary,urls) {
-            availability.remembered(it)
-        }) { "A catalogue photo recently returned HTTP 404" }
-        for(url in co.sanaa.agent.actions.TikTokPhotoSelection.requiredSlots(primary,urls)) {
-            checks.probe(url,false) { actions.normalizedPhotoBytes(url, timeoutSeconds = 5L) }
+        val slots = co.sanaa.agent.actions.TikTokPhotoSelection.requiredSlots(primary, urls)
+        slots.firstOrNull {
+            availability.remembered(co.sanaa.agent.actions.TikTokPhotoSelection.missingKey(it)) == false
+        }?.let {
+            actions.photoFailure(slots, it, "held_missing", 404, key)
+            error("A catalogue photo recently returned HTTP 404")
+        }
+        for (url in slots) {
+            checks.probe(url,false) {
+                try { actions.normalizedPhotoBytes(url, timeoutSeconds = 5L) }
+                catch (e: co.sanaa.agent.actions.CataloguePhotoHttpError) {
+                    actions.photoFailure(slots, url, "candidate", e.code, key)
+                    throw e
+                }
+            }
         }
     }
 
@@ -1290,7 +1300,7 @@ class WorkExecutor(
                     val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
                     photo != null && co.sanaa.agent.modules.AdOfferingPreparation.photoReady {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            checkWhatsAppPhotos(candidate,photo.imageUrl,photoChecks)
+                            checkWhatsAppPhotos(item.dedupeKey,candidate,photo.imageUrl,photoChecks)
                         }
                     }
                 },
@@ -1641,7 +1651,7 @@ class WorkExecutor(
                     val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
                     photo != null && co.sanaa.agent.modules.AdOfferingPreparation.photoReady {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            checkWhatsAppPhotos(candidate,photo.imageUrl,photoChecks)
+                            checkWhatsAppPhotos(item.dedupeKey,candidate,photo.imageUrl,photoChecks)
                         }
                     }
                 },
@@ -2219,7 +2229,7 @@ class WorkExecutor(
                     val content = co.sanaa.agent.modules.TikTokProductContent.from(candidate, config.publicAdWhatsApp,
                         candidate.raw.optString("shop_name"), co.sanaa.agent.modules.AdHeadline.fallback(candidate.title),
                         creativeVariant = promoteSlot?.creativeVariant ?: item.dedupeKey.hashCode(), motionVersion = version)
-                    content != null && actions.catalogueAdPhotosReady(content.imageUrl, content.ad, photoChecks)
+                    content != null && actions.catalogueAdPhotosReady(content.imageUrl, content.ad, photoChecks, observationKey = item.dedupeKey)
                 } catch (_: co.sanaa.agent.modules.AdHeadlineUnavailable) {
                     true // The following copy stage may supply a valid short model headline.
                 }
