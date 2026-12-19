@@ -1702,14 +1702,21 @@ class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATA
     fun transitionSideEffectTransaction(idempotencyKey: String, newState: SideEffectState, evidence: String): Boolean {
         val existing = findSideEffectTransaction(idempotencyKey) ?: return false
         if (!SideEffectState.canTransition(existing.state, newState)) return false
-        val legalFromStates = (SideEffectState.LEGAL_TRANSITIONS.filterValues { newState in it }.keys + existing.state)
-            .joinToString(",") { "'${it.name}'" }
-        writableDatabase.execSQL(
+        // A second helper may have completed or swept the row since find().
+        // Only the exact observed state can move. A late callback must never
+        // rewrite a final receipt, even with the same outcome.
+        if (existing.state.terminal) return false
+        return writableDatabase.compileStatement(
             """UPDATE side_effect_transactions SET state = ?, updated_at = ?, evidence = ?
-               WHERE idempotency_key = ? AND state IN ($legalFromStates)""",
-            arrayOf<Any?>(newState.name, clockNow(), evidence.take(2_000), existing.idempotencyKey),
-        )
-        return true
+               WHERE idempotency_key = ? AND state = ?""",
+        ).use { statement ->
+            statement.bindString(1, newState.name)
+            statement.bindLong(2, clockNow())
+            statement.bindString(3, evidence.take(2_000))
+            statement.bindString(4, existing.idempotencyKey)
+            statement.bindString(5, existing.state.name)
+            statement.executeUpdateDelete() == 1
+        }
     }
 
     /**
