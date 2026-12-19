@@ -46,7 +46,9 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
         }
         @Synchronized fun readFresh(context: Context,minimumRemainingSeconds:Long=30L): TerminalShopIdentity {
             require(minimumRemainingSeconds in 30L..150L) { "Invalid shop proof preparation window" }
-            val current = runCatching { read(context) }.getOrNull()
+            val current = try { read(context) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { null }
             if (current != null && hasRemainingLifetime(current,minimumRemainingSeconds)) {
                 acknowledgeScope(context, current)
                 return current

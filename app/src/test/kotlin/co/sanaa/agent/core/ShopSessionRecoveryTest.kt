@@ -47,4 +47,29 @@ class ShopSessionRecoveryTest {
         try { ShopSessionRecovery<String>(read={throw CancellationException()},reopen={error("Must not open")},settle={}).ensure();fail() }
         catch(_:CancellationException) { }
     }
+
+    @Test fun cancellationDuringBlockingProviderReadCannotStartForegroundRecovery() = runBlocking {
+        var opens=0
+        val stopped = kotlinx.coroutines.Job()
+        try {
+            kotlinx.coroutines.withContext(stopped) {
+                ShopSessionRecovery<String>(
+                    read={ stopped.cancel(); error("Provider died while stopping") },
+                    reopen={ opens++; false }, settle={ fail() }).ensure()
+            }
+            fail("Cancelled provider access returned normally")
+        } catch (_: CancellationException) {}
+        assertEquals(0,opens)
+    }
+
+    @Test fun rejectedLaunchNeverPollsOrAcceptsAnOldLease() = runBlocking {
+        var reads=0
+        try {
+            ShopSessionRecovery<String>(
+                read={reads++; error("Publisher unavailable")}, reopen={false},
+                settle={fail()}, awaitRenewal={fail(); null}).ensure()
+            fail()
+        } catch(e: IllegalStateException) { assertTrue(e.message!!.contains("could not open")) }
+        assertEquals(1,reads)
+    }
 }
