@@ -89,10 +89,20 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
         outcome(key, "MEDIA_REJECTED")
     }
 
-    private fun mediaFingerprint(listing:SokoListing):String = co.sanaa.agent.core.ContentHashing.hash(
-        listOf(listing.id,listing.title,listing.imageUrl.orEmpty(),
-            listing.raw.optJSONArray("gallery_urls")?.toString().orEmpty(),
-            co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION).joinToString("\u0000"))
+    /** A later layout can use a different subset of the same photos. Preserve
+     * attempt recency without excluding the entire listing from the next slot. */
+    fun recordLayoutRejection(workKey: String, audience: String, listing: SokoListing) {
+        val key = "layout:$workKey:${mediaFingerprint(listing)}"
+        bind(key, audience, listing)
+        outcome(key, "LAYOUT_REJECTED")
+    }
+
+    private fun mediaFingerprint(listing:SokoListing):String =
+        co.sanaa.agent.actions.BoundTikTokMedia.sha256(
+            listOf(listing.id,listing.title,listing.imageUrl.orEmpty(),
+                listing.raw.optJSONArray("gallery_urls")?.toString().orEmpty(),
+                listing.raw.optJSONArray(co.sanaa.agent.modules.StudioCatalogue.GALLERY)?.toString().orEmpty(),
+                co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION).joinToString("\u0000").toByteArray())
 
     /** Applies even to previously successful items. A changed photo/title/version
      * is immediately eligible; unchanged failed media is retried after one hour. */
