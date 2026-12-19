@@ -77,7 +77,7 @@ open class AccessibilityAgentService : AccessibilityService() {
             // dedupe both paths, including after listener reconnect/process death.
             val now = System.currentTimeMillis()
             val owned = (event.parcelableData as? android.app.Notification)?.let {
-                co.sanaa.agent.modules.WhatsAppAccessibilityIntake.read(it,now)
+                co.sanaa.agent.modules.WhatsAppAccessibilityIntake.read(applicationContext,it,now)
             }.orEmpty()
             if (owned.isNotEmpty()) {
                 scope.launch {
