@@ -32,6 +32,7 @@ class WhatsAppGroupSource(
     private val clock: () -> Long = System::currentTimeMillis,
     private val settledSchedule: (String, GroupDestination) -> Boolean = { _, _ -> false },
     private val scheduleReviewAt: (GroupDestination) -> Long = { 0L },
+    private val lastAccountReview: () -> Long = { 0L },
     private val alwaysOn: () -> Boolean = { false },
 ) : WorkSource {
     override val domain = Domain.WHATSAPP
@@ -51,9 +52,13 @@ class WhatsAppGroupSource(
             val reviewAt=if(scheduleReview) scheduleReviewAt(group) else 0L
             if(scheduleReview && reviewAt>now) return@mapNotNull null
             val readOnly=paused || scheduleReview
+            // The old inspection stays held. A fresh, read-only inspection after
+            // account review must not collide with its key. Send keys never change.
+            val reviewSuffix = if (readOnly) lastAccountReview().takeIf { it > 0L }
+                ?.let { ":reviewed:$it" }.orEmpty() else ""
             WorkItem(
-                dedupeKey = if(scheduleReview) "wa-group-schedule-review:$due:$reviewAt:$identityHash"
-                    else "${if (paused) "wa-group-recovery" else "wa-group-period"}:$due:$identityHash",
+                dedupeKey = if(scheduleReview) "wa-group-schedule-review:$due:$reviewAt:$identityHash$reviewSuffix"
+                    else "${if (paused) "wa-group-recovery" else "wa-group-period"}:$due:$identityHash$reviewSuffix",
                 domain = domain, kind = WorkKind.WA_BROADCAST,
                 payload = JSONObject().put("group_id", group.id).put("group_target", group.name)
                     .put("recovery_check", readOnly).put("read_only", readOnly)

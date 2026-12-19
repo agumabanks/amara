@@ -661,6 +661,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
             nextDue = { group -> contacts.byId(group.id)?.takeIf { it.isGroup && it.displayName == group.name }
                 ?.let(groupSettings::due) ?: Long.MAX_VALUE },
             isPaused = { group -> contacts.byId(group.id)?.let { groupSettings.row(it)["paused"] == true } ?: true },
+            lastAccountReview = { co.sanaa.agent.actions.WhatsAppSessionGuard.lastReviewedAt(applicationContext) },
             settledSchedule = { key, group -> workQueue.settledGroupSchedule(key,group.id,group.name) },
             scheduleReviewAt = { group -> contacts.byId(group.id)?.takeIf { it.isGroup && it.displayName == group.name }
                 ?.let(groupSettings::scheduleReviewAt) ?: Long.MAX_VALUE },

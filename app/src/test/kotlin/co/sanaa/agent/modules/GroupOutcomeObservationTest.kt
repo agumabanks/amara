@@ -37,6 +37,26 @@ class GroupOutcomeObservationTest {
             failure = FailureInfo(FailureClass.TRANSIENT_NETWORK, "Synthetic observation failure"))
     }
 
+    @Test fun unstartedPeriodAdvancesOnceWithoutInventingAnAttemptOrOverwritingAHold() {
+        val skip = result(status = WorkStatus.SKIPPED)
+        val suffix = ContentHashing.hash("${entry.id}:${entry.displayName}")
+        fun period() = skip.copy(item = skip.item.copy(dedupeKey = "wa-group-period:${settings.due(entry)}:$suffix"),
+            noExternalAction = true, unstartedGroupPeriod = true)
+        val original = period()
+        val before = settings.row(entry)
+        assertFalse(settings.recordWorkOutcome(entry, original, "UNCERTAIN"))
+        assertTrue(settings.recordWorkOutcome(entry, original, "NOT_STARTED"))
+        assertEquals(now + settings.interval(entry) * 60_000L, settings.due(entry))
+        assertEquals(before["lastWorkKey"], settings.row(entry)["lastWorkKey"])
+        assertEquals(before["lastPromotionAt"], settings.row(entry)["lastPromotionAt"])
+        now = settings.due(entry)
+        assertFalse(settings.recordWorkOutcome(entry, original, "NOT_STARTED"))
+        settings.retainUnresolvedHold(entry)
+        val held = settings.row(entry)
+        assertFalse(settings.recordWorkOutcome(entry, period(), "NOT_STARTED"))
+        assertEquals(held, settings.row(entry))
+    }
+
     @Test fun failedRecoveryChecksKeepTheOriginalUncertainDeliveryAndBackoffEvidence() {
         settings.outcome(entry, "FAILED", "Uncertain delivery", "original-uncertain", "UNCERTAIN")
         settings.recoveryChecked(entry)

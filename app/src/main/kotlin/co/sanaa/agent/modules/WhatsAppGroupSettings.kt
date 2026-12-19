@@ -320,7 +320,7 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
 
     /** A recovery check observes the original delivery; it is not another promotion.
      * Its failure must not replace the original receipt or restart its cadence. */
-    fun recordWorkOutcome(entry: DirectoryEntry, result: co.sanaa.agent.core.work.WorkResult,
+    @Synchronized fun recordWorkOutcome(entry: DirectoryEntry, result: co.sanaa.agent.core.work.WorkResult,
         dispatchState: String): Boolean {
         val item = result.item
         if (item.kind != co.sanaa.agent.core.work.WorkKind.WA_BROADCAST ||
@@ -328,7 +328,25 @@ class WhatsAppGroupSettings(context: Context, private val now: () -> Long = Syst
             item.payload.optString("group_target") != entry.displayName ||
             item.payload.optBoolean("read_only") || item.payload.optBoolean("recovery_check") ||
             item.payload.optBoolean("schedule_reassessment") || result.yieldedBeforeDispatch ||
-            result.noExternalAction || result.status == co.sanaa.agent.core.work.WorkStatus.SKIPPED) return false
+            item.payload.optBoolean("group_status_video")) return false
+        if (result.unstartedGroupPeriod) {
+            // A consumed, unbound occurrence cannot be proposed a second time.
+            // Move only its own due time, leaving every attempt and receipt intact.
+            val data = JSONObject(prefs.getString(entry.id, "{}")!!)
+            val due = data.optLong("nextDue")
+            val at = now()
+            if (dispatchState != "NOT_STARTED" || !result.noExternalAction ||
+                result.status != co.sanaa.agent.core.work.WorkStatus.SKIPPED ||
+                data.optBoolean("paused") || priorDeliveryHold(data) || exhausted(data) || due > at ||
+                item.payload.optBoolean("owner_command") || item.payload.optString("promote_campaign_id").isNotBlank() ||
+                item.payload.has("listing_id") || item.payload.has("message") ||
+                !co.sanaa.agent.core.work.sources.GroupDestinationBinding.currentPeriod(
+                    item.dedupeKey, entry.id, entry.displayName, due)) return false
+            data.put("nextDue", at + interval(entry).coerceIn(10,10080) * 60_000L)
+            check(prefs.edit().putString(entry.id, data.toString()).commit())
+            return true
+        }
+        if (result.noExternalAction || result.status == co.sanaa.agent.core.work.WorkStatus.SKIPPED) return false
         outcome(entry, result.status.name, result.failure?.summary.orEmpty(), item.dedupeKey, dispatchState)
         return true
     }

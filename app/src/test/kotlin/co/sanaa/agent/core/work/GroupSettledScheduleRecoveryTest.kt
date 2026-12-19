@@ -22,6 +22,25 @@ class GroupSettledScheduleRecoveryTest {
         context.deleteDatabase("amara_work_queue.db")
         context.getSharedPreferences("whatsapp_group_settings",Context.MODE_PRIVATE).edit().clear().commit()
     }
+    @Test fun accountReviewRenewsOnlyReadOnlyInspectionKeys() = runBlocking {
+        var reviewed = 0L
+        var settled = false
+        val source = WhatsAppGroupSource({true}, {listOf(GroupDestination("id", "Sales group"))},
+            nextDue = {1000L}, clock = {5000L}, lastAccountReview = {reviewed}, settledSchedule = {_,_-> settled})
+        val send = source.propose(snapshot()).single()
+        settled = true
+        val prior = source.propose(snapshot()).single()
+        reviewed = 4000L
+        val current = source.propose(snapshot()).single()
+        assertNotEquals(prior.dedupeKey, current.dedupeKey)
+        assertTrue(current.payload.getBoolean("read_only"))
+        assertTrue(current.payload.getBoolean("recovery_check"))
+        assertFalse(Capability.CONSENT_TIER_2 in current.requires)
+        assertEquals(send.dedupeKey, current.payload.getString("schedule_original_key"))
+        settled = false
+        assertEquals(send.dedupeKey, source.propose(snapshot()).single().dedupeKey)
+    }
+
     @Test fun settledCancelledSlotBecomesOnlyReadOnlyReassessmentAndOriginalSurvivesRestart()=runBlocking {
         val group=GroupDestination("synthetic","Sales group")
         var reviewDue=0L

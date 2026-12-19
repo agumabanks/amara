@@ -75,6 +75,8 @@ data class WorkResult(
     val noExternalAction: Boolean = false,
     /** A new routine ad yielded to an owned boost before any transaction existed. */
     val deferredForPromote: Boolean = false,
+    /** A regular group slot stopped at session admission or before initial media binding. */
+    val unstartedGroupPeriod: Boolean = false,
 ) {
     internal val isPromotePreparationWait: Boolean
         get() = deferredForPromote && noExternalAction && status == WorkStatus.SKIPPED &&

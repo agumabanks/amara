@@ -72,6 +72,7 @@ class WorkExecutor(
         }
         val attempted = if (sessionHold != null) {
             WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
+                unstartedGroupPeriod = item.dedupeKey.startsWith("wa-group-period:"),
                 failure = FailureInfo(FailureClass.POLICY_BLOCKED, sessionHold, false))
         } else try {
             co.sanaa.agent.core.AgentRuntime.get(context).modeManager.forWork(item.kind.name)
@@ -1229,7 +1230,8 @@ class WorkExecutor(
         if (actions.catalogueAdPhotosReady(primary,ad,checks,item.dedupeKey)) return null
         return WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
             failure = FailureInfo(FailureClass.PRECONDITION_GONE,
-                "The selected design requires an unavailable catalogue photo. No publication attempted.", false))
+                "The selected design requires an unavailable catalogue photo. No publication attempted.", false),
+            unstartedGroupPeriod = item.dedupeKey.startsWith("wa-group-period:"))
     }
 
     private suspend fun executeWhatsAppMediaStatus(item: WorkItem): WorkResult {
@@ -1583,6 +1585,7 @@ class WorkExecutor(
         if (!actions.openWhatsAppGroup(groupId, target)) {
             if (co.sanaa.agent.actions.WhatsAppSessionGuard.held(context))
                 return WorkResult(item, WorkStatus.SKIPPED, noExternalAction = true,
+                    unstartedGroupPeriod = item.dedupeKey.startsWith("wa-group-period:"),
                     failure = FailureInfo(FailureClass.POLICY_BLOCKED, co.sanaa.agent.actions.WhatsAppSessionGuard.REASON, false))
             return WorkResult(item, WorkStatus.FAILED,
                 failure = FailureInfo(FailureClass.UI_MISMATCH, "Exact group conversation unavailable before send: ${actions.lastWhatsAppNavigationFailure}; no send attempted", true))
