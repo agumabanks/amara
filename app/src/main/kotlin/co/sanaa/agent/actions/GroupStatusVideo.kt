@@ -56,6 +56,11 @@ internal class GroupStatusGallery(private val context:Context) {
     private val videos=MediaStore.Video.Media.EXTERNAL_CONTENT_URI
 
     companion object {
+        fun accessBlocker(sdk:Int,granted:Boolean):String? = when {
+            sdk<29 -> "GALLERY_API_UNSUPPORTED"
+            !granted -> "GALLERY_VIDEO_PERMISSION_MISSING"
+            else -> null
+        }
         fun description(durationMs:Long, takenAt:Long):String {
             val seconds=durationMs/1000
             val date=SimpleDateFormat("d MMMM yyyy HH:mm",Locale.ENGLISH).format(Date(takenAt))
@@ -79,9 +84,11 @@ internal class GroupStatusGallery(private val context:Context) {
         fun onlyMatch(labels:List<String>, expected:String):Boolean = expected.isNotBlank() && labels.count { it==expected }==1
     }
 
-    private fun readable():Boolean = Build.VERSION.SDK_INT>=29 && context.checkSelfPermission(
+    fun accessBlocker():String? = accessBlocker(Build.VERSION.SDK_INT,context.checkSelfPermission(
         if(Build.VERSION.SDK_INT>=33) "android.permission.READ_MEDIA_VIDEO" else "android.permission.READ_EXTERNAL_STORAGE"
-    )==android.content.pm.PackageManager.PERMISSION_GRANTED
+    )==android.content.pm.PackageManager.PERMISSION_GRANTED)
+
+    private fun readable() = accessBlocker()==null
 
     /** WhatsApp Recents uses duration and minute. A TikTok camera save may
      * collide with the studio master even when both files have different bytes. */

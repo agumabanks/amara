@@ -76,12 +76,21 @@ internal object TikTokProfileFeedNavigation {
     fun canLeave(frame:TikTokSoundSelection.Frame?, fields:List<Field>):Boolean {
         if(frame?.packageName!=TikTokSoundSelection.PACKAGE || frame.windowId<0 || fields.isEmpty()) return false
         val nodes=frame.nodes.filter(frame::usable)
-        if(fields.any { it.id.isNotBlank() || (it.text.isNotBlank() && !it.showingHint) || it.description.isNotBlank() || it.focused ||
+        if(fields.any { it.id.isNotEmpty() || it.description.isNotEmpty() || it.focused ||
+                (it.text.isNotEmpty() && (!it.showingHint || it.text !in setOf("Add comment","Add comment..."))) ||
                 it.packageName!=frame.packageName || it.windowId!=frame.windowId || !frame.bounds.contains(it.bounds) }) return false
-        val editable=nodes.filter { it.editable }
-        if(editable.size!=fields.size || editable.any { node -> fields.count { it.bounds==node.bounds }!=1 }) return false
-        if(nodes.any { it.text.trim() in setOf("Post","Next","Your Story","Save draft","Discard") ||
-                it.description.trim() in setOf("Post","Next","Your Story") }) return false
+        // Fields and frame are read separately. A recycled editor at the same
+        // coordinates may now contain a draft, or belong to a different window.
+        val editable=frame.nodes.filter { it.visible && it.editable }
+        if(editable.size!=fields.size || editable.map { it.bounds }.distinct().size!=editable.size)return false
+        for(node in editable) {
+            val field=fields.singleOrNull { it.bounds==node.bounds } ?: return false
+            if(!frame.usable(node) || node.id!=field.id || node.text!=field.text ||
+                node.description!=field.description)return false
+        }
+        val controls=setOf("Post","Next","Your Story","Save draft","Discard","Send")
+        if(frame.nodes.any { it.visible && (it.text.trim() in controls || it.description.trim() in controls ||
+                it.className.endsWith("Dialog")) })return false
         if(!nodes.any { it.id=="${frame.packageName}:id/long_press_layout" && it.description=="Video" } ||
             !nodes.any { it.id=="${frame.packageName}:id/title" && it.text.isNotBlank() }) return false
         if(oppoFeed(frame,nodes,fields))return true

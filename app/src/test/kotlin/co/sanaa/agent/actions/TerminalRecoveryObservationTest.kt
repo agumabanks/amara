@@ -32,4 +32,15 @@ class TerminalRecoveryObservationTest {
         assertEquals("staff_lock",TerminalRecoveryObservation.classify(app,listOf("Staff Login")))
         assertEquals("point_of_sale",TerminalRecoveryObservation.classify(app,listOf("Point of Sale","Synthetic private item")))
     }
+    @Test fun alternateAccountPromptAndStaffLockOverrideSignedShopEvidence() {
+        for (lead in listOf("We’ll", "We'll")) {
+            val prompt=listOf("$lead check if you already have an account", "Continue")
+            assertEquals("account_authentication",TerminalRecoveryObservation.classify(app,prompt))
+            assertTrue(TerminalRecoveryObservation.blocksSessionReady(TerminalRecoveryObservation.classify(app,prompt)))
+            assertFalse(TerminalWorkspaceRetry.eligible(app,prompt + listOf("Workspace failed","Try again"),false))
+        }
+        val lock = listOf(" Staff Login ", "Workspace failed", "Try again")
+        assertEquals("staff_lock",TerminalRecoveryObservation.classify(app,lock))
+        assertFalse(TerminalWorkspaceRetry.eligible(app,lock,false))
+    }
 }

@@ -1,9 +1,14 @@
 package co.sanaa.agent.core
 import android.content.Context
 import co.sanaa.agent.actions.AccessibilityActions
+import co.sanaa.agent.actions.TerminalRecoveryObservation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 /** Used only within an admitted, exclusive screen job. Never requests an OTP. */
 internal object TerminalSessionScreenRecovery {
  suspend fun reopen(context:Context,actions:AccessibilityActions):Boolean {
+  currentCoroutineContext().ensureActive()
   val launched=actions.openSokoTerminal()
   if(!launched || actions.waitForForegroundPackage(SokoTerminalBridge.PACKAGE,45_000)==null) {
    EvaluationJournal(context).record("terminal_session_screen_recovery",fields=org.json.JSONObject()
@@ -18,14 +23,26 @@ internal object TerminalSessionScreenRecovery {
    staffUnlockAttempted=true
    AgentRuntime.get(context).sokoPin()
   }
-  if(home && staffUnlockAttempted)AgentRuntime.get(context).sokoCredentialGate.recordLoginAccepted()
+  currentCoroutineContext().ensureActive()
   co.sanaa.agent.services.AccessibilityAgentService.instance?.refreshScreenObservation()
-  val staffLockRemaining=actions.snapshot().contains("Staff Login")
-  val signedShopVerified = !staffLockRemaining && runCatching { TerminalShopIdentity.readFresh(context);true }.getOrDefault(false)
-  val finalScreen=actions.snapshot()
-  val screenClass=co.sanaa.agent.actions.TerminalRecoveryObservation.classify(finalScreen.packageName,finalScreen.visibleText)
+  // A signed assertion can outlive a logout. A blocked screen before or
+  // after the provider read wins over an earlier successful home observation.
+  fun observedClass() = actions.snapshot().let {
+   TerminalRecoveryObservation.classify(it.packageName,it.visibleText)
+  }
+  val beforeProof=observedClass()
+  val blocked=TerminalRecoveryObservation.blocksSessionReady(beforeProof)
+  val signedShopVerified = !blocked && try {
+   TerminalShopIdentity.readFresh(context)
+   true
+  } catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { false }
+  currentCoroutineContext().ensureActive()
+  val screenClass=if (blocked) beforeProof else observedClass()
+  val staffLockRemaining=screenClass=="staff_lock"
   val ready=TerminalSessionRecoveryPolicy.ready(home,staffLockRemaining,signedShopVerified) &&
-      !co.sanaa.agent.actions.TerminalRecoveryObservation.blocksSessionReady(screenClass)
+      !TerminalRecoveryObservation.blocksSessionReady(screenClass)
+  if(ready && home && staffUnlockAttempted)AgentRuntime.get(context).sokoCredentialGate.recordLoginAccepted()
   EvaluationJournal(context).record("terminal_session_screen_recovery",fields=org.json.JSONObject()
     .put("staff_lock_observed",staffLogin).put("staff_unlock_attempted",staffUnlockAttempted).put("staff_lock_remaining",staffLockRemaining).put("home_verified",home)
     .put("launch_accepted",true).put("foreground_verified",true)

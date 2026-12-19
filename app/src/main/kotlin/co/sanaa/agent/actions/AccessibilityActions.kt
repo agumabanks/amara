@@ -893,7 +893,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
     internal suspend fun openWhatsAppGroupStatus(groupId: String, target: String, allowed: () -> Boolean, ownerRequested:Boolean=true,
         unavailable:()->Unit={}): Boolean {
         val owner = co.sanaa.agent.core.OwnerPower(context)
-        fun permitted() = owner.isOn() && allowed()
+        fun permitted() = !WhatsAppSessionGuard.held(context) && owner.isOn() && allowed()
         fun observed(stage: String): Boolean {
             co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_group_status_handoff",
                 fields = org.json.JSONObject().put("stage", stage))
@@ -915,6 +915,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val info = whatsAppStatusRoot()
             val title = info?.findAccessibilityNodeInfosByViewId("com.whatsapp:id/group_title")
                 .orEmpty().filter { it.isVisibleToUser }
+            if (title.any { it.windowId!=info?.windowId || it.packageName?.toString()!="com.whatsapp" })
+                return observed("group_title_foreign_window")
             val fullName = WhatsAppGroupInfoAwait.uniqueFullName(title.mapNotNull {
                 WhatsAppGroupInfoAwait.titleValue(it.text?.toString(), it.contentDescription?.toString())
             })
@@ -943,6 +945,19 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 tile.packageName?.toString() == "com.whatsapp" && location?.isEmpty == false
             stage = control.observe(info?.windowId ?: -1, fullName, details,
                 if (buttons.size == 1 && !valid) 0 else buttons.size, location?.flattenToString().orEmpty())
+            // Diagnostics only. A present but unusable tile never qualifies
+            // as a permanently missing subgroup control or authorizes a tap.
+            if (stage == "status_control_unavailable" && statusNodes.isNotEmpty()) {
+                val visible = statusNodes.distinct().filter { it.windowId==info?.windowId &&
+                    it.packageName?.toString()=="com.whatsapp" && it.isVisibleToUser }
+                stage = when {
+                    visible.isEmpty() -> "status_control_not_visible"
+                    visible.size > 1 -> "status_control_ambiguous"
+                    !visible.single().isEnabled -> "status_control_disabled"
+                    !visible.single().isClickable -> "status_control_not_clickable"
+                    else -> "status_control_unbound"
+                }
+            }
             if (stage == "group_title_changed") return observed(stage)
             if (stage == "ready" && info != null) {
                 if (!permitted()) return observed("permission_changed")
@@ -3435,6 +3450,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         .put("app_version",runCatching { context.packageManager.getPackageInfo(SOKO_PACKAGE,0).versionName }.getOrNull().orEmpty())
                         .put("publication_attempted",false).put("raw_text_retained",false))
             }
+            // An account prompt always belongs to the owner. Never navigate
+            // through it, retry a workspace or unlock a staff PIN on its behalf.
+            if (recoveryState == "account_authentication") return false
             if (screen.packageName != SOKO_PACKAGE) {
                 if (!openSokoTerminal()) return false
                 delay(700)
@@ -4634,14 +4652,36 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         )
     }
 
+    /** Rebind the legacy footer before treating an apparent placeholder as empty. */
+    internal fun confirmedTikTokExpandedPhoto(): TikTokSoundSelection.Frame? {
+        val root=foregroundRoot() ?: return null
+        if(root.packageName?.toString()!=TikTokSoundSelection.PACKAGE || root.windowId<0)return null
+        val frame=tikTokSoundFrame(root) ?: return null
+        if(!TikTokProfileReturn.canLeaveExpandedPhoto(frame))return null
+        val expected=frame.nodes.singleOrNull { it.visible && it.editable } ?: return null
+        if(!frame.usable(expected) || expected.id!="${frame.packageName}:id/sk0" ||
+            expected.className!="android.widget.EditText")return null
+        val node=root.findAccessibilityNodeInfosByViewId(expected.id).singleOrNull { it.isVisibleToUser } ?: return null
+        if(!node.refresh() || !node.isEnabled || !node.isVisibleToUser || !node.isEditable || node.isFocused ||
+            node.windowId!=frame.windowId || node.packageName?.toString()!=frame.packageName ||
+            node.viewIdResourceName!=expected.id || node.text?.toString().orEmpty()!=expected.text ||
+            !TikTokCommentHint.shown(node.isShowingHintText,node.hintText?.toString(),node.text?.toString()))return null
+        val b=expected.bounds
+        if(Rect().also(node::getBoundsInScreen)!=Rect(b.left,b.top,b.right,b.bottom))return null
+        return frame
+    }
+
     suspend fun openLatestTikTokPost(tileIndex: Int = 0, expectedAccount: String = ""): Boolean {
         if (!isAvailable() || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
             snapshot().packageName != TikTokSoundSelection.PACKAGE) return false
         // Retain the earlier narrowly observed legacy expanded-photo return.
         // Newer comments readers are closed by the shared profile navigator below.
         repeat(2) {
-            if (TikTokProfileReturn.canLeaveExpandedPhoto(observeTikTokSound())) {
-                if (!globalBack()) return false
+            val expanded=confirmedTikTokExpandedPhoto()
+            if (expanded!=null) {
+                if (confirmedTikTokExpandedPhoto()!=expanded ||
+                    !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                    co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() || !globalBack()) return false
                 delay(400)
             }
         }

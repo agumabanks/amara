@@ -3,6 +3,7 @@ package co.sanaa.agent.actions
 /** Only the read-only workspace-load error, never payment, credentials or OTP. */
 internal object TerminalWorkspaceRetry {
     fun protectsSession(labels: List<String>): Boolean {
+        if (TerminalRecoveryObservation.accountPrompt(labels) || TerminalRecoveryObservation.staffLock(labels)) return true
         val text = labels.joinToString("\n").lowercase()
         return listOf("otp", "verification code", "phone number", "payment", "transaction", "confirm sale", "password").any(text::contains)
     }
