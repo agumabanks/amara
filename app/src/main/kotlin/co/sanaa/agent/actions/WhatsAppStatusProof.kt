@@ -74,18 +74,22 @@ internal object WhatsAppStatusProof {
             } && one("status_music_wave")?.let { frame.inside(it,viewer) }==true
         if(!frame.inside(owner,viewer) || !frame.inside(date,viewer) ||
             (!tablet && owner.text!="My status" && !(group!=null && owner.text=="You" && ownViews)))return "owner_missing"
-        if(nodes.any { n -> listOf(n.text,n.description).any { it.trim().lowercase() in
-                setOf("sending","sending…","sending...","uploading","uploading…","retry","failed to send","couldn't send","tap to retry") } })
+        // Disabled and clipped controls can still report a failed upload or
+        // a conflicting destination. Only usable controls may grant proof.
+        val visible=frame.nodes.filter { it.visible && it.packageName==P && it.windowId==frame.windowId }
+        if(visible.any { n -> listOf(n.text,n.description).any { it.trim().lowercase() in
+                setOf("sending","sending…","sending...","uploading","uploading…","uploading...","retry","failed to send","couldn't send","tap to retry") } })
             return "upload_incomplete"
-        val audience=nodes.filter { it.id in setOf("$P:id/recipients_title","$P:id/group_title","$P:id/group_name","$P:id/status_group_name") }
+        val audience=visible.filter { it.id in setOf("$P:id/recipients_title","$P:id/group_title","$P:id/group_name","$P:id/status_group_name") }
         if(group==null) {
             if(audience.isNotEmpty())return "different_audience"
         } else {
             if(group.isBlank())return "different_audience"
             if(audience.isEmpty()) {
-                if(!fromGroupViewer || !ownViews)return "audience_missing"
+                // A prior group tap cannot identify a later personal slide.
+                if(!fromGroupViewer || !ownViews || owner.text=="My status")return "audience_missing"
             } else {
-                val label=audience.singleOrNull() ?: return "different_audience"
+                val label=audience.singleOrNull()?.takeIf(frame::usable) ?: return "different_audience"
                 if(!frame.inside(label,viewer) || !(WhatsAppGroupInfoAwait.exactStatusAudience(group,listOf(label.text)) ||
                         label.id!="$P:id/recipients_title" && label.text.trimEnd()==group.trimEnd()))return "different_audience"
             }

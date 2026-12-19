@@ -38,6 +38,17 @@ class TikTokProfileReturnTest {
         })))
     }
 
+    @Test fun visibleOverlayPreventsBackEvenWithAnEmptyLegacyFooter() {
+        val frame = captured()
+        val overlay = frame.nodes.first().copy(path = "overlay", id = "", text = "", description = "",
+            editable = false, enabled = false, className = "android.widget.TextView")
+        for (marker in listOf(overlay.copy(text = "Send"), overlay.copy(description = "Discard"),
+                overlay.copy(text = "Save draft"), overlay.copy(className = "android.app.Dialog"))) {
+            assertFalse(TikTokProfileReturn.canLeaveExpandedPhoto(frame.copy(nodes = frame.nodes + marker)))
+            assertTrue(TikTokProfileReturn.canLeaveExpandedPhoto(frame.copy(nodes = frame.nodes + marker.copy(visible = false))))
+        }
+    }
+
     @Test fun foreignHiddenOrIncompleteReaderIsRejected() {
         val frame = captured()
         assertFalse(TikTokProfileReturn.canLeaveExpandedPhoto(frame.copy(packageName = "other.app")))
