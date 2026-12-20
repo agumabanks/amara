@@ -203,6 +203,70 @@ class TikTokNovemberOppoControlsTest {
         assertNull(TikTokOwnStorySurface.openPoint(f.copy(nodes=f.nodes.map {
             if(it.description=="Profile")it.copy(selected=false) else it }),"@syntheticshop"))
     }
+    private fun profile4824(compact:Boolean = false):TikTokSoundSelection.Frame {
+        val raw = frame("oppo-profile")
+        val ids = mapOf("opf" to "q3z", "ope" to "q3y", "opb" to "q3v", "opg" to "q40",
+            "oph" to "q41", "bpn" to (if(compact) "newPhoto" else "d_v"),
+            "t92" to "umb", "alt" to "c7p")
+        val nodes = raw.nodes.map { node ->
+            val id = ids[node.id.substringAfterLast('/')]?.let { raw.packageName+":id/"+it } ?: node.id
+            val n = node.copy(id=id)
+            when {
+                n.description == "Profile photo" || n.description.startsWith("storyring") -> n.copy(clickable=true)
+                compact && n.id.endsWith("/umb") -> n.copy(bounds=TikTokSoundSelection.Bounds(490,490,660,520))
+                compact && n.text in listOf("Followers","Likes","Following") ->
+                    n.copy(bounds=n.bounds.copy(top=560,bottom=590))
+                compact && n.text == "Business Suite" -> n.copy(text="Edit",clickable=true,className="android.widget.Button")
+                else -> n
+            }
+        }
+        return raw.copy(nodes=nodes)
+    }
+
+    @Test fun story4824OnlyOpensTheDistinctBoundImageAfterItAttaches() {
+        for (compact in listOf(false,true)) {
+            val f = profile4824(compact)
+            val image = f.nodes.single { it.description.startsWith("storyring") }
+            val waiting = f.copy(nodes=f.nodes-image)
+            val account = "@syntheticshop"
+            assertEquals("not_attached",TikTokOwnStorySurface.inspectRing(waiting,account).status)
+            assertFalse(TikTokOwnStorySurface.inspectRing(waiting,account).ready)
+            val ready = TikTokOwnStorySurface.inspectRing(f,account)
+            assertEquals("image",ready.status)
+            assertEquals(image,TikTokOwnStorySurface.phoneRing(f,account))
+            assertFalse(TikTokOwnStorySurface.isOwnViewer(f))
+            assertFalse(TikTokOwnStorySurface.inspectRing(f,"@other").ready)
+            val moved = f.copy(nodes=f.nodes-image+image.copy(path=image.path+"1"))
+            assertNotEquals(ready,TikTokOwnStorySurface.inspectRing(moved,account))
+        }
+    }
+
+    @Test fun story4824RejectsAmbiguousCoveredOrIncompleteProfiles() {
+        for (compact in listOf(false,true)) {
+            val f = profile4824(compact)
+            val image = f.nodes.single { it.description.startsWith("storyring") }
+            fun held(nodes:List<TikTokSoundSelection.Node>) {
+                val read = TikTokOwnStorySurface.inspectRing(f.copy(nodes=nodes),"@syntheticshop")
+                assertFalse(read.ready)
+                assertNull(read.image)
+            }
+            for (n in f.nodes.filter { it.text in setOf("@syntheticshop","Followers","Business Suite","Edit") ||
+                    it.description in setOf("Profile menu","Create a Story","Profile photo") || it == image }) {
+                held(f.nodes-n+n.copy(visible=false))
+                held(f.nodes-n+n.copy(enabled=false))
+                held(f.nodes+n.copy(path="other"))
+            }
+            held(f.nodes.map { if(it.id.endsWith("/q41")) it.copy(selected=false) else it })
+            held(f.nodes-image+image.copy(parent="foreign"))
+            held(f.nodes-image+image.copy(clickable=false))
+            held(f.nodes+image.copy(path="other",description=""))
+            held(f.nodes+image.copy(path="other",description="Send",enabled=false))
+            held(f.nodes+image.copy(path="other",description="",editable=true,enabled=false))
+            held(f.nodes+image.copy(path="other",description="",windowId=2))
+            held(f.nodes+image.copy(path="other",description="",className="android.app.Dialog",clickable=false))
+        }
+    }
+
     @Test fun viewerCountAndReadingNextCannotCertifyAnOldOrUnmatchedStory() {
         val f=frame("oppo-story")
         assertTrue(TikTokOwnStorySurface.isOwnViewer(f))

@@ -4255,7 +4255,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             bounds.top + (bounds.bottom - bounds.top) / 2)
     }
 
-    private suspend fun ensureTikTokSound(): Boolean {
+    private suspend fun ensureTikTokSound(): String? {
+        var selectedTitle: String? = null
         val attempted = linkedSetOf<String>()
         val capturedMismatch = mutableSetOf<Int>()
         repeat(3) {
@@ -4288,6 +4289,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() },
                 excludedTitles = attempted,
                 report = { state, title ->
+                    if (state == "SELECTED") selectedTitle = title
                     if (state == "TRACK_TAPPED" && title != null) {
                         attempted += TikTokSoundSelection.normalizedTitle(title)
                     }
@@ -4307,12 +4309,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                             .put("evidence", "attached_track_and_composer"))
                 },
             )
-            if (selected) return true
+            if (selected) return selectedTitle
             val frame = observeTikTokSound()
             if (frame?.packageName != TikTokSoundSelection.PACKAGE ||
-                TikTokSoundSelection.composerSound(frame) == null) return false
+                TikTokSoundSelection.composerSound(frame) == null) return null
         }
-        return false
+        return null
     }
 
     @RequiresTransaction(reason = "public TikTok publish or draft creation")
@@ -4376,7 +4378,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         // Wait for asynchronous share import, then navigate each observed stage once.
         var chosePhoto = false
         var advances = 0
-        var automaticSoundChecked = false
+        var selectedSound: String? = null
         var composerReady = false
         val importStarted = android.os.SystemClock.elapsedRealtime()
         val composerDeadline = importStarted + 180_000L
@@ -4386,7 +4388,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             // shared video. Stay within the bounded import wait until it reappears.
             if (screen.packageName.isBlank()) { delay(500); continue }
             if (TikTokImportWait.settlingOrigin(launchFromPackage,screen.packageName,
-                    android.os.SystemClock.elapsedRealtime()-importStarted,chosePhoto || advances>0 || automaticSoundChecked) &&
+                    android.os.SystemClock.elapsedRealtime()-importStarted,chosePhoto || advances>0 || selectedSound != null) &&
                 co.sanaa.agent.core.OwnerPower(context).isOn() && isAvailable() &&
                 !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) {
                 delay(500)
@@ -4394,27 +4396,30 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             }
             if (screen.packageName != "com.zhiliaoapp.musically") return tikTokPreparationFailed("composer_foreground")
             if (screen.visibleText.any { it.trim() == "Post" } && hasEditableField()) {
-                if(!automaticSoundChecked) return tikTokPreparationFailed("sound_editor_skipped_unverified")
+                if(selectedSound == null) return tikTokPreparationFailed("sound_editor_skipped_unverified")
                 composerReady = true
                 break
             }
             if (!chosePhoto && screen.contains("Share on TikTok")) {
                 if (clickExactLabel(if (hasVideo) "Video" else "Photo")) chosePhoto = true
             } else if (advances < 3 && screen.visibleText.any { it.trim() == "Next" }) {
-                if (advances == 0 && !automaticSoundChecked) {
-                    automaticSoundChecked = ensureTikTokSound()
-                    if (!automaticSoundChecked) return tikTokPreparationFailed("sound_selection_unconfirmed")
+                if (advances == 0 && selectedSound == null) {
+                    selectedSound = ensureTikTokSound()
+                    if (selectedSound == null) return tikTokPreparationFailed("sound_selection_unconfirmed")
                 }
                 if (story) {
-                    if (!screen.contains("Your Story")) return tikTokPreparationFailed("story_control_missing")
+                    val sound = selectedSound ?: return tikTokPreparationFailed("sound_selection_unconfirmed")
+                    val editor = foregroundRoot()?.let(::tikTokSoundFrame)
+                        ?: return tikTokPreparationFailed("story_control_missing")
+                    if (TikTokPublishControl.bind(editor, caption, sound) == null)
+                        return tikTokPreparationFailed("story_editor_not_bound")
                     captureScreenshot("tiktok_story_composer_${image.nameWithoutExtension.take(12)}")
                     if (!shopStillMatches()) return tikTokPreparationFailed("terminal_shop_changed_or_expired")
                     if (android.os.SystemClock.elapsedRealtime() >= composerDeadline)
                         return tikTokPreparationFailed("story_preparation_deadline")
                     co.sanaa.agent.core.PublicationDeviceGate(context).blocker()?.let { return tikTokPreparationFailed(it) }
                     if (!canDispatch()) return tikTokPreparationFailed("daily_schedule_dispatch_blocked")
-                    storyDispatchAt = System.currentTimeMillis()
-                    return clickExactLabel("Your Story")
+                    return publishFromTikTokEditor(editor, caption, sound, composerDeadline)
                 }
                 if (clickExactLabel("Next")) { advances++; delay(1500) }
             }
@@ -4426,8 +4431,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             Log.w(TAG, "TikTok import timeout: advances=$advances shareTypeSelected=$chosePhoto evidence=${evidence.path ?: "unavailable"}")
             return tikTokPreparationFailed("composer_timeout")
         }
+        var editor: TikTokSoundSelection.Frame? = null
         if (caption.isNotBlank()) {
-            val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return tikTokPreparationFailed("prepare_step_53")
+            val root = foregroundRoot() ?: return tikTokPreparationFailed("prepare_step_53")
             if (root.packageName?.toString() != "com.zhiliaoapp.musically") return tikTokPreparationFailed("prepare_step_54")
             val fields = mutableListOf<AccessibilityNodeInfo>()
             collectEditable(root, fields)
@@ -4440,15 +4446,36 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             val hint = if (Build.VERSION.SDK_INT >= 26) input.hintText?.toString().orEmpty() else ""
             if (!TikTokComposerChecks.isCaptionField(input.text?.toString().orEmpty(), hint,
                     input.contentDescription?.toString().orEmpty(), caption)) return tikTokPreparationFailed("prepare_step_60")
-            if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() ||
+                !input.refresh() || input.windowId != root.windowId || !input.isVisibleToUser ||
+                !input.isEnabled || !input.isEditable || !TikTokPublishControl.maySetCaption(
+                    input.text?.toString().orEmpty(), hint, Build.VERSION.SDK_INT >= 26 && input.isShowingHintText, caption))
+                return tikTokPreparationFailed("caption_draft_or_owner_active")
+            if (input.text?.toString() != caption && !input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, caption)
             })) return tikTokPreparationFailed("prepare_step_63")
-            delay(500)
             // Never publish an orphaned product photo: the caption must be visibly
             // present on TikTok's editor before the consequential Post tap.
-            val verifiedRoot = AccessibilityAgentService.instance?.rootInActiveWindow ?: return tikTokPreparationFailed("prepare_step_67")
-            if (verifiedRoot.packageName?.toString() != "com.zhiliaoapp.musically") return tikTokPreparationFailed("prepare_step_68")
-            if (findFirst(verifiedRoot) { it.isVisibleToUser && it.isEditable && it.text?.toString() == caption } == null) return tikTokPreparationFailed("prepare_step_69")
+            // Some keyboards expose the old hint for more than one observation.
+            // Read only. Never replace text a second time while waiting for the update.
+            for (attempt in 1..4) {
+                delay(500)
+                if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                    co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())
+                    return tikTokPreparationFailed("caption_owner_active")
+                val current = foregroundRoot() ?: return tikTokPreparationFailed("caption_window_missing")
+                if (current.windowId != root.windowId || current.packageName?.toString() != TikTokSoundSelection.PACKAGE)
+                    return tikTokPreparationFailed("caption_window_changed")
+                val frame = tikTokSoundFrame(current) ?: continue
+                if (TikTokPublishControl.bind(frame, caption, null) != null) {
+                    editor = frame
+                    break
+                }
+                if (PostingAccountWarning.reason(frame.nodes.filter { it.visible }.flatMap { listOf(it.text,it.description) }) != null)
+                    return tikTokPreparationFailed("caption_account_warning")
+            }
+            if (editor == null) return tikTokPreparationFailed("caption_not_bound")
         }
         // Local evidence for reconciliation, NOT an assertion that media pixels
         // match. No screenshot is uploaded to a model or backend here.
@@ -4462,22 +4489,46 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             PostingAccountWarning.reason(snapshot().visibleText)?.let { return tikTokPreparationFailed(it) }
             co.sanaa.agent.core.PublicationDeviceGate(context).blocker()?.let { return tikTokPreparationFailed(it) }
             if(!canDispatch()) return tikTokPreparationFailed("daily_schedule_dispatch_blocked")
-            clickExactLabel("Post")
+            publishFromTikTokEditor(editor ?: return tikTokPreparationFailed("caption_not_bound"),
+                caption, null, composerDeadline)
         } else clickLabel("Drafts", "Save draft")
     }
 
 
+    private fun publishFromTikTokEditor(before: TikTokSoundSelection.Frame, caption: String,
+                                        storySound: String?, deadline: Long): Boolean {
+        val root = foregroundRoot() ?: return tikTokPreparationFailed("publication_window_missing")
+        val live = tikTokSoundFrame(root) ?: return tikTokPreparationFailed("publication_tree_missing")
+        val control = TikTokPublishControl.recheck(before, live, caption, storySound)
+            ?: return tikTokPreparationFailed("publication_editor_changed")
+        var target = root
+        for (index in control.path.split('/').drop(1)) {
+            target = target.getChild(index.toInt()) ?: return tikTokPreparationFailed("publication_control_missing")
+        }
+        if (!target.refresh() || target.windowId != live.windowId || !target.isEnabled ||
+            !target.isVisibleToUser || !target.isClickable || target.packageName?.toString() != live.packageName ||
+            target.viewIdResourceName.orEmpty() != control.id ||
+            target.text?.toString().orEmpty() != control.text ||
+            target.contentDescription?.toString().orEmpty() != control.description ||
+            !isAvailable() || !youtubeMutationAllowed("selected_control") ||
+            !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+            co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() ||
+            foregroundRoot()?.windowId != live.windowId || android.os.SystemClock.elapsedRealtime() >= deadline)
+            return tikTokPreparationFailed("publication_interrupted")
+        if (storySound != null) storyDispatchAt = System.currentTimeMillis()
+        return TikTokPublishControl.dispatch { clickPolicyChecked(root, target) }
+    }
+
     internal fun openExistingOwnStory(before: TikTokSoundSelection.Frame, account: String): Boolean {
-        val point = TikTokOwnStorySurface.openPoint(before, account) ?: return false
+        val target = TikTokOwnStorySurface.inspectRing(before, account)
+        if (!target.ready) return false
         val fresh = observeTikTokSound() ?: return false
-        if (!before.sameWindow(fresh) || TikTokOwnStorySurface.openPoint(fresh, account) != point ||
+        if (!before.sameWindow(fresh) || TikTokOwnStorySurface.inspectRing(fresh, account) != target ||
+            foregroundRoot()?.windowId != fresh.windowId ||
             !co.sanaa.agent.core.OwnerPower(context).isOn() ||
             co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
-        if (fresh.nodes.any { fresh.usable(it) && it.id == "${TikTokSoundSelection.PACKAGE}:id/bw8" && it.description == "Profile photo" }) {
-            val ring = TikTokOwnStorySurface.phoneRing(fresh, account) ?: return false
-            if (TikTokOwnStorySurface.phoneRing(before, account) != ring) return false
-            return clickTikTokSoundNode(fresh, ring)
-        }
+        if (target.status == "image") return clickTikTokSoundNode(fresh, target.image ?: return false)
+        val point = target.point ?: return false
         return tapByPosition(point.first, point.second)
     }
 
@@ -4487,13 +4538,19 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         val started = storyDispatchAt
         if (started <= 0 || caption.isBlank()) return co.sanaa.agent.core.VerificationEvidence.impossible("No bound Story dispatch to verify")
         var missingProof="profile"
+        var ringStatus="not_read"
+        var ringReads=0
         val delayedRing=extraObservation("story_ring")
         val result = kotlinx.coroutines.withTimeoutOrNull(90_000L) {
             fun ownerAllowsReading() = co.sanaa.agent.core.OwnerPower(context).isOn() &&
                 !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()
             if (!ownerAllowsReading()) return@withTimeoutOrNull null
-            if (TikTokOwnStorySurface.isOwnViewer(observeTikTokSound())) {
-                if (!globalBack()) return@withTimeoutOrNull null
+            val initial = observeTikTokSound()
+            if (initial != null && TikTokOwnStorySurface.isOwnViewer(initial)) {
+                val live = observeTikTokSound() ?: return@withTimeoutOrNull null
+                if (!TikTokOwnStorySurface.sameArtworkObservation(initial,live) ||
+                    foregroundRoot()?.windowId != live.windowId || !ownerAllowsReading() || !globalBack())
+                    return@withTimeoutOrNull null
                 delay(500)
             }
             val profile = TikTokSocialSurface(this@AccessibilityActions).profile(allowDraftRecovery=false)
@@ -4510,14 +4567,21 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                     if (!ownerAllowsReading()) return@ring null
                     val frame = observeTikTokSound()
                     if (frame != null && frame.packageName != TikTokSoundSelection.PACKAGE) return@ring null
-                    val point = TikTokOwnStorySurface.openPoint(frame, account)
-                    if (point != null && frame != null) return@ring frame
+                    val read = TikTokOwnStorySurface.inspectRing(frame, account)
+                    ringReads++
+                    ringStatus = read.status
+                    if (read.status == "unsafe_surface") return@ring null
+                    if (read.ready && frame != null) return@ring frame
                     delay(450)
                     AccessibilityAgentService.instance?.refreshScreenObservation()
                 }
                 null
             } ?: return@withTimeoutOrNull null
-            if (!openExistingOwnStory(target, account)) return@withTimeoutOrNull null
+            if (!ownerAllowsReading() || System.currentTimeMillis()-started !in 0L..120_000L ||
+                !openExistingOwnStory(target, account)) {
+                ringStatus = "changed_or_rejected"
+                return@withTimeoutOrNull null
+            }
             missingProof="viewer"
             val ocr = LocalScreenText(this@AccessibilityActions)
             var advances = 0
@@ -4583,7 +4647,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 val point = TikTokOwnStorySurface.nextPoint(after)
                 val live = observeTikTokSound()
                 if (point != null && live != null && TikTokOwnStorySurface.sameArtworkObservation(after, live) &&
-                    TikTokOwnStorySurface.nextPoint(live) == point && ownerAllowsReading() &&
+                    TikTokOwnStorySurface.nextPoint(live) == point && foregroundRoot()?.windowId == live.windowId &&
+                    ownerAllowsReading() && System.currentTimeMillis()-started in 0..120_000 &&
                     System.currentTimeMillis()-accountAt in 0..60_000) {
                     val accepted = tapByPosition(point.first, point.second)
                     advances++
@@ -4601,7 +4666,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
         if (result != null) return result
         co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_story_receipt_missing",
-            fields=org.json.JSONObject().put("stage",missingProof).put("extra_reads",delayedRing))
+            fields=org.json.JSONObject().put("stage",missingProof).put("extra_reads",delayedRing)
+                .put("ring_status",ringStatus).put("ring_reads",ringReads))
         if(co.sanaa.agent.core.OwnerPower(context).isOn() &&
             !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
             observeTikTokSound()?.packageName==TikTokSoundSelection.PACKAGE) captureScreenshot("tiktok_story_unconfirmed")

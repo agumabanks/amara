@@ -35,16 +35,18 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
             return tikTok || fixedPriority || (youtubeAvailable && shorts.enabled && shorts.channel.matches(Regex("@[A-Za-z0-9._-]{2,100}")) &&
                 runtime.dailyPosting.postImminent(co.sanaa.agent.core.work.PostingAccount("youtube",shorts.channel,shopScope)))
         }
-        fun priorityReady()=upcomingPost() || runtime.workQueue.hasReadyCustomerOrPost(
+        fun queuedPriority()=runtime.workQueue.hasReadyCustomerOrPost(
             kindAllowed={ (!ownerRequested || it == co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND) && creativeHold.allowsPriority(it) && !runtime.safetyGovernor.isKindBreakerOpen(it) })
+        fun priorityReady()=upcomingPost() || queuedPriority()
         if(upcomingPost()) return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK")
             .put("observed_this_cycle",0).put("priority_reason","Original scheduled post is imminent")
         val offerings = runtime.soko.promotableOfferings()
         if (offerings.isEmpty() || offerings.any { it.raw.optString("shop_scope") != shopScope })
             return JSONObject().put("blocked", "Current verified shop catalogue unavailable for community context")
         val profileRead=TikTokCommunityProfileRead.read(
-            priorityReady={ priorityReady() },
-            observe={ surface.profile() })
+            priorityReady=::priorityReady,
+            queuedPriority=::queuedPriority,
+            observe={ surface.profile(allowDraftRecovery=false) })
         val profile=when(profileRead) {
             is TikTokCommunityProfileRead.Result.Ready -> profileRead.value
             TikTokCommunityProfileRead.Result.Yielded -> return JSONObject()

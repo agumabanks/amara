@@ -21,10 +21,12 @@ class TikTokOwnStorySurfaceTest {
             DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
         }
         val elements = doc.getElementsByTagName("node")
+        fun path(e: Element): String = (e.parentNode as? Element)?.takeIf { it.tagName == "node" }
+            ?.let { path(it) + "/" + e.getAttribute("index") } ?: "0"
         val nodes = (0 until elements.length).map { i ->
             val e = elements.item(i) as Element
             val b = Regex("-?\\d+").findAll(e.getAttribute("bounds")).map { it.value.toInt() }.toList()
-            TikTokSoundSelection.Node("$i", null, e.getAttribute("package"), 1,
+            TikTokSoundSelection.Node(path(e), path(e).substringBeforeLast('/',"").takeIf { it.isNotBlank() }, e.getAttribute("package"), 1,
                 e.getAttribute("resource-id"), e.getAttribute("class"), e.getAttribute("text"),
                 e.getAttribute("content-desc"), TikTokSoundSelection.Bounds(b[0],b[1],b[2],b[3]),
                 enabled=e.getAttribute("enabled")=="true", clickable=e.getAttribute("clickable")=="true",
@@ -171,5 +173,31 @@ class TikTokOwnStorySurfaceTest {
         assertFalse(match(slide,lines=listOf("Rubber Stamp"),now=16000))
         assertFalse(match(slide,observed="@other",now=16000))
         assertFalse(match(fresh("1 min ago"),now=16000))
+    }
+
+    @Test fun olderOrConflictingViewerCannotProvideEvidenceOrReceiveAnAdvanceUnderAnOverlay() {
+        assertFalse(match(fresh("8s ago"),attempt=1000,now=2000))
+        assertFalse(match(accountAt=900))
+        val f = fresh()
+        val title = f.nodes.single { it.id.endsWith("/title") }
+        val foreign = f.copy(nodes=f.nodes-title+title.copy(text="@someone_else"))
+        assertFalse(match(foreign))
+        val point = requireNotNull(TikTokOwnStorySurface.nextPoint(f))
+        val overlay = title.copy(path="overlay",id="",text="",clickable=true,
+            bounds=TikTokSoundSelection.Bounds(point.first-20,point.second-20,point.first+20,point.second+20))
+        assertNull(TikTokOwnStorySurface.nextPoint(f.copy(nodes=f.nodes+overlay)))
+        for (label in listOf("Post","Upload failed","Story could not be posted","Retry")) {
+            val warning = f.copy(nodes=f.nodes+overlay.copy(description=label,enabled=false))
+            assertFalse(match(warning))
+            assertNull(TikTokOwnStorySurface.nextPoint(warning))
+        }
+    }
+
+    @Test fun priceCannotMatchOnlyPartOfAnAmount() {
+        for (price in listOf("UGX 65,000,000","UGX 65,000.99","UGX 65,000,50"))
+            assertFalse(match(lines=listOf("Sanaa Media","Rubber Stamp",price)))
+        assertFalse(TikTokOwnStorySurface.matchesArtwork(
+            listOf("Sanaa Media","Rubber Stamp","1,165,000/="),"Rubber Stamp","UGX 165,000","Sanaa Media"))
+        assertTrue(match(lines=listOf("Sanaa Media","Rubber Stamp","UGX 65,000.")))
     }
 }

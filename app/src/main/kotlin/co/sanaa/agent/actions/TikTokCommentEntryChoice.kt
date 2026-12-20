@@ -23,6 +23,33 @@ internal object TikTokCommentEntryChoice {
     fun visibleCommentCount(text: String): Boolean =
         sheetCountLabel.matches(text.replace(Regex("""\p{Cf}"""), "").replace(' ', ' ').replace(' ', ' ').trim())
 
+    /** OPPO sometimes opens the comments list without its keyboard. Only the empty
+     * reader, its count and its own Close control can authorize a single focus click.
+     * The keyboard and Send control must still be bound independently afterward. */
+    fun phoneSheet(frame: TikTokSoundSelection.Frame, hint: Boolean): TikTokSoundSelection.Node? {
+        val p = TikTokSoundSelection.PACKAGE
+        val close = TikTokCommentSheetReturn.close(frame, hint) ?: return null
+        val editor = frame.nodes.singleOrNull { it.visible && it.editable } ?: return null
+        if (!hint || editor.id != TikTokPhotoCommentComposer.PHONE_EDITOR || !editor.clickable ||
+            close.id != "$p:id/ddr" || frame.nodes.any { it.visible &&
+                (it.id == "$p:id/jjo" || it.id == "$p:id/elo" || it.className.endsWith("Dialog") ||
+                    listOf(it.text, it.description, it.clickLabel).any { value ->
+                        val label = value.trim().lowercase()
+                        label.startsWith("reply to ") || label.startsWith("replying to ") ||
+                            label in setOf("send", "send comment", "post comment", "post", "next", "discard", "save draft")
+                    }) }) return null
+        val sheet = frame.parent(close)?.let(frame::parent) ?: return null
+        val count = frame.visible("$p:id/y4x").singleOrNull() ?: return null
+        val title = frame.parent(count) ?: return null
+        val footer = frame.parent(editor) ?: return null
+        if (count.className != "android.widget.TextView" || !visibleCommentCount(count.text) ||
+            title.id != "$p:id/y4y" || !title.bounds.contains(count.bounds) ||
+            !footer.bounds.contains(editor.bounds) || count.bounds.bottom > footer.bounds.top ||
+            listOf(count, title, footer).any { !frame.usable(it) || !frame.inside(it, sheet) ||
+                !sheet.bounds.contains(it.bounds) }) return null
+        return editor
+    }
+
     /** This permits focus only. A passive footer in a video is not a sheet. */
     fun tabletSheet(frame:TikTokSoundSelection.Frame, hint:Boolean):TikTokSoundSelection.Node? {
         val pkg=TikTokSoundSelection.PACKAGE

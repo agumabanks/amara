@@ -35,7 +35,7 @@ class TikTokNotificationReview(private val runtime:AgentRuntime, private val con
         }
         if(!exactRow) return hold("Exact notification author and comment row not proven")
         val visiblePost=TikTokSocialSurface(runtime.actions).readPost()
-        if(visiblePost==null || !co.sanaa.agent.core.social.TikTokProfileIdentity.isOwnCreator(visiblePost.creator,profile.optString("display_name"),selectedHandle))
+        if(visiblePost==null || !co.sanaa.agent.core.social.TikTokProfileIdentity.matchesOwnPost(visiblePost.creator,profile.optString("display_name"),selectedHandle))
             return hold("Notification's own-account post context is not proven; no reply dispatched")
         val facts=run {
             try { kotlinx.coroutines.withTimeoutOrNull(10_000) {

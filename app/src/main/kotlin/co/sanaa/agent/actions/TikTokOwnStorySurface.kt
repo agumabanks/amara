@@ -11,11 +11,19 @@ internal object TikTokOwnStorySurface {
     fun refreshMissingViewer(misses:Int,opened:Boolean) =
         misses==3 || (!opened && (misses==6 || misses==9))
 
+    private val blocked = setOf("next", "post", "your story", "add sound", "discard", "send", "log in",
+        "sign in", "save draft", "retry", "upload failed", "posting failed", "story could not be posted")
+    private fun unsafe(frame: TikTokSoundSelection.Frame): Boolean = frame.nodes.any { node ->
+        node.visible && (node.editable || node.packageName != PKG || node.windowId != frame.windowId ||
+            node.className.endsWith("Dialog") || listOf(node.text,node.description).any {
+                it.trim().lowercase() in blocked || PostingAccountWarning.reason(listOf(it)) != null
+            })
+    }
+
     fun isOwnViewer(frame: TikTokSoundSelection.Frame?): Boolean {
-        if (frame?.packageName != PKG) return false
+        if (frame?.packageName != PKG || frame.windowId < 0 || unsafe(frame)) return false
         val nodes = usable(frame)
-        return nodes.none { it.editable || it.text.trim() in setOf("Next", "Post", "Your Story", "Add sound") } &&
-            nodes.count { it.id == "$PKG:id/tv_viewer_count" &&
+        return nodes.count { it.id == "$PKG:id/tv_viewer_count" &&
                 (it.text.trim() == "Viewers" || Regex("[0-9][0-9,.]* viewers?",RegexOption.IGNORE_CASE).matches(it.text.trim())) } == 1 &&
             nodes.count { it.id == "$PKG:id/tv_post_time" && it.text.isNotBlank() } == 1 &&
             nodes.count { it.id == "$PKG:id/title" && it.text.isNotBlank() } == 1
@@ -26,49 +34,97 @@ internal object TikTokOwnStorySurface {
         return listOf("title", "tv_post_time").all { id ->
             val original = usable(before).single { it.id == "$PKG:id/$id" && it.text.isNotBlank() }
             val current = usable(after).single { it.id == "$PKG:id/$id" && it.text.isNotBlank() }
-            original.path == current.path && original.text == current.text
+            original.path == current.path && original.bounds == current.bounds && original.text == current.text
         }
     }
-    /** Left side of the actual profile photo, excluding the Create a Story control and speech bubble. */
-    fun openPoint(frame: TikTokSoundSelection.Frame?, account: String): Pair<Int, Int>? {
-        if (frame?.packageName != PKG || !account.matches(Regex("@[A-Za-z0-9._-]{2,100}"))) return null
-        val nodes = usable(frame)
-        if (nodes.any { it.editable }) return null
-        val selectedProfile = TikTokAdaptiveNavigation.target(frame,TikTokAdaptiveNavigation.Role.PROFILE)?.selected == true ||
-            nodes.count { it.id in TikTokProfileTab.OBSERVED_IDS && it.selected &&
-                it.text.ifBlank { it.description }.trim() == "Profile" } == 1
-        if (!selectedProfile || nodes.count { it.text.trim().equals(account, true) } != 1) return null
-        val photo = nodes.singleOrNull { it.description == "Profile photo" } ?: return null
-        when (photo.id) {
-            "$PKG:id/bw8" -> {
-                // OPPO 48.0.4 shows the business profile photo on the right, with a
-                // separate handle on the left. The tab and account checks still apply.
-                if (photo.className != "android.widget.Button" || !photo.clickable ||
-                    nodes.count { it.id == "$PKG:id/taw" && it.text.equals(account, true) &&
-                        it.bounds.right <= photo.bounds.left } != 1 ||
-                    nodes.count { it.id == "$PKG:id/aqz" && it.text.trim() == "Business Suite" } != 1) return null
-            }
-            "$PKG:id/by_" -> {
-                // 48.1.4 compact header. A generic Edit label alone is insufficient.
-                fun button(n: TikTokSoundSelection.Node) = n.clickable && n.className == "android.widget.Button"
-                if (!button(photo) || nodes.count { button(it) && it.description == "Profile menu" } != 1 ||
-                    nodes.count { button(it) && it.text == "Edit" } != 1 ||
-                    nodes.count { button(it) && it.id == "$PKG:id/tgm" && it.text.equals(account, true) } != 1)
-                    return null
-            }
-            "$PKG:id/bni", "$PKG:id/bnr", "$PKG:id/bpn" ->
-                if (nodes.none { it.text.trim() == "Business Suite" || it.description == "Edit profile" }) return null
-            else -> return null
+    private val accountPattern = Regex("@[A-Za-z0-9._-]{2,100}")
+    private val ringLabels = setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true")
+    private val legacyPhotos = setOf("$PKG:id/bni", "$PKG:id/bnr", "$PKG:id/bpn")
+    private fun button(n: TikTokSoundSelection.Node) = n.clickable && n.className == "android.widget.Button"
+
+    /** Only the three earlier photo layouts support positional opening. Current profiles
+     * need the native image action, never a click on the profile or its Create control. */
+    data class RingRead(
+        val status: String,
+        val point: Pair<Int, Int>? = null,
+        val image: TikTokSoundSelection.Node? = null,
+        val photo: TikTokSoundSelection.Node? = null,
+        val create: TikTokSoundSelection.Node? = null,
+        val handle: TikTokSoundSelection.Node? = null,
+    ) {
+        val ready get() = status == "image" || status == "legacy"
+    }
+
+    /** Resource names changed on 48.2.4. Bind the complete selected Profile,
+     * header statistics and owner controls even when the compact IDs rotate. */
+    private fun currentHeader(frame: TikTokSoundSelection.Frame, nodes: List<TikTokSoundSelection.Node>,
+                              handle: TikTokSoundSelection.Node, photo: TikTokSoundSelection.Node): Boolean {
+        if (!button(photo) || !button(handle) || !photo.id.startsWith("$PKG:id/") ||
+            TikTokAdaptiveNavigation.ownerHandle(frame) != handle) return false
+        val menu = nodes.singleOrNull { it.description == "Profile menu" } ?: return false
+        if (!button(menu) || menu.bounds.bottom > handle.bounds.top ||
+            photo.bounds.bottom > frame.bounds.top + (frame.bounds.bottom-frame.bounds.top)/2) return false
+        if (photo.id == "$PKG:id/d_v" && handle.bounds.right <= photo.bounds.left) {
+            val suite = nodes.singleOrNull { it.text.trim() == "Business Suite" } ?: return false
+            return handle.id == "$PKG:id/umb" && suite.id == "$PKG:id/c7p" &&
+                suite.bounds.top >= photo.bounds.bottom &&
+                TikTokAdaptiveNavigation.target(frame,TikTokAdaptiveNavigation.Role.PROFILE)?.id == "$PKG:id/q41"
         }
-        val create = nodes.singleOrNull { it.description == "Create a Story" } ?: return null
-        if (!photo.bounds.contains(create.bounds)) return null
-        if (nodes.none { it.description in setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true") &&
-                    photo.bounds.contains(it.bounds) }) return null
+        // Compact tablet profile: the owner handle is centered below the photo.
+        val center = (handle.bounds.left + handle.bounds.right)/2
+        return photo.bounds.bottom <= handle.bounds.top && center in photo.bounds.left until photo.bounds.right &&
+            nodes.singleOrNull { it.text.trim() == "Edit" }?.let(::button) == true
+    }
+
+    fun inspectRing(frame: TikTokSoundSelection.Frame?, account: String): RingRead {
+        if (frame?.packageName != PKG || frame.windowId < 0 || !frame.bounds.valid) return RingRead("window")
+        if (unsafe(frame)) return RingRead("unsafe_surface")
+        val nodes = usable(frame)
+        val selectedProfile = TikTokAdaptiveNavigation.target(frame,TikTokAdaptiveNavigation.Role.PROFILE)?.selected == true ||
+            nodes.count { it.id in TikTokProfileTab.OBSERVED_IDS && it.selected && it.clickable &&
+                it.text.ifBlank { it.description }.trim() == "Profile" } == 1
+        if (!selectedProfile) return RingRead("profile_tab")
+        val handle = nodes.singleOrNull { accountPattern.matches(it.text.trim()) }
+            ?.takeIf { it.text.trim().equals(account,true) } ?: return RingRead("account")
+        val visible = frame.nodes.filter { it.visible }
+        val photo = visible.singleOrNull { it.description == "Profile photo" }
+            ?.takeIf(frame::usable) ?: return RingRead("photo")
+        val knownHeader = when (photo.id) {
+            "$PKG:id/bw8" -> button(photo) && handle.id == "$PKG:id/taw" &&
+                handle.bounds.right <= photo.bounds.left &&
+                nodes.count { it.id == "$PKG:id/aqz" && it.text.trim() == "Business Suite" } == 1
+            "$PKG:id/by_" -> button(photo) && button(handle) && handle.id == "$PKG:id/tgm" &&
+                nodes.count { button(it) && it.description == "Profile menu" } == 1 &&
+                nodes.count { button(it) && it.text == "Edit" } == 1
+            in legacyPhotos -> nodes.any { it.text.trim() == "Business Suite" || it.description == "Edit profile" }
+            else -> currentHeader(frame,nodes,handle,photo)
+        }
+        if (!knownHeader) return RingRead("owner_header")
+        val create = visible.singleOrNull { it.description == "Create a Story" }
+            ?.takeIf { frame.usable(it) && button(it) && photo.bounds.contains(it.bounds) }
+            ?: return RingRead("create_boundary")
+        val images = visible.filter { it.description in ringLabels }
+        if (images.isEmpty()) return RingRead("not_attached")
+        val image = images.singleOrNull()?.takeIf { frame.usable(it) && it.className == "android.widget.ImageView" &&
+            it.text.isBlank() && photo.bounds.contains(it.bounds) } ?: return RingRead("ambiguous_image")
         val point = photo.bounds.left + (photo.bounds.right-photo.bounds.left)/8 to
             photo.bounds.top + (photo.bounds.bottom-photo.bounds.top)*2/3
-        if (!photo.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second)) return null
-        return point
+        if (!image.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second))
+            return RingRead("overlap")
+        val legacy = photo.id in legacyPhotos
+        if (!legacy && (!image.clickable || image.parent != photo.path || !frame.inside(image,photo) ||
+                create.parent != photo.path || !frame.inside(create,photo)))
+            return RingRead("image_action",point.takeIf { photo.id in setOf("$PKG:id/bw8","$PKG:id/by_") })
+        if (visible.any { it.clickable && it != image && !frame.inside(image,it) &&
+                it.bounds.contains(point.first,point.second) }) return RingRead("overlap")
+        return RingRead(if (legacy) "legacy" else "image",point,image,photo,create,handle)
     }
+
+    /** Geometry only on older fixtures. A live open requires RingRead.ready. */
+    fun openPoint(frame: TikTokSoundSelection.Frame?, account: String) = inspectRing(frame,account).point
+
+    fun phoneRing(frame: TikTokSoundSelection.Frame, account: String): TikTokSoundSelection.Node? =
+        inspectRing(frame,account).takeIf { it.status == "image" }?.image
     /** An older Story may finish before the newest upload attaches to the ring.
      * Permit one more read only on the same account's already open profile. */
     fun recheckDelay(accountAge:Long,dispatchAge:Long):Long =
@@ -82,18 +138,7 @@ internal object TikTokOwnStorySurface {
     fun canRecheckRing(frame:TikTokSoundSelection.Frame?,account:String,viewerOpened:Boolean,
         sawFresh:Boolean,reopened:Boolean,advances:Int,accountAge:Long,dispatchAge:Long):Boolean =
         viewerOpened && !sawFresh && !reopened && advances in 1..23 &&
-            accountAge in 0L..50_000L && dispatchAge in 0L..110_000L && openPoint(frame,account)!=null
-
-    /** On the phone profile, the actual Story ring is a distinct clickable image.
-     * Its profile container also includes the Create action. Never click the parent. */
-    fun phoneRing(frame: TikTokSoundSelection.Frame, account: String): TikTokSoundSelection.Node? {
-        val point = openPoint(frame, account) ?: return null
-        val nodes = usable(frame)
-        val photo = nodes.singleOrNull { it.id == "$PKG:id/bw8" && it.description == "Profile photo" } ?: return null
-        return nodes.singleOrNull { it.description in setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true") }
-            ?.takeIf { it.parent == photo.path && frame.inside(it, photo) && it.className == "android.widget.ImageView" &&
-                it.clickable && it.text.isBlank() && photo.bounds.contains(it.bounds) && it.bounds.contains(point.first, point.second) }
-    }
+            accountAge in 0L..50_000L && dispatchAge in 0L..110_000L && inspectRing(frame,account).ready
 
     /** Read the next already-published own Story through its observed media panel.
      * Opening the avatar starts at the oldest item, not necessarily this dispatch. */
@@ -105,7 +150,7 @@ internal object TikTokOwnStorySurface {
             it.bounds.right-it.bounds.left>=300 && it.bounds.bottom-it.bounds.top>=500 } ?: return null
         val point=media.bounds.left+(media.bounds.right-media.bounds.left)*5/6 to
             media.bounds.top+(media.bounds.bottom-media.bounds.top)/2
-        if(nodes.any { it.path!=media.path && frame.inside(it,media) && it.clickable && it.bounds.contains(point.first,point.second) }) return null
+        if(frame.nodes.any { it.visible && !frame.inside(media,it) && it.clickable && it.bounds.contains(point.first,point.second) }) return null
         return point
     }
     /** Ignore older retained slides before doing expensive local OCR. Unknown
@@ -120,7 +165,7 @@ internal object TikTokOwnStorySurface {
             .trim().removePrefix("·").trim().lowercase()
         val fresh=age == "just now" || (age in setOf("1m ago", "1 min ago", "1 minute ago") && now-attemptedAt >= 60_000) ||
             Regex("([0-9]{1,2}) ?(?:s|secs?|seconds?) ago").matchEntire(age)?.groupValues?.get(1)?.toLongOrNull()?.let {
-                it <= 59 && kotlin.math.abs((now-attemptedAt)/1000-it) <= 10
+                it <= 59 && (now-attemptedAt)/1000-it in 0..10
             } == true
         return when {
             fresh -> "fresh"
@@ -136,15 +181,22 @@ internal object TikTokOwnStorySurface {
             !expectedAccount.equals(observedAccount,true) || now-accountObservedAt !in 0..60_000 ||
             attemptedAt<=0 || now-attemptedAt !in 0..120_000 ||
             listOf(headline,price,brand).any(String::isBlank)) return false
-        if (!freshSlide(frame, attemptedAt, now)) return false
+        if (accountObservedAt < attemptedAt || !freshSlide(frame, attemptedAt, now)) return false
+        val title = usable(frame!!).single { it.id == "$PKG:id/title" && it.text.isNotBlank() }.text.trim()
+        if (title.startsWith("@") && !title.equals(expectedAccount,true)) return false
         return matchesArtwork(artworkText,headline,price,brand)
     }
     fun matchesArtwork(artworkText:List<String>,headline:String,price:String,brand:String):Boolean {
         if(listOf(headline,price,brand).any { ContentHashing.normalize(it).isBlank() }) return false
         val observed=ContentHashing.normalize(artworkText.joinToString(" "))
-        fun exactPhrase(value:String)=Regex("(?<![\\p{L}\\p{N}])"+Regex.escape(ContentHashing.normalize(value))+"(?![\\p{L}\\p{N}])")
-            .containsMatchIn(observed)
+        fun exactPhrase(value:String, amount:Boolean=false):Boolean {
+            // A word boundary at a thousands separator can turn 65,000,000 into 65,000.
+            val left = if (amount) """(?<!\p{N}[,.])""" else ""
+            val right = if (amount) """(?![,.]\p{N})""" else ""
+            val phrase = Regex.escape(ContentHashing.normalize(value))
+            return Regex("""$left(?<![\p{L}\p{N}])$phrase(?![\p{L}\p{N}])$right""").containsMatchIn(observed)
+        }
         val rendered = co.sanaa.agent.modules.AdPriceDisplay.format(price)
-        return exactPhrase(headline) && (exactPhrase(price) || exactPhrase(rendered)) && exactPhrase(brand)
+        return exactPhrase(headline) && (exactPhrase(price,true) || exactPhrase(rendered,true)) && exactPhrase(brand)
     }
 }

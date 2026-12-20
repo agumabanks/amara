@@ -2,6 +2,17 @@ package co.sanaa.agent.core.social
 
 /** Own-profile evidence must include owner-only controls and a unique handle. */
 object TikTokProfileIdentity {
+    private val handlePattern = Regex("@[A-Za-z0-9._]{2,40}")
+
+    /** Discovery excludes even possible self matches. Own-ad replies must additionally
+     * reject an explicit conflicting handle, even when it resembles our display name. */
+    fun matchesOwnPost(creator: String, displayName: String, handle: String): Boolean {
+        if (!handlePattern.matches(handle)) return false
+        val author = creator.trim()
+        if (author.startsWith("@")) return handlePattern.matches(author) && author.equals(handle, ignoreCase = true)
+        return isOwnCreator(author, displayName, handle)
+    }
+
     /** Feed creators can expose the display name or the handle, with or without @. */
     fun isOwnCreator(creator: String, displayName: String, handle: String): Boolean {
         fun clean(value: String) = java.text.Normalizer.normalize(value.trim(), java.text.Normalizer.Form.NFC)
@@ -21,9 +32,9 @@ object TikTokProfileIdentity {
 
     fun handle(labels: List<String>, observedHeaderHandles: List<String>): String? {
         if(!hasOwnerControls(labels)) return null
-        val headers = observedHeaderHandles.filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct()
+        val headers = observedHeaderHandles.filter { it.matches(handlePattern) }.distinct()
         // Multiple full header identities are a conflict, never a reason to fall back.
         if (headers.isNotEmpty()) return headers.singleOrNull()
-        return labels.distinct().singleOrNull { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }
+        return labels.distinct().singleOrNull { it.matches(handlePattern) }
     }
 }
