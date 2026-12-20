@@ -1,0 +1,510 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index d97b9f3..c88fe2e 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -11,8 +11,8 @@ android {
+         applicationId "co.sanaa.agent"
+         minSdk 24
+         targetSdk 36
+-        versionCode 548
+-        versionName "0.10.527"
++        versionCode 549
++        versionName "0.10.528"
+ 
+         // Include only ABIs with a Flutter engine; x86 has native code but no
+         // libflutter.so in the current Flutter dependency.
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt b/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
+index 4ccf5cb..c3261ae 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
+@@ -773,6 +773,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             ?: return statusPreparationFailed("picker_root_missing",caption)
+         run {
+             if (!WhatsAppStatusPicker.permitted(initial)) return statusPreparationFailed("picker_not_bound",caption)
++            if (WhatsAppStatusPicker.audienceConflict(initial)) {
++                extraStatusAudience = true
++                return statusPreparationFailed("additional_status_audience_unverified", caption)
++            }
+             val filter = WhatsAppStatusPicker.filter(initial)
+             if (filter != null) {
+                 fun boundField(): AccessibilityNodeInfo? {
+@@ -800,10 +804,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             }
+             // Select only the unique Status recipient after the filter is proven empty.
+             val selected = WhatsAppStatusPicker.ensureSelected(
+-                read = ::pickerFrame, allowed = ::pickerAllowed, window = initial.windowId,
++                read = {
++                    pickerFrame().also { observed ->
++                        if (observed?.windowId == initial.windowId && WhatsAppStatusPicker.audienceConflict(observed))
++                            extraStatusAudience = true
++                    }
++                }, allowed = ::pickerAllowed, window = initial.windowId,
+                 choose = { clickSearchResult("My status") }, settle = { delay(250) })
+             if (!selected) {
+-                extraStatusAudience=WhatsAppStatusPicker.extraAudience(pickerFrame())
+                 return statusPreparationFailed(if(extraStatusAudience) "additional_status_audience_unverified"
+                     else "status_selection_unconfirmed", caption)
+             }
+@@ -818,10 +826,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             advance = {
+                 val root=whatsAppStatusRoot()
+                 val frame=root?.let(::tikTokSoundFrame)
++                if (frame?.windowId == initial.windowId && WhatsAppStatusPicker.audienceConflict(frame))
++                    extraStatusAudience = true
+                 val selected=frame?.let(WhatsAppStatusPicker::selected)
+                 var send:AccessibilityNodeInfo?=root
+                 if(selected!=null)for(index in selected.path.split('/').drop(1))send=send?.getChild(index.toInt())
+-                val accepted=selected!=null && frame.windowId==initial.windowId && pickerAllowed() &&
++                val accepted=!extraStatusAudience && selected!=null && frame.windowId==initial.windowId && pickerAllowed() &&
+                     send?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true
+                 if (accepted) co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_picker_advanced",
+                     fields = org.json.JSONObject().put("publication_confirmed", false))
+@@ -2764,7 +2774,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+                 }
+             }
+             val bound=isExactWhatsAppConversation(target,requireComposer=false)
+-            if(budget.locate(elapsed,attempt,hadRow,bound)) {
++            val searchAttempted = budget.locate(elapsed,attempt,hadRow,bound)
++            if(searchAttempted) {
+                 val located=locatePhotoCaptionInChat(target, caption)
+                 co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_receipt_locator",
+                     fields=org.json.JSONObject().put("existing",priorAttempt!=null).put("located",located)
+@@ -2892,7 +2903,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+                         co.sanaa.agent.core.OwnerPower(context).isOn() && !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+                         isExactWhatsAppConversation(target,false))list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                 }
+-                if (WhatsAppPhotoReceiptWindow.scroll(attempt, matchingRowVisible) && attempt%4==0) {
++                if (budget.historyScroll(attempt, matchingRowVisible, searchAttempted)) {
+                     val list=WhatsAppConversationPane.list(root)
+                     if(list!=null && list.isScrollable && co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                         !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppExactSearch.kt b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppExactSearch.kt
+index b63301c..3a8e532 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppExactSearch.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppExactSearch.kt
+@@ -13,7 +13,17 @@ internal object WhatsAppExactSearch {
+                 val selected=exact(query)
+                 settle()
+                 if(!foreground())return false
+-                if(selected && confirm())return true
++                if (selected) {
++                    // A tablet can still expose the old directory after a successful tap.
++                    // Give the header its own bounded window, including on the final poll.
++                    // Do not change the query or select another row mid-transition.
++                    repeat(12) { check ->
++                        if (check > 0) settle()
++                        if (!foreground()) return false
++                        if (confirm()) return true
++                    }
++                    return false
++                }
+             }
+         }
+         return false
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppPhotoReceiptWindow.kt b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppPhotoReceiptWindow.kt
+index 7062f96..0b702c5 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppPhotoReceiptWindow.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppPhotoReceiptWindow.kt
+@@ -18,6 +18,15 @@ internal class WhatsAppReceiptBudget(private val existing:Boolean) {
+     private var renewals=0
+     private var searched=false
+     private var latestChecks=0
++    private var lastAnchor = -1
++
++    // Results and expanded captions can disappear for one render as the pane rebinds.
++    // Never scroll past the result on the same poll that returned from search.
++    fun historyScroll(attempt: Int, visible: Boolean, returnedFromSearch: Boolean): Boolean {
++        if (visible || returnedFromSearch) lastAnchor = attempt
++        return WhatsAppPhotoReceiptWindow.scroll(attempt, visible) && attempt % 4 == 0 &&
++            attempt - lastAnchor >= 3
++    }
+     // A freshly sent photo belongs at the bottom. Do not start a search
+     // in older history while the viewport is still parked on an older row.
+     fun seekLatest(elapsed:Long, visible:Boolean):Boolean {
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppStatusPicker.kt b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppStatusPicker.kt
+index 9161712..b7ae1bf 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppStatusPicker.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppStatusPicker.kt
+@@ -24,7 +24,7 @@ internal object WhatsAppStatusPicker {
+     private val singleStatus = Regex("(?:My status|Status)(?: \\(\\d+ excluded\\))?")
+     /** A label is insufficient: require the single selected Status summary. */
+     fun selected(frame:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
+-        if(!permitted(frame) || extraAudience(frame) || filter(frame)?.text?.isNotEmpty()==true)return null
++        if(!permitted(frame) || audienceConflict(frame) || filter(frame)?.text?.isNotEmpty()==true)return null
+         val nodes=frame.nodes.filter(frame::usable)
+         val layout=nodes.single {it.id=="com.whatsapp:id/contact_picker_layout"}
+         val row=nodes.singleOrNull {it.id=="com.whatsapp:id/contactpicker_row_name" &&
+@@ -42,6 +42,16 @@ internal object WhatsAppStatusPicker {
+             frame.usable(it) && it.id == "com.whatsapp:id/recipients" && it.text.contains('+')
+         }
+ 
++    // A disabled or clipped summary can still name another recipient.
++    // Never toggle My status or clear a filter on an ambiguous selection.
++    fun audienceConflict(frame: TikTokSoundSelection.Frame?): Boolean {
++        if (frame == null || !permitted(frame)) return false
++        val summaries = frame.nodes.filter { it.visible && it.id == "com.whatsapp:id/recipients" }
++        if (summaries.size > 1) return true
++        val summary = summaries.singleOrNull() ?: return false
++        return summary.text.isNotBlank() && !singleStatus.matches(summary.text.trim())
++    }
++
+     /** The share target can be foreground before Android exposes its contact list.
+      * Only observe until the picker is bound. Never relaunch the share intent. */
+     suspend fun awaitPicker(read: () -> TikTokSoundSelection.Frame?, allowed: () -> Boolean,
+@@ -69,7 +79,7 @@ internal object WhatsAppStatusPicker {
+                 settle()
+                 return@repeat
+             }
+-            if (!permitted(current) || extraAudience(current)) return false
++            if (!permitted(current) || audienceConflict(current)) return false
+             if (boundWindow == null) boundWindow = current.windowId
+             if (current.windowId != boundWindow || filter(current)?.text?.isNotEmpty()==true) return false
+             if (selected(current) != null) return allowed()
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppStatusProof.kt b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppStatusProof.kt
+index 70369ed..ddce34e 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppStatusProof.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppStatusProof.kt
+@@ -30,8 +30,9 @@ internal object WhatsAppStatusProof {
+     // recycled slide even if the new slide has the same verification stage.
+     data class ArtworkScene(val area:TikTokSoundSelection.Bounds,val anchors:Map<String,TikTokSoundSelection.Node>)
+     fun artworkScene(frame:TikTokSoundSelection.Frame):ArtworkScene? {
+-        val anchors=listOf("status_container","status_playback_video","name","date","views_pill",
+-            "group_status_poster_bottom_bar","status_music_wave").associateWith { id ->
++        val ids=listOf("status_container","status_playback_video","name","date","views_pill",
++            "group_status_poster_bottom_bar","status_music_wave")
++        val anchors=(if(frame.visible("$P:id/caption").isEmpty())ids else ids+"caption").associateWith { id ->
+             frame.visible("$P:id/$id").singleOrNull()?.takeIf(frame::usable) ?: return null
+         }
+         fun bounds(id:String)=anchors.getValue(id).bounds
+@@ -94,7 +95,9 @@ internal object WhatsAppStatusProof {
+                         label.id!="$P:id/recipients_title" && label.text.trimEnd()==group.trimEnd()))return "different_audience"
+             }
+         }
+-        val label=if(tablet)date.text.replace(Regex("[\u200e\u200f\u061c]"),"").trim()
++        // Group video headers sometimes expose the clock only through the date
++        // node's accessibility label. Never borrow time from a different node.
++        val label=if(tablet)date.text.ifBlank { date.description }.replace(Regex("[\u200e\u200f\u061c]"),"").trim()
+             .removeSuffix("•").removeSuffix("·").trim()
+             .replace(Regex("[\\s\\p{Z}]+")," ") else date.text
+         val seconds=if(tablet && label.equals("Now",true))0L else videoAge(label)
+@@ -104,7 +107,14 @@ internal object WhatsAppStatusProof {
+         val recent=tablet && attempt>0 && now-attempt in 0L..60000L && seconds!=null && seconds<=59 &&
+             (now-attempt)/1000-seconds in -5L..25L
+         if(!recent && !MediaStatusFreshness.matches(listOf(label),attempt,now))return "wrong_time"
+-        if(tablet && caption.isNotBlank() && frame.visible("$P:id/caption").isEmpty())return "needs_video_artwork"
++        if(tablet && caption.isNotBlank()) {
++            val captions=frame.visible("$P:id/caption")
++            // An empty caption container conveys no text. Still require the
++            // same paired artwork observations as a completely absent caption.
++            if(captions.isEmpty() || captions.singleOrNull()?.let {
++                    frame.usable(it) && frame.inside(it,viewer) && it.text.isBlank() && it.description.isBlank()
++                }==true)return "needs_video_artwork"
++        }
+         val text=one("caption") ?: return "caption_missing"
+         if(!frame.inside(text,viewer) || caption.isBlank() || ContentHashing.normalize(text.text)!=ContentHashing.normalize(caption))
+             return "caption_mismatch"
+@@ -122,7 +132,9 @@ internal object WhatsAppStatusProof {
+         val nodes=frame.nodes.filter(frame::usable)
+         val title=nodes.singleOrNull { it.id=="$P:id/group_title" } ?: return false
+         return WhatsAppGroupInfoAwait.titleValue(title.text,title.description)==group &&
+-            nodes.count { it.id=="$P:id/group_details_card_subtitle" && WhatsAppGroupInfoAwait.isGroupDetails(it.text) }==1
++            nodes.singleOrNull { it.id=="$P:id/group_details_card_subtitle" }?.let {
++                WhatsAppGroupInfoAwait.isGroupDetails(it.text.ifBlank { it.description })
++            }==true
+     }
+ 
+     // The tablet exposes literal Message with isShowingHintText=false.
+@@ -198,7 +210,7 @@ internal object WhatsAppStatusProof {
+             frame.inside(name,it) && it.bounds.contains(name.bounds) } ?: return null
+         val photo=nodes.singleOrNull { it.id=="$P:id/contact_photo" && it.clickable &&
+             WhatsAppTargetMatching.statusThumbnailMatches(it.description,group) &&
+-            it.description.startsWith("$group's status. ") } ?: return null
++            it.description.substringBeforeLast("'s status. ").trimEnd(' ')==group.trimEnd(' ') } ?: return null
+         return photo.takeIf { frame.inside(it,row) && row.bounds.contains(it.bounds) &&
+             frame.parent(it)?.id=="$P:id/contact_selector" }
+     }
+diff --git a/app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt b/app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt
+index e0d955f..be20a98 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/work/AgentEventOutbox.kt
+@@ -539,7 +539,8 @@ class AgentEventOutbox(private val context: Context,
+                     ?: "origin_chat_unverified"
+             message.startsWith("originating whatsapp conversation could not be verified:") ->
+                 if("remains collapsed" in message) "origin_collapsed" else "origin_route_unverified"
+-            message.startsWith("whatsapp my status shows additional sharing destinations.") -> "status_extra_audience"
++            message.startsWith("whatsapp my status shows additional sharing destinations.") ||
++                message.startsWith("whatsapp my status could not confirm a single destination.") -> "status_extra_audience"
+             message.startsWith("instagram preparation stopped at ") -> "instagram_preparation_held"
+             message.startsWith("instagram account changed") -> "account_changed"
+             message.startsWith("instagram: ") || message=="instagram needs delivery review" -> "instagram_delivery_review"
+diff --git a/app/src/main/kotlin/co/sanaa/agent/core/work/StatusPreparation.kt b/app/src/main/kotlin/co/sanaa/agent/core/work/StatusPreparation.kt
+new file mode 100644
+index 0000000..cc85f1b
+--- /dev/null
++++ b/app/src/main/kotlin/co/sanaa/agent/core/work/StatusPreparation.kt
+@@ -0,0 +1,47 @@
++package co.sanaa.agent.core.work
++
++import co.sanaa.agent.actions.BoundTikTokMedia
++import co.sanaa.agent.actions.CataloguePhotoHttpError
++import co.sanaa.agent.actions.TikTokPhotoSelection
++import java.net.SocketException
++import java.net.SocketTimeoutException
++import java.net.UnknownHostException
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
++
++/** Applies only to reversible preparation of the same pinned Status, never the editor or Send. */
++internal object StatusPreparation {
++    enum class Problem(val description: String) {
++        NETWORK("Status photo download interrupted"),
++        MISSING("Status catalogue photo unavailable"),
++        GALLERY("Insufficient usable photos for this Status design"),
++        STORAGE("Status media storage reserve reached"),
++        REVIEW("Status artwork validation failed"),
++        RENDER("Status media rendering failed")
++    }
++
++    fun problem(error: Exception): Problem {
++        val cause = if (error is TikTokPhotoSelection.InsufficientPhotos) error.cause else error
++        return when (cause) {
++            is SocketException, is SocketTimeoutException, is UnknownHostException -> Problem.NETWORK
++            is CataloguePhotoHttpError -> if (cause.code in setOf(408, 500, 502, 503, 504))
++                Problem.NETWORK else Problem.MISSING
++            is BoundTikTokMedia.MediaStoreFullException -> Problem.STORAGE
++            is IllegalArgumentException -> Problem.REVIEW
++            else -> if (error is TikTokPhotoSelection.InsufficientPhotos) Problem.GALLERY else Problem.RENDER
++        }
++    }
++
++    suspend fun <T> prepare(canRetry: () -> Boolean, render: () -> T): T {
++        try {
++            return render()
++        } catch (cancelled: CancellationException) {
++            throw cancelled
++        } catch (failure: Exception) {
++            if (problem(failure) != Problem.NETWORK) throw failure
++            delay(750)
++            if (!canRetry()) throw failure
++        }
++        return render()
++    }
++}
+diff --git a/app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt b/app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt
+index 36be6b5..c0c7346 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/work/WorkExecutor.kt
+@@ -1352,11 +1352,34 @@ class WorkExecutor(
+         if (imageUrl.isBlank() || ad == null || caption.isBlank()) return WorkResult(item, WorkStatus.ESCALATED,
+             failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Bound Status creative is incomplete", false))
+         IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
+-        val media = try { actions.prepareBoundWhatsAppStatusMedia(imageUrl, item.dedupeKey, ad,
+-            IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null}) }
+-        catch (cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
+-        catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
+-            failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Status creative could not be prepared; no send attempted", false)) }
++        val statusAd = ad
++        val media = try {
++            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
++                val job = coroutineContext[kotlinx.coroutines.Job]
++                val monitor = IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {
++                    runtime.memory.findSideEffectTransaction(it)!=null
++                }
++                StatusPreparation.prepare(canRetry = {
++                    allowed() && runtime.currentShopScope() == shop.scope &&
++                        runtime.memory.findSideEffectTransaction(item.dedupeKey) == null
++                }) {
++                    actions.prepareBoundWhatsAppStatusMedia(imageUrl, item.dedupeKey, statusAd) {
++                        if (job?.isActive == false) throw kotlinx.coroutines.CancellationException("Status preparation cancelled")
++                        monitor()
++                    }
++                }
++            }
++        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
++        catch (failure: Exception) {
++            val problem = StatusPreparation.problem(failure)
++            runtime.evaluation.record("whatsapp_status_preparation_failed", item.dedupeKey,
++                org.json.JSONObject().put("problem",problem.name).put("photo",statusAd.format == "photo")
++                    .put("dispatch_started",false))
++            return WorkResult(item, WorkStatus.FAILED,
++                failure = FailureInfo(if (problem == StatusPreparation.Problem.NETWORK)
++                    FailureClass.TRANSIENT_NETWORK else FailureClass.PRECONDITION_GONE,
++                    problem.description + "; no send attempted", false))
++        }
+         IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
+         var additionalAudience=false
+         val outcome = sideEffects.execute(
+@@ -1395,7 +1418,7 @@ class WorkExecutor(
+             is SideEffectOutcome.Failed -> if(additionalAudience)
+                 WorkResult(item,WorkStatus.ESCALATED,noExternalAction=true,
+                     failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+-                        "WhatsApp My Status shows additional sharing destinations. Review automatic Story sharing in WhatsApp. No send attempted.",false))
++                        "WhatsApp My Status could not confirm a single destination. Review the selected audience and automatic Story sharing in WhatsApp. No send attempted.",false))
+                 else WorkResult(item, WorkStatus.FAILED,
+                 failure = FailureInfo(FailureClass.UI_MISMATCH, outcome.reason, false))
+         }
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppExactSearchTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppExactSearchTest.kt
+index 68bebd1..f437579 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppExactSearchTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppExactSearchTest.kt
+@@ -29,16 +29,16 @@ class WhatsAppExactSearchTest {
+         var confirmed=0
+         assertFalse(WhatsAppExactSearch.open(listOf("Synthetic Full Group","Synthetic Full"),
+             {true},{true},{selected++;true},{confirmed++;false},{}))
+-        assertEquals(40,selected)
+-        assertEquals(40,confirmed)
++        assertEquals(1,selected)
++        assertEquals(12,confirmed)
+     }
+ 
+-    @Test fun unchangedSearchCanRetryBeforeAConversationIsActuallyVerified()=runBlocking {
++    @Test fun delayedConversationHeaderNeedsOnlyOneSelection()=runBlocking {
+         var selected=0
+         var settled=0
+         assertTrue(WhatsAppExactSearch.open(listOf("Synthetic Full Group"),
+-            {true},{true},{selected++;true},{selected==2},{settled++}))
+-        assertEquals(2,selected)
++            {true},{true},{selected++;true},{settled==2},{settled++}))
++        assertEquals(1,selected)
+         assertEquals(2,settled)
+     }
+ 
+@@ -49,4 +49,12 @@ class WhatsAppExactSearchTest {
+             {allowed},{true},{true},{confirmed++;true},{allowed=false}))
+         assertEquals(0,confirmed)
+     }
++
++    @Test fun resultOnFinalPollStillHasTimeToMountWithoutEnteringFallback()=runBlocking {
++        var polls=0
++        var checks=0
++        assertTrue(WhatsAppExactSearch.open(listOf("Full Name","Full"),
++            {true},{it=="Full Name"},{++polls == 20},{++checks == 6},{}))
++        assertEquals(20,polls)
++    }
+ }
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppPhotoReceiptWindowTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppPhotoReceiptWindowTest.kt
+index a041462..c6860b5 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppPhotoReceiptWindowTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppPhotoReceiptWindowTest.kt
+@@ -30,4 +30,12 @@ class WhatsAppPhotoReceiptWindowTest {
+         assertTrue(WhatsAppPhotoReceiptWindow.scroll(60,false))
+         assertFalse(WhatsAppPhotoReceiptWindow.locate(61,false))
+     }
++
++    @Test fun locatorAndBrieflyRebindingBubbleStayInView() {
++        val budget=WhatsAppReceiptBudget(false)
++        assertFalse(budget.historyScroll(60,false,true))
++        assertFalse(budget.historyScroll(63,true,false))
++        assertFalse(budget.historyScroll(64,false,false))
++        assertTrue(budget.historyScroll(68,false,false))
++    }
+ }
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppStatusPickerTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppStatusPickerTest.kt
+index a5d0b15..9c0409f 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppStatusPickerTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppStatusPickerTest.kt
+@@ -53,6 +53,16 @@ class WhatsAppStatusPickerTest {
+         assertFalse(WhatsAppStatusPicker.ensureSelected({ frame }, { fail("unexpected tap"); true }, {}))
+     }
+ 
++    @Test fun conflictingSummaryBlocksBeforeSelectionEvenWhenDisabled() = runBlocking {
++        val frame = selectedStatus()
++        val summary = frame.nodes.single { it.id.endsWith("/recipients") }
++        val mixed = frame.copy(nodes = frame.nodes + summary.copy(path = "other", enabled = false, text = "Another chat"))
++        assertTrue(WhatsAppStatusPicker.audienceConflict(mixed))
++        assertNull(WhatsAppStatusPicker.selected(mixed))
++        assertFalse(WhatsAppStatusPicker.ensureSelected({ mixed }, { fail(); false }, { fail() }))
++        assertFalse(WhatsAppStatusPicker.audienceConflict(captured("status-selected-privacy.xml")))
++    }
++
+     @Test fun selectedStatusIsReusedWithoutTogglingItOff() = runBlocking {
+         assertTrue(WhatsAppStatusPicker.ensureSelected({ selectedStatus() },
+             { fail("Already selected recipient must not be toggled"); false }, {}))
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppStatusProofTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppStatusProofTest.kt
+index 6283e3d..b1e82c1 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppStatusProofTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppStatusProofTest.kt
+@@ -141,6 +141,10 @@ class WhatsAppStatusProofTest {
+         val a=node("action_view_group_status","0/3","","View group status",true)
+         val f=frame(node("group_title","0/1","Market"),node("group_details_card_subtitle","0/2","Group · 9 members"),a)
+         assertEquals(a,WhatsAppStatusProof.viewerAction(f,"Market"))
++        val described=f.copy(nodes=f.nodes.map { if(it.path=="0/2")it.copy(text="",description=it.text) else it })
++        assertEquals(a,WhatsAppStatusProof.viewerAction(described,"Market"))
++        assertNull(WhatsAppStatusProof.viewerAction(described.copy(nodes=described.nodes+
++            node("group_details_card_subtitle","0/4","Contact")),"Market"))
+         assertNull(WhatsAppStatusProof.viewerAction(f,"Market 2"))
+         assertNull(WhatsAppStatusProof.viewerAction(f.copy(nodes=f.nodes-a+a.copy(id="com.whatsapp:id/action_add_group_status")),"Market"))
+     }
+@@ -234,6 +238,9 @@ class WhatsAppStatusProofTest {
+             node("contact_selector","0/0/0/1"),photo,node("entry","1","Message").copy(editable=true))
+         fun choice(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.viewerAction(a,"Market")
+         assertEquals(photo,choice(f))
++        assertEquals(photo.copy(description="Market  's status. 1 new update"),
++            choice(f.copy(nodes=f.nodes-photo+photo.copy(description="Market  's status. 1 new update"))))
++        assertNull(choice(f.copy(nodes=f.nodes-photo+photo.copy(description=" Market's status. 1 new update"))))
+         assertNull(WhatsAppStatusProof.viewerAction(f,"Market 2"))
+         assertNull(choice(f.copy(nodes=f.nodes+node("conversations_row_contact_name","0/0/1/0","Market"))))
+         assertNull(choice(f.copy(nodes=f.nodes+node("send","1/1"))))
+@@ -251,6 +258,15 @@ class WhatsAppStatusProofTest {
+             node("group_status_poster_bottom_bar","0/1/1/2"),node("views_pill","0/1/1/2/0"))
+         fun result(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.proof(a,"offer",1000,6000,"Market",true)
+         assertEquals("needs_video_artwork",result(f))
++        val blank=node("caption","0/1/8")
++        assertEquals("needs_video_artwork",result(f.copy(nodes=f.nodes+blank)))
++        assertEquals("caption_mismatch",result(f.copy(nodes=f.nodes+blank.copy(description="different ad"))))
++        assertEquals("caption_missing",result(f.copy(nodes=f.nodes+blank+blank.copy(path="0/1/9"))))
++        val described=f.copy(nodes=f.nodes.map { if(it.id.endsWith("/date"))it.copy(text="",description="5s •") else it })
++        assertEquals("needs_video_artwork",result(described))
++        assertEquals("wrong_time",result(described.copy(nodes=described.nodes.map {
++            if(it.id.endsWith("/date"))it.copy(text="1h") else it
++        })))
+         for(label in listOf("Now •","\u061cJust   now ·","\u200eJust now ·\u200f","5 seconds ago •","5\u202fsec •","\u200e5s\u200f •")) {
+             val variant=f.copy(nodes=f.nodes.map { if(it.id.endsWith("/date"))it.copy(text=label) else it })
+             assertEquals("needs_video_artwork",result(variant))
+diff --git a/app/src/test/kotlin/co/sanaa/agent/core/work/StatusPreparationTest.kt b/app/src/test/kotlin/co/sanaa/agent/core/work/StatusPreparationTest.kt
+new file mode 100644
+index 0000000..0fb0922
+--- /dev/null
++++ b/app/src/test/kotlin/co/sanaa/agent/core/work/StatusPreparationTest.kt
+@@ -0,0 +1,41 @@
++package co.sanaa.agent.core.work
++
++import co.sanaa.agent.actions.CataloguePhotoHttpError
++import co.sanaa.agent.actions.TikTokPhotoSelection
++import java.net.SocketTimeoutException
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.runBlocking
++import org.junit.Assert.*
++import org.junit.Test
++
++class StatusPreparationTest {
++    @Test fun transientGalleryFailureAllowsOneMoreRender() = runBlocking {
++        var calls = 0
++        val result = StatusPreparation.prepare({ true }) {
++            if (++calls == 1) throw TikTokPhotoSelection.InsufficientPhotos(3, 2, SocketTimeoutException())
++            "pinned"
++        }
++        assertEquals("pinned", result)
++        assertEquals(2, calls)
++    }
++
++    @Test fun noRetryAfterOwnershipChangesOrPersistentFailure() = runBlocking {
++        for (allowed in listOf(false, true)) {
++            var calls = 0
++            val error = CataloguePhotoHttpError(503)
++            val result = runCatching { StatusPreparation.prepare<Unit>({ allowed }) { calls++; throw error } }
++            assertSame(error, result.exceptionOrNull())
++            assertEquals(if (allowed) 2 else 1, calls)
++        }
++    }
++
++    @Test fun cancellationMissingPhotoAndValidationNeverRetry() = runBlocking {
++        for (error in listOf(CancellationException(), CataloguePhotoHttpError(404),
++            CataloguePhotoHttpError(429), IllegalArgumentException("private URL"))) {
++            var calls = 0
++            val result = runCatching { StatusPreparation.prepare<Unit>({ true }) { calls++; throw error } }
++            assertSame(error, result.exceptionOrNull())
++            assertEquals(1, calls)
++        }
++    }
++}
