@@ -13,7 +13,17 @@ internal object WhatsAppExactSearch {
                 val selected=exact(query)
                 settle()
                 if(!foreground())return false
-                if(selected && confirm())return true
+                if (selected) {
+                    // A tablet can still expose the old directory after a successful tap.
+                    // Give the header its own bounded window, including on the final poll.
+                    // Do not change the query or select another row mid-transition.
+                    repeat(12) { check ->
+                        if (check > 0) settle()
+                        if (!foreground()) return false
+                        if (confirm()) return true
+                    }
+                    return false
+                }
             }
         }
         return false

@@ -53,6 +53,16 @@ class WhatsAppStatusPickerTest {
         assertFalse(WhatsAppStatusPicker.ensureSelected({ frame }, { fail("unexpected tap"); true }, {}))
     }
 
+    @Test fun conflictingSummaryBlocksBeforeSelectionEvenWhenDisabled() = runBlocking {
+        val frame = selectedStatus()
+        val summary = frame.nodes.single { it.id.endsWith("/recipients") }
+        val mixed = frame.copy(nodes = frame.nodes + summary.copy(path = "other", enabled = false, text = "Another chat"))
+        assertTrue(WhatsAppStatusPicker.audienceConflict(mixed))
+        assertNull(WhatsAppStatusPicker.selected(mixed))
+        assertFalse(WhatsAppStatusPicker.ensureSelected({ mixed }, { fail(); false }, { fail() }))
+        assertFalse(WhatsAppStatusPicker.audienceConflict(captured("status-selected-privacy.xml")))
+    }
+
     @Test fun selectedStatusIsReusedWithoutTogglingItOff() = runBlocking {
         assertTrue(WhatsAppStatusPicker.ensureSelected({ selectedStatus() },
             { fail("Already selected recipient must not be toggled"); false }, {}))

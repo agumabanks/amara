@@ -30,8 +30,9 @@ internal object WhatsAppStatusProof {
     // recycled slide even if the new slide has the same verification stage.
     data class ArtworkScene(val area:TikTokSoundSelection.Bounds,val anchors:Map<String,TikTokSoundSelection.Node>)
     fun artworkScene(frame:TikTokSoundSelection.Frame):ArtworkScene? {
-        val anchors=listOf("status_container","status_playback_video","name","date","views_pill",
-            "group_status_poster_bottom_bar","status_music_wave").associateWith { id ->
+        val ids=listOf("status_container","status_playback_video","name","date","views_pill",
+            "group_status_poster_bottom_bar","status_music_wave")
+        val anchors=(if(frame.visible("$P:id/caption").isEmpty())ids else ids+"caption").associateWith { id ->
             frame.visible("$P:id/$id").singleOrNull()?.takeIf(frame::usable) ?: return null
         }
         fun bounds(id:String)=anchors.getValue(id).bounds
@@ -94,7 +95,9 @@ internal object WhatsAppStatusProof {
                         label.id!="$P:id/recipients_title" && label.text.trimEnd()==group.trimEnd()))return "different_audience"
             }
         }
-        val label=if(tablet)date.text.replace(Regex("[\u200e\u200f\u061c]"),"").trim()
+        // Group video headers sometimes expose the clock only through the date
+        // node's accessibility label. Never borrow time from a different node.
+        val label=if(tablet)date.text.ifBlank { date.description }.replace(Regex("[\u200e\u200f\u061c]"),"").trim()
             .removeSuffix("•").removeSuffix("·").trim()
             .replace(Regex("[\\s\\p{Z}]+")," ") else date.text
         val seconds=if(tablet && label.equals("Now",true))0L else videoAge(label)
@@ -104,7 +107,14 @@ internal object WhatsAppStatusProof {
         val recent=tablet && attempt>0 && now-attempt in 0L..60000L && seconds!=null && seconds<=59 &&
             (now-attempt)/1000-seconds in -5L..25L
         if(!recent && !MediaStatusFreshness.matches(listOf(label),attempt,now))return "wrong_time"
-        if(tablet && caption.isNotBlank() && frame.visible("$P:id/caption").isEmpty())return "needs_video_artwork"
+        if(tablet && caption.isNotBlank()) {
+            val captions=frame.visible("$P:id/caption")
+            // An empty caption container conveys no text. Still require the
+            // same paired artwork observations as a completely absent caption.
+            if(captions.isEmpty() || captions.singleOrNull()?.let {
+                    frame.usable(it) && frame.inside(it,viewer) && it.text.isBlank() && it.description.isBlank()
+                }==true)return "needs_video_artwork"
+        }
         val text=one("caption") ?: return "caption_missing"
         if(!frame.inside(text,viewer) || caption.isBlank() || ContentHashing.normalize(text.text)!=ContentHashing.normalize(caption))
             return "caption_mismatch"
@@ -122,7 +132,9 @@ internal object WhatsAppStatusProof {
         val nodes=frame.nodes.filter(frame::usable)
         val title=nodes.singleOrNull { it.id=="$P:id/group_title" } ?: return false
         return WhatsAppGroupInfoAwait.titleValue(title.text,title.description)==group &&
-            nodes.count { it.id=="$P:id/group_details_card_subtitle" && WhatsAppGroupInfoAwait.isGroupDetails(it.text) }==1
+            nodes.singleOrNull { it.id=="$P:id/group_details_card_subtitle" }?.let {
+                WhatsAppGroupInfoAwait.isGroupDetails(it.text.ifBlank { it.description })
+            }==true
     }
 
     // The tablet exposes literal Message with isShowingHintText=false.
@@ -198,7 +210,7 @@ internal object WhatsAppStatusProof {
             frame.inside(name,it) && it.bounds.contains(name.bounds) } ?: return null
         val photo=nodes.singleOrNull { it.id=="$P:id/contact_photo" && it.clickable &&
             WhatsAppTargetMatching.statusThumbnailMatches(it.description,group) &&
-            it.description.startsWith("$group's status. ") } ?: return null
+            it.description.substringBeforeLast("'s status. ").trimEnd(' ')==group.trimEnd(' ') } ?: return null
         return photo.takeIf { frame.inside(it,row) && row.bounds.contains(it.bounds) &&
             frame.parent(it)?.id=="$P:id/contact_selector" }
     }

@@ -539,7 +539,8 @@ class AgentEventOutbox(private val context: Context,
                     ?: "origin_chat_unverified"
             message.startsWith("originating whatsapp conversation could not be verified:") ->
                 if("remains collapsed" in message) "origin_collapsed" else "origin_route_unverified"
-            message.startsWith("whatsapp my status shows additional sharing destinations.") -> "status_extra_audience"
+            message.startsWith("whatsapp my status shows additional sharing destinations.") ||
+                message.startsWith("whatsapp my status could not confirm a single destination.") -> "status_extra_audience"
             message.startsWith("instagram preparation stopped at ") -> "instagram_preparation_held"
             message.startsWith("instagram account changed") -> "account_changed"
             message.startsWith("instagram: ") || message=="instagram needs delivery review" -> "instagram_delivery_review"

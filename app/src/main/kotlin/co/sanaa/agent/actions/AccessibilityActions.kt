@@ -773,6 +773,10 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             ?: return statusPreparationFailed("picker_root_missing",caption)
         run {
             if (!WhatsAppStatusPicker.permitted(initial)) return statusPreparationFailed("picker_not_bound",caption)
+            if (WhatsAppStatusPicker.audienceConflict(initial)) {
+                extraStatusAudience = true
+                return statusPreparationFailed("additional_status_audience_unverified", caption)
+            }
             val filter = WhatsAppStatusPicker.filter(initial)
             if (filter != null) {
                 fun boundField(): AccessibilityNodeInfo? {
@@ -800,10 +804,14 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             }
             // Select only the unique Status recipient after the filter is proven empty.
             val selected = WhatsAppStatusPicker.ensureSelected(
-                read = ::pickerFrame, allowed = ::pickerAllowed, window = initial.windowId,
+                read = {
+                    pickerFrame().also { observed ->
+                        if (observed?.windowId == initial.windowId && WhatsAppStatusPicker.audienceConflict(observed))
+                            extraStatusAudience = true
+                    }
+                }, allowed = ::pickerAllowed, window = initial.windowId,
                 choose = { clickSearchResult("My status") }, settle = { delay(250) })
             if (!selected) {
-                extraStatusAudience=WhatsAppStatusPicker.extraAudience(pickerFrame())
                 return statusPreparationFailed(if(extraStatusAudience) "additional_status_audience_unverified"
                     else "status_selection_unconfirmed", caption)
             }
@@ -818,10 +826,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             advance = {
                 val root=whatsAppStatusRoot()
                 val frame=root?.let(::tikTokSoundFrame)
+                if (frame?.windowId == initial.windowId && WhatsAppStatusPicker.audienceConflict(frame))
+                    extraStatusAudience = true
                 val selected=frame?.let(WhatsAppStatusPicker::selected)
                 var send:AccessibilityNodeInfo?=root
                 if(selected!=null)for(index in selected.path.split('/').drop(1))send=send?.getChild(index.toInt())
-                val accepted=selected!=null && frame.windowId==initial.windowId && pickerAllowed() &&
+                val accepted=!extraStatusAudience && selected!=null && frame.windowId==initial.windowId && pickerAllowed() &&
                     send?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true
                 if (accepted) co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_status_picker_advanced",
                     fields = org.json.JSONObject().put("publication_confirmed", false))
@@ -2764,7 +2774,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 }
             }
             val bound=isExactWhatsAppConversation(target,requireComposer=false)
-            if(budget.locate(elapsed,attempt,hadRow,bound)) {
+            val searchAttempted = budget.locate(elapsed,attempt,hadRow,bound)
+            if(searchAttempted) {
                 val located=locatePhotoCaptionInChat(target, caption)
                 co.sanaa.agent.core.EvaluationJournal(context).record("whatsapp_receipt_locator",
                     fields=org.json.JSONObject().put("existing",priorAttempt!=null).put("located",located)
@@ -2892,7 +2903,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                         co.sanaa.agent.core.OwnerPower(context).isOn() && !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
                         isExactWhatsAppConversation(target,false))list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
                 }
-                if (WhatsAppPhotoReceiptWindow.scroll(attempt, matchingRowVisible) && attempt%4==0) {
+                if (budget.historyScroll(attempt, matchingRowVisible, searchAttempted)) {
                     val list=WhatsAppConversationPane.list(root)
                     if(list!=null && list.isScrollable && co.sanaa.agent.core.OwnerPower(context).isOn() &&
                         !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&

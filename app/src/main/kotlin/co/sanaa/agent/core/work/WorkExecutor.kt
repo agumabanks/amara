@@ -1352,11 +1352,34 @@ class WorkExecutor(
         if (imageUrl.isBlank() || ad == null || caption.isBlank()) return WorkResult(item, WorkStatus.ESCALATED,
             failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Bound Status creative is incomplete", false))
         IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
-        val media = try { actions.prepareBoundWhatsAppStatusMedia(imageUrl, item.dedupeKey, ad,
-            IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {runtime.memory.findSideEffectTransaction(it)!=null}) }
-        catch (cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
-        catch (_: Exception) { return WorkResult(item, WorkStatus.FAILED,
-            failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Status creative could not be prepared; no send attempted", false)) }
+        val statusAd = ad
+        val media = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val job = coroutineContext[kotlinx.coroutines.Job]
+                val monitor = IncomingReplyCheckpoint.monitor(item,runtime.workQueue) {
+                    runtime.memory.findSideEffectTransaction(it)!=null
+                }
+                StatusPreparation.prepare(canRetry = {
+                    allowed() && runtime.currentShopScope() == shop.scope &&
+                        runtime.memory.findSideEffectTransaction(item.dedupeKey) == null
+                }) {
+                    actions.prepareBoundWhatsAppStatusMedia(imageUrl, item.dedupeKey, statusAd) {
+                        if (job?.isActive == false) throw kotlinx.coroutines.CancellationException("Status preparation cancelled")
+                        monitor()
+                    }
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            val problem = StatusPreparation.problem(failure)
+            runtime.evaluation.record("whatsapp_status_preparation_failed", item.dedupeKey,
+                org.json.JSONObject().put("problem",problem.name).put("photo",statusAd.format == "photo")
+                    .put("dispatch_started",false))
+            return WorkResult(item, WorkStatus.FAILED,
+                failure = FailureInfo(if (problem == StatusPreparation.Problem.NETWORK)
+                    FailureClass.TRANSIENT_NETWORK else FailureClass.PRECONDITION_GONE,
+                    problem.description + "; no send attempted", false))
+        }
         IncomingReplyCheckpoint.yield(item,runtime.workQueue,{runtime.memory.findSideEffectTransaction(it)!=null})?.let {return it}
         var additionalAudience=false
         val outcome = sideEffects.execute(
@@ -1395,7 +1418,7 @@ class WorkExecutor(
             is SideEffectOutcome.Failed -> if(additionalAudience)
                 WorkResult(item,WorkStatus.ESCALATED,noExternalAction=true,
                     failure=FailureInfo(FailureClass.POLICY_BLOCKED,
-                        "WhatsApp My Status shows additional sharing destinations. Review automatic Story sharing in WhatsApp. No send attempted.",false))
+                        "WhatsApp My Status could not confirm a single destination. Review the selected audience and automatic Story sharing in WhatsApp. No send attempted.",false))
                 else WorkResult(item, WorkStatus.FAILED,
                 failure = FailureInfo(FailureClass.UI_MISMATCH, outcome.reason, false))
         }

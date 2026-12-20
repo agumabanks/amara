@@ -29,16 +29,16 @@ class WhatsAppExactSearchTest {
         var confirmed=0
         assertFalse(WhatsAppExactSearch.open(listOf("Synthetic Full Group","Synthetic Full"),
             {true},{true},{selected++;true},{confirmed++;false},{}))
-        assertEquals(40,selected)
-        assertEquals(40,confirmed)
+        assertEquals(1,selected)
+        assertEquals(12,confirmed)
     }
 
-    @Test fun unchangedSearchCanRetryBeforeAConversationIsActuallyVerified()=runBlocking {
+    @Test fun delayedConversationHeaderNeedsOnlyOneSelection()=runBlocking {
         var selected=0
         var settled=0
         assertTrue(WhatsAppExactSearch.open(listOf("Synthetic Full Group"),
-            {true},{true},{selected++;true},{selected==2},{settled++}))
-        assertEquals(2,selected)
+            {true},{true},{selected++;true},{settled==2},{settled++}))
+        assertEquals(1,selected)
         assertEquals(2,settled)
     }
 
@@ -48,5 +48,13 @@ class WhatsAppExactSearchTest {
         assertFalse(WhatsAppExactSearch.open(listOf("Synthetic Full Group"),
             {allowed},{true},{true},{confirmed++;true},{allowed=false}))
         assertEquals(0,confirmed)
+    }
+
+    @Test fun resultOnFinalPollStillHasTimeToMountWithoutEnteringFallback()=runBlocking {
+        var polls=0
+        var checks=0
+        assertTrue(WhatsAppExactSearch.open(listOf("Full Name","Full"),
+            {true},{it=="Full Name"},{++polls == 20},{++checks == 6},{}))
+        assertEquals(20,polls)
     }
 }

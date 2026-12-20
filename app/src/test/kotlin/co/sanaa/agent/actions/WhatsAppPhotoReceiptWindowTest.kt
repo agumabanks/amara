@@ -30,4 +30,12 @@ class WhatsAppPhotoReceiptWindowTest {
         assertTrue(WhatsAppPhotoReceiptWindow.scroll(60,false))
         assertFalse(WhatsAppPhotoReceiptWindow.locate(61,false))
     }
+
+    @Test fun locatorAndBrieflyRebindingBubbleStayInView() {
+        val budget=WhatsAppReceiptBudget(false)
+        assertFalse(budget.historyScroll(60,false,true))
+        assertFalse(budget.historyScroll(63,true,false))
+        assertFalse(budget.historyScroll(64,false,false))
+        assertTrue(budget.historyScroll(68,false,false))
+    }
 }

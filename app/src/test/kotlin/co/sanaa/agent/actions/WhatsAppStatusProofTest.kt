@@ -141,6 +141,10 @@ class WhatsAppStatusProofTest {
         val a=node("action_view_group_status","0/3","","View group status",true)
         val f=frame(node("group_title","0/1","Market"),node("group_details_card_subtitle","0/2","Group · 9 members"),a)
         assertEquals(a,WhatsAppStatusProof.viewerAction(f,"Market"))
+        val described=f.copy(nodes=f.nodes.map { if(it.path=="0/2")it.copy(text="",description=it.text) else it })
+        assertEquals(a,WhatsAppStatusProof.viewerAction(described,"Market"))
+        assertNull(WhatsAppStatusProof.viewerAction(described.copy(nodes=described.nodes+
+            node("group_details_card_subtitle","0/4","Contact")),"Market"))
         assertNull(WhatsAppStatusProof.viewerAction(f,"Market 2"))
         assertNull(WhatsAppStatusProof.viewerAction(f.copy(nodes=f.nodes-a+a.copy(id="com.whatsapp:id/action_add_group_status")),"Market"))
     }
@@ -234,6 +238,9 @@ class WhatsAppStatusProofTest {
             node("contact_selector","0/0/0/1"),photo,node("entry","1","Message").copy(editable=true))
         fun choice(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.viewerAction(a,"Market")
         assertEquals(photo,choice(f))
+        assertEquals(photo.copy(description="Market  's status. 1 new update"),
+            choice(f.copy(nodes=f.nodes-photo+photo.copy(description="Market  's status. 1 new update"))))
+        assertNull(choice(f.copy(nodes=f.nodes-photo+photo.copy(description=" Market's status. 1 new update"))))
         assertNull(WhatsAppStatusProof.viewerAction(f,"Market 2"))
         assertNull(choice(f.copy(nodes=f.nodes+node("conversations_row_contact_name","0/0/1/0","Market"))))
         assertNull(choice(f.copy(nodes=f.nodes+node("send","1/1"))))
@@ -251,6 +258,15 @@ class WhatsAppStatusProofTest {
             node("group_status_poster_bottom_bar","0/1/1/2"),node("views_pill","0/1/1/2/0"))
         fun result(a:TikTokSoundSelection.Frame)=WhatsAppStatusProof.proof(a,"offer",1000,6000,"Market",true)
         assertEquals("needs_video_artwork",result(f))
+        val blank=node("caption","0/1/8")
+        assertEquals("needs_video_artwork",result(f.copy(nodes=f.nodes+blank)))
+        assertEquals("caption_mismatch",result(f.copy(nodes=f.nodes+blank.copy(description="different ad"))))
+        assertEquals("caption_missing",result(f.copy(nodes=f.nodes+blank+blank.copy(path="0/1/9"))))
+        val described=f.copy(nodes=f.nodes.map { if(it.id.endsWith("/date"))it.copy(text="",description="5s •") else it })
+        assertEquals("needs_video_artwork",result(described))
+        assertEquals("wrong_time",result(described.copy(nodes=described.nodes.map {
+            if(it.id.endsWith("/date"))it.copy(text="1h") else it
+        })))
         for(label in listOf("Now •","\u061cJust   now ·","\u200eJust now ·\u200f","5 seconds ago •","5\u202fsec •","\u200e5s\u200f •")) {
             val variant=f.copy(nodes=f.nodes.map { if(it.id.endsWith("/date"))it.copy(text=label) else it })
             assertEquals("needs_video_artwork",result(variant))

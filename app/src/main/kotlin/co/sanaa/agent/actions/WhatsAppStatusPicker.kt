@@ -24,7 +24,7 @@ internal object WhatsAppStatusPicker {
     private val singleStatus = Regex("(?:My status|Status)(?: \\(\\d+ excluded\\))?")
     /** A label is insufficient: require the single selected Status summary. */
     fun selected(frame:TikTokSoundSelection.Frame):TikTokSoundSelection.Node? {
-        if(!permitted(frame) || extraAudience(frame) || filter(frame)?.text?.isNotEmpty()==true)return null
+        if(!permitted(frame) || audienceConflict(frame) || filter(frame)?.text?.isNotEmpty()==true)return null
         val nodes=frame.nodes.filter(frame::usable)
         val layout=nodes.single {it.id=="com.whatsapp:id/contact_picker_layout"}
         val row=nodes.singleOrNull {it.id=="com.whatsapp:id/contactpicker_row_name" &&
@@ -41,6 +41,16 @@ internal object WhatsAppStatusPicker {
         frame != null && permitted(frame) && frame.nodes.any {
             frame.usable(it) && it.id == "com.whatsapp:id/recipients" && it.text.contains('+')
         }
+
+    // A disabled or clipped summary can still name another recipient.
+    // Never toggle My status or clear a filter on an ambiguous selection.
+    fun audienceConflict(frame: TikTokSoundSelection.Frame?): Boolean {
+        if (frame == null || !permitted(frame)) return false
+        val summaries = frame.nodes.filter { it.visible && it.id == "com.whatsapp:id/recipients" }
+        if (summaries.size > 1) return true
+        val summary = summaries.singleOrNull() ?: return false
+        return summary.text.isNotBlank() && !singleStatus.matches(summary.text.trim())
+    }
 
     /** The share target can be foreground before Android exposes its contact list.
      * Only observe until the picker is bound. Never relaunch the share intent. */
@@ -69,7 +79,7 @@ internal object WhatsAppStatusPicker {
                 settle()
                 return@repeat
             }
-            if (!permitted(current) || extraAudience(current)) return false
+            if (!permitted(current) || audienceConflict(current)) return false
             if (boundWindow == null) boundWindow = current.windowId
             if (current.windowId != boundWindow || filter(current)?.text?.isNotEmpty()==true) return false
             if (selected(current) != null) return allowed()

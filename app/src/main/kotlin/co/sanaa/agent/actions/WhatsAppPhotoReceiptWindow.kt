@@ -18,6 +18,15 @@ internal class WhatsAppReceiptBudget(private val existing:Boolean) {
     private var renewals=0
     private var searched=false
     private var latestChecks=0
+    private var lastAnchor = -1
+
+    // Results and expanded captions can disappear for one render as the pane rebinds.
+    // Never scroll past the result on the same poll that returned from search.
+    fun historyScroll(attempt: Int, visible: Boolean, returnedFromSearch: Boolean): Boolean {
+        if (visible || returnedFromSearch) lastAnchor = attempt
+        return WhatsAppPhotoReceiptWindow.scroll(attempt, visible) && attempt % 4 == 0 &&
+            attempt - lastAnchor >= 3
+    }
     // A freshly sent photo belongs at the bottom. Do not start a search
     // in older history while the viewport is still parked on an older row.
     fun seekLatest(elapsed:Long, visible:Boolean):Boolean {
