@@ -2,6 +2,8 @@
 
 This is the first engineering pass through the [mission](README.md). [Tickets](tickets.csv) preserve the operational proof needed for each open issue. No commercial acceptance is implied.
 
+See the [TikTok follow-up](TIKTOK-2026-12-20.md) for the next field sample, Story and comment findings, and [canonical source changes](source/README.md).
+
 ## Starting point and evidence
 
 Both registered phones matched build 544, canonical revision `5633292a00a0`. Both ran the same regular WhatsApp version, 2.26.49.97. Neither was showing WhatsApp during the passive follow-up. Both had gallery read permission. The OPPO login state remains unconfirmed. Keep customer replies paused. Owner account verification, Android consent and approval of any changes to destinations remain separate.

@@ -1,0 +1,1735 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 92b4e88bdf9c4a27699fe1912db1148c80814c3f..d97b9f34854946d59b9b15766950d934280d203b 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -11,8 +11,8 @@ android {
+         applicationId "co.sanaa.agent"
+         minSdk 24
+         targetSdk 36
+-        versionCode 547
+-        versionName "0.10.526"
++        versionCode 548
++        versionName "0.10.527"
+ 
+         // Include only ABIs with a Flutter engine; x86 has native code but no
+         // libflutter.so in the current Flutter dependency.
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt b/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
+index d5a69ff4a599b89e3c0e0e320298177944435863..4ccf5cb9ef1450b429c91acda734f38f6ea705a0 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
+@@ -4255,7 +4255,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             bounds.top + (bounds.bottom - bounds.top) / 2)
+     }
+ 
+-    private suspend fun ensureTikTokSound(): Boolean {
++    private suspend fun ensureTikTokSound(): String? {
++        var selectedTitle: String? = null
+         val attempted = linkedSetOf<String>()
+         val capturedMismatch = mutableSetOf<Int>()
+         repeat(3) {
+@@ -4288,6 +4289,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+                     !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() },
+                 excludedTitles = attempted,
+                 report = { state, title ->
++                    if (state == "SELECTED") selectedTitle = title
+                     if (state == "TRACK_TAPPED" && title != null) {
+                         attempted += TikTokSoundSelection.normalizedTitle(title)
+                     }
+@@ -4307,12 +4309,12 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+                             .put("evidence", "attached_track_and_composer"))
+                 },
+             )
+-            if (selected) return true
++            if (selected) return selectedTitle
+             val frame = observeTikTokSound()
+             if (frame?.packageName != TikTokSoundSelection.PACKAGE ||
+-                TikTokSoundSelection.composerSound(frame) == null) return false
++                TikTokSoundSelection.composerSound(frame) == null) return null
+         }
+-        return false
++        return null
+     }
+ 
+     @RequiresTransaction(reason = "public TikTok publish or draft creation")
+@@ -4376,7 +4378,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+         // Wait for asynchronous share import, then navigate each observed stage once.
+         var chosePhoto = false
+         var advances = 0
+-        var automaticSoundChecked = false
++        var selectedSound: String? = null
+         var composerReady = false
+         val importStarted = android.os.SystemClock.elapsedRealtime()
+         val composerDeadline = importStarted + 180_000L
+@@ -4386,7 +4388,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             // shared video. Stay within the bounded import wait until it reappears.
+             if (screen.packageName.isBlank()) { delay(500); continue }
+             if (TikTokImportWait.settlingOrigin(launchFromPackage,screen.packageName,
+-                    android.os.SystemClock.elapsedRealtime()-importStarted,chosePhoto || advances>0 || automaticSoundChecked) &&
++                    android.os.SystemClock.elapsedRealtime()-importStarted,chosePhoto || advances>0 || selectedSound != null) &&
+                 co.sanaa.agent.core.OwnerPower(context).isOn() && isAvailable() &&
+                 !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) {
+                 delay(500)
+@@ -4394,27 +4396,30 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             }
+             if (screen.packageName != "com.zhiliaoapp.musically") return tikTokPreparationFailed("composer_foreground")
+             if (screen.visibleText.any { it.trim() == "Post" } && hasEditableField()) {
+-                if(!automaticSoundChecked) return tikTokPreparationFailed("sound_editor_skipped_unverified")
++                if(selectedSound == null) return tikTokPreparationFailed("sound_editor_skipped_unverified")
+                 composerReady = true
+                 break
+             }
+             if (!chosePhoto && screen.contains("Share on TikTok")) {
+                 if (clickExactLabel(if (hasVideo) "Video" else "Photo")) chosePhoto = true
+             } else if (advances < 3 && screen.visibleText.any { it.trim() == "Next" }) {
+-                if (advances == 0 && !automaticSoundChecked) {
+-                    automaticSoundChecked = ensureTikTokSound()
+-                    if (!automaticSoundChecked) return tikTokPreparationFailed("sound_selection_unconfirmed")
++                if (advances == 0 && selectedSound == null) {
++                    selectedSound = ensureTikTokSound()
++                    if (selectedSound == null) return tikTokPreparationFailed("sound_selection_unconfirmed")
+                 }
+                 if (story) {
+-                    if (!screen.contains("Your Story")) return tikTokPreparationFailed("story_control_missing")
++                    val sound = selectedSound ?: return tikTokPreparationFailed("sound_selection_unconfirmed")
++                    val editor = foregroundRoot()?.let(::tikTokSoundFrame)
++                        ?: return tikTokPreparationFailed("story_control_missing")
++                    if (TikTokPublishControl.bind(editor, caption, sound) == null)
++                        return tikTokPreparationFailed("story_editor_not_bound")
+                     captureScreenshot("tiktok_story_composer_${image.nameWithoutExtension.take(12)}")
+                     if (!shopStillMatches()) return tikTokPreparationFailed("terminal_shop_changed_or_expired")
+                     if (android.os.SystemClock.elapsedRealtime() >= composerDeadline)
+                         return tikTokPreparationFailed("story_preparation_deadline")
+                     co.sanaa.agent.core.PublicationDeviceGate(context).blocker()?.let { return tikTokPreparationFailed(it) }
+                     if (!canDispatch()) return tikTokPreparationFailed("daily_schedule_dispatch_blocked")
+-                    storyDispatchAt = System.currentTimeMillis()
+-                    return clickExactLabel("Your Story")
++                    return publishFromTikTokEditor(editor, caption, sound, composerDeadline)
+                 }
+                 if (clickExactLabel("Next")) { advances++; delay(1500) }
+             }
+@@ -4426,8 +4431,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             Log.w(TAG, "TikTok import timeout: advances=$advances shareTypeSelected=$chosePhoto evidence=${evidence.path ?: "unavailable"}")
+             return tikTokPreparationFailed("composer_timeout")
+         }
++        var editor: TikTokSoundSelection.Frame? = null
+         if (caption.isNotBlank()) {
+-            val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return tikTokPreparationFailed("prepare_step_53")
++            val root = foregroundRoot() ?: return tikTokPreparationFailed("prepare_step_53")
+             if (root.packageName?.toString() != "com.zhiliaoapp.musically") return tikTokPreparationFailed("prepare_step_54")
+             val fields = mutableListOf<AccessibilityNodeInfo>()
+             collectEditable(root, fields)
+@@ -4440,15 +4446,36 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             val hint = if (Build.VERSION.SDK_INT >= 26) input.hintText?.toString().orEmpty() else ""
+             if (!TikTokComposerChecks.isCaptionField(input.text?.toString().orEmpty(), hint,
+                     input.contentDescription?.toString().orEmpty(), caption)) return tikTokPreparationFailed("prepare_step_60")
+-            if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
++            if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
++                co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() ||
++                !input.refresh() || input.windowId != root.windowId || !input.isVisibleToUser ||
++                !input.isEnabled || !input.isEditable || !TikTokPublishControl.maySetCaption(
++                    input.text?.toString().orEmpty(), hint, Build.VERSION.SDK_INT >= 26 && input.isShowingHintText, caption))
++                return tikTokPreparationFailed("caption_draft_or_owner_active")
++            if (input.text?.toString() != caption && !input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, caption)
+             })) return tikTokPreparationFailed("prepare_step_63")
+-            delay(500)
+             // Never publish an orphaned product photo: the caption must be visibly
+             // present on TikTok's editor before the consequential Post tap.
+-            val verifiedRoot = AccessibilityAgentService.instance?.rootInActiveWindow ?: return tikTokPreparationFailed("prepare_step_67")
+-            if (verifiedRoot.packageName?.toString() != "com.zhiliaoapp.musically") return tikTokPreparationFailed("prepare_step_68")
+-            if (findFirst(verifiedRoot) { it.isVisibleToUser && it.isEditable && it.text?.toString() == caption } == null) return tikTokPreparationFailed("prepare_step_69")
++            // Some keyboards expose the old hint for more than one observation.
++            // Read only. Never replace text a second time while waiting for the update.
++            for (attempt in 1..4) {
++                delay(500)
++                if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
++                    co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())
++                    return tikTokPreparationFailed("caption_owner_active")
++                val current = foregroundRoot() ?: return tikTokPreparationFailed("caption_window_missing")
++                if (current.windowId != root.windowId || current.packageName?.toString() != TikTokSoundSelection.PACKAGE)
++                    return tikTokPreparationFailed("caption_window_changed")
++                val frame = tikTokSoundFrame(current) ?: continue
++                if (TikTokPublishControl.bind(frame, caption, null) != null) {
++                    editor = frame
++                    break
++                }
++                if (PostingAccountWarning.reason(frame.nodes.filter { it.visible }.flatMap { listOf(it.text,it.description) }) != null)
++                    return tikTokPreparationFailed("caption_account_warning")
++            }
++            if (editor == null) return tikTokPreparationFailed("caption_not_bound")
+         }
+         // Local evidence for reconciliation, NOT an assertion that media pixels
+         // match. No screenshot is uploaded to a model or backend here.
+@@ -4462,22 +4489,46 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             PostingAccountWarning.reason(snapshot().visibleText)?.let { return tikTokPreparationFailed(it) }
+             co.sanaa.agent.core.PublicationDeviceGate(context).blocker()?.let { return tikTokPreparationFailed(it) }
+             if(!canDispatch()) return tikTokPreparationFailed("daily_schedule_dispatch_blocked")
+-            clickExactLabel("Post")
++            publishFromTikTokEditor(editor ?: return tikTokPreparationFailed("caption_not_bound"),
++                caption, null, composerDeadline)
+         } else clickLabel("Drafts", "Save draft")
+     }
+ 
+ 
++    private fun publishFromTikTokEditor(before: TikTokSoundSelection.Frame, caption: String,
++                                        storySound: String?, deadline: Long): Boolean {
++        val root = foregroundRoot() ?: return tikTokPreparationFailed("publication_window_missing")
++        val live = tikTokSoundFrame(root) ?: return tikTokPreparationFailed("publication_tree_missing")
++        val control = TikTokPublishControl.recheck(before, live, caption, storySound)
++            ?: return tikTokPreparationFailed("publication_editor_changed")
++        var target = root
++        for (index in control.path.split('/').drop(1)) {
++            target = target.getChild(index.toInt()) ?: return tikTokPreparationFailed("publication_control_missing")
++        }
++        if (!target.refresh() || target.windowId != live.windowId || !target.isEnabled ||
++            !target.isVisibleToUser || !target.isClickable || target.packageName?.toString() != live.packageName ||
++            target.viewIdResourceName.orEmpty() != control.id ||
++            target.text?.toString().orEmpty() != control.text ||
++            target.contentDescription?.toString().orEmpty() != control.description ||
++            !isAvailable() || !youtubeMutationAllowed("selected_control") ||
++            !co.sanaa.agent.core.OwnerPower(context).isOn() ||
++            co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() ||
++            foregroundRoot()?.windowId != live.windowId || android.os.SystemClock.elapsedRealtime() >= deadline)
++            return tikTokPreparationFailed("publication_interrupted")
++        if (storySound != null) storyDispatchAt = System.currentTimeMillis()
++        return TikTokPublishControl.dispatch { clickPolicyChecked(root, target) }
++    }
++
+     internal fun openExistingOwnStory(before: TikTokSoundSelection.Frame, account: String): Boolean {
+-        val point = TikTokOwnStorySurface.openPoint(before, account) ?: return false
++        val target = TikTokOwnStorySurface.inspectRing(before, account)
++        if (!target.ready) return false
+         val fresh = observeTikTokSound() ?: return false
+-        if (!before.sameWindow(fresh) || TikTokOwnStorySurface.openPoint(fresh, account) != point ||
++        if (!before.sameWindow(fresh) || TikTokOwnStorySurface.inspectRing(fresh, account) != target ||
++            foregroundRoot()?.windowId != fresh.windowId ||
+             !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+             co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
+-        if (fresh.nodes.any { fresh.usable(it) && it.id == "${TikTokSoundSelection.PACKAGE}:id/bw8" && it.description == "Profile photo" }) {
+-            val ring = TikTokOwnStorySurface.phoneRing(fresh, account) ?: return false
+-            if (TikTokOwnStorySurface.phoneRing(before, account) != ring) return false
+-            return clickTikTokSoundNode(fresh, ring)
+-        }
++        if (target.status == "image") return clickTikTokSoundNode(fresh, target.image ?: return false)
++        val point = target.point ?: return false
+         return tapByPosition(point.first, point.second)
+     }
+ 
+@@ -4487,13 +4538,19 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+         val started = storyDispatchAt
+         if (started <= 0 || caption.isBlank()) return co.sanaa.agent.core.VerificationEvidence.impossible("No bound Story dispatch to verify")
+         var missingProof="profile"
++        var ringStatus="not_read"
++        var ringReads=0
+         val delayedRing=extraObservation("story_ring")
+         val result = kotlinx.coroutines.withTimeoutOrNull(90_000L) {
+             fun ownerAllowsReading() = co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                 !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()
+             if (!ownerAllowsReading()) return@withTimeoutOrNull null
+-            if (TikTokOwnStorySurface.isOwnViewer(observeTikTokSound())) {
+-                if (!globalBack()) return@withTimeoutOrNull null
++            val initial = observeTikTokSound()
++            if (initial != null && TikTokOwnStorySurface.isOwnViewer(initial)) {
++                val live = observeTikTokSound() ?: return@withTimeoutOrNull null
++                if (!TikTokOwnStorySurface.sameArtworkObservation(initial,live) ||
++                    foregroundRoot()?.windowId != live.windowId || !ownerAllowsReading() || !globalBack())
++                    return@withTimeoutOrNull null
+                 delay(500)
+             }
+             val profile = TikTokSocialSurface(this@AccessibilityActions).profile(allowDraftRecovery=false)
+@@ -4510,14 +4567,21 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+                     if (!ownerAllowsReading()) return@ring null
+                     val frame = observeTikTokSound()
+                     if (frame != null && frame.packageName != TikTokSoundSelection.PACKAGE) return@ring null
+-                    val point = TikTokOwnStorySurface.openPoint(frame, account)
+-                    if (point != null && frame != null) return@ring frame
++                    val read = TikTokOwnStorySurface.inspectRing(frame, account)
++                    ringReads++
++                    ringStatus = read.status
++                    if (read.status == "unsafe_surface") return@ring null
++                    if (read.ready && frame != null) return@ring frame
+                     delay(450)
+                     AccessibilityAgentService.instance?.refreshScreenObservation()
+                 }
+                 null
+             } ?: return@withTimeoutOrNull null
+-            if (!openExistingOwnStory(target, account)) return@withTimeoutOrNull null
++            if (!ownerAllowsReading() || System.currentTimeMillis()-started !in 0L..120_000L ||
++                !openExistingOwnStory(target, account)) {
++                ringStatus = "changed_or_rejected"
++                return@withTimeoutOrNull null
++            }
+             missingProof="viewer"
+             val ocr = LocalScreenText(this@AccessibilityActions)
+             var advances = 0
+@@ -4583,7 +4647,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+                 val point = TikTokOwnStorySurface.nextPoint(after)
+                 val live = observeTikTokSound()
+                 if (point != null && live != null && TikTokOwnStorySurface.sameArtworkObservation(after, live) &&
+-                    TikTokOwnStorySurface.nextPoint(live) == point && ownerAllowsReading() &&
++                    TikTokOwnStorySurface.nextPoint(live) == point && foregroundRoot()?.windowId == live.windowId &&
++                    ownerAllowsReading() && System.currentTimeMillis()-started in 0..120_000 &&
+                     System.currentTimeMillis()-accountAt in 0..60_000) {
+                     val accepted = tapByPosition(point.first, point.second)
+                     advances++
+@@ -4601,7 +4666,8 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+         }
+         if (result != null) return result
+         co.sanaa.agent.core.EvaluationJournal(context).record("tiktok_story_receipt_missing",
+-            fields=org.json.JSONObject().put("stage",missingProof).put("extra_reads",delayedRing))
++            fields=org.json.JSONObject().put("stage",missingProof).put("extra_reads",delayedRing)
++                .put("ring_status",ringStatus).put("ring_reads",ringReads))
+         if(co.sanaa.agent.core.OwnerPower(context).isOn() &&
+             !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
+             observeTikTokSound()?.packageName==TikTokSoundSelection.PACKAGE) captureScreenshot("tiktok_story_unconfirmed")
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokAdaptiveNavigation.kt b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokAdaptiveNavigation.kt
+index a7a2d0ad5e12280c551f270de9127fa39581eafc..aab3103a0b08e234b667b11ecc443fb1080d804e 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokAdaptiveNavigation.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokAdaptiveNavigation.kt
+@@ -111,6 +111,32 @@ internal object TikTokAdaptiveNavigation {
+         }
+     }
+ 
++    /** A feed may expose anonymous media overlays. They may only be ignored for a
++     * labelled public Search control after the same frame and SDK fields agree. */
++    fun feedSearch(frame: TikTokSoundSelection.Frame,
++                   fields: List<TikTokProfileFeedNavigation.Field>): TikTokSoundSelection.Node? {
++        val visible = frame.nodes.filter { it.visible }
++        if (visible.any { it.packageName != PKG || it.windowId != frame.windowId ||
++                it.className.endsWith("Dialog") || label(it) in setOf("Profile menu", "Business Suite", "Edit profile") })
++            return null
++        val editors = visible.filter { it.editable }
++        if (editors.isNotEmpty() || fields.isNotEmpty()) {
++            if (fields.any { it.showingHint || it.text.isNotEmpty() } ||
++                !TikTokProfileFeedNavigation.canLeave(frame, fields)) return null
++        }
++        val clean = if (editors.isEmpty()) frame else frame.copy(nodes = frame.nodes - editors.toSet())
++        val search = target(clean, Role.SEARCH) ?: return null
++        if (search.id.endsWith("/ls6") && (search.className != "android.widget.ImageView" ||
++                target(clean, Role.HOME)?.id != "$PKG:id/q3z")) return null
++        if (search.bounds.left < frame.bounds.left + (frame.bounds.right - frame.bounds.left)*3/4 ||
++            search.id.endsWith("/tv_bar_search") || search.id.endsWith("/tv_search_textview") ||
++            search.id.endsWith("/kfv") || search.editable ||
++            visible.none { frame.usable(it) && label(it) == "For You" && it.selected &&
++                it.bounds.right <= search.bounds.left && it.bounds.bottom <= frame.bounds.top +
++                    (frame.bounds.bottom-frame.bounds.top)/6 }) return null
++        return search
++    }
++
+     /** OPPO 47.7.3 and 48.2.4 can retain Home selection over a complete own-profile body.
+      * This admits only a read-only window refresh, NEVER an account identity. */
+     fun inconsistentOwnProfile(frame:TikTokSoundSelection.Frame?):Boolean {
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokCommentEntryChoice.kt b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokCommentEntryChoice.kt
+index 7e50321673a71c2279ba8e536f6b48671c50cc4f..7fe2835038a71ab3c997c6199bde8f84a8190191 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokCommentEntryChoice.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokCommentEntryChoice.kt
+@@ -23,6 +23,33 @@ internal object TikTokCommentEntryChoice {
+     fun visibleCommentCount(text: String): Boolean =
+         sheetCountLabel.matches(text.replace(Regex("""\p{Cf}"""), "").replace(' ', ' ').replace(' ', ' ').trim())
+ 
++    /** OPPO sometimes opens the comments list without its keyboard. Only the empty
++     * reader, its count and its own Close control can authorize a single focus click.
++     * The keyboard and Send control must still be bound independently afterward. */
++    fun phoneSheet(frame: TikTokSoundSelection.Frame, hint: Boolean): TikTokSoundSelection.Node? {
++        val p = TikTokSoundSelection.PACKAGE
++        val close = TikTokCommentSheetReturn.close(frame, hint) ?: return null
++        val editor = frame.nodes.singleOrNull { it.visible && it.editable } ?: return null
++        if (!hint || editor.id != TikTokPhotoCommentComposer.PHONE_EDITOR || !editor.clickable ||
++            close.id != "$p:id/ddr" || frame.nodes.any { it.visible &&
++                (it.id == "$p:id/jjo" || it.id == "$p:id/elo" || it.className.endsWith("Dialog") ||
++                    listOf(it.text, it.description, it.clickLabel).any { value ->
++                        val label = value.trim().lowercase()
++                        label.startsWith("reply to ") || label.startsWith("replying to ") ||
++                            label in setOf("send", "send comment", "post comment", "post", "next", "discard", "save draft")
++                    }) }) return null
++        val sheet = frame.parent(close)?.let(frame::parent) ?: return null
++        val count = frame.visible("$p:id/y4x").singleOrNull() ?: return null
++        val title = frame.parent(count) ?: return null
++        val footer = frame.parent(editor) ?: return null
++        if (count.className != "android.widget.TextView" || !visibleCommentCount(count.text) ||
++            title.id != "$p:id/y4y" || !title.bounds.contains(count.bounds) ||
++            !footer.bounds.contains(editor.bounds) || count.bounds.bottom > footer.bounds.top ||
++            listOf(count, title, footer).any { !frame.usable(it) || !frame.inside(it, sheet) ||
++                !sheet.bounds.contains(it.bounds) }) return null
++        return editor
++    }
++
+     /** This permits focus only. A passive footer in a video is not a sheet. */
+     fun tabletSheet(frame:TikTokSoundSelection.Frame, hint:Boolean):TikTokSoundSelection.Node? {
+         val pkg=TikTokSoundSelection.PACKAGE
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokOwnStorySurface.kt b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokOwnStorySurface.kt
+index 371f1e4c831682058c30e7b4791aebf3f49e1170..9435019e78870b884544faced89f6d901c8c8488 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokOwnStorySurface.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokOwnStorySurface.kt
+@@ -11,11 +11,19 @@ internal object TikTokOwnStorySurface {
+     fun refreshMissingViewer(misses:Int,opened:Boolean) =
+         misses==3 || (!opened && (misses==6 || misses==9))
+ 
++    private val blocked = setOf("next", "post", "your story", "add sound", "discard", "send", "log in",
++        "sign in", "save draft", "retry", "upload failed", "posting failed", "story could not be posted")
++    private fun unsafe(frame: TikTokSoundSelection.Frame): Boolean = frame.nodes.any { node ->
++        node.visible && (node.editable || node.packageName != PKG || node.windowId != frame.windowId ||
++            node.className.endsWith("Dialog") || listOf(node.text,node.description).any {
++                it.trim().lowercase() in blocked || PostingAccountWarning.reason(listOf(it)) != null
++            })
++    }
++
+     fun isOwnViewer(frame: TikTokSoundSelection.Frame?): Boolean {
+-        if (frame?.packageName != PKG) return false
++        if (frame?.packageName != PKG || frame.windowId < 0 || unsafe(frame)) return false
+         val nodes = usable(frame)
+-        return nodes.none { it.editable || it.text.trim() in setOf("Next", "Post", "Your Story", "Add sound") } &&
+-            nodes.count { it.id == "$PKG:id/tv_viewer_count" &&
++        return nodes.count { it.id == "$PKG:id/tv_viewer_count" &&
+                 (it.text.trim() == "Viewers" || Regex("[0-9][0-9,.]* viewers?",RegexOption.IGNORE_CASE).matches(it.text.trim())) } == 1 &&
+             nodes.count { it.id == "$PKG:id/tv_post_time" && it.text.isNotBlank() } == 1 &&
+             nodes.count { it.id == "$PKG:id/title" && it.text.isNotBlank() } == 1
+@@ -26,49 +34,97 @@ internal object TikTokOwnStorySurface {
+         return listOf("title", "tv_post_time").all { id ->
+             val original = usable(before).single { it.id == "$PKG:id/$id" && it.text.isNotBlank() }
+             val current = usable(after).single { it.id == "$PKG:id/$id" && it.text.isNotBlank() }
+-            original.path == current.path && original.text == current.text
++            original.path == current.path && original.bounds == current.bounds && original.text == current.text
++        }
++    }
++    private val accountPattern = Regex("@[A-Za-z0-9._-]{2,100}")
++    private val ringLabels = setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true")
++    private val legacyPhotos = setOf("$PKG:id/bni", "$PKG:id/bnr", "$PKG:id/bpn")
++    private fun button(n: TikTokSoundSelection.Node) = n.clickable && n.className == "android.widget.Button"
++
++    /** Only the three earlier photo layouts support positional opening. Current profiles
++     * need the native image action, never a click on the profile or its Create control. */
++    data class RingRead(
++        val status: String,
++        val point: Pair<Int, Int>? = null,
++        val image: TikTokSoundSelection.Node? = null,
++        val photo: TikTokSoundSelection.Node? = null,
++        val create: TikTokSoundSelection.Node? = null,
++        val handle: TikTokSoundSelection.Node? = null,
++    ) {
++        val ready get() = status == "image" || status == "legacy"
++    }
++
++    /** Resource names changed on 48.2.4. Bind the complete selected Profile,
++     * header statistics and owner controls even when the compact IDs rotate. */
++    private fun currentHeader(frame: TikTokSoundSelection.Frame, nodes: List<TikTokSoundSelection.Node>,
++                              handle: TikTokSoundSelection.Node, photo: TikTokSoundSelection.Node): Boolean {
++        if (!button(photo) || !button(handle) || !photo.id.startsWith("$PKG:id/") ||
++            TikTokAdaptiveNavigation.ownerHandle(frame) != handle) return false
++        val menu = nodes.singleOrNull { it.description == "Profile menu" } ?: return false
++        if (!button(menu) || menu.bounds.bottom > handle.bounds.top ||
++            photo.bounds.bottom > frame.bounds.top + (frame.bounds.bottom-frame.bounds.top)/2) return false
++        if (photo.id == "$PKG:id/d_v" && handle.bounds.right <= photo.bounds.left) {
++            val suite = nodes.singleOrNull { it.text.trim() == "Business Suite" } ?: return false
++            return handle.id == "$PKG:id/umb" && suite.id == "$PKG:id/c7p" &&
++                suite.bounds.top >= photo.bounds.bottom &&
++                TikTokAdaptiveNavigation.target(frame,TikTokAdaptiveNavigation.Role.PROFILE)?.id == "$PKG:id/q41"
+         }
++        // Compact tablet profile: the owner handle is centered below the photo.
++        val center = (handle.bounds.left + handle.bounds.right)/2
++        return photo.bounds.bottom <= handle.bounds.top && center in photo.bounds.left until photo.bounds.right &&
++            nodes.singleOrNull { it.text.trim() == "Edit" }?.let(::button) == true
+     }
+-    /** Left side of the actual profile photo, excluding the Create a Story control and speech bubble. */
+-    fun openPoint(frame: TikTokSoundSelection.Frame?, account: String): Pair<Int, Int>? {
+-        if (frame?.packageName != PKG || !account.matches(Regex("@[A-Za-z0-9._-]{2,100}"))) return null
++
++    fun inspectRing(frame: TikTokSoundSelection.Frame?, account: String): RingRead {
++        if (frame?.packageName != PKG || frame.windowId < 0 || !frame.bounds.valid) return RingRead("window")
++        if (unsafe(frame)) return RingRead("unsafe_surface")
+         val nodes = usable(frame)
+-        if (nodes.any { it.editable }) return null
+         val selectedProfile = TikTokAdaptiveNavigation.target(frame,TikTokAdaptiveNavigation.Role.PROFILE)?.selected == true ||
+-            nodes.count { it.id in TikTokProfileTab.OBSERVED_IDS && it.selected &&
++            nodes.count { it.id in TikTokProfileTab.OBSERVED_IDS && it.selected && it.clickable &&
+                 it.text.ifBlank { it.description }.trim() == "Profile" } == 1
+-        if (!selectedProfile || nodes.count { it.text.trim().equals(account, true) } != 1) return null
+-        val photo = nodes.singleOrNull { it.description == "Profile photo" } ?: return null
+-        when (photo.id) {
+-            "$PKG:id/bw8" -> {
+-                // OPPO 48.0.4 shows the business profile photo on the right, with a
+-                // separate handle on the left. The tab and account checks still apply.
+-                if (photo.className != "android.widget.Button" || !photo.clickable ||
+-                    nodes.count { it.id == "$PKG:id/taw" && it.text.equals(account, true) &&
+-                        it.bounds.right <= photo.bounds.left } != 1 ||
+-                    nodes.count { it.id == "$PKG:id/aqz" && it.text.trim() == "Business Suite" } != 1) return null
+-            }
+-            "$PKG:id/by_" -> {
+-                // 48.1.4 compact header. A generic Edit label alone is insufficient.
+-                fun button(n: TikTokSoundSelection.Node) = n.clickable && n.className == "android.widget.Button"
+-                if (!button(photo) || nodes.count { button(it) && it.description == "Profile menu" } != 1 ||
+-                    nodes.count { button(it) && it.text == "Edit" } != 1 ||
+-                    nodes.count { button(it) && it.id == "$PKG:id/tgm" && it.text.equals(account, true) } != 1)
+-                    return null
+-            }
+-            "$PKG:id/bni", "$PKG:id/bnr", "$PKG:id/bpn" ->
+-                if (nodes.none { it.text.trim() == "Business Suite" || it.description == "Edit profile" }) return null
+-            else -> return null
++        if (!selectedProfile) return RingRead("profile_tab")
++        val handle = nodes.singleOrNull { accountPattern.matches(it.text.trim()) }
++            ?.takeIf { it.text.trim().equals(account,true) } ?: return RingRead("account")
++        val visible = frame.nodes.filter { it.visible }
++        val photo = visible.singleOrNull { it.description == "Profile photo" }
++            ?.takeIf(frame::usable) ?: return RingRead("photo")
++        val knownHeader = when (photo.id) {
++            "$PKG:id/bw8" -> button(photo) && handle.id == "$PKG:id/taw" &&
++                handle.bounds.right <= photo.bounds.left &&
++                nodes.count { it.id == "$PKG:id/aqz" && it.text.trim() == "Business Suite" } == 1
++            "$PKG:id/by_" -> button(photo) && button(handle) && handle.id == "$PKG:id/tgm" &&
++                nodes.count { button(it) && it.description == "Profile menu" } == 1 &&
++                nodes.count { button(it) && it.text == "Edit" } == 1
++            in legacyPhotos -> nodes.any { it.text.trim() == "Business Suite" || it.description == "Edit profile" }
++            else -> currentHeader(frame,nodes,handle,photo)
+         }
+-        val create = nodes.singleOrNull { it.description == "Create a Story" } ?: return null
+-        if (!photo.bounds.contains(create.bounds)) return null
+-        if (nodes.none { it.description in setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true") &&
+-                    photo.bounds.contains(it.bounds) }) return null
++        if (!knownHeader) return RingRead("owner_header")
++        val create = visible.singleOrNull { it.description == "Create a Story" }
++            ?.takeIf { frame.usable(it) && button(it) && photo.bounds.contains(it.bounds) }
++            ?: return RingRead("create_boundary")
++        val images = visible.filter { it.description in ringLabels }
++        if (images.isEmpty()) return RingRead("not_attached")
++        val image = images.singleOrNull()?.takeIf { frame.usable(it) && it.className == "android.widget.ImageView" &&
++            it.text.isBlank() && photo.bounds.contains(it.bounds) } ?: return RingRead("ambiguous_image")
+         val point = photo.bounds.left + (photo.bounds.right-photo.bounds.left)/8 to
+             photo.bounds.top + (photo.bounds.bottom-photo.bounds.top)*2/3
+-        if (!photo.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second)) return null
+-        return point
++        if (!image.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second))
++            return RingRead("overlap")
++        val legacy = photo.id in legacyPhotos
++        if (!legacy && (!image.clickable || image.parent != photo.path || !frame.inside(image,photo) ||
++                create.parent != photo.path || !frame.inside(create,photo)))
++            return RingRead("image_action",point.takeIf { photo.id in setOf("$PKG:id/bw8","$PKG:id/by_") })
++        if (visible.any { it.clickable && it != image && !frame.inside(image,it) &&
++                it.bounds.contains(point.first,point.second) }) return RingRead("overlap")
++        return RingRead(if (legacy) "legacy" else "image",point,image,photo,create,handle)
+     }
++
++    /** Geometry only on older fixtures. A live open requires RingRead.ready. */
++    fun openPoint(frame: TikTokSoundSelection.Frame?, account: String) = inspectRing(frame,account).point
++
++    fun phoneRing(frame: TikTokSoundSelection.Frame, account: String): TikTokSoundSelection.Node? =
++        inspectRing(frame,account).takeIf { it.status == "image" }?.image
+     /** An older Story may finish before the newest upload attaches to the ring.
+      * Permit one more read only on the same account's already open profile. */
+     fun recheckDelay(accountAge:Long,dispatchAge:Long):Long =
+@@ -82,18 +138,7 @@ internal object TikTokOwnStorySurface {
+     fun canRecheckRing(frame:TikTokSoundSelection.Frame?,account:String,viewerOpened:Boolean,
+         sawFresh:Boolean,reopened:Boolean,advances:Int,accountAge:Long,dispatchAge:Long):Boolean =
+         viewerOpened && !sawFresh && !reopened && advances in 1..23 &&
+-            accountAge in 0L..50_000L && dispatchAge in 0L..110_000L && openPoint(frame,account)!=null
+-
+-    /** On the phone profile, the actual Story ring is a distinct clickable image.
+-     * Its profile container also includes the Create action. Never click the parent. */
+-    fun phoneRing(frame: TikTokSoundSelection.Frame, account: String): TikTokSoundSelection.Node? {
+-        val point = openPoint(frame, account) ?: return null
+-        val nodes = usable(frame)
+-        val photo = nodes.singleOrNull { it.id == "$PKG:id/bw8" && it.description == "Profile photo" } ?: return null
+-        return nodes.singleOrNull { it.description in setOf("storyringhas_unconsumed_story_true", "storyringhas_consumed_story_true") }
+-            ?.takeIf { it.parent == photo.path && frame.inside(it, photo) && it.className == "android.widget.ImageView" &&
+-                it.clickable && it.text.isBlank() && photo.bounds.contains(it.bounds) && it.bounds.contains(point.first, point.second) }
+-    }
++            accountAge in 0L..50_000L && dispatchAge in 0L..110_000L && inspectRing(frame,account).ready
+ 
+     /** Read the next already-published own Story through its observed media panel.
+      * Opening the avatar starts at the oldest item, not necessarily this dispatch. */
+@@ -105,7 +150,7 @@ internal object TikTokOwnStorySurface {
+             it.bounds.right-it.bounds.left>=300 && it.bounds.bottom-it.bounds.top>=500 } ?: return null
+         val point=media.bounds.left+(media.bounds.right-media.bounds.left)*5/6 to
+             media.bounds.top+(media.bounds.bottom-media.bounds.top)/2
+-        if(nodes.any { it.path!=media.path && frame.inside(it,media) && it.clickable && it.bounds.contains(point.first,point.second) }) return null
++        if(frame.nodes.any { it.visible && !frame.inside(media,it) && it.clickable && it.bounds.contains(point.first,point.second) }) return null
+         return point
+     }
+     /** Ignore older retained slides before doing expensive local OCR. Unknown
+@@ -120,7 +165,7 @@ internal object TikTokOwnStorySurface {
+             .trim().removePrefix("·").trim().lowercase()
+         val fresh=age == "just now" || (age in setOf("1m ago", "1 min ago", "1 minute ago") && now-attemptedAt >= 60_000) ||
+             Regex("([0-9]{1,2}) ?(?:s|secs?|seconds?) ago").matchEntire(age)?.groupValues?.get(1)?.toLongOrNull()?.let {
+-                it <= 59 && kotlin.math.abs((now-attemptedAt)/1000-it) <= 10
++                it <= 59 && (now-attemptedAt)/1000-it in 0..10
+             } == true
+         return when {
+             fresh -> "fresh"
+@@ -136,15 +181,22 @@ internal object TikTokOwnStorySurface {
+             !expectedAccount.equals(observedAccount,true) || now-accountObservedAt !in 0..60_000 ||
+             attemptedAt<=0 || now-attemptedAt !in 0..120_000 ||
+             listOf(headline,price,brand).any(String::isBlank)) return false
+-        if (!freshSlide(frame, attemptedAt, now)) return false
++        if (accountObservedAt < attemptedAt || !freshSlide(frame, attemptedAt, now)) return false
++        val title = usable(frame!!).single { it.id == "$PKG:id/title" && it.text.isNotBlank() }.text.trim()
++        if (title.startsWith("@") && !title.equals(expectedAccount,true)) return false
+         return matchesArtwork(artworkText,headline,price,brand)
+     }
+     fun matchesArtwork(artworkText:List<String>,headline:String,price:String,brand:String):Boolean {
+         if(listOf(headline,price,brand).any { ContentHashing.normalize(it).isBlank() }) return false
+         val observed=ContentHashing.normalize(artworkText.joinToString(" "))
+-        fun exactPhrase(value:String)=Regex("(?<![\\p{L}\\p{N}])"+Regex.escape(ContentHashing.normalize(value))+"(?![\\p{L}\\p{N}])")
+-            .containsMatchIn(observed)
++        fun exactPhrase(value:String, amount:Boolean=false):Boolean {
++            // A word boundary at a thousands separator can turn 65,000,000 into 65,000.
++            val left = if (amount) """(?<!\p{N}[,.])""" else ""
++            val right = if (amount) """(?![,.]\p{N})""" else ""
++            val phrase = Regex.escape(ContentHashing.normalize(value))
++            return Regex("""$left(?<![\p{L}\p{N}])$phrase(?![\p{L}\p{N}])$right""").containsMatchIn(observed)
++        }
+         val rendered = co.sanaa.agent.modules.AdPriceDisplay.format(price)
+-        return exactPhrase(headline) && (exactPhrase(price) || exactPhrase(rendered)) && exactPhrase(brand)
++        return exactPhrase(headline) && (exactPhrase(price,true) || exactPhrase(rendered,true)) && exactPhrase(brand)
+     }
+ }
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokPublishControl.kt b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokPublishControl.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..899f95817c0277220254b1a8e31933cba62a2a98
+--- /dev/null
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokPublishControl.kt
+@@ -0,0 +1,51 @@
++package co.sanaa.agent.actions
++
++import co.sanaa.agent.actions.TikTokSoundSelection.Frame
++import co.sanaa.agent.actions.TikTokSoundSelection.Node
++
++/** The screenshot and shop check can outlive the editor that supplied the caption or sound. */
++internal object TikTokPublishControl {
++    data class Binding(val label: Node, val control: Node, val content: Node)
++
++    fun maySetCaption(text: String, hint: String, showingHint: Boolean, caption: String): Boolean =
++        caption.isNotBlank() && (text.isEmpty() || text == caption ||
++            (showingHint && text == hint && TikTokComposerChecks.isCaptionField("", hint, "", caption)))
++
++    fun bind(frame: Frame, caption: String, storySound: String?): Binding? {
++        if (frame.packageName != TikTokSoundSelection.PACKAGE || frame.windowId < 0 || caption.isBlank()) return null
++        val visible = frame.nodes.filter { it.visible }
++        if (visible.any { it.windowId != frame.windowId || it.packageName != frame.packageName ||
++                it.className.endsWith("Dialog") }) return null
++        if (PostingAccountWarning.reason(visible.flatMap { listOf(it.text, it.description) }) != null) return null
++        fun Node.named(name: String) = text.trim().equals(name, true) || description.trim().equals(name, true)
++        val label = visible.singleOrNull { it.named(if (storySound == null) "Post" else "Your Story") }
++            ?.takeIf(frame::usable) ?: return null
++        val control = frame.action(label) ?: return null
++        val content = if (storySound != null) {
++            if (label.id != "${TikTokSoundSelection.PACKAGE}:id/tv_quick_publish" ||
++                visible.any { it.editable || it.named("Post") } ||
++                !TikTokSoundSelection.composerConfirmed(frame, storySound)) return null
++            TikTokSoundSelection.composerSound(frame) ?: return null
++        } else {
++            if (visible.any { it.named("Your Story") }) return null
++            visible.singleOrNull { it.editable && it.text == caption }
++                ?.takeIf { frame.usable(it) && TikTokComposerChecks.isCaptionField(it.text, "", it.description, caption) }
++                ?: return null
++        }
++        if (frame.inside(content, control) || visible.any { it.path != control.path &&
++                frame.inside(it, control) && (it.clickable || it.editable || it.named("Drafts")) }) return null
++        return Binding(label, control, content)
++    }
++
++    fun recheck(before: Frame, live: Frame, caption: String, storySound: String?): Node? {
++        if (!before.sameWindow(live)) return null
++        val original = bind(before, caption, storySound) ?: return null
++        return original.control.takeIf { bind(live, caption, storySound) == original }
++    }
++
++    /** Once ACTION_CLICK is called, a missing acknowledgement cannot prove non-dispatch. */
++    fun dispatch(click: () -> Boolean): Boolean {
++        check(click()) { "TikTok publication trigger unacknowledged. Review without replay." }
++        return true
++    }
++}
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokRecentComment.kt b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokRecentComment.kt
+index 699943c5feabe17f155e54f958be16d4d9647c35..7bdc4a4cbae3939ad16a85792d026d555c80312b 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokRecentComment.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokRecentComment.kt
+@@ -6,30 +6,70 @@ import co.sanaa.agent.core.ContentHashing
+ internal object TikTokRecentComment {
+     private const val P = TikTokSoundSelection.PACKAGE
+     private val age = Regex("just now|(?:[0-9]|[1-5][0-9])s(?: ago)?|1m(?: ago)?|1 min ago", RegexOption.IGNORE_CASE)
++    private val unsettled = Regex("""\b(?:sending|failed|retry|pending|couldn't send|not posted|not sent)\b""", RegexOption.IGNORE_CASE)
++    internal fun pending(labels: List<String>) = labels.any(unsettled::containsMatchIn)
++    private data class Layout(val body: String, val row: String, val header: String, val panel: String, val time: String)
++    private val phone = Layout("go7", "glc", "y4x", "k5d", "g9j")
++    private val tablet = Layout("fcn", "f_p", "eut", "ofq", "ewt")
++    private val earlier = Layout("fbx", "f9z", "eu5", "ofm", "ew6")
++    val bodyIds = listOf(phone, tablet, earlier).map { it.body }
++    private val allBodies = (bodyIds + TikTokSocialControls.ids("f15")).map { "$P:id/$it" }.toSet()
++
++    /** A modal sheet hides post metadata on both phones. Any exposed post
++     * must still agree. Missing fields are never positive evidence for verification. */
++    fun conflicts(frame: TikTokSoundSelection.Frame, creator: String, caption: String): Boolean {
++        val panels = frame.nodes.filter { it.visible && it.id in setOf("$P:id/k5d", "$P:id/ofq", "$P:id/ofm") }
++        val outside = frame.nodes.filter { node -> node.visible && node.text.isNotBlank() &&
++            panels.none { frame.inside(node, it) } }
++        fun values(id: String): List<String> {
++            val ids = TikTokSocialControls.ids(id)
++            return outside.filter { it.id.startsWith("$P:id/") && it.id.substringAfter(":id/") in ids }
++                .map { it.text.trim() }.distinct()
++        }
++        val creators = values("user_name") + values("k2w") + values("title")
++        if (creators.any { it != creator }) return true
++        if (listOf("efv", "desc", "skr").all { values(it).isEmpty() }) return false
++        return TikTokSocialText.caption(::values) != caption
++    }
+ 
+     fun author(frame: TikTokSoundSelection.Frame, window: Int, response: String,
+                placeholder: Boolean): TikTokSoundSelection.Node? {
+         if (window < 0 || frame.windowId != window || response.isBlank() || !placeholder ||
+             TikTokCommentSheetReturn.close(frame, placeholder) == null) return null
+         val visible = frame.nodes.filter { it.visible }
+-        val tablet=visible.any { it.editable && it.id==TikTokCommentSheetReturn.TABLET_EDITOR }
+-        fun id(oppo:String,tps:String)="$P:id/"+if(tablet)tps else oppo
+-        val text = visible.singleOrNull { it.id == id("fbx","fcn") &&
+-            ContentHashing.normalize(it.text) == ContentHashing.normalize(response) }
+-            ?.takeIf { frame.usable(it) && !it.editable } ?: return null
+-        val row = frame.parent(text)?.takeIf { it.id == id("f9z","f_p") && frame.usable(it) &&
+-            it.bounds.contains(text.bounds) && frame.inside(text,it) } ?: return null
+         val editor = visible.singleOrNull { it.editable } ?: return null
+-        val header = visible.singleOrNull { it.id == id("eu5","eut") } ?: return null
+-        if (row.bounds.top < header.bounds.bottom || row.bounds.bottom > editor.bounds.top ||
+-            visible.none { it.id == id("ofm","ofq") && frame.usable(it) && frame.inside(row,it) &&
+-                frame.inside(editor,it) && it.bounds.contains(row.bounds) }) return null
++        val layout = when (editor.id) {
++            TikTokCommentSheetReturn.TABLET_EDITOR -> tablet
++            TikTokPhotoCommentComposer.PHONE_EDITOR -> phone
++            "$P:id/erj" -> earlier
++            else -> return null
++        }
++        val wanted = ContentHashing.normalize(response)
++        val text = visible.singleOrNull { it.id in allBodies && ContentHashing.normalize(it.text) == wanted }
++            ?.takeIf { it.id == "$P:id/${layout.body}" && it.text == response && frame.usable(it) && !it.editable } ?: return null
++        val row = frame.parent(text)?.takeIf { it.id == "$P:id/${layout.row}" && frame.usable(it) &&
++            it.bounds.contains(text.bounds) && frame.inside(text,it) } ?: return null
++        val header = visible.singleOrNull { it.id == "$P:id/${layout.header}" } ?: return null
++        if (!frame.usable(header) || row.bounds.top < header.bounds.bottom || row.bounds.bottom > editor.bounds.top ||
++            visible.none { it.id == "$P:id/${layout.panel}" && frame.usable(it) && frame.inside(row,it) &&
++                frame.inside(editor,it) && it.bounds.contains(row.bounds) && (layout == earlier || frame.inside(header,it)) }) return null
+         val fields = visible.filter { frame.inside(it,row) }
+-        if (fields.count { it.id == id("fbx","fcn") } != 1 ||
+-            fields.any { it.text.trim().lowercase() in setOf("sending", "failed", "retry", "pending", "send failed") }) return null
+-        val time = fields.singleOrNull { it.id == id("ew6","ewt") } ?: return null
++        if (fields.count { it.id in allBodies } != 1 || fields.any { pending(listOf(it.text, it.description)) }) return null
++        val time = fields.singleOrNull { it.id == "$P:id/${layout.time}" } ?: return null
+         if (!frame.usable(time) || !age.matches(time.text.trim()) || !row.bounds.contains(time.bounds) ||
+             time.bounds.top < text.bounds.bottom) return null
++        if (layout == phone) {
++            // g3s overlaps the top of the first row. The count inside y4y marks
++            // the actual start of the list. Only a top-level row can be ours.
++            val metadata = frame.parent(time) ?: return null
++            val item = frame.parent(row) ?: return null
++            val list = frame.parent(item) ?: return null
++            if (metadata.id != "$P:id/g9m" || metadata.parent != row.path ||
++                !metadata.bounds.contains(time.bounds) || item.id != "$P:id/ogh" ||
++                list.id != "$P:id/vnu" || !list.bounds.contains(item.bounds) || !item.bounds.contains(row.bounds) ||
++                listOf(metadata,item,list).any { !frame.usable(it) } ||
++                frame.parent(header)?.id != "$P:id/y4y" || !TikTokCommentEntryChoice.visibleCommentCount(header.text)) return null
++        }
+         return fields.singleOrNull { it.id == "$P:id/title" }?.takeIf {
+             it.parent == row.path && frame.usable(it) && it.clickable && it.text.isNotBlank() &&
+                 row.bounds.contains(it.bounds) && it.bounds.bottom <= text.bounds.top
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialSurface.kt b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialSurface.kt
+index fc457ff4cf7c2c52ea84d892a44d1c3c1b1e27c6..4cbf577fe0ca1e9b0b992effebaf87fc691ffd6c 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialSurface.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/TikTokSocialSurface.kt
+@@ -447,6 +447,14 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+         }
+     }
+ 
++    private fun feedFields(editable: List<AccessibilityNodeInfo>) = editable.map { node ->
++            val bounds=Rect().also(node::getBoundsInScreen)
++            TikTokProfileFeedNavigation.Field(node.viewIdResourceName.orEmpty(),node.text?.toString().orEmpty(),
++                node.contentDescription?.toString().orEmpty(),node.isFocused,node.packageName?.toString().orEmpty(),
++                node.windowId,TikTokSoundSelection.Bounds(bounds.left,bounds.top,bounds.right,bounds.bottom),
++                showingHint=node.isShowingHintText)
++        }
++
+     private fun profileNavigationHeld(values: List<AccessibilityNodeInfo>): Boolean {
+         val warning = PostingAccountWarning.reason(values.map(::label))
+         val inputs=values.filter { it.isEditable }
+@@ -477,13 +485,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+                     .put("frame_available",frame!=null).put("publication_attempted",false))
+             }
+         }
+-        val canLeaveEmptyFeedField=TikTokProfileFeedNavigation.canLeave(frame,editable.map { node ->
+-            val bounds=Rect().also(node::getBoundsInScreen)
+-            TikTokProfileFeedNavigation.Field(node.viewIdResourceName.orEmpty(),node.text?.toString().orEmpty(),
+-                node.contentDescription?.toString().orEmpty(),node.isFocused,node.packageName?.toString().orEmpty(),
+-                node.windowId,TikTokSoundSelection.Bounds(bounds.left,bounds.top,bounds.right,bounds.bottom),
+-                showingHint=node.isShowingHintText)
+-        })
++        val canLeaveEmptyFeedField=TikTokProfileFeedNavigation.canLeave(frame,feedFields(editable))
+         val held = warning != null || protected != null || (editable.isNotEmpty() && !canLeaveEmptyFeedField && !canLeaveSearch)
+         if (held) recordProfileRead("navigation_held", values, warning, protected?.kind?.name)
+         return held
+@@ -1064,6 +1066,52 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+         return false
+     }
+ 
++    // Refresh only while locating Search. A click, including a rejected one,
++    // ends the attempt. Never retap, open a suggestion or choose a coordinate.
++    private suspend fun openPublicSearch(window: Int): Boolean {
++        val context = AccessibilityAgentService.instance?.applicationContext ?: return false
++        fun allowed() = OwnerPower(context).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
++        var previous: TikTokSoundSelection.Node? = null
++        var viewport: TikTokSoundSelection.Bounds? = null
++        repeat(3) { attempt ->
++            if (attempt > 0) {
++                delay(350)
++                if (!allowed()) return false
++                AccessibilityAgentService.instance?.refreshScreenObservation()
++            }
++            val r = root()?.takeIf { it.windowId == window && allowed() } ?: return false
++            val inputs = all(r).filter { it.isVisibleToUser && it.isEditable }
++            val frame = actions.tikTokSoundFrame(r) ?: run {
++                previous = null
++                return@repeat
++            }
++            val target = TikTokAdaptiveNavigation.feedSearch(frame, feedFields(inputs))
++            if (target != null && target == previous && frame.bounds == viewport) {
++                val b = target.bounds
++                val native = r.findAccessibilityNodeInfosByViewId(target.id).distinct().singleOrNull {
++                    it.refresh() && it.windowId == window && it.packageName?.toString() == PACKAGE &&
++                        it.isEnabled && it.isVisibleToUser && it.isClickable && label(it) == "Search" &&
++                        it.className?.toString() == target.className &&
++                        Rect().also(it::getBoundsInScreen) == Rect(b.left,b.top,b.right,b.bottom)
++                } ?: return false
++                if (!allowed() || root()?.windowId != window) return false
++                val accepted = native.performAction(AccessibilityNodeInfo.ACTION_CLICK)
++                discoveryStage(if (accepted) "public_search_recovered" else "public_search_click_rejected")
++                return accepted
++            }
++            previous = target
++            viewport = frame.bounds
++            if (attempt == 2) discoveryStage(when {
++                target != null -> "search_control_unstable"
++                inputs.isNotEmpty() -> "search_feed_editor_unconfirmed"
++                frame.nodes.none { it.visible && it.clickable && it.description.trim() == "Search" } ->
++                    "search_label_unavailable"
++                else -> "search_header_unconfirmed"
++            })
++        }
++        return false
++    }
++
+     suspend fun search(query: String): Boolean {
+         discoveryStage("home_requested")
+         if(query.isBlank() || query.length>80 || !home()) return false
+@@ -1117,8 +1165,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+                 !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive() ||
+                 !node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return false
+         } else if (globalSearch != null) {
+-            if (!tap(globalSearch)) return false
+-        } else if (!tapAdaptive(TikTokAdaptiveNavigation.Role.SEARCH)) {
++            val context = AccessibilityAgentService.instance?.applicationContext ?: return false
++            if (!OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive() ||
++                root()?.windowId != searchRoot.windowId || !globalSearch.performAction(AccessibilityNodeInfo.ACTION_CLICK))
++                return false
++        } else if (!openPublicSearch(searchRoot.windowId)) {
+             discoveryStage("search_control_unavailable")
+             return false
+         }
+@@ -1482,7 +1533,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+     suspend fun comment(post: Post, response: String): Boolean {
+         dispatchedCommentWindow = null
+         commentHoldStage = null
++        fun ownerAllowsEditing() = AccessibilityAgentService.instance?.applicationContext?.let {
++            OwnerPower(it).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
++        } == true
+         var stagedObservation: TikTokSoundSelection.Frame? = null
++        var nativeReason = "not_observed"
+         fun held(stage: String, stagedTextCleared: Boolean = false): Boolean {
+             commentHoldStage = stage
+             android.util.Log.i("SanaaAgentSocial", "Comment held before dispatch: stage=$stage")
+@@ -1495,6 +1550,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+                         org.json.JSONObject().put("package", frame?.packageName.orEmpty())
+                             .put("window_id", frame?.windowId ?: -1).put("stage",stage)
+                             .put("before_clear",stagedObservation!=null)
++                            .put("native_observation", nativeReason)
++                            .put("visible_editors", frame?.nodes?.count { it.visible && it.editable })
++                            .put("disabled_editors", frame?.nodes?.count { it.visible && it.editable && !it.enabled })
+                             .put("nodes", org.json.JSONArray(frame?.nodes.orEmpty().filter { frame?.usable(it) == true }.map { node ->
+                                 val label = "${node.text} ${node.description}".lowercase()
+                                 org.json.JSONObject().put("id", node.id).put("path", node.path).put("parent", node.parent)
+@@ -1524,11 +1582,14 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+                     it.creator==post.creator && it.caption==post.caption } == true
+             }
+         }
+-        if((text("f15") + text("fbx") + text("fcn")).any { ContentHashing.normalize(it)==ContentHashing.normalize(response) }) return held("matching_comment_already_visible")
++        fun alreadyVisible() = (TikTokRecentComment.bodyIds + "f15").any { id ->
++            text(id).any { ContentHashing.normalize(it) == ContentHashing.normalize(response) }
++        }
++        if (response.isBlank() || alreadyVisible()) return held("matching_comment_already_visible")
+         val entry=commentEntry() ?: return held("comment_entry_unavailable_or_ambiguous")
+         val phone=entry.viewIdResourceName=="$PACKAGE:id/g_d"
+         if (!entry.refresh() || !samePost(post)) return held("post_changed_before_comment_open")
+-        if(phone && commentEntry()!=entry)return held("comment_entry_unavailable_or_ambiguous")
++        if (commentEntry()!=entry || !ownerAllowsEditing()) return held("comment_entry_unavailable_or_ambiguous")
+         if(!tap(entry)) return held("comment_entry_tap_failed")
+         fun tabletEditor():AccessibilityNodeInfo? {
+             val live=root() ?: return null
+@@ -1563,13 +1624,33 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+             nodes("comment_header").singleOrNull()?.windowId == sheetWindow
+         val tablet=boundEditor.viewIdResourceName=="$PACKAGE:id/es8"
+         if(tablet && tabletEditor()!=boundEditor)return held("comment_editor_unavailable_or_ambiguous")
+-        // The current phone opens the keyboard directly. Require the exact
+-        // overlay and its inactive sheet copy before any text is staged.
+-        if (!phone && !tap(boundEditor)) return held("comment_editor_focus_failed")
++        // OPPO can open either the keyboard or just the comments list. Give
++        // auto-focus time to settle before looking for the closed reader twice.
++        if (alreadyVisible()) return held("matching_comment_already_visible")
++        if (phone) {
++            delay(400)
++            fun closedSheet(): TikTokSoundSelection.Node? {
++                val live = root()?.takeIf { it.windowId == sheetWindow } ?: return null
++                val frame = actions.tikTokSoundFrame(live) ?: return null
++                if (TikTokRecentComment.conflicts(frame, post.creator, post.caption)) return null
++                return TikTokCommentEntryChoice.phoneSheet(frame, emptyCommentPlaceholder(live))
++            }
++            val focus = closedSheet()
++            if (focus != null) {
++                val b = focus.bounds
++                if (sheetWindow != entry.windowId || closedSheet() != focus || !boundEditor.refresh() ||
++                    !boundEditor.isVisibleToUser || !boundEditor.isEnabled || !boundEditor.isClickable ||
++                    !boundEditor.isEditable || boundEditor.isFocused || boundEditor.windowId != sheetWindow ||
++                    boundEditor.viewIdResourceName != focus.id || boundEditor.packageName?.toString() != PACKAGE ||
++                    Rect().also(boundEditor::getBoundsInScreen) != Rect(b.left,b.top,b.right,b.bottom) ||
++                    !TikTokCommentHint.shown(boundEditor.isShowingHintText, boundEditor.hintText?.toString(), boundEditor.text?.toString()) ||
++                    !ownerAllowsEditing() || !boundEditor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
++                    return held("comment_editor_focus_failed")
++            }
++        } else if (!ownerAllowsEditing() || !tap(boundEditor)) return held("comment_editor_focus_failed")
+         // The native composer can replace the comment reader altogether. Bind
+         // the empty native window that appears once the keyboard and footer settle.
+         val delayedFooter=tablet && actions.extraObservation("comment_footer")
+-        var nativeReason = "not_observed"
+         val nativeComposer = kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+             repeat(if(delayedFooter) 36 else 24) { attempt ->
+                 delay(200)
+@@ -1593,6 +1674,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+             null
+         }
+         if(phone && nativeComposer==null)return held("comment_composer_not_bound")
++        if(alreadyVisible()) return held("matching_comment_already_visible")
+         if(tablet && nativeComposer==null)return held("tablet_composer_not_bound")
+         // Focus can replace the inline editor with a separate native composer.
+         // Use the unique focused editor when both trees are visible during the switch.
+@@ -1611,9 +1693,6 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+         }
+         val value = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,response) }
+         var stagedEditorIdentity: Pair<Int, String>? = null
+-        fun ownerAllowsEditing() = AccessibilityAgentService.instance?.applicationContext?.let {
+-            OwnerPower(it).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
+-        } == true
+         var stageReason = "binding_unavailable"
+         fun stageResponse(): Boolean {
+             stageReason = "editor_changed"
+@@ -1622,7 +1701,9 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+             val controlId = current.viewIdResourceName ?: return false
+             if (nativeComposer != null) {
+                 val frame = root()?.let(actions::tikTokSoundFrame) ?: return false
+-                if (!nativeComposer.sameWindow(frame) || !TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) ||
++                if (!nativeComposer.sameWindow(frame) ||
++                    ((phone || tablet) && TikTokRecentComment.conflicts(frame, post.creator, post.caption)) ||
++                    !TikTokPhotoCommentComposer.canLeaveEmpty(frame, true) ||
+                     current.windowId != frame.windowId || controlId !in TikTokPhotoCommentComposer.editorIds) return false
+             } else if (!samePost(post) && !photoStillBound() &&
+                 (!sheetProvenBeforeTyping || current.windowId != sheetWindow)) {
+@@ -1693,6 +1774,16 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+         if(!sheetBound || stagedEditor == null || stagedEditor.text?.toString()!=response ||
+             stagedEditorIdentity != (stagedEditor.windowId to stagedEditor.viewIdResourceName))
+             return heldAfterStaging("comment_sheet_or_staged_text_not_bound")
++        // A click without acknowledgement may already have dispatched. Never
++        // follow it with a coordinate tap or classify it as safe to repeat.
++        fun dispatch(target: AccessibilityNodeInfo): Boolean {
++            if (target.packageName?.toString() != PACKAGE || !target.isVisibleToUser ||
++                !target.isEnabled || !target.isClickable || target.windowId != root()?.windowId ||
++                !ownerAllowsEditing()) return heldAfterStaging("comment_send_control_changed")
++            TikTokPublishControl.dispatch { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
++            dispatchedCommentWindow = post.key to sheetWindow
++            return true
++        }
+         if(nativeComposer != null || originalPhotoWindow != null) {
+             var before=root()?.let(actions::tikTokSoundFrame) ?: return heldAfterStaging("comment_composer_unavailable")
+             fun sendIn(frame:TikTokSoundSelection.Frame) = if (nativeComposer != null)
+@@ -1721,31 +1812,34 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+             val fresh=actions.tikTokSoundFrame(live) ?: return heldAfterStaging("comment_composer_unavailable")
+             val destinationStillBound = nativeComposer?.sameWindow(fresh) ?: photoStillBound()
+             if(!before.sameWindow(fresh) || sendIn(fresh)!=send || !destinationStillBound ||
++                ((phone || tablet) && TikTokRecentComment.conflicts(fresh, post.creator, post.caption)) ||
+                 stagedEditor.windowId != fresh.windowId || !ownerAllowsEditing())
+                 return heldAfterStaging("comment_post_or_composer_changed")
+             val target=live.findAccessibilityNodeInfosByViewId(send.id).singleOrNull {it.isVisibleToUser && it.isEnabled && it.isClickable}
+                 ?: return heldAfterStaging("comment_send_control_unavailable_or_ambiguous")
+-            if(!target.refresh() || target.windowId!=send.windowId ||
++            if(!target.refresh() || target.windowId!=send.windowId || target.viewIdResourceName!=send.id ||
+                 ((tablet || phone) && (target.text?.toString().orEmpty()!=send.text ||
+                     target.contentDescription?.toString().orEmpty()!=send.description ||
+                     tikTokButtonClickLabel(target)!=send.clickLabel || !ownerAllowsEditing())) ||
+                 Rect().also(target::getBoundsInScreen)!=Rect(send.bounds.left,send.bounds.top,send.bounds.right,send.bounds.bottom))
+                 return heldAfterStaging("comment_send_control_changed")
+-            return tap(target).also { accepted ->
+-                if (accepted) dispatchedCommentWindow = post.key to sheetWindow
+-            }
++            return dispatch(target)
+         }
+-        val send=nodes("cz_").singleOrNull()?.takeIf { it.isEnabled } ?: return heldAfterStaging("comment_send_control_unavailable_or_ambiguous")
+-        return tap(send)
++        val send=nodes("cz_").singleOrNull()?.takeIf { it.refresh() && it.isEnabled && it.windowId == stagedEditor.windowId }
++            ?: return heldAfterStaging("comment_send_control_unavailable_or_ambiguous")
++        if (!samePost(post) || liveEditor()?.text?.toString()!=response || nodes("cz_").singleOrNull()!=send)
++            return heldAfterStaging("comment_post_or_composer_changed")
++        return dispatch(send)
+     }
+-    // The OPPO reader now exposes fbx and ew6. Bind the row twice, then use
++    // Bind both current phone layouts and the tablet row twice, then use
+     // the existing profile-handle check. A display name alone cannot verify it.
+     private fun currentCommentAuthor(post: Post, response: String): AccessibilityNodeInfo? {
+         val window = dispatchedCommentWindow?.takeIf { it.first == post.key }?.second ?: return null
+         val initial = root()?.takeIf { it.windowId == window } ?: return null
+-        if (listOf("fbx","fcn").none { id -> initial.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$id").any { it.isVisibleToUser } }) return null
++        if (TikTokRecentComment.bodyIds.none { id -> initial.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$id").any { it.isVisibleToUser } }) return null
+         fun author(r: AccessibilityNodeInfo) = actions.tikTokSoundFrame(r)?.let {
+-            TikTokRecentComment.author(it, window, response, emptyCommentPlaceholder(r))
++            if (TikTokRecentComment.conflicts(it, post.creator, post.caption)) null
++            else TikTokRecentComment.author(it, window, response, emptyCommentPlaceholder(r))
+         }
+         val expected = author(initial) ?: return null
+         val live = root() ?: return null
+@@ -1758,49 +1852,53 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+                 Rect().also(it::getBoundsInScreen) == Rect(expected.bounds.left,expected.bounds.top,expected.bounds.right,expected.bounds.bottom)
+         }
+     }
+-    private var exactCommentAuthor: AccessibilityNodeInfo? = null
+-    private fun exactCommentVisible(response: String, ownName: String): Boolean {
+-        exactCommentAuthor = null
+-        val wantedText=ContentHashing.normalize(response)
+-        val wantedAuthor=ContentHashing.normalize(ownName)
+-        for(comment in nodes("f15").filter { ContentHashing.normalize(it.text?.toString().orEmpty())==wantedText }) {
+-            var row=comment.parent
+-            repeat(5) {
+-                val container=row
+-                if(container!=null) {
+-                    val authors=container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/title")
+-                        .map { ContentHashing.normalize(it.text?.toString().orEmpty()) }.distinct()
+-                    val texts=TikTokSocialControls.ids("f15")
+-                        .flatMap { container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
+-                        .map { ContentHashing.normalize(it.text?.toString().orEmpty()) }.distinct()
+-                    val statuses=TikTokSocialControls.ids("ekn")
+-                        .flatMap { container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
+-                        .map { it.text?.toString().orEmpty() }
+-                    if(authors.size==1 && texts.size==1 && texts.single()==wantedText &&
+-                        statuses.isNotEmpty() && statuses.none { it.contains("sending",true) || it.contains("failed",true) }) {
+-                        if(authors.single()==wantedAuthor) return true
+-                        exactCommentAuthor=container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/title")
+-                            .singleOrNull { it.refresh() && it.isVisibleToUser && it.isEnabled && it.isClickable }
+-                    }
+-                }
+-                row=row?.parent
++    // Older readers still expose f15. A repeated display name, a draft, or a
++    // pending row may never serve as delivery proof, even during reconciliation.
++    private fun legacyCommentAuthor(post: Post, response: String): AccessibilityNodeInfo? {
++        val comment = nodes("f15").singleOrNull {
++            ContentHashing.normalize(it.text?.toString().orEmpty()) == ContentHashing.normalize(response)
++        } ?: return null
++        if (!samePost(post) || !comment.refresh() || !comment.isVisibleToUser ||
++            comment.isEditable || comment.text?.toString() != response || comment.windowId != root()?.windowId) return null
++        var row = comment.parent
++        repeat(5) {
++            val container = row ?: return null
++            fun fields(ids: List<String>) = ids.flatMap { container.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
++                .filter { it.isVisibleToUser && it.windowId == comment.windowId }
++            val texts = fields(TikTokSocialControls.ids("f15"))
++            val statuses = fields(TikTokSocialControls.ids("ekn"))
++            if (texts.singleOrNull() != comment || statuses.any {
++                TikTokRecentComment.pending(listOf(it.text?.toString().orEmpty(), it.contentDescription?.toString().orEmpty()))
++            }) return null
++            val authors = fields(listOf("title"))
++            if (authors.isNotEmpty() && statuses.isNotEmpty()) {
++                return authors.singleOrNull()?.takeIf { it.refresh() && it.isVisibleToUser && it.isEnabled &&
++                    it.isClickable && it.windowId == comment.windowId && it.packageName?.toString() == PACKAGE &&
++                    !it.text.isNullOrBlank() }
+             }
++            row = container.parent
+         }
+-        return false
++        return null
+     }
+     suspend fun verify(post: Post,response: String,ownName: String,ownHandle: String = ""): VerificationEvidence {
++        fun permitted() = AccessibilityAgentService.instance?.applicationContext?.let {
++            OwnerPower(it).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
++        } == true
++        fun currentSheet() = nodes("eut").isNotEmpty() || nodes("g3s").isNotEmpty() || nodes("eu5").isNotEmpty()
++        if (response.isBlank() || !ownHandle.matches(Regex("@[A-Za-z0-9._]{2,40}")))
++            return VerificationEvidence.impossible("Expected comment or account unavailable", PACKAGE)
+         var emptyComposerReturns=0
+         repeat(12) {
+-            if(root()==null) return VerificationEvidence.impossible("TikTok foreground lost",PACKAGE)
++            if(root()==null || !permitted()) return VerificationEvidence.impossible("TikTok foreground or control lost",PACKAGE)
+             if(emptyComposerReturns<2 && dismissEmptyNativeCommentComposer()) {
+                 emptyComposerReturns++;delay(250);return@repeat
+             }
+-            root()?.takeIf {it.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ss6").any {n -> n.isVisibleToUser}}?.let {r ->
++            root()?.takeIf { !currentSheet() && nodes("f15").none { n -> n.text?.toString() == response } &&
++                it.findAccessibilityNodeInfosByViewId("$PACKAGE:id/ss6").any { n -> n.isVisibleToUser }
++            }?.let { r ->
+                 val current=photoReader(r)
+                 if(current==null || current.creator!=post.creator || current.caption!=post.caption)
+                     return VerificationEvidence.impossible("TikTok photo post identity changed or unreadable",PACKAGE)
+-                if(exactCommentVisible(response,ownName))
+-                    return VerificationEvidence(true,0.9,PACKAGE,"comment_visible",System.currentTimeMillis())
+                 // An inline photo footer is not an open comments list. Open the
+                 // actual reading control, never the composer again during verification.
+                 val before=actions.tikTokSoundFrame(r)
+@@ -1818,50 +1916,68 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
+                     if(target!=null && tap(target)) {delay(350);return@repeat}
+                 }
+             }
+-            val commentSurface = nodes("eg4").isNotEmpty() || nodes("comment_header").isNotEmpty()
++            val commentSurface = currentSheet() || nodes("eg4").isNotEmpty() || nodes("comment_header").isNotEmpty()
+             if(!commentSurface) {
+                 val reopened=readPost()
+                 if(reopened!=null && reopened.key!=post.key)
+                     return VerificationEvidence.impossible("TikTok post identity changed",PACKAGE)
+                 if(!samePost(post)) { delay(500); return@repeat }
+                 val entry=commentEntry()
+-                if(entry==null || !tap(entry)) { delay(500);return@repeat }
++                if(entry==null || !permitted() || !samePost(post) || commentEntry()!=entry ||
++                    !entry.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { delay(500);return@repeat }
+                 delay(500)
+             }
+-            if(exactCommentVisible(response,ownName))
+-                return VerificationEvidence(true,0.9,PACKAGE,"comment_visible",System.currentTimeMillis())
+-            // TikTok can append an unread badge to the accessibility profile name.
+-            // Resolve the exact comment author by its live profile handle instead of trimming names.
+-            if(ownHandle.matches(Regex("@[A-Za-z0-9._]{2,40}"))) {
+-                val author=exactCommentAuthor ?: currentCommentAuthor(post,response)
+-                if(author!=null && tap(author)) {
+-                    var matched=false
+-                    var observedHandle: String? = null
+-                    for(attempt in 0 until 24) {
+-                        val r=root() ?: break
+-                        val bounds=Rect().also(r::getBoundsInScreen)
+-                        val handles=ownerHandleIds.flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
+-                            .filter { node -> node.refresh() && node.isVisibleToUser && node.windowId==r.windowId &&
+-                                Rect().also(node::getBoundsInScreen).let { bounds.contains(it) && it.bottom < bounds.top+bounds.height()/2 } }
+-                            .map(::label).filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct()
+-                        observedHandle=handles.singleOrNull()
+-                        if(nodes("eg4").isEmpty() && observedHandle!=null) { matched=observedHandle.equals(ownHandle,true);break }
+-                        delay(350)
+-                    }
+-                    AccessibilityAgentService.instance?.applicationContext?.let { context ->
+-                        EvaluationJournal(context).record("tiktok_comment_author_check",post.key,JSONObject()
+-                            .put("matched",matched).put("header_observed",observedHandle!=null).put("publication_attempted",false))
+-                        actions.captureScreenshot("comment_author_check").path?.let { path ->
+-                            context.getExternalFilesDir("evaluation")?.let { dir ->
+-                                dir.mkdirs();java.io.File(path).copyTo(java.io.File(dir,"owner-comment-author.png"),overwrite=true)
+-                            }
++            val modern = currentSheet()
++            val author = if (modern) currentCommentAuthor(post,response) else legacyCommentAuthor(post,response)
++            if (author != null && permitted() && author.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
++                var observedHandle: String? = null
++                var matched = false
++                for(attempt in 0 until 24) {
++                    val r=root() ?: break
++                    if (!permitted()) break
++                    val bounds=Rect().also(r::getBoundsInScreen)
++                    val semantic = TikTokAdaptiveNavigation.ownerHandle(actions.tikTokSoundFrame(r))
++                    val directHandles=ownerHandleIds.flatMap { r.findAccessibilityNodeInfosByViewId("$PACKAGE:id/$it") }
++                        .filter { node -> node.refresh() && node.isVisibleToUser && node.windowId==r.windowId &&
++                            Rect().also(node::getBoundsInScreen).let { bounds.contains(it) && it.bottom < bounds.top+bounds.height()/2 } }
++                        .map(::label).filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct()
++                    val handles = (directHandles + listOfNotNull(semantic?.let {
++                        it.text.ifBlank { it.description }.trim()
++                    })).distinct()
++                    val profile = visible()
++                    if (!currentSheet() && profile.none { it.isEditable || it.className?.toString()?.endsWith("Dialog")==true } &&
++                        co.sanaa.agent.core.social.TikTokProfileIdentity.hasOwnerControls(profile.map(::label))) {
++                        observedHandle = handles.singleOrNull()
++                        if (observedHandle!=null) {
++                            matched=observedHandle.equals(ownHandle,true)
++                            break
+                         }
+                     }
+-                    actions.globalBack()
+-                    delay(400)
+-                    if(matched) return VerificationEvidence(true,0.95,PACKAGE,"exact_comment_author_handle",System.currentTimeMillis())
++                    delay(350)
++                }
++                AccessibilityAgentService.instance?.applicationContext?.let { context ->
++                    EvaluationJournal(context).record("tiktok_comment_author_check",post.key,JSONObject()
++                        .put("matched",matched).put("header_observed",observedHandle!=null).put("publication_attempted",false))
++                }
++                if (!matched || root()==null || !permitted() || !actions.globalBack())
+                     return VerificationEvidence.impossible("Exact comment author handle could not be bound",PACKAGE)
++                // A modal comments sheet can hide the entire post. Recheck the
++                // exact row before closing it, then bind both creator and caption.
++                var closed = false
++                repeat(8) {
++                    delay(350)
++                    if (root()==null || !permitted()) return VerificationEvidence.impossible("Comment context lost", PACKAGE)
++                    if (modern && currentSheet()) {
++                        if (!closed && currentCommentAuthor(post,response) != null) {
++                            if (!dismissObservedCommentSheet())
++                                return VerificationEvidence.impossible("Comment sheet changed", PACKAGE)
++                            closed = true
++                        }
++                    } else if ((!modern || closed) && samePost(post)) {
++                        return VerificationEvidence(true,0.95,PACKAGE,"exact_comment_author_handle",System.currentTimeMillis())
++                    }
+                 }
++                return VerificationEvidence.impossible("Original creator and caption not proven after comment check", PACKAGE)
+             }
+             delay(500)
+         }
+diff --git a/app/src/main/kotlin/co/sanaa/agent/core/social/TikTokCommunityProfileRead.kt b/app/src/main/kotlin/co/sanaa/agent/core/social/TikTokCommunityProfileRead.kt
+index 4bfca8ba97e89bdfa187610182e3faa9a09b5cb0..1833a37f91d0da90abfc9349b86df9a8d51d5410 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/core/social/TikTokCommunityProfileRead.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/social/TikTokCommunityProfileRead.kt
+@@ -1,6 +1,6 @@
+ package co.sanaa.agent.core.social
+ 
+-import kotlinx.coroutines.withTimeoutOrNull
++import co.sanaa.agent.core.work.IncomingReplyRead
+ 
+ /** A slow read must not become account mismatch evidence or pass newly ready work. */
+ internal object TikTokCommunityProfileRead {
+@@ -13,12 +13,23 @@ internal object TikTokCommunityProfileRead {
+         data object TimedOut:Result<Nothing>()
+         data object Yielded:Result<Nothing>()
+     }
+-    suspend fun <T:Any> read(priorityReady:()->Boolean, observe:suspend ()->T?, budgetMs:Long=MAX_READ_MS):Result<T> {
++    /** Only for optional, read-only navigation. Poll the queue during a cold launch
++     * and run the complete schedule check at the boundaries of the observation. */
++    suspend fun <T : Any> read(
++        priorityReady: () -> Boolean,
++        observe: suspend () -> T?,
++        budgetMs: Long = MAX_READ_MS,
++        queuedPriority: () -> Boolean = priorityReady,
++    ): Result<T> {
+         require(budgetMs in 1..MAX_READ_MS)
+-        if(priorityReady()) return Result.Yielded
+-        return withTimeoutOrNull(budgetMs) {
+-            val value=observe()
+-            if(priorityReady()) Result.Yielded else value?.let { Result.Ready(it) } ?: Result.Unreadable
+-        } ?: Result.TimedOut
++        if (priorityReady()) return Result.Yielded
++        return when (val read = IncomingReplyRead.await(budgetMs, queuedPriority, observe)) {
++            IncomingReplyRead.Result.Yielded -> Result.Yielded
++            IncomingReplyRead.Result.TimedOut -> Result.TimedOut
++            is IncomingReplyRead.Result.Ready -> when {
++                priorityReady() -> Result.Yielded
++                else -> read.value?.let { Result.Ready(it) } ?: Result.Unreadable
++            }
++        }
+     }
+ }
+diff --git a/app/src/main/kotlin/co/sanaa/agent/core/social/TikTokProfileIdentity.kt b/app/src/main/kotlin/co/sanaa/agent/core/social/TikTokProfileIdentity.kt
+index 5099bf002d2b84470c85cd9713e29abaae0cc9ce..04d78a1598aea7bc8f6b9103da43411396bd03a1 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/core/social/TikTokProfileIdentity.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/core/social/TikTokProfileIdentity.kt
+@@ -2,6 +2,17 @@ package co.sanaa.agent.core.social
+ 
+ /** Own-profile evidence must include owner-only controls and a unique handle. */
+ object TikTokProfileIdentity {
++    private val handlePattern = Regex("@[A-Za-z0-9._]{2,40}")
++
++    /** Discovery excludes even possible self matches. Own-ad replies must additionally
++     * reject an explicit conflicting handle, even when it resembles our display name. */
++    fun matchesOwnPost(creator: String, displayName: String, handle: String): Boolean {
++        if (!handlePattern.matches(handle)) return false
++        val author = creator.trim()
++        if (author.startsWith("@")) return handlePattern.matches(author) && author.equals(handle, ignoreCase = true)
++        return isOwnCreator(author, displayName, handle)
++    }
++
+     /** Feed creators can expose the display name or the handle, with or without @. */
+     fun isOwnCreator(creator: String, displayName: String, handle: String): Boolean {
+         fun clean(value: String) = java.text.Normalizer.normalize(value.trim(), java.text.Normalizer.Form.NFC)
+@@ -21,9 +32,9 @@ object TikTokProfileIdentity {
+ 
+     fun handle(labels: List<String>, observedHeaderHandles: List<String>): String? {
+         if(!hasOwnerControls(labels)) return null
+-        val headers = observedHeaderHandles.filter { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }.distinct()
++        val headers = observedHeaderHandles.filter { it.matches(handlePattern) }.distinct()
+         // Multiple full header identities are a conflict, never a reason to fall back.
+         if (headers.isNotEmpty()) return headers.singleOrNull()
+-        return labels.distinct().singleOrNull { it.matches(Regex("@[A-Za-z0-9._]{2,40}")) }
++        return labels.distinct().singleOrNull { it.matches(handlePattern) }
+     }
+ }
+diff --git a/app/src/main/kotlin/co/sanaa/agent/modules/TikTokNotificationReview.kt b/app/src/main/kotlin/co/sanaa/agent/modules/TikTokNotificationReview.kt
+index 6d9704cb4900f302b6be001d676ccb656a2ff2f9..4d3728a872ae822f8fc2f87b27af48ce9ac5394d 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/modules/TikTokNotificationReview.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/modules/TikTokNotificationReview.kt
+@@ -35,7 +35,7 @@ class TikTokNotificationReview(private val runtime:AgentRuntime, private val con
+         }
+         if(!exactRow) return hold("Exact notification author and comment row not proven")
+         val visiblePost=TikTokSocialSurface(runtime.actions).readPost()
+-        if(visiblePost==null || !co.sanaa.agent.core.social.TikTokProfileIdentity.isOwnCreator(visiblePost.creator,profile.optString("display_name"),selectedHandle))
++        if(visiblePost==null || !co.sanaa.agent.core.social.TikTokProfileIdentity.matchesOwnPost(visiblePost.creator,profile.optString("display_name"),selectedHandle))
+             return hold("Notification's own-account post context is not proven; no reply dispatched")
+         val facts=run {
+             try { kotlinx.coroutines.withTimeoutOrNull(10_000) {
+diff --git a/app/src/main/kotlin/co/sanaa/agent/modules/TikTokSocialCycle.kt b/app/src/main/kotlin/co/sanaa/agent/modules/TikTokSocialCycle.kt
+index 89ed15ce1cdf63269710a8f408c0514be3224d7b..0b0a95389d2db4cbe38b22ee69f20c5f6ca32bef 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/modules/TikTokSocialCycle.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/modules/TikTokSocialCycle.kt
+@@ -35,16 +35,18 @@ class TikTokSocialCycle(private val runtime: AgentRuntime) {
+             return tikTok || fixedPriority || (youtubeAvailable && shorts.enabled && shorts.channel.matches(Regex("@[A-Za-z0-9._-]{2,100}")) &&
+                 runtime.dailyPosting.postImminent(co.sanaa.agent.core.work.PostingAccount("youtube",shorts.channel,shopScope)))
+         }
+-        fun priorityReady()=upcomingPost() || runtime.workQueue.hasReadyCustomerOrPost(
++        fun queuedPriority()=runtime.workQueue.hasReadyCustomerOrPost(
+             kindAllowed={ (!ownerRequested || it == co.sanaa.agent.core.work.WorkKind.WA_REPLY_INBOUND) && creativeHold.allowsPriority(it) && !runtime.safetyGovernor.isKindBreakerOpen(it) })
++        fun priorityReady()=upcomingPost() || queuedPriority()
+         if(upcomingPost()) return JSONObject().put("interaction_outcome","YIELDED_TO_PRIORITY_WORK")
+             .put("observed_this_cycle",0).put("priority_reason","Original scheduled post is imminent")
+         val offerings = runtime.soko.promotableOfferings()
+         if (offerings.isEmpty() || offerings.any { it.raw.optString("shop_scope") != shopScope })
+             return JSONObject().put("blocked", "Current verified shop catalogue unavailable for community context")
+         val profileRead=TikTokCommunityProfileRead.read(
+-            priorityReady={ priorityReady() },
+-            observe={ surface.profile() })
++            priorityReady=::priorityReady,
++            queuedPriority=::queuedPriority,
++            observe={ surface.profile(allowDraftRecovery=false) })
+         val profile=when(profileRead) {
+             is TikTokCommunityProfileRead.Result.Ready -> profileRead.value
+             TikTokCommunityProfileRead.Result.Yielded -> return JSONObject()
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokNovemberOppoControlsTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokNovemberOppoControlsTest.kt
+index 27792944ddee0b8e8bd8ce4c46f33539825c1baa..107622f8bbb9a71e25d6d8053b5bc0a4d9811bc6 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokNovemberOppoControlsTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokNovemberOppoControlsTest.kt
+@@ -203,6 +203,70 @@ class TikTokNovemberOppoControlsTest {
+         assertNull(TikTokOwnStorySurface.openPoint(f.copy(nodes=f.nodes.map {
+             if(it.description=="Profile")it.copy(selected=false) else it }),"@syntheticshop"))
+     }
++    private fun profile4824(compact:Boolean = false):TikTokSoundSelection.Frame {
++        val raw = frame("oppo-profile")
++        val ids = mapOf("opf" to "q3z", "ope" to "q3y", "opb" to "q3v", "opg" to "q40",
++            "oph" to "q41", "bpn" to (if(compact) "newPhoto" else "d_v"),
++            "t92" to "umb", "alt" to "c7p")
++        val nodes = raw.nodes.map { node ->
++            val id = ids[node.id.substringAfterLast('/')]?.let { raw.packageName+":id/"+it } ?: node.id
++            val n = node.copy(id=id)
++            when {
++                n.description == "Profile photo" || n.description.startsWith("storyring") -> n.copy(clickable=true)
++                compact && n.id.endsWith("/umb") -> n.copy(bounds=TikTokSoundSelection.Bounds(490,490,660,520))
++                compact && n.text in listOf("Followers","Likes","Following") ->
++                    n.copy(bounds=n.bounds.copy(top=560,bottom=590))
++                compact && n.text == "Business Suite" -> n.copy(text="Edit",clickable=true,className="android.widget.Button")
++                else -> n
++            }
++        }
++        return raw.copy(nodes=nodes)
++    }
++
++    @Test fun story4824OnlyOpensTheDistinctBoundImageAfterItAttaches() {
++        for (compact in listOf(false,true)) {
++            val f = profile4824(compact)
++            val image = f.nodes.single { it.description.startsWith("storyring") }
++            val waiting = f.copy(nodes=f.nodes-image)
++            val account = "@syntheticshop"
++            assertEquals("not_attached",TikTokOwnStorySurface.inspectRing(waiting,account).status)
++            assertFalse(TikTokOwnStorySurface.inspectRing(waiting,account).ready)
++            val ready = TikTokOwnStorySurface.inspectRing(f,account)
++            assertEquals("image",ready.status)
++            assertEquals(image,TikTokOwnStorySurface.phoneRing(f,account))
++            assertFalse(TikTokOwnStorySurface.isOwnViewer(f))
++            assertFalse(TikTokOwnStorySurface.inspectRing(f,"@other").ready)
++            val moved = f.copy(nodes=f.nodes-image+image.copy(path=image.path+"1"))
++            assertNotEquals(ready,TikTokOwnStorySurface.inspectRing(moved,account))
++        }
++    }
++
++    @Test fun story4824RejectsAmbiguousCoveredOrIncompleteProfiles() {
++        for (compact in listOf(false,true)) {
++            val f = profile4824(compact)
++            val image = f.nodes.single { it.description.startsWith("storyring") }
++            fun held(nodes:List<TikTokSoundSelection.Node>) {
++                val read = TikTokOwnStorySurface.inspectRing(f.copy(nodes=nodes),"@syntheticshop")
++                assertFalse(read.ready)
++                assertNull(read.image)
++            }
++            for (n in f.nodes.filter { it.text in setOf("@syntheticshop","Followers","Business Suite","Edit") ||
++                    it.description in setOf("Profile menu","Create a Story","Profile photo") || it == image }) {
++                held(f.nodes-n+n.copy(visible=false))
++                held(f.nodes-n+n.copy(enabled=false))
++                held(f.nodes+n.copy(path="other"))
++            }
++            held(f.nodes.map { if(it.id.endsWith("/q41")) it.copy(selected=false) else it })
++            held(f.nodes-image+image.copy(parent="foreign"))
++            held(f.nodes-image+image.copy(clickable=false))
++            held(f.nodes+image.copy(path="other",description=""))
++            held(f.nodes+image.copy(path="other",description="Send",enabled=false))
++            held(f.nodes+image.copy(path="other",description="",editable=true,enabled=false))
++            held(f.nodes+image.copy(path="other",description="",windowId=2))
++            held(f.nodes+image.copy(path="other",description="",className="android.app.Dialog",clickable=false))
++        }
++    }
++
+     @Test fun viewerCountAndReadingNextCannotCertifyAnOldOrUnmatchedStory() {
+         val f=frame("oppo-story")
+         assertTrue(TikTokOwnStorySurface.isOwnViewer(f))
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokOwnStorySurfaceTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokOwnStorySurfaceTest.kt
+index 4832d325c601839976ab2444a5cb7e93faaef44d..75c424bfa1114e13d8942a21b385588669267c4c 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokOwnStorySurfaceTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokOwnStorySurfaceTest.kt
+@@ -21,10 +21,12 @@ class TikTokOwnStorySurfaceTest {
+             DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
+         }
+         val elements = doc.getElementsByTagName("node")
++        fun path(e: Element): String = (e.parentNode as? Element)?.takeIf { it.tagName == "node" }
++            ?.let { path(it) + "/" + e.getAttribute("index") } ?: "0"
+         val nodes = (0 until elements.length).map { i ->
+             val e = elements.item(i) as Element
+             val b = Regex("-?\\d+").findAll(e.getAttribute("bounds")).map { it.value.toInt() }.toList()
+-            TikTokSoundSelection.Node("$i", null, e.getAttribute("package"), 1,
++            TikTokSoundSelection.Node(path(e), path(e).substringBeforeLast('/',"").takeIf { it.isNotBlank() }, e.getAttribute("package"), 1,
+                 e.getAttribute("resource-id"), e.getAttribute("class"), e.getAttribute("text"),
+                 e.getAttribute("content-desc"), TikTokSoundSelection.Bounds(b[0],b[1],b[2],b[3]),
+                 enabled=e.getAttribute("enabled")=="true", clickable=e.getAttribute("clickable")=="true",
+@@ -172,4 +174,30 @@ class TikTokOwnStorySurfaceTest {
+         assertFalse(match(slide,observed="@other",now=16000))
+         assertFalse(match(fresh("1 min ago"),now=16000))
+     }
++
++    @Test fun olderOrConflictingViewerCannotProvideEvidenceOrReceiveAnAdvanceUnderAnOverlay() {
++        assertFalse(match(fresh("8s ago"),attempt=1000,now=2000))
++        assertFalse(match(accountAt=900))
++        val f = fresh()
++        val title = f.nodes.single { it.id.endsWith("/title") }
++        val foreign = f.copy(nodes=f.nodes-title+title.copy(text="@someone_else"))
++        assertFalse(match(foreign))
++        val point = requireNotNull(TikTokOwnStorySurface.nextPoint(f))
++        val overlay = title.copy(path="overlay",id="",text="",clickable=true,
++            bounds=TikTokSoundSelection.Bounds(point.first-20,point.second-20,point.first+20,point.second+20))
++        assertNull(TikTokOwnStorySurface.nextPoint(f.copy(nodes=f.nodes+overlay)))
++        for (label in listOf("Post","Upload failed","Story could not be posted","Retry")) {
++            val warning = f.copy(nodes=f.nodes+overlay.copy(description=label,enabled=false))
++            assertFalse(match(warning))
++            assertNull(TikTokOwnStorySurface.nextPoint(warning))
++        }
++    }
++
++    @Test fun priceCannotMatchOnlyPartOfAnAmount() {
++        for (price in listOf("UGX 65,000,000","UGX 65,000.99","UGX 65,000,50"))
++            assertFalse(match(lines=listOf("Sanaa Media","Rubber Stamp",price)))
++        assertFalse(TikTokOwnStorySurface.matchesArtwork(
++            listOf("Sanaa Media","Rubber Stamp","1,165,000/="),"Rubber Stamp","UGX 165,000","Sanaa Media"))
++        assertTrue(match(lines=listOf("Sanaa Media","Rubber Stamp","UGX 65,000.")))
++    }
+ }
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokPhoneCommentSheetTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokPhoneCommentSheetTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..05992b93eeff9551d80e42b4766b599cbfea19c8
+--- /dev/null
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokPhoneCommentSheetTest.kt
+@@ -0,0 +1,77 @@
++package co.sanaa.agent.actions
++
++import co.sanaa.agent.actions.TikTokSoundSelection.Bounds
++import co.sanaa.agent.actions.TikTokSoundSelection.Frame
++import co.sanaa.agent.actions.TikTokSoundSelection.Node
++import org.junit.Assert.*
++import org.junit.Test
++
++/** Synthetic OPPO closed-keyboard sheet. The header overlaps the first row by 9 px. */
++class TikTokPhoneCommentSheetTest {
++    private val p = TikTokSoundSelection.PACKAGE
++    private val screen = Bounds(0,0,720,1600)
++    private fun n(path: String, id: String, bounds: Bounds, text: String = "", type: String = "FrameLayout") =
++        Node(path,path.substringBeforeLast('/', ""),p,7,"$p:id/$id","android.widget.$type",text,"",bounds)
++    private val editor = n("s/b/w/e","g4y",Bounds(163,1486,412,1553),"Add comment...","EditText")
++        .copy(clickable=true, editable=true)
++    private val author = n("s/b/l/i/r/a","title",Bounds(136,496,392,532),"Example","Button").copy(clickable=true)
++    private val row = Bounds(0,478,720,661)
++    private val original = Frame(p,7,screen,listOf(
++        n("s","k5d",Bounds(0,379,720,1600)),
++        n("s/c","g3s",Bounds(0,379,697,487)),
++        n("s/c/x","ddr",Bounds(634,402,697,465),type="ImageView").copy(description="Close",clickable=true),
++        n("s/h","y4y",Bounds(0,386,720,478)),
++        n("s/h/n","y4x",Bounds(209,386,429,478),"18 comments","TextView"),
++        n("s/b","k5d",Bounds(0,478,720,1600)),
++        n("s/b/l","vnu",Bounds(0,478,720,1467)),n("s/b/l/i","ogh",row),n("s/b/l/i/r","glc",row),author,
++        n("s/b/l/i/r/b","go7",Bounds(136,537,693,589),"Example response","TextView"),
++        n("s/b/l/i/r/d","g9m",Bounds(136,594,340,634)),
++        n("s/b/l/i/r/d/t","g9j",Bounds(136,597,213,631),"3s ago","TextView"),
++        n("s/b/w","g4w",Bounds(0,1468,720,1600)),editor
++    ))
++    private fun change(id: String, transform: (Node) -> Node) = original.copy(nodes = original.nodes.map {
++        if (it.id == "$p:id/$id") transform(it) else it
++    })
++    private fun focus(frame: Frame) = TikTokCommentEntryChoice.phoneSheet(frame,true)
++    private fun locate(frame: Frame) = TikTokRecentComment.author(frame,7,"Example response",true)
++
++    @Test fun onlyAnEmptyBoundSheetCanRequestFocusAndNeverSend() {
++        assertEquals(editor,focus(original))
++        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(original,true))
++        assertNull(TikTokPhotoCommentComposer.send(original,"Example response"))
++        assertNull(TikTokCommentEntryChoice.phoneSheet(original,false))
++        assertNull(focus(change("g4y") { it.copy(text="Draft") }))
++        assertNull(focus(change("g4y") { it.copy(clickable=false) }))
++        assertNull(focus(change("y4x") { it.copy(text="18 shares") }))
++        assertNull(focus(change("ddr") { it.copy(description="Share") }))
++        assertNull(focus(change("y4y") { it.copy(windowId=8) }))
++        assertNull(focus(change("g4w") { it.copy(enabled=false) }))
++        for (extra in listOf(editor, n("x","jjo",screen),n("x","elo",screen).copy(enabled=false),
++            n("x","x",screen,"Replying to Example"), n("x","x",screen).copy(clickLabel="Send comment")))
++            assertNull(focus(original.copy(nodes=original.nodes+extra)))
++    }
++
++    @Test fun exposedCreatorAndCaptionCannotDisagreeWithThePostBehindTheSheet() {
++        val creator = n("feed/a","title",screen,"Example creator")
++        val caption = n("feed/b","desc",screen,"Example original caption")
++        fun conflicts(vararg extra: Node) = TikTokRecentComment.conflicts(
++            original.copy(nodes=original.nodes+extra),"Example creator","Example original caption")
++        assertFalse(conflicts())
++        assertFalse(conflicts(creator,caption))
++        assertTrue(conflicts(creator.copy(text="Other"),caption))
++        assertTrue(conflicts(creator,caption.copy(text="Other caption")))
++        assertTrue(conflicts(creator,caption,creator.copy(id="$p:id/user_name",text="Other")))
++    }
++
++    @Test fun recentTopLevelRowRequiresTheExactResponseAndAnUnambiguousAuthor() {
++        assertEquals(author,locate(original))
++        assertNull(locate(change("go7") { it.copy(text="example RESPONSE") }))
++        assertNull(locate(change("g9j") { it.copy(text="3m ago") }))
++        assertNull(locate(change("g9m") { it.copy(parent="another") }))
++        assertNull(locate(change("ogh") { it.copy(id="$p:id/nestedReply") }))
++        assertNull(locate(change("title") { it.copy(clickable=false) }))
++        assertNull(locate(change("g9j") { it.copy(description="Posting failed. Tap to retry") }))
++        assertNull(locate(change("y4x") { it.copy(windowId=9) }))
++        assertNull(locate(original.copy(nodes=original.nodes + n("foreign","fcn",row,"Example response"))))
++    }
++}
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokProfileFeedNavigation47Test.kt b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokProfileFeedNavigation47Test.kt
+index 800c05fa066be0e57fd0d7bda01102bc3f66ebb4..dc914651abc2cb253c248260ec3bc8c77886b807 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokProfileFeedNavigation47Test.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokProfileFeedNavigation47Test.kt
+@@ -21,7 +21,7 @@ class TikTokProfileFeedNavigation47Test {
+     @Test fun exactCapturedOrdinaryPhotoFeedPermitsReadOnlyNavigation() {
+         val f=captured();assertTrue(TikTokProfileFeedNavigation.canLeave(f,listOf(field(f))))
+     }
+-    @Test fun oppo4824HomeOverlaysNeedAllFiveTabsAndNoDraft() {
++    private fun phoneFeed(): Pair<TikTokSoundSelection.Frame, List<TikTokProfileFeedNavigation.Field>> {
+         val old=captured()
+         val p=old.packageName+":id/"
+         val seed=old.nodes.first().copy(text="",description="",visible=true,enabled=true,editable=false,clickable=true)
+@@ -35,6 +35,35 @@ class TikTokProfileFeedNavigation47Test {
+             video.copy(path="like",id=p+"gg9",description="Like video 2"),
+             video.copy(path="share",id=p+"gg9",description="Share video 1")))
+         val inputs=fields.map { TikTokProfileFeedNavigation.Field("","","",false,it.packageName,it.windowId,it.bounds) }
++        return frame to inputs
++    }
++
++    @Test fun searchOnlyUsesThePublicHeaderWithFreshUnfocusedFeedOverlays() {
++        val (original, inputs) = phoneFeed()
++        val p = original.packageName + ":id/"
++        val seed = original.nodes.first().copy(text="",description="",selected=false,clickable=false)
++        val bar = seed.copy(id=p+"tabs",path="bar",parent="root",bounds=TikTokSoundSelection.Bounds(0,1490,720,1600))
++        val heading = seed.copy(id="android:id/text1",path="heading",text="For You",selected=true,
++            bounds=TikTokSoundSelection.Bounds(280,70,410,150))
++        val search = seed.copy(id=p+"new_search",path="icon",description="Search",clickable=true,
++            className="android.widget.ImageView",bounds=TikTokSoundSelection.Bounds(615,70,690,150))
++        val base = original.nodes.map { if(it.parent=="bar") it.copy(className="android.widget.FrameLayout") else it }
++        val f = original.copy(nodes=base+bar+heading+search)
++        assertNull(TikTokAdaptiveNavigation.target(f,TikTokAdaptiveNavigation.Role.SEARCH))
++        assertEquals(search,TikTokAdaptiveNavigation.feedSearch(f,inputs))
++        assertNull(TikTokAdaptiveNavigation.feedSearch(f,inputs.map { it.copy(focused=true) }))
++        assertNull(TikTokAdaptiveNavigation.feedSearch(f,emptyList()))
++        for(nodes in listOf(f.nodes-heading, f.nodes-bar, f.nodes+search.copy(path="duplicate"),
++            f.nodes-search+search.copy(id=p+"tv_bar_search"), f.nodes-search+search.copy(windowId=9),
++            f.nodes-search+search.copy(bounds=TikTokSoundSelection.Bounds(610,900,690,1000)),
++            f.nodes+heading.copy(path="popup",className="android.app.Dialog"),
++            f.nodes+heading.copy(path="warning",text="Account warning",enabled=false),
++            f.nodes.map { if (it.editable) it.copy(text="Owner draft") else it }))
++            assertNull(TikTokAdaptiveNavigation.feedSearch(f.copy(nodes=nodes),inputs))
++    }
++
++    @Test fun oppo4824HomeOverlaysNeedAllFiveTabsAndNoDraft() {
++        val (frame,inputs) = phoneFeed()
+         assertTrue(TikTokProfileFeedNavigation.canLeave(frame,inputs))
+         for(n in frame.nodes)assertFalse(TikTokProfileFeedNavigation.canLeave(frame.copy(nodes=frame.nodes-n),inputs))
+         assertFalse(TikTokProfileFeedNavigation.canLeave(frame,inputs.map { it.copy(focused=true) }))
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokPublishControlTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokPublishControlTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa703dddfbfcd31f46b7f2e2bcc46d0459cac018
+--- /dev/null
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokPublishControlTest.kt
+@@ -0,0 +1,47 @@
++package co.sanaa.agent.actions
++
++import co.sanaa.agent.actions.TikTokSoundSelection.Bounds
++import co.sanaa.agent.actions.TikTokSoundSelection.Frame
++import co.sanaa.agent.actions.TikTokSoundSelection.Node
++import org.junit.Assert.*
++import org.junit.Test
++
++class TikTokPublishControlTest {
++    private val pkg = TikTokSoundSelection.PACKAGE
++    private val caption = "Custom business cards"
++    private val editor = Node("0/0","0",pkg,7,"caption","android.widget.EditText",
++        caption,"",Bounds(20,30,300,120),editable=true)
++    private val post = Node("0/1","0",pkg,7,"publish","android.widget.Button",
++        "Post","",Bounds(340,700,600,780),clickable=true)
++    private val before = Frame(pkg,7,Bounds(0,0,720,1280),listOf(editor,post))
++
++    @Test fun anOldHintFlagCannotOverwriteSomeoneElsesCaption() {
++        assertTrue(TikTokPublishControl.maySetCaption("", "Description", false, caption))
++        assertTrue(TikTokPublishControl.maySetCaption("Description", "Description", true, caption))
++        assertTrue(TikTokPublishControl.maySetCaption(caption, "", false, caption))
++        assertFalse(TikTokPublishControl.maySetCaption("Description", "Description", false, caption))
++        assertFalse(TikTokPublishControl.maySetCaption("My draft", "Description", true, caption))
++        assertFalse(TikTokPublishControl.maySetCaption("Search", "Search", true, caption))
++    }
++
++    @Test fun onlyTheSameWindowCaptionAndExactControlCanPublish() {
++        assertEquals(post, TikTokPublishControl.recheck(before, before, caption, null))
++        for (frame in listOf(before.copy(windowId=8), before.copy(packageName="other"),
++            before.copy(nodes=listOf(editor.copy(text="Someone else's draft"),post)),
++            before.copy(nodes=listOf(editor.copy(path="0/5"),post)),
++            before.copy(nodes=listOf(editor,post.copy(text="Post, later"))),
++            before.copy(nodes=listOf(editor,post.copy(enabled=false))),
++            before.copy(nodes=listOf(editor,post,post.copy(path="0/3"))),
++            before.copy(nodes=listOf(editor,post,post.copy(path="0/4",text="Account warning",enabled=false))))) {
++            assertNull(TikTokPublishControl.recheck(before, frame, caption, null))
++        }
++    }
++
++    @Test fun aMissingAcknowledgementLeavesOneUncertainAttempt() {
++        var calls = 0
++        assertThrows(IllegalStateException::class.java) {
++            TikTokPublishControl.dispatch { calls++; false }
++        }
++        assertEquals(1,calls)
++    }
++}
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokSoundSelection47Test.kt b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokSoundSelection47Test.kt
+index 5a0c8df63c610e101b330c669007cc3ccb4d8163..ba560327d94d2627e254d2f355053b8bfac63fe9 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/TikTokSoundSelection47Test.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/TikTokSoundSelection47Test.kt
+@@ -63,4 +63,18 @@ class TikTokSoundSelection47Test {
+         val sheet=capsule.copy(path="0/picker",parent="0",id="${TikTokSoundSelection.PACKAGE}:id/g0z")
+         assertFalse(TikTokSoundSelection.composerConfirmed(f.copy(nodes=f.nodes+sheet),track))
+     }
++
++    @Test fun storyTriggerStaysOnTheConfirmedTrackAndDistinctFromNext() {
++        val frame = captured("composer-bless-my-hustle")
++        val track = "Bless My Hustle"
++        val target = TikTokPublishControl.recheck(frame,frame,"caption",track)
++        assertNotNull(target)
++        assertTrue(target!!.clickable)
++        assertFalse(frame.inside(frame.nodes.single { it.text == "Next" }, target))
++        assertNull(TikTokPublishControl.recheck(frame,captured("composer-no-sound"),"caption",track))
++        assertNull(TikTokPublishControl.recheck(frame,captured("composer-breathe-the-sky"),"caption",track))
++        assertNull(TikTokPublishControl.recheck(frame,frame.change("tv_quick_publish") {
++            it.copy(text="Post")
++        },"caption",track))
++    }
+ }
+diff --git a/app/src/test/kotlin/co/sanaa/agent/core/social/TikTokCommunityProfileReadTest.kt b/app/src/test/kotlin/co/sanaa/agent/core/social/TikTokCommunityProfileReadTest.kt
+index e097048c497595f6cfe865815cd154a09ac4c4e3..337e7516082c729c6305e54452132aef70346153 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/core/social/TikTokCommunityProfileReadTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/core/social/TikTokCommunityProfileReadTest.kt
+@@ -1,5 +1,9 @@
+ package co.sanaa.agent.core.social
+ 
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.cancelAndJoin
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.runBlocking
+ import org.junit.Assert.*
+@@ -32,6 +36,63 @@ class TikTokCommunityProfileReadTest {
+             TikTokCommunityProfileRead.read(priorityReady={true},observe={invoked=true;"account"}))
+         assertFalse(invoked)
+     }
++    @Test fun queuedWorkInterruptsColdLaunchAndWaitsForCleanup() = runBlocking {
++        var queued = false
++        var cleaned = false
++        val started = CompletableDeferred<Unit>()
++        val pending = async {
++            TikTokCommunityProfileRead.read<String>(
++                priorityReady = { false },
++                queuedPriority = { queued },
++                observe = {
++                    try {
++                        started.complete(Unit)
++                        awaitCancellation()
++                    } finally {
++                        cleaned = true
++                    }
++                },
++                budgetMs = 3_000L,
++            )
++        }
++        started.await()
++        queued = true
++        assertSame(TikTokCommunityProfileRead.Result.Yielded, pending.await())
++        assertTrue(cleaned)
++    }
++
++    @Test fun scheduleBecomingImminentStillDiscardsReturnedAccountEvenWithAnEmptyQueue() = runBlocking {
++        var imminent = false
++        val result = TikTokCommunityProfileRead.read(
++            priorityReady = { imminent },
++            queuedPriority = { false },
++            observe = { imminent = true; "@fixture" },
++        )
++        assertSame(TikTokCommunityProfileRead.Result.Yielded, result)
++    }
++
++    @Test fun cancellingTheParentStopsTheProfileReadWithoutTurningItIntoAYield() = runBlocking {
++        val started = CompletableDeferred<Unit>()
++        var cleaned = false
++        val pending = async {
++            TikTokCommunityProfileRead.read<String>(
++                priorityReady = { false },
++                observe = {
++                    try {
++                        started.complete(Unit)
++                        awaitCancellation()
++                    } finally {
++                        cleaned = true
++                    }
++                },
++            )
++        }
++        started.await()
++        pending.cancelAndJoin()
++        assertTrue(pending.isCancelled)
++        assertTrue(cleaned)
++    }
++
+     @Test fun cancellationPropagatesAndAnInvalidBudgetCannotBecomeAnUnboundedRead() = runBlocking {
+         val cancelled=kotlinx.coroutines.CancellationException("owner stopped")
+         try { TikTokCommunityProfileRead.read<String>(priorityReady={false},observe={throw cancelled});fail() }
+diff --git a/app/src/test/kotlin/co/sanaa/agent/core/social/TikTokProfileIdentityTest.kt b/app/src/test/kotlin/co/sanaa/agent/core/social/TikTokProfileIdentityTest.kt
+index cc50772904dfc0d3d147da9dad3e599d1ea6cb5d..1a7c1c753208e6b0bc3b820a9851518af0b1c45a 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/core/social/TikTokProfileIdentityTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/core/social/TikTokProfileIdentityTest.kt
+@@ -4,6 +4,22 @@ import org.junit.Assert.*
+ import org.junit.Test
+ 
+ class TikTokProfileIdentityTest {
++    @Test fun conflictingExplicitHandleCannotBorrowTheShopDisplayNameForOwnAdReplies() {
++        for (display in listOf("Different.Shop", "@different.shop")) {
++            assertFalse(TikTokProfileIdentity.matchesOwnPost(" @different.shop ", display, "@current_shop"))
++            assertTrue(TikTokProfileIdentity.isOwnCreator("@different.shop", display, "@current_shop"))
++        }
++        assertFalse(TikTokProfileIdentity.matchesOwnPost("@ current_shop", "Current Shop", "@current_shop"))
++        assertFalse(TikTokProfileIdentity.matchesOwnPost("Current Shop", "Current Shop", ""))
++    }
++
++    @Test fun ownAdCreatorStillMatchesTheExactHandleOrObservedPlainDisplayName() {
++        for (author in listOf(" @Current_Shop ", "current_shop", "Current Shop")) {
++            assertTrue(TikTokProfileIdentity.matchesOwnPost(author, "Current Shop", "@current_shop"))
++        }
++        assertFalse(TikTokProfileIdentity.matchesOwnPost("Another Shop", "Current Shop", "@current_shop"))
++    }
++
+     @Test fun ownerControlsAreCaseInsensitive() {
+         assertTrue(TikTokProfileIdentity.hasOwnerControls(listOf("Edit profile", "followers")))
+         assertTrue(TikTokProfileIdentity.hasOwnerControls(listOf("Business Suite", "Followers")))
