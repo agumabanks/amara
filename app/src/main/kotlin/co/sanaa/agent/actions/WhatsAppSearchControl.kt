@@ -2,6 +2,11 @@ package co.sanaa.agent.actions
 
 /** Positional recovery is limited to these two observed read-only navigation controls. */
 internal object WhatsAppSearchControl {
+    // A tablet rail can also have a second action. Only the exact primary
+    // New chat control on a Chats layout can substitute for the phone FAB.
+    fun chatsHome(phone: Int, rail: Int, navigationRail: Boolean, chatList: Boolean): Boolean =
+        (phone == 1 && rail == 0) || (phone == 0 && rail == 1 && navigationRail && chatList)
+
     enum class Role { NEW_CHAT, SEARCH }
     data class Bounds(val left:Int,val top:Int,val right:Int,val bottom:Int) {
         fun contains(b:Bounds)=left<=b.left && top<=b.top && right>=b.right && bottom>=b.bottom && b.right>b.left && b.bottom>b.top

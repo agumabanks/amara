@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WhatsAppSearchControlTest {
+    @Test fun tabletRequiresPrimaryNewChatAndBothChatsAnchors() {
+        assertTrue(WhatsAppSearchControl.chatsHome(1,0,false,false))
+        assertTrue(WhatsAppSearchControl.chatsHome(0,1,true,true))
+        assertFalse(WhatsAppSearchControl.chatsHome(0,1,false,true))
+        assertFalse(WhatsAppSearchControl.chatsHome(0,1,true,false))
+        assertFalse(WhatsAppSearchControl.chatsHome(0,0,true,true))
+        assertFalse(WhatsAppSearchControl.chatsHome(1,1,true,true))
+        assertFalse(WhatsAppSearchControl.chatsHome(0,2,true,true))
+    }
+
     private val viewport=WhatsAppSearchControl.Bounds(0,64,720,1544)
     private val search=WhatsAppSearchControl.Control("com.whatsapp:id/menuitem_search","Search","com.whatsapp",7,
         WhatsAppSearchControl.Bounds(521,73,629,181),true,true,true)

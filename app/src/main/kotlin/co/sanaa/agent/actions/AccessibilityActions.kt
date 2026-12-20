@@ -3182,15 +3182,25 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         )
     }
 
+    private fun hasWhatsAppChatsHome(root: AccessibilityNodeInfo): Boolean {
+        if (root.packageName?.toString() != "com.whatsapp" || root.windowId < 0) return false
+        fun visible(id: String) = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").filter {
+            it.isVisibleToUser && it.windowId == root.windowId && it.packageName?.toString() == "com.whatsapp"
+        }
+        fun newChat(id: String) = visible(id).count { it.isEnabled && it.contentDescription?.toString() == "New chat" }
+        val rail = newChat("side_rail_fab")
+        return WhatsAppSearchControl.chatsHome(newChat("fab"), rail,
+            rail == 1 && visible("nav_rail").size == 1,
+            rail == 1 && visible("conversation_list_view_host").size == 1)
+    }
+
     private suspend fun restoreWhatsAppHomeSearch(ownerRequested:Boolean):Boolean {
         fun home(root:AccessibilityNodeInfo):Boolean {
             if(root.packageName?.toString()!="com.whatsapp" || root.windowId<0)return false
             if(listOf("entry","send","contact_picker_layout").any { id ->
                 root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
             })return false
-            return root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab").count {
-                it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId && it.contentDescription?.toString()=="New chat"
-            }==1
+            return hasWhatsAppChatsHome(root)
         }
         fun searchVisible(root:AccessibilityNodeInfo)=listOf("menuitem_search","search_bar_inner_layout").any { id ->
             root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {
@@ -3202,9 +3212,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if(!root.refresh())return null
             val b=Rect().also(root::getBoundsInScreen)
             fun visible(id:String)=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
-            val fab=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab").filter {
-                it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId && it.contentDescription?.toString()=="New chat"
-            }.size==1
+            val fab=hasWhatsAppChatsHome(root)
             val surface=WhatsAppHomeSearchRestoration.Surface(root.packageName?.toString().orEmpty(),root.windowId,
                 WhatsAppSearchControl.Bounds(b.left,b.top,b.right,b.bottom),fab,visible("entry"),visible("send"),visible("contact_picker_layout"))
             val lists=root.findAccessibilityNodeInfosByViewId("android:id/list").map { node ->
@@ -3255,9 +3263,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         if(listOf("entry","send","contact_picker_layout").any { id ->
             root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
         })return false
-        if(root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab").count {
-            it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId && it.contentDescription?.toString()=="New chat"
-        }!=1)return false
+        if(!hasWhatsAppChatsHome(root))return false
         return clickViewId("com.whatsapp:id/menuitem_search") || clickViewId("com.whatsapp:id/search_bar_inner_layout")
     }
 
@@ -3419,8 +3425,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             if (root?.packageName?.toString() != "com.whatsapp") {
                 launchPackage("com.whatsapp")
             } else {
-                val home = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab")
-                    .any { it.isVisibleToUser && it.contentDescription?.toString() == "New chat" }
+                val home = hasWhatsAppChatsHome(root)
                 // Chats can remain mounted under a stale search or recipient overlay.
                 // Return to the real home before trying the other lookup route.
                 if (home && listOf("entry", "send", "result_list", "contact_picker_layout").none { role ->
