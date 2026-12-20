@@ -447,6 +447,14 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         }
     }
 
+    private fun feedFields(editable: List<AccessibilityNodeInfo>) = editable.map { node ->
+            val bounds=Rect().also(node::getBoundsInScreen)
+            TikTokProfileFeedNavigation.Field(node.viewIdResourceName.orEmpty(),node.text?.toString().orEmpty(),
+                node.contentDescription?.toString().orEmpty(),node.isFocused,node.packageName?.toString().orEmpty(),
+                node.windowId,TikTokSoundSelection.Bounds(bounds.left,bounds.top,bounds.right,bounds.bottom),
+                showingHint=node.isShowingHintText)
+        }
+
     private fun profileNavigationHeld(values: List<AccessibilityNodeInfo>): Boolean {
         val warning = PostingAccountWarning.reason(values.map(::label))
         val inputs=values.filter { it.isEditable }
@@ -477,13 +485,7 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                     .put("frame_available",frame!=null).put("publication_attempted",false))
             }
         }
-        val canLeaveEmptyFeedField=TikTokProfileFeedNavigation.canLeave(frame,editable.map { node ->
-            val bounds=Rect().also(node::getBoundsInScreen)
-            TikTokProfileFeedNavigation.Field(node.viewIdResourceName.orEmpty(),node.text?.toString().orEmpty(),
-                node.contentDescription?.toString().orEmpty(),node.isFocused,node.packageName?.toString().orEmpty(),
-                node.windowId,TikTokSoundSelection.Bounds(bounds.left,bounds.top,bounds.right,bounds.bottom),
-                showingHint=node.isShowingHintText)
-        })
+        val canLeaveEmptyFeedField=TikTokProfileFeedNavigation.canLeave(frame,feedFields(editable))
         val held = warning != null || protected != null || (editable.isNotEmpty() && !canLeaveEmptyFeedField && !canLeaveSearch)
         if (held) recordProfileRead("navigation_held", values, warning, protected?.kind?.name)
         return held
@@ -1064,6 +1066,52 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         return false
     }
 
+    // Refresh only while locating Search. A click, including a rejected one,
+    // ends the attempt. Never retap, open a suggestion or choose a coordinate.
+    private suspend fun openPublicSearch(window: Int): Boolean {
+        val context = AccessibilityAgentService.instance?.applicationContext ?: return false
+        fun allowed() = OwnerPower(context).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
+        var previous: TikTokSoundSelection.Node? = null
+        var viewport: TikTokSoundSelection.Bounds? = null
+        repeat(3) { attempt ->
+            if (attempt > 0) {
+                delay(350)
+                if (!allowed()) return false
+                AccessibilityAgentService.instance?.refreshScreenObservation()
+            }
+            val r = root()?.takeIf { it.windowId == window && allowed() } ?: return false
+            val inputs = all(r).filter { it.isVisibleToUser && it.isEditable }
+            val frame = actions.tikTokSoundFrame(r) ?: run {
+                previous = null
+                return@repeat
+            }
+            val target = TikTokAdaptiveNavigation.feedSearch(frame, feedFields(inputs))
+            if (target != null && target == previous && frame.bounds == viewport) {
+                val b = target.bounds
+                val native = r.findAccessibilityNodeInfosByViewId(target.id).distinct().singleOrNull {
+                    it.refresh() && it.windowId == window && it.packageName?.toString() == PACKAGE &&
+                        it.isEnabled && it.isVisibleToUser && it.isClickable && label(it) == "Search" &&
+                        it.className?.toString() == target.className &&
+                        Rect().also(it::getBoundsInScreen) == Rect(b.left,b.top,b.right,b.bottom)
+                } ?: return false
+                if (!allowed() || root()?.windowId != window) return false
+                val accepted = native.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                discoveryStage(if (accepted) "public_search_recovered" else "public_search_click_rejected")
+                return accepted
+            }
+            previous = target
+            viewport = frame.bounds
+            if (attempt == 2) discoveryStage(when {
+                target != null -> "search_control_unstable"
+                inputs.isNotEmpty() -> "search_feed_editor_unconfirmed"
+                frame.nodes.none { it.visible && it.clickable && it.description.trim() == "Search" } ->
+                    "search_label_unavailable"
+                else -> "search_header_unconfirmed"
+            })
+        }
+        return false
+    }
+
     suspend fun search(query: String): Boolean {
         discoveryStage("home_requested")
         if(query.isBlank() || query.length>80 || !home()) return false
@@ -1117,8 +1165,11 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
                 !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive() ||
                 !node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return false
         } else if (globalSearch != null) {
-            if (!tap(globalSearch)) return false
-        } else if (!tapAdaptive(TikTokAdaptiveNavigation.Role.SEARCH)) {
+            val context = AccessibilityAgentService.instance?.applicationContext ?: return false
+            if (!OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive() ||
+                root()?.windowId != searchRoot.windowId || !globalSearch.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                return false
+        } else if (!openPublicSearch(searchRoot.windowId)) {
             discoveryStage("search_control_unavailable")
             return false
         }

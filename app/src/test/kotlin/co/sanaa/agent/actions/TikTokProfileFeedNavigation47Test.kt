@@ -21,7 +21,7 @@ class TikTokProfileFeedNavigation47Test {
     @Test fun exactCapturedOrdinaryPhotoFeedPermitsReadOnlyNavigation() {
         val f=captured();assertTrue(TikTokProfileFeedNavigation.canLeave(f,listOf(field(f))))
     }
-    @Test fun oppo4824HomeOverlaysNeedAllFiveTabsAndNoDraft() {
+    private fun phoneFeed(): Pair<TikTokSoundSelection.Frame, List<TikTokProfileFeedNavigation.Field>> {
         val old=captured()
         val p=old.packageName+":id/"
         val seed=old.nodes.first().copy(text="",description="",visible=true,enabled=true,editable=false,clickable=true)
@@ -35,6 +35,35 @@ class TikTokProfileFeedNavigation47Test {
             video.copy(path="like",id=p+"gg9",description="Like video 2"),
             video.copy(path="share",id=p+"gg9",description="Share video 1")))
         val inputs=fields.map { TikTokProfileFeedNavigation.Field("","","",false,it.packageName,it.windowId,it.bounds) }
+        return frame to inputs
+    }
+
+    @Test fun searchOnlyUsesThePublicHeaderWithFreshUnfocusedFeedOverlays() {
+        val (original, inputs) = phoneFeed()
+        val p = original.packageName + ":id/"
+        val seed = original.nodes.first().copy(text="",description="",selected=false,clickable=false)
+        val bar = seed.copy(id=p+"tabs",path="bar",parent="root",bounds=TikTokSoundSelection.Bounds(0,1490,720,1600))
+        val heading = seed.copy(id="android:id/text1",path="heading",text="For You",selected=true,
+            bounds=TikTokSoundSelection.Bounds(280,70,410,150))
+        val search = seed.copy(id=p+"new_search",path="icon",description="Search",clickable=true,
+            className="android.widget.ImageView",bounds=TikTokSoundSelection.Bounds(615,70,690,150))
+        val base = original.nodes.map { if(it.parent=="bar") it.copy(className="android.widget.FrameLayout") else it }
+        val f = original.copy(nodes=base+bar+heading+search)
+        assertNull(TikTokAdaptiveNavigation.target(f,TikTokAdaptiveNavigation.Role.SEARCH))
+        assertEquals(search,TikTokAdaptiveNavigation.feedSearch(f,inputs))
+        assertNull(TikTokAdaptiveNavigation.feedSearch(f,inputs.map { it.copy(focused=true) }))
+        assertNull(TikTokAdaptiveNavigation.feedSearch(f,emptyList()))
+        for(nodes in listOf(f.nodes-heading, f.nodes-bar, f.nodes+search.copy(path="duplicate"),
+            f.nodes-search+search.copy(id=p+"tv_bar_search"), f.nodes-search+search.copy(windowId=9),
+            f.nodes-search+search.copy(bounds=TikTokSoundSelection.Bounds(610,900,690,1000)),
+            f.nodes+heading.copy(path="popup",className="android.app.Dialog"),
+            f.nodes+heading.copy(path="warning",text="Account warning",enabled=false),
+            f.nodes.map { if (it.editable) it.copy(text="Owner draft") else it }))
+            assertNull(TikTokAdaptiveNavigation.feedSearch(f.copy(nodes=nodes),inputs))
+    }
+
+    @Test fun oppo4824HomeOverlaysNeedAllFiveTabsAndNoDraft() {
+        val (frame,inputs) = phoneFeed()
         assertTrue(TikTokProfileFeedNavigation.canLeave(frame,inputs))
         for(n in frame.nodes)assertFalse(TikTokProfileFeedNavigation.canLeave(frame.copy(nodes=frame.nodes-n),inputs))
         assertFalse(TikTokProfileFeedNavigation.canLeave(frame,inputs.map { it.copy(focused=true) }))

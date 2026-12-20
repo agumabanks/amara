@@ -111,6 +111,32 @@ internal object TikTokAdaptiveNavigation {
         }
     }
 
+    /** A feed may expose anonymous media overlays. They may only be ignored for a
+     * labelled public Search control after the same frame and SDK fields agree. */
+    fun feedSearch(frame: TikTokSoundSelection.Frame,
+                   fields: List<TikTokProfileFeedNavigation.Field>): TikTokSoundSelection.Node? {
+        val visible = frame.nodes.filter { it.visible }
+        if (visible.any { it.packageName != PKG || it.windowId != frame.windowId ||
+                it.className.endsWith("Dialog") || label(it) in setOf("Profile menu", "Business Suite", "Edit profile") })
+            return null
+        val editors = visible.filter { it.editable }
+        if (editors.isNotEmpty() || fields.isNotEmpty()) {
+            if (fields.any { it.showingHint || it.text.isNotEmpty() } ||
+                !TikTokProfileFeedNavigation.canLeave(frame, fields)) return null
+        }
+        val clean = if (editors.isEmpty()) frame else frame.copy(nodes = frame.nodes - editors.toSet())
+        val search = target(clean, Role.SEARCH) ?: return null
+        if (search.id.endsWith("/ls6") && (search.className != "android.widget.ImageView" ||
+                target(clean, Role.HOME)?.id != "$PKG:id/q3z")) return null
+        if (search.bounds.left < frame.bounds.left + (frame.bounds.right - frame.bounds.left)*3/4 ||
+            search.id.endsWith("/tv_bar_search") || search.id.endsWith("/tv_search_textview") ||
+            search.id.endsWith("/kfv") || search.editable ||
+            visible.none { frame.usable(it) && label(it) == "For You" && it.selected &&
+                it.bounds.right <= search.bounds.left && it.bounds.bottom <= frame.bounds.top +
+                    (frame.bounds.bottom-frame.bounds.top)/6 }) return null
+        return search
+    }
+
     /** OPPO 47.7.3 and 48.2.4 can retain Home selection over a complete own-profile body.
      * This admits only a read-only window refresh, NEVER an account identity. */
     fun inconsistentOwnProfile(frame:TikTokSoundSelection.Frame?):Boolean {
