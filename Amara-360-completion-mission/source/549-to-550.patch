@@ -1,0 +1,117 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index c88fe2e..aa74b3d 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -11,8 +11,8 @@ android {
+         applicationId "co.sanaa.agent"
+         minSdk 24
+         targetSdk 36
+-        versionCode 549
+-        versionName "0.10.528"
++        versionCode 550
++        versionName "0.10.529"
+ 
+         // Include only ABIs with a Flutter engine; x86 has native code but no
+         // libflutter.so in the current Flutter dependency.
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt b/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
+index c3261ae..e94ea92 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/AccessibilityActions.kt
+@@ -3182,15 +3182,25 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+         )
+     }
+ 
++    private fun hasWhatsAppChatsHome(root: AccessibilityNodeInfo): Boolean {
++        if (root.packageName?.toString() != "com.whatsapp" || root.windowId < 0) return false
++        fun visible(id: String) = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").filter {
++            it.isVisibleToUser && it.windowId == root.windowId && it.packageName?.toString() == "com.whatsapp"
++        }
++        fun newChat(id: String) = visible(id).count { it.isEnabled && it.contentDescription?.toString() == "New chat" }
++        val rail = newChat("side_rail_fab")
++        return WhatsAppSearchControl.chatsHome(newChat("fab"), rail,
++            rail == 1 && visible("nav_rail").size == 1,
++            rail == 1 && visible("conversation_list_view_host").size == 1)
++    }
++
+     private suspend fun restoreWhatsAppHomeSearch(ownerRequested:Boolean):Boolean {
+         fun home(root:AccessibilityNodeInfo):Boolean {
+             if(root.packageName?.toString()!="com.whatsapp" || root.windowId<0)return false
+             if(listOf("entry","send","contact_picker_layout").any { id ->
+                 root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
+             })return false
+-            return root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab").count {
+-                it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId && it.contentDescription?.toString()=="New chat"
+-            }==1
++            return hasWhatsAppChatsHome(root)
+         }
+         fun searchVisible(root:AccessibilityNodeInfo)=listOf("menuitem_search","search_bar_inner_layout").any { id ->
+             root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {
+@@ -3202,9 +3212,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             if(!root.refresh())return null
+             val b=Rect().also(root::getBoundsInScreen)
+             fun visible(id:String)=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
+-            val fab=root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab").filter {
+-                it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId && it.contentDescription?.toString()=="New chat"
+-            }.size==1
++            val fab=hasWhatsAppChatsHome(root)
+             val surface=WhatsAppHomeSearchRestoration.Surface(root.packageName?.toString().orEmpty(),root.windowId,
+                 WhatsAppSearchControl.Bounds(b.left,b.top,b.right,b.bottom),fab,visible("entry"),visible("send"),visible("contact_picker_layout"))
+             val lists=root.findAccessibilityNodeInfosByViewId("android:id/list").map { node ->
+@@ -3255,9 +3263,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+         if(listOf("entry","send","contact_picker_layout").any { id ->
+             root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/$id").any {it.isVisibleToUser}
+         })return false
+-        if(root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab").count {
+-            it.isVisibleToUser && it.isEnabled && it.windowId==root.windowId && it.contentDescription?.toString()=="New chat"
+-        }!=1)return false
++        if(!hasWhatsAppChatsHome(root))return false
+         return clickViewId("com.whatsapp:id/menuitem_search") || clickViewId("com.whatsapp:id/search_bar_inner_layout")
+     }
+ 
+@@ -3419,8 +3425,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
+             if (root?.packageName?.toString() != "com.whatsapp") {
+                 launchPackage("com.whatsapp")
+             } else {
+-                val home = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/fab")
+-                    .any { it.isVisibleToUser && it.contentDescription?.toString() == "New chat" }
++                val home = hasWhatsAppChatsHome(root)
+                 // Chats can remain mounted under a stale search or recipient overlay.
+                 // Return to the real home before trying the other lookup route.
+                 if (home && listOf("entry", "send", "result_list", "contact_picker_layout").none { role ->
+diff --git a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppSearchControl.kt b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppSearchControl.kt
+index 3a2ecd8..0a2010b 100644
+--- a/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppSearchControl.kt
++++ b/app/src/main/kotlin/co/sanaa/agent/actions/WhatsAppSearchControl.kt
+@@ -2,6 +2,11 @@ package co.sanaa.agent.actions
+ 
+ /** Positional recovery is limited to these two observed read-only navigation controls. */
+ internal object WhatsAppSearchControl {
++    // A tablet rail can also have a second action. Only the exact primary
++    // New chat control on a Chats layout can substitute for the phone FAB.
++    fun chatsHome(phone: Int, rail: Int, navigationRail: Boolean, chatList: Boolean): Boolean =
++        (phone == 1 && rail == 0) || (phone == 0 && rail == 1 && navigationRail && chatList)
++
+     enum class Role { NEW_CHAT, SEARCH }
+     data class Bounds(val left:Int,val top:Int,val right:Int,val bottom:Int) {
+         fun contains(b:Bounds)=left<=b.left && top<=b.top && right>=b.right && bottom>=b.bottom && b.right>b.left && b.bottom>b.top
+diff --git a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppSearchControlTest.kt b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppSearchControlTest.kt
+index 5751486..8095b94 100644
+--- a/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppSearchControlTest.kt
++++ b/app/src/test/kotlin/co/sanaa/agent/actions/WhatsAppSearchControlTest.kt
+@@ -5,6 +5,16 @@ import org.junit.Assert.*
+ import org.junit.Test
+ 
+ class WhatsAppSearchControlTest {
++    @Test fun tabletRequiresPrimaryNewChatAndBothChatsAnchors() {
++        assertTrue(WhatsAppSearchControl.chatsHome(1,0,false,false))
++        assertTrue(WhatsAppSearchControl.chatsHome(0,1,true,true))
++        assertFalse(WhatsAppSearchControl.chatsHome(0,1,false,true))
++        assertFalse(WhatsAppSearchControl.chatsHome(0,1,true,false))
++        assertFalse(WhatsAppSearchControl.chatsHome(0,0,true,true))
++        assertFalse(WhatsAppSearchControl.chatsHome(1,1,true,true))
++        assertFalse(WhatsAppSearchControl.chatsHome(0,2,true,true))
++    }
++
+     private val viewport=WhatsAppSearchControl.Bounds(0,64,720,1544)
+     private val search=WhatsAppSearchControl.Control("com.whatsapp:id/menuitem_search","Search","com.whatsapp",7,
+         WhatsAppSearchControl.Bounds(521,73,629,181),true,true,true)
