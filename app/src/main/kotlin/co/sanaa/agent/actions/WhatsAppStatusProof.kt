@@ -181,6 +181,22 @@ internal object WhatsAppStatusProof {
         return text.endsWith("…") && prefix.length>=4 && prefix.length<group.length && group.startsWith(prefix)
     }
 
+    // After upload WhatsApp sometimes returns directly to the chat without
+    // showing Group Info. Never infer that return from a generic editor.
+    fun directChat(frame:TikTokSoundSelection.Frame,group:String):Boolean {
+        if(unsafeChat(frame,group) || frame.nodes.any { it.visible &&
+                (it.description=="Discard" || it.id in setOf("android:id/button1","android:id/button2",
+                    "$P:id/contact_picker_layout","$P:id/result_list")) })return false
+        val nodes=frame.nodes.filter(frame::usable)
+        val header=nodes.singleOrNull { it.id=="$P:id/conversation_contact" } ?: return false
+        val title=nodes.singleOrNull { it.id=="$P:id/conversation_contact_name" } ?: return false
+        val entry=frame.nodes.singleOrNull { it.visible && it.editable } ?: return false
+        return frame.usable(entry) && entry.id=="$P:id/entry" && entry.className=="android.widget.EditText" &&
+            frame.inside(title,header) && header.bounds.contains(title.bounds) &&
+            title.text.trimEnd()==group.trimEnd() && (canReturnToChats(frame,group) || chatsPane(frame,group)!=null ||
+                WhatsAppStatusNavigation.idleUpdatesTab(frame)!=null)
+    }
+
     /** The two lists have the same Android id. Only the left-hand Chats
      * list can scroll, and only after returning from the exact group info. */
     fun chatsPane(frame:TikTokSoundSelection.Frame,group:String):TikTokSoundSelection.Node? {

@@ -241,6 +241,19 @@ class TikTokNovemberOppoControlsTest {
         }
     }
 
+    @Test fun insetNativeRingStillRequiresUnobstructedDistinctImage() {
+        val f=profile4824()
+        val image=f.nodes.single { it.description.startsWith("storyring") }
+        val inset=image.copy(bounds=image.bounds.copy(left=490))
+        fun ring(n:TikTokSoundSelection.Node,vararg extra:TikTokSoundSelection.Node)=
+            TikTokOwnStorySurface.inspectRing(f.copy(nodes=f.nodes-image+n+extra),"@syntheticshop")
+        assertEquals(inset,ring(inset).image)
+        assertFalse(ring(inset.copy(clickable=false)).ready)
+        assertFalse(ring(inset.copy(bounds=inset.bounds.copy(left=680))).ready)
+        assertFalse(ring(inset,inset.copy(path="cover",description="")).ready)
+        assertFalse(ring(inset,image.copy(path="cover",description="",bounds=image.bounds.copy(right=489))).ready)
+    }
+
     @Test fun story4824RejectsAmbiguousCoveredOrIncompleteProfiles() {
         for (compact in listOf(false,true)) {
             val f = profile4824(compact)

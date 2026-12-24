@@ -1346,6 +1346,17 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                             fields=org.json.JSONObject().put("back_accepted",returnedAt!=0L).put("send_attempted",false))
                         continue
                     }
+                    if(returnedAt==0L && !returnRequested && age in 3500L..22000L &&
+                        WhatsAppStatusProof.directChat(frame,target)) {
+                        val live=whatsAppStatusRoot() ?: continue
+                        val next=tikTokSoundFrame(live) ?: continue
+                        if(frame.windowId!=next.windowId || frame.bounds!=next.bounds ||
+                            !noDraft(live) || !WhatsAppStatusProof.directChat(next,target) ||
+                            !isExactWhatsAppConversation(target) || !allowed())continue
+                        returnedAt=android.os.SystemClock.elapsedRealtime()
+                        observe("direct_chat_return")
+                        continue
+                    }
                     val elapsed=android.os.SystemClock.elapsedRealtime()
                     if(returnedAt>0L && scan.available && age in 7000L..30000L) {
                         val pane=WhatsAppStatusProof.chatsPane(frame,target)
@@ -1414,6 +1425,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 viewerTaps++
                 lastTap=android.os.SystemClock.elapsedRealtime()
                 opened=node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                observe(if(opened)"viewer_action_accepted" else "viewer_action_rejected")
             }
         }
         if(bestMissing!="no_viewer")reason=bestMissing

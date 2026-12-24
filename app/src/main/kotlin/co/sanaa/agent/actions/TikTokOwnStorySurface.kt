@@ -107,16 +107,27 @@ internal object TikTokOwnStorySurface {
         if (images.isEmpty()) return RingRead("not_attached")
         val image = images.singleOrNull()?.takeIf { frame.usable(it) && it.className == "android.widget.ImageView" &&
             it.text.isBlank() && photo.bounds.contains(it.bounds) } ?: return RingRead("ambiguous_image")
-        val point = photo.bounds.left + (photo.bounds.right-photo.bounds.left)/8 to
-            photo.bounds.top + (photo.bounds.bottom-photo.bounds.top)*2/3
-        if (!image.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second))
-            return RingRead("overlap")
         val legacy = photo.id in legacyPhotos
+        val original = photo.bounds.left + (photo.bounds.right-photo.bounds.left)/8 to
+            photo.bounds.top + (photo.bounds.bottom-photo.bounds.top)*2/3
+        // Native ImageView actions do not use a coordinate tap. The phone
+        // can inset the image beyond the old photo-relative sample point.
+        // Check a clear region within the image, never route around an overlay.
+        val inset = !image.bounds.contains(original.first,original.second)
+        val point = if (!legacy && inset && image.clickable &&
+            image.bounds.right-image.bounds.left >= (photo.bounds.right-photo.bounds.left)/2 &&
+            image.bounds.bottom-image.bounds.top >= (photo.bounds.bottom-photo.bounds.top)/2)
+            image.bounds.left + (image.bounds.right-image.bounds.left)/4 to
+                image.bounds.top + (image.bounds.bottom-image.bounds.top)/2
+        else original
+        if (!image.bounds.contains(point.first,point.second) || create.bounds.contains(point.first,point.second) ||
+            create.bounds.contains(original.first,original.second)) return RingRead("overlap")
         if (!legacy && (!image.clickable || image.parent != photo.path || !frame.inside(image,photo) ||
                 create.parent != photo.path || !frame.inside(create,photo)))
             return RingRead("image_action",point.takeIf { photo.id in setOf("$PKG:id/bw8","$PKG:id/by_") })
         if (visible.any { it.clickable && it != image && !frame.inside(image,it) &&
-                it.bounds.contains(point.first,point.second) }) return RingRead("overlap")
+                (it.bounds.contains(point.first,point.second) || it.bounds.contains(original.first,original.second)) })
+            return RingRead("overlap")
         return RingRead(if (legacy) "legacy" else "image",point,image,photo,create,handle)
     }
 

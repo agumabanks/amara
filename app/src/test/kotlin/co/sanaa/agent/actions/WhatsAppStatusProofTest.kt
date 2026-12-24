@@ -231,6 +231,20 @@ class WhatsAppStatusProofTest {
         assertNull(candidate(f.copy(nodes=f.nodes-header+header.copy(bounds=bounds))))
     }
 
+    @Test fun automaticChatReturnRequiresExactHeaderAndEmptyEditor() {
+        val title=node("conversation_contact_name","0/0","Market")
+        val entry=node("entry","1","Message").copy(editable=true,className="android.widget.EditText")
+        val chat=frame(node("conversation_contact","0"),title,entry)
+        fun check(f:TikTokSoundSelection.Frame)=WhatsAppStatusProof.directChat(f,"Market")
+        assertTrue(check(chat))
+        assertFalse(check(chat.copy(nodes=chat.nodes-title+title.copy(text="Mark…"))))
+        assertFalse(check(chat.copy(nodes=chat.nodes-entry+entry.copy(text="draft"))))
+        assertFalse(check(chat.copy(nodes=chat.nodes+node("send","2"))))
+        assertFalse(check(chat.copy(nodes=chat.nodes+node("result_list","2"))))
+        assertFalse(check(chat.copy(nodes=chat.nodes+entry)))
+        assertFalse(check(chat.copy(nodes=chat.nodes+node("status_container","3"))))
+    }
+
     @Test fun exactChatsRowCanOpenOnlyItsOwnStatus() {
         val photo=node("contact_photo","0/0/0/1/0","","Market's status. 1 new update",true)
         val f=frame(node("conversation_list_view_host","0"),node("list","0/0").copy(id="android:id/list"),

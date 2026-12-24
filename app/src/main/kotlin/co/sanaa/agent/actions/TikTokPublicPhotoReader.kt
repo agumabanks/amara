@@ -68,12 +68,29 @@ internal object TikTokPhotoCommentComposer {
         if(active.id==PHONE_EDITOR) {
             // 48.2.4 exposes a disabled input behind the keyboard. Its exact
             // placeholder, Close header and position distinguish it from a draft.
-            val copy=fields.singleOrNull { !it.clickable } ?: return null
             val panel=frame.nodes.singleOrNull { frame.usable(it) && it.id=="$P:id/jjo" &&
                 frame.inside(active,it) && it.bounds.contains(active.bounds) } ?: return null
             val close=frame.nodes.singleOrNull { frame.usable(it) && it.id=="$P:id/ddr" &&
                 it.description=="Close" && it.clickable && it.className=="android.widget.ImageView" } ?: return null
             val sheet=frame.parent(close)?.takeIf { it.id=="$P:id/g3s" }?.let(frame::parent) ?: return null
+            // OPPO 48.2.4 may remove the underlying editor entirely when the
+            // keyboard opens. Require the original comments sheet AND the
+            // separate full composer. A missing copy alone proves nothing.
+            if(fields.size==1) {
+                val count=frame.nodes.singleOrNull { frame.usable(it) && it.id=="$P:id/y4x" &&
+                    it.className=="android.widget.TextView" && TikTokCommentEntryChoice.visibleCommentCount(it.text) }
+                    ?: return null
+                val wrapper=frame.parent(active) ?: return null
+                if(!frame.usable(sheet) || sheet.id!="$P:id/k5d" || !frame.inside(count,sheet) ||
+                    !sheet.bounds.contains(count.bounds) || !sheet.bounds.contains(close.bounds) ||
+                    maxOf(count.bounds.bottom,close.bounds.bottom)>panel.bounds.top ||
+                    frame.inside(panel,sheet) || frame.inside(sheet,panel) ||
+                    !frame.usable(wrapper) || wrapper.id!="$P:id/g4w" ||
+                    !wrapper.bounds.contains(active.bounds) || !panel.bounds.contains(wrapper.bounds) ||
+                    frame.nodes.any { it.visible && it.id==active.id && it.path!=active.path })return null
+                return active
+            }
+            val copy=fields.singleOrNull { !it.clickable } ?: return null
             if(fields.size!=2 || !frame.usable(copy) || copy.id!=active.id || copy.text!="Add comment..." ||
                 copy.className!="android.widget.EditText" || !frame.usable(sheet) || sheet.id!="$P:id/k5d" ||
                 !frame.inside(copy,sheet) || frame.inside(active,sheet) || close.bounds.bottom>active.bounds.top ||
@@ -171,6 +188,13 @@ internal object TikTokPhotoCommentComposer {
         if (original.id != staged.id || original.path != staged.path || original.parent != staged.parent) return null
         val strict=original.id==TikTokCommentSheetReturn.TABLET_EDITOR || original.id==PHONE_EDITOR
         if(original.id==PHONE_EDITOR) {
+            if(before.nodes.count { it.visible && it.editable } != after.nodes.count { it.visible && it.editable })return null
+            if(before.nodes.count { it.visible && it.editable }==1) {
+                for(id in listOf("y4x","ddr","jjo","g4w","y4b")) {
+                    val anchor=before.nodes.singleOrNull { before.usable(it) && it.id=="$P:id/$id" } ?: return null
+                    if(after.nodes.singleOrNull { after.usable(it) && it.id==anchor.id }!=anchor)return null
+                }
+            }
             val control=before.nodes.singleOrNull { it.visible && it.id=="$P:id/elo" } ?: return null
             if(after.nodes.singleOrNull { it.visible && it.id==control.id }?.path!=control.path)return null
         }

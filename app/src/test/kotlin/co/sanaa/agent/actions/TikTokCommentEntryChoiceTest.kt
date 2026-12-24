@@ -36,6 +36,20 @@ class TikTokCommentEntryChoiceTest {
         assertNull(bind(typed-copy+send))
         assertNull(bind(typed+send+send))
         assertNull(bind(typed+send.copy(windowId=8)))
+        val count=n("s/h/y","y4x",386,478).copy(className="android.widget.TextView",text="18 comments")
+        val single=controls-copy-controls.single { it.path=="s/w" }+count
+        val opened=frame(single+input+button)
+        val ready=single+input.copy(text="Response")+send
+        fun verify(nodes:List<TikTokSoundSelection.Node>)=TikTokPhotoCommentComposer.boundSend(opened,frame(nodes),"Response")
+        assertTrue(TikTokPhotoCommentComposer.canLeaveEmpty(opened,true))
+        assertEquals(send,verify(ready))
+        assertNull(verify(ready-count))
+        assertNull(verify(ready-count+count.copy(text="19 comments")))
+        assertNull(verify(ready+copy))
+        assertNull(verify(ready-send+send.copy(description="Share")))
+        assertNull(verify(ready+input.copy(path="other")))
+        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(frame(single+input),true))
+        assertFalse(TikTokPhotoCommentComposer.canLeaveEmpty(frame(single-count+input+button),true))
     }
 
     @Test fun currentPhoneFeedRequiresTheExactCommentAction() {
