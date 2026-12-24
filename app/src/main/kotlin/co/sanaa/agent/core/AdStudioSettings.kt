@@ -3,6 +3,7 @@ package co.sanaa.agent.core
 import android.content.Context
 import co.sanaa.agent.actions.StudioPhotoSignals
 import co.sanaa.agent.modules.AdStudioPolicy
+import co.sanaa.agent.modules.SeasonalDeal
 import co.sanaa.agent.modules.AmaraAdSpec
 import co.sanaa.agent.modules.ProductAdTemplate
 import co.sanaa.agent.modules.ProductDirection
@@ -57,7 +58,8 @@ class AdStudioSettings(private val context:Context) {
     }
     fun prepare(scope:String,channel:String,key:String,listing:SokoListing,ad:AmaraAdSpec,caption:String):Prepared=synchronized(lock) {
         val settings=read(scope)
-        if(settings.getLong("revision")==0L)return@synchronized Prepared(ad,caption)
+        if(settings.getLong("revision")==0L && SeasonalDeal.current(listing,ad.template,System.currentTimeMillis())==null)
+            return@synchronized Prepared(ad,caption)
         val options=settings.getJSONObject("channels").getJSONObject(channel)
         if(!options.getBoolean("enabled"))throw Paused("Ad Studio has paused ${AdStudioPolicy.channels[channel]}")
         val a=options.getJSONArray("templates");val eligible=(0 until a.length()).map {a.getString(it)}
@@ -94,6 +96,13 @@ class AdStudioSettings(private val context:Context) {
     }
     fun staleReason(payload:JSONObject):String? {
         val ad=payload.optJSONObject("ad") ?: return null
+        val studioOptions=ad.optJSONObject("studio")
+        if(studioOptions?.has(SeasonalDeal.KEY)==true) {
+            val deal=runCatching { SeasonalDeal.bound(studioOptions,ad.getString("template")) }.getOrNull()
+            if(deal==null || deal.id!=payload.optString("listing_id") || ad.optString("price")!=deal.price ||
+                studioOptions.optString("scope")!=payload.optString("shop_scope").ifBlank {payload.optString("posting_shop")})
+                return "Seasonal deal expired or changed. Prepare a fresh ad."
+        }
         ad.optJSONObject("promotion")?.let {row ->
             val terms=runCatching {co.sanaa.agent.modules.AdPromotion.fromJson(row)}.getOrNull()
                 ?: return "Promotion terms are invalid; review before publication"
@@ -135,7 +144,8 @@ class AdStudioSettings(private val context:Context) {
             runCatching {co.sanaa.agent.modules.AdPromotion.fromJson(row)}.getOrNull()
                 ?: return "Promotion terms are invalid"
         }
-        val id = terms?.listingId ?: product?.optString("product_listing_id") ?: return null
+        val seasonal=ad.optJSONObject("studio")?.optJSONObject(SeasonalDeal.KEY)
+        val id = seasonal?.optString("listing_id") ?: terms?.listingId ?: product?.optString("product_listing_id") ?: return null
         if (id.isBlank() || id != payload.optString("listing_id"))
             return "Catalogue offering changed. Prepare a new creative."
         val scope=payload.optString("shop_scope").ifBlank {payload.optString("posting_shop")}
@@ -143,6 +153,8 @@ class AdStudioSettings(private val context:Context) {
         catch(cancelled:kotlinx.coroutines.CancellationException) {throw cancelled}
         catch(_:Exception) {return "Current promotion price and availability could not be checked; no publication attempted"}
             ?: return "Promotion offering is no longer available in this business"
+        if(seasonal!=null && !SeasonalDeal.matches(ad,listing))
+            return "Seasonal offer, campaign or price changed. Prepare a fresh ad."
         val snapshot = try {
             product?.let { AdStudioPolicy.productSnapshot(listing,it) }
         } catch (_:IllegalArgumentException) {
@@ -150,7 +162,7 @@ class AdStudioSettings(private val context:Context) {
         }
         if (product != null && (product.optString("scope") != scope || product.optString("product_listing_id") != id ||
                 listing.stock?.let { it <= 0 } == true || snapshot != product.optString("product_snapshot") ||
-                product.optBoolean("showPrice",true) && ad.optString("price") != AmaraAdSpec.price(listing)))
+                seasonal==null && product.optBoolean("showPrice",true) && ad.optString("price") != AmaraAdSpec.price(listing)))
             return "Product details changed. Prepare a new creative before publication."
         if (product?.optString(ProductAdTemplate.ART_KEY) in setOf(ProductAdTemplate.FIRST_STUDIO, ProductAdTemplate.REVISION) &&
             terms==null && !AdStudioPolicy.artworkMatches(ad,payload.optString("image_url")))

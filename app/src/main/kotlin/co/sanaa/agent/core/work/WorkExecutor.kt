@@ -1720,6 +1720,9 @@ class WorkExecutor(
             co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shop.scope,"groups",item.dedupeKey,listing,groupAd!!,message,runtime.soko).let {
                 groupAd=it.ad
                 if (promoteCreative == null) message=it.caption
+                else if(it.ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true)
+                    return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                        "Check the campaign caption against the current seasonal price before posting",false))
             }
             runtime.evaluation.record("square_ad_selected",item.dedupeKey,org.json.JSONObject()
                 .put("design",groupAd!!.template).put("theme",if(groupAd!!.background==1) "dark" else "light")
@@ -2311,6 +2314,9 @@ class WorkExecutor(
         if(!bound) {
             val studio=co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shopScope,"tiktok",item.dedupeKey,listing,
                 promoteCreative?.ad ?: productContent.ad, promoteCreative?.caption ?: productContent.caption, runtime.soko)
+            if(promoteCreative!=null && studio.ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true)
+                return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
+                    "Check the campaign caption against the current seasonal price before posting",false))
             productContent = if (promoteCreative == null) productContent.withStudio(studio.ad,studio.caption) else
                 productContent.copy(ad = studio.ad, caption = promoteCreative.caption,
                     fingerprint = co.sanaa.agent.core.ContentHashing.hash(productContent.fingerprint + studio.ad.toJson().toString() + promoteCreative.caption))
@@ -2554,7 +2560,12 @@ class WorkExecutor(
             capabilityId=CapabilityIds.POST_TIKTOK_STORY,workKey=item.dedupeKey,idempotencyKey=item.dedupeKey,target=item.payload.getString("posting_account"),
             inputs=mapOf("shop_scope" to shopScope, "target" to item.payload.getString("posting_account"), "message" to "${content.caption}\nmedia-sha256:$digest"),
             content="${content.caption}\nmedia-sha256:$digest",initiator=co.sanaa.agent.core.Initiator.RECURRING_SCHEDULE,
-            preflight={ if(runtime.config.tikTokStoriesEnabled && runtime.config.tikTokTestMode) null else "TikTok Stories disabled" },
+            preflight={
+                if(!runtime.config.tikTokStoriesEnabled || !runtime.config.tikTokTestMode) "TikTok Stories disabled"
+                else if(content.ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true)
+                    co.sanaa.agent.core.AdStudioSettings(context).publicationReason(item.payload,runtime.soko)
+                else null
+            },
             act={ actions.transacted { postTikTokStory(content.imageUrl,content.caption,item.dedupeKey) } },
             verify={ actions.verifyTikTokStory(content.caption, item.payload.optString("posting_account"), storyAd.headline, storyAd.price, storyAd.brand) },
         )

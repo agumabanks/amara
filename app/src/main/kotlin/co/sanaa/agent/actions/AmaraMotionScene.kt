@@ -27,7 +27,8 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
         fun beat(seconds: Float) = when { seconds < 2.6f -> 0; seconds < 6f -> 1; seconds < 9f -> 2; else -> 3 }
         private fun ease(value: Float): Float { val t=value.coerceIn(0f,1f);return 1f-(1f-t).pow(3) }
     }
-    private val conversion = if(co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null || ad.motion?.version in setOf(co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION, co.sanaa.agent.modules.AmaraMotionPlan.REFERENCE_VERSION)) AmaraConversionScene(ad,photos) else null
+    private val conversion = if(ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true ||
+        co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null || ad.motion?.version in setOf(co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION, co.sanaa.agent.modules.AmaraMotionPlan.REFERENCE_VERSION)) AmaraConversionScene(ad,photos) else null
     internal val gallerySize get() = conversion?.gallerySize ?: 1
     private val septemberConversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.SEPTEMBER_CONVERSION_VERSION) AmaraConversionSceneV10(ad,photos) else null
     private val previousConversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION) AmaraConversionSceneV9(ad,photos) else null

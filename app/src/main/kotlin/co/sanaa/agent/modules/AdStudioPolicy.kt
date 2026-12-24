@@ -103,6 +103,7 @@ object AdStudioPolicy {
             .put(options.optString("channel")).put(options.optString("product_fact"))
         if (ProductAdTemplate.fullGallery(ad)) fields.put(options.optJSONArray(StudioCatalogue.DETAILS) ?: JSONArray())
         if (ProductAdTemplate.focus(ad)) fields.put(ProductAdTemplate.FOCUS_REVISION)
+        options.optJSONObject(SeasonalDeal.KEY)?.let { fields.put(it) }
         optionalFields.forEach { fields.put(options.optBoolean(it,true)) }
         return java.security.MessageDigest.getInstance("SHA-256").digest(fields.toString().toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -156,6 +157,9 @@ object AdStudioPolicy {
         // A bound creative carries only this product's terms, never the whole campaign.
         metadata.remove("promotions")
         val promotion=AdPromotion.configured(row,listing,now)
+        val seasonal=if(promotion==null && row.getBoolean("showPrice"))
+            SeasonalDeal.current(listing,template,now) else null
+        seasonal?.let { metadata.put(SeasonalDeal.KEY,it.json()) }
         val format=if(channel=="status" && row.getString("mediaFormat")!="automatic")row.getString("mediaFormat") else ad.format
         val headline = if (ProductAdTemplate.fromId(template) != null)
             listing.title.replace(Regex("\\s+"), " ").trim().take(240) else ad.headline
@@ -167,7 +171,7 @@ object AdStudioPolicy {
         }
         return ad.copy(gallery=if(full) StudioCatalogue.gallery(listing) else ad.gallery,
             headline=clean(headline).ifBlank {clean(listing.title).take(80)},
-            price=if(row.getBoolean("showPrice"))ad.price else "",whatsapp=phone,
+            price=seasonal?.price ?: (if(row.getBoolean("showPrice"))ad.price else ""),whatsapp=phone,
             attentionHook=if(row.getBoolean("showHook")) {
                 if(AdTemplateRegistry.isSanaa(template)) SanaaPhotoEvidence.campaignHeadline(ad.copy(template=template,studio=metadata))
                     .replace(Regex("\\s+")," ").let(::clean).takeIf {it.length<=60 && !it.equals(listing.title,true)}.orEmpty()
@@ -193,10 +197,15 @@ object AdStudioPolicy {
             }
     }
     fun caption(ad:AmaraAdSpec,listing:SokoListing,channel:String):String = buildString {
-        if(visible(ad,"showHook"))ad.attentionHook.takeIf(String::isNotBlank)?.let {appendLine(it);appendLine()}
+        val deal=SeasonalDeal.bound(ad.studio,ad.template)
+        if(deal!=null) appendLine(deal.label)
+        else if(visible(ad,"showHook"))ad.attentionHook.takeIf(String::isNotBlank)?.let {appendLine(it);appendLine()}
         appendLine(listing.title.let {if(visible(ad,"showPrice"))it else withoutPrices(it)}.take(100))
         if(visible(ad,"showPrice")) {
-            if(ad.promotion!=null) {
+            if(deal!=null) {
+                appendLine("Was ${deal.previous} · Now ${deal.price}")
+                appendLine("Ends ${deal.expiry}")
+            } else if(ad.promotion!=null) {
                 appendLine("Was ${AdPromotion.money(ad.promotion.originalPrice)} · Now ${ad.price}")
                 appendLine("Save ${AdPromotion.money(ad.promotion.savings)}"+if(ad.promotion.percent>0)" (${ad.promotion.percent}% off)" else "")
             } else appendLine(ad.price)

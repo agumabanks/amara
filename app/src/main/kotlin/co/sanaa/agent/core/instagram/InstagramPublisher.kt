@@ -79,7 +79,12 @@ class InstagramPublisher(private val context:Context,private val actions:Accessi
         val digest=BoundTikTokMedia.sha256(file)
         val outcome=effects.execute(capabilityId=CapabilityIds.POST_INSTAGRAM,workKey=item.dedupeKey,idempotencyKey=InstagramPreparationRecoveryPolicy.publicationKey(expectedKey),
             target=account,content="$caption\nmedia-sha256:$digest",inputs=mapOf("shop_scope" to scope,"target" to account,"message" to "$caption\nmedia-sha256:$digest"),
-            initiator=Initiator.RECURRING_SCHEDULE,preflight={if(settings.enabled && settings.account==account)null else "Instagram disabled or account changed"},
+            initiator=Initiator.RECURRING_SCHEDULE,preflight={
+                if(!settings.enabled || settings.account!=account) "Instagram disabled or account changed"
+                else if(ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true)
+                    AdStudioSettings(context).publicationReason(item.payload,runtime.soko)
+                else null
+            },
             act={actions.transacted { publishInstagram(account,caption) }},verify={surface.verify(account,caption)})
         if(outcome is SideEffectOutcome.Failed && outcome.reason=="external trigger was never dispatched.")
             surface.discardUnpublishedPreparation()

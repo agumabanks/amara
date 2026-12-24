@@ -103,6 +103,7 @@ class SokoApiClient(private val config: SecureConfig, private val identity: () -
             .header("Authorization", "Bearer ${config.agentToken}")
             .header("Accept", "application/json")
             .header("X-Terminal-Identity", pageIdentity.assertion)
+            .header("X-Amara-Seasonal","1")
             .build()
         run {
             // A reply deadline must cancel the socket/body read, rather than wait

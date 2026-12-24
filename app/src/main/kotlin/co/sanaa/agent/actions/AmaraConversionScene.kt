@@ -7,6 +7,15 @@ import co.sanaa.agent.modules.ProductAdTemplate
 
 /** Current artwork dispatcher. Historical v10 motion retains its own renderer. */
 internal class AmaraConversionScene(ad:AmaraAdSpec,photos:List<Bitmap>,square:Boolean=false) {
+    private val deal=co.sanaa.agent.modules.SeasonalDeal.bound(ad.studio,ad.template)
+    private val seasonal=deal?.let { SeasonalScene(ad,photos,square,it) }
+    private val normal=if(seasonal==null) StandardConversionScene(ad,photos,square) else null
+    internal val gallerySize get()=normal?.gallerySize ?: seasonal?.gallerySize ?: 1
+    fun draw(canvas:Canvas,seconds:Float) {
+        seasonal?.draw(canvas,seconds) ?: requireNotNull(normal).draw(canvas,seconds)
+    }
+}
+private class StandardConversionScene(ad:AmaraAdSpec,photos:List<Bitmap>,square:Boolean) {
     private val original = ProductAdTemplate.forArtwork(ad)?.takeIf { it.originalRelease }?.let {
         OriginalProductScene(ad, photos, it, square)
     }

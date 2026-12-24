@@ -46,7 +46,8 @@ object AmaraVideoEncoder {
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
             }
             val duration=AmaraMotionScene.durationSeconds(ad)
-            val soundtrack = co.sanaa.agent.modules.ProductAdTemplate.current(ad)?.let {
+            val soundtrack = co.sanaa.agent.modules.ProductAdTemplate.current(ad)
+                ?.takeUnless { ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true }?.let {
                 ProductSound.encode(it,ensureActive,duration,scene.gallerySize)
             }
             var audioTrack = -1
