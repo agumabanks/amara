@@ -73,6 +73,18 @@ class AdStudioSettingsTest {
         assertFalse(AdStudioPolicy.artworkMatches(changed,""))
         assertEquals(ProductAdTemplate.REVISION,ProductAdTemplate.revision(AmaraAdSpec.fromJson(changed)))
     }
+    @Test fun defaultTikTokWorkUsesBoundedRotationWhileOtherLegacyChannelsStayUntouched() {
+        val s=store();val ad=AmaraAdSpec.from(item(),businessName="Example Shop")
+        val groups=s.prepare("7:8","groups","legacy-group",item(),ad,"Original exact caption")
+        assertSame(ad,groups.ad)
+        assertEquals("Original exact caption",groups.caption)
+        val tiktok=(0..5).map { i -> s.prepare("7:8","tiktok","legacy-tiktok-$i",item(),ad,"old").ad }
+        assertEquals(setOf("editorial","showcase","poster","gallery","typography"),tiktok.take(5).map { it.template }.toSet())
+        assertEquals(tiktok[0].template,s.prepare("7:8","tiktok","legacy-tiktok-0",item(),ad,"old").ad.template)
+        assertTrue(tiktok.zipWithNext().all { (a,b) -> a.template != b.template })
+        assertTrue(tiktok.all { it.studio?.optLong("revision",-1L)==0L })
+    }
+
     @Test fun defaultsDoNotRewriteExistingArtworkOrCaptionAndPausedChannelDoesNotPrepare() {
         val s=store();val ad=AmaraAdSpec.from(item(),businessName="Example Shop")
         val default=s.prepare("7:8","groups","a",item(),ad,"Original exact caption")

@@ -58,7 +58,11 @@ class AdStudioSettings(private val context:Context) {
     }
     fun prepare(scope:String,channel:String,key:String,listing:SokoListing,ad:AmaraAdSpec,caption:String):Prepared=synchronized(lock) {
         val settings=read(scope)
-        if(settings.getLong("revision")==0L && SeasonalDeal.current(listing,ad.template,System.currentTimeMillis())==null)
+        // Preserve legacy artwork for every channel except new TikTok work. TikTok
+        // receives the same bounded rotation as Studio even before a business saves
+        // Studio settings, so a legacy three-style stream cannot repeat indefinitely.
+        if(settings.getLong("revision")==0L && channel!="tiktok" &&
+            SeasonalDeal.current(listing,ad.template,System.currentTimeMillis())==null)
             return@synchronized Prepared(ad,caption)
         val options=settings.getJSONObject("channels").getJSONObject(channel)
         if(!options.getBoolean("enabled"))throw Paused("Ad Studio has paused ${AdStudioPolicy.channels[channel]}")
