@@ -3,7 +3,7 @@
 @@ -371,6 +371,12 @@
              default => abort(404, 'Unknown Soko resource'),
          };
- 
+
 +        // Only clients that validate current offers request this extension.
 +        if ($catalogue && $request->header('X-Amara-Seasonal') === '1') {
 +            (new \App\Services\AmaraSeasonalDeals(\Illuminate\Support\Facades\DB::connection('soko_readonly')))

@@ -84,6 +84,17 @@ class ConnectorContractTest {
         assertFalse((result as ConnectorResult.Failed).reason.contains("gsk_abcdefghijklmnop"))
     }
 
+    @Test fun queueWaitAndProviderCompletionShareOneDeadline() {
+        val deadline = ConnectorDeadline(40, 100_000_000L)
+        assertEquals(15_000_000L, deadline.remaining(125_000_000L))
+        deadline.check(139_999_999L)
+        for (now in listOf(140_000_000L, 160_000_000L)) {
+            assertEquals(0L, deadline.remaining(now))
+            val failure = runCatching { deadline.check(now) }.exceptionOrNull()
+            assertTrue(failure is RateLimitedConnector.ConnectorDeadlineExceeded)
+        }
+    }
+
     @Test fun deadlineExceededSurfacesAsTimedOut() {
         val slow = FakeConnector(spec("slowmail", ConnectorDomain.EMAIL, setOf("mail.read")))
         val grant = ConnectorGrant(slow, grantedScopes = setOf("mail.read"))
