@@ -4269,11 +4269,13 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             .put("picker_rows", frame?.let(TikTokSoundSelection::rows)?.size ?: 0)
     }
 
-    private fun clickTikTokSoundNode(frame: TikTokSoundSelection.Frame, node: TikTokSoundSelection.Node): Boolean {
+    private fun clickTikTokSoundNode(frame: TikTokSoundSelection.Frame, node: TikTokSoundSelection.Node,
+                                     confirm: (TikTokSoundSelection.Frame) -> Boolean = { true }): Boolean {
         if (!co.sanaa.agent.core.OwnerPower(context).isOn()) return false
         val root = AccessibilityAgentService.instance?.rootInActiveWindow ?: return false
         val live = tikTokSoundFrame(root) ?: return false
-        if (!frame.sameWindow(live) || live.nodes.singleOrNull { it.path == node.path } != node || !live.usable(node)) return false
+        if (!frame.sameWindow(live) || live.nodes.singleOrNull { it.path == node.path } != node ||
+            !live.usable(node) || !confirm(live)) return false
         var target = root
         for (index in node.path.split('/').drop(1)) target = target.getChild(index.toInt()) ?: return false
         if (node.clickable) return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -4555,7 +4557,11 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             foregroundRoot()?.windowId != fresh.windowId ||
             !co.sanaa.agent.core.OwnerPower(context).isOn() ||
             co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
-        if (target.status == "image") return clickTikTokSoundNode(fresh, target.image ?: return false)
+        if (target.status == "image") return clickTikTokSoundNode(fresh, target.image ?: return false) { live ->
+            TikTokOwnStorySurface.inspectRing(live,account) == target &&
+                co.sanaa.agent.core.OwnerPower(context).isOn() &&
+                !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()
+        }
         val point = target.point ?: return false
         return tapByPosition(point.first, point.second)
     }

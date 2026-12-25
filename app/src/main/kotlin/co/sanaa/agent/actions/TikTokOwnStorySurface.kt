@@ -51,6 +51,7 @@ internal object TikTokOwnStorySurface {
         val photo: TikTokSoundSelection.Node? = null,
         val create: TikTokSoundSelection.Node? = null,
         val handle: TikTokSoundSelection.Node? = null,
+        val headerLayer: TikTokSoundSelection.Node? = null,
     ) {
         val ready get() = status == "image" || status == "legacy"
     }
@@ -74,6 +75,35 @@ internal object TikTokOwnStorySurface {
         val center = (handle.bounds.left + handle.bounds.right)/2
         return photo.bounds.bottom <= handle.bounds.top && center in photo.bounds.left until photo.bounds.right &&
             nodes.singleOrNull { it.text.trim() == "Edit" }?.let(::button) == true
+    }
+
+    /** OPPO 48.2.4 exposes an empty full-width header hit region beside the
+     * profile body. Only this exact structure supports a native ring action.
+     * It must never supply coordinates or grant any publication authority. */
+    private fun phoneHeaderLayer(frame: TikTokSoundSelection.Frame, layer: TikTokSoundSelection.Node,
+                                 photo: TikTokSoundSelection.Node, handle: TikTokSoundSelection.Node): Boolean {
+        val host = frame.parent(layer) ?: return false
+        val profile = frame.parent(host) ?: return false
+        val photoHost = frame.parent(photo) ?: return false
+        val view = frame.bounds
+        val b = layer.bounds
+        fun blank(n: TikTokSoundSelection.Node) = frame.usable(n) &&
+            n.className == "android.widget.FrameLayout" && n.text.isBlank() && n.description.isBlank() &&
+            n.clickLabel.isBlank() && !n.checkable && !n.checked && !n.selected
+        if (!blank(layer) || layer.id.isNotEmpty() || !blank(host) || host.clickable ||
+            host.id != "$PKG:id/deq" || host.bounds != b || layer.path != host.path + "/0" ||
+            frame.visible(host.id).size != 1 || frame.nodes.any { it.visible &&
+                frame.inside(it,host) && it != host && it != layer }) return false
+        if (!frame.usable(profile) || profile.id != "$PKG:id/uqj" ||
+            profile.className != "android.widget.RelativeLayout" || profile.bounds != view ||
+            !frame.inside(photo,profile) || !frame.inside(handle,profile) ||
+            frame.inside(photo,host) || frame.inside(handle,host)) return false
+        return photo.id == "$PKG:id/d_v" && handle.id == "$PKG:id/umb" &&
+            handle.bounds.right <= photo.bounds.left && photoHost.id == "$PKG:id/d9w" &&
+            frame.usable(photoHost) && photoHost.bounds.contains(photo.bounds) &&
+            b.top == view.top && b.left == view.left && b.right == view.right &&
+            b.contains(photoHost.bounds) && b.contains(handle.bounds) &&
+            b.bottom <= photo.bounds.bottom + (photo.bounds.bottom - photo.bounds.top) / 3
     }
 
     fun inspectRing(frame: TikTokSoundSelection.Frame?, account: String): RingRead {
@@ -125,9 +155,13 @@ internal object TikTokOwnStorySurface {
         if (!legacy && (!image.clickable || image.parent != photo.path || !frame.inside(image,photo) ||
                 create.parent != photo.path || !frame.inside(create,photo)))
             return RingRead("image_action",point.takeIf { photo.id in setOf("$PKG:id/bw8","$PKG:id/by_") })
-        if (visible.any { it.clickable && it != image && !frame.inside(image,it) &&
-                (it.bounds.contains(point.first,point.second) || it.bounds.contains(original.first,original.second)) })
-            return RingRead("overlap")
+        val covers = visible.filter { it.clickable && it != image && !frame.inside(image,it) &&
+            (it.bounds.contains(point.first,point.second) || it.bounds.contains(original.first,original.second)) }
+        if (covers.isNotEmpty()) {
+            val layer = covers.singleOrNull() ?: return RingRead("overlap")
+            if (legacy || !phoneHeaderLayer(frame,layer,photo,handle)) return RingRead("overlap")
+            return RingRead("image", null, image, photo, create, handle, layer)
+        }
         return RingRead(if (legacy) "legacy" else "image",point,image,photo,create,handle)
     }
 

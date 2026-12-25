@@ -771,7 +771,7 @@ class ProofOfConceptReceiver internal constructor(
                             val frame=co.sanaa.agent.services.AccessibilityAgentService.instance?.rootInActiveWindow?.let(runtime.actions::tikTokSoundFrame)
                             runtime.evaluation.record("own_story_profile_read",fields=org.json.JSONObject()
                                 .put("account_matches",true).put("story_open_control_bound",
-                                    co.sanaa.agent.actions.TikTokOwnStorySurface.openPoint(frame,handle)!=null)
+                                    co.sanaa.agent.actions.TikTokOwnStorySurface.inspectRing(frame,handle).ready)
                                 .put("dispatch_started",false))
                             runtime.actions.captureScreenshot("own_story_profile_read")
                             if (intent.getBooleanExtra("open_viewer", false) && frame != null) {

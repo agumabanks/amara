@@ -241,6 +241,43 @@ class TikTokNovemberOppoControlsTest {
         }
     }
 
+    @Test fun oppoHeaderHitRegionAllowsOnlyTheNativeStoryImage() {
+        val base = profile4824()
+        val p = base.packageName + ":id/"
+        val rows = base.nodes.map { when (it.id) {
+            p+"boq" -> it.copy(id=p+"d9w")
+            p+"tc9" -> it.copy(id=p+"uqj")
+            else -> it
+        } }
+        val profile = rows.single { it.id==p+"uqj" }
+        val host = profile.copy(id=p+"deq", path=profile.path+"/1", parent=profile.path,
+            className="android.widget.FrameLayout", bounds=profile.bounds.copy(bottom=536))
+        val layer = host.copy(id="", path=host.path+"/0", parent=host.path, clickable=true)
+        val f = base.copy(bounds=profile.bounds, nodes=rows.filterNot { it.path==host.path }+host+layer)
+        fun inspect(frame: TikTokSoundSelection.Frame) = TikTokOwnStorySurface.inspectRing(frame,"@syntheticshop")
+        val read = inspect(f)
+        assertEquals("image",read.status)
+        assertEquals(layer,read.headerLayer)
+        assertNull(read.point)
+        assertEquals(f.nodes.single { it.description.startsWith("storyring") }, read.image)
+        assertFalse(TikTokOwnStorySurface.inspectRing(f,"@other").ready)
+        for (invalid in listOf(layer.copy(enabled=false),layer.copy(clickLabel="Create"),
+            layer.copy(description="Send"),layer.copy(text="Other"),layer.copy(checkable=true),
+            layer.copy(id=p+"unknown"),layer.copy(parent="other"),layer.copy(bounds=layer.bounds.copy(left=2)),
+            layer.copy(windowId=42),layer.copy(className="android.app.Dialog"))) {
+            assertFalse(inspect(f.copy(nodes=f.nodes-layer+invalid)).ready)
+        }
+        for (invalid in listOf(host.copy(id=p+"other"),host.copy(enabled=false),host.copy(parent="foreign"),
+            host.copy(bounds=host.bounds.copy(bottom=650)),host.copy(clickable=true)))
+            assertFalse(inspect(f.copy(nodes=f.nodes-host+invalid)).ready)
+        for (id in listOf("d9w","uqj","q41","umb","c7p"))
+            assertFalse(inspect(f.copy(nodes=f.nodes.filterNot { it.id==p+id })).ready)
+        assertFalse(inspect(f.copy(nodes=f.nodes+layer.copy(path="foreign"))).ready)
+        assertFalse(inspect(f.copy(nodes=f.nodes+layer.copy(path=layer.path+"/0",clickable=false))).ready)
+        assertFalse(inspect(f.copy(nodes=f.nodes.map {
+            if(it.description.startsWith("storyring")) it.copy(clickable=false) else it })).ready)
+    }
+
     @Test fun insetNativeRingStillRequiresUnobstructedDistinctImage() {
         val f=profile4824()
         val image=f.nodes.single { it.description.startsWith("storyring") }
