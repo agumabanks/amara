@@ -200,7 +200,8 @@ object AdStudioPolicy {
         val deal=SeasonalDeal.bound(ad.studio,ad.template)
         if(deal!=null) appendLine(deal.label)
         else if(visible(ad,"showHook"))ad.attentionHook.takeIf(String::isNotBlank)?.let {appendLine(it);appendLine()}
-        appendLine(listing.title.let {if(visible(ad,"showPrice"))it else withoutPrices(it)}.take(100))
+        val story = BuyerStory.bound(ad)
+        appendLine((story?.displayTitle(listing.title) ?: listing.title).let {if(visible(ad,"showPrice"))it else withoutPrices(it)}.take(100))
         if(visible(ad,"showPrice")) {
             if(deal!=null) {
                 appendLine("Was ${deal.previous} · Now ${deal.price}")
@@ -212,7 +213,7 @@ object AdStudioPolicy {
         }
         ad.promotion?.let {appendLine("Promotion: ${it.dates()} (Kampala time)")}
         ad.availability.takeIf(String::isNotBlank)?.let {appendLine(it)}
-        if(visible(ad,"showDescription"))OfferingEvidence.fact(listing,90).let {
+        if(story != BuyerStory.RECEIPTS && visible(ad,"showDescription"))OfferingEvidence.fact(listing,90).let {
             if(visible(ad,"showPrice"))it else withoutPrices(it)
         }.takeIf(String::isNotBlank)?.let {appendLine(it)}
         appendLine();appendLine(ad.brand)
@@ -220,10 +221,17 @@ object AdStudioPolicy {
             ad.deliveryAreas.takeIf(String::isNotBlank)?.let {appendLine("Delivery areas: $it")}
             ad.deliveryTerms.takeIf(String::isNotBlank)?.let {appendLine("Delivery: $it")}
         }
-        appendLine(AttentionAdCopy.question(listing).let {if(visible(ad,"showPrice"))it else withoutPrices(it)})
+        if (story == BuyerStory.RECEIPTS) appendLine("Confirm the page count before ordering.")
+        if (story == BuyerStory.PHONE) appendLine("Catalogue image. Ask for photos of the actual unit.")
+        appendLine((story?.reply(listing.title) ?: AttentionAdCopy.question(listing)).let {if(visible(ad,"showPrice"))it else withoutPrices(it)})
         ad.whatsapp?.let {appendLine("WhatsApp: $it")}
         if(visible(ad,"showLink"))TikTokProductContent.shoppingUrl(listing)?.let {appendLine(it)}
-        if(channel !in setOf("groups","status"))append(TikTokProductContent.hashtags(ad,
+        // Do not reintroduce disputed pack sizes or hidden prices through a title hashtag.
+        val tags = if (story == null) ad else {
+            val name = story.displayTitle(listing.title)
+            ad.copy(headline = if (visible(ad, "showPrice")) name else withoutPrices(name))
+        }
+        if(channel !in setOf("groups","status"))append(TikTokProductContent.hashtags(tags,
             if(visible(ad,"showLocation"))listing.raw.optString("shop_address") else "").joinToString(" "))
     }.trim()
 }

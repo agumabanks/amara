@@ -12,7 +12,7 @@ import co.sanaa.agent.modules.StudioCatalogue
  * gallery with the full ordered gallery after the first photo check. */
 internal class CataloguePhotoPlan(primary: String, ad: AmaraAdSpec) {
     val full = ProductAdTemplate.fullGallery(ad)
-    val exactPrimary = ProductPhotoCrops.needsExactOrder(ad) || SanaaPhotoEvidence.reviewedPrimary(ad)
+    val exactPrimary = ad.studio?.has(co.sanaa.agent.modules.BuyerStory.KEY) == true || ProductPhotoCrops.needsExactOrder(ad) || SanaaPhotoEvidence.reviewedPrimary(ad)
     val fixed = full || ProductPhotoCrops.needsExactOrder(ad) ||
         AdTemplateRegistry.isSanaa(ad.template) ||
         (ad.studio?.optBoolean(AdStudioPolicy.PORTRAIT_ART) == true && exactPrimary)

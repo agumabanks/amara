@@ -11,7 +11,23 @@ object SanaaPhotoEvidence {
     const val GYM_THIRD = "88ad5df5fdd8fd7d21a766195dede5e9c1806623fb2d7c36f00871b9bda83f59"
     private fun doctorTitle(ad: AmaraAdSpec) = ad.offeringType == "PRODUCT" &&
         Regex("(?i)doctor").containsMatchIn(ad.catalogueTitle) && Regex("(?i)kit").containsMatchIn(ad.catalogueTitle)
+    // Reviewed side, three-quarter and outsole images. Asset names select the checks,
+    // the original download hashes must match before the alternate views can be used.
+    private val artemis = linkedMapOf(
+        "VsOX0u1ug0DRLMnJB0YuUheHZ441b0LUcvmlzjPb.jpg" to "81f793e9e90e7ab3fe8da68ba907139a04172228613f642ddbde8a57d191d516",
+        "3R9r3kSkm9kBEayXTx0jAo6PEF90dXwii0gs2hCS.jpg" to "e72be26dbfce2d779aeaba1f045c06bedaf92b7f9c9e24260c4dacde7be586ae",
+        "baF6zvHQyiFucuapExfUrEO8tDHRioABb0YmCEGg.jpg" to "045a3a03b151a53f2be31f255ec9962032544e54c9a9035e97c66ab270b0874b"
+    )
+    private fun asset(url: String) = url.substringBefore('?').substringAfterLast('/')
+    internal fun shoeAngles(ad: AmaraAdSpec): List<String> {
+        val primary = ad.gallery.take(1)
+        if (!ad.catalogueTitle.equals("Campus Men's Artemis Running Shoes", true) ||
+            primary.isEmpty() || asset(primary.first()) != artemis.keys.first()) return primary
+        return artemis.keys.map { name -> ad.gallery.singleOrNull { asset(it) == name } ?: return primary }
+    }
     fun sourceHash(ad: AmaraAdSpec, url: String): String? {
+        if (BuyerStory.bound(ad) == BuyerStory.FOOTWEAR && ad.gallery.size == 3)
+            return requireNotNull(artemis[asset(url)])
         if (ProductAdTemplate.forArtwork(ad) != null) return ProductPhotoCrops.hash(url)
         if (!AdTemplateRegistry.isSanaa(ad.template) && ad.studio?.optBoolean(AdStudioPolicy.PORTRAIT_ART) != true) return null
         val sources=when {

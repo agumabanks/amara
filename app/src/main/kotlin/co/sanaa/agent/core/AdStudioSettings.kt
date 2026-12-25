@@ -41,12 +41,18 @@ class AdStudioSettings(private val context:Context) {
         catch(_:Exception) {null}
     }
     suspend fun prepareCurrent(scope:String,channel:String,key:String,listing:SokoListing,ad:AmaraAdSpec,caption:String,
-        soko:co.sanaa.agent.api.SokoApiClient):Prepared {
+        soko:co.sanaa.agent.api.SokoApiClient, campaign:Boolean=false):Prepared {
         val delivery=deliveryFor(scope,channel,soko)
         val base=if(delivery==null)ad else ad.copy(deliveryAreas=delivery.areas,deliveryTerms=delivery.terms)
         val result=prepare(scope,channel,key,listing,base,caption)
         val videoChannel = channel == "tiktok" || channel == "youtube"
-        val artwork = AdStudioPolicy.finishArtwork(result.ad, channel)
+        val bound = if (campaign) result.ad else
+            co.sanaa.agent.modules.BuyerStory.bind(result.ad, listing, channel, scope)
+        val artwork = AdStudioPolicy.finishArtwork(bound, channel)
+        if (bound !== result.ad) {
+            delivery?.let { requireNotNull(artwork.studio).put("delivery_fingerprint", it.fingerprint) }
+            return Prepared(artwork, AdStudioPolicy.caption(artwork, listing, channel))
+        }
         val copy = if (videoChannel) AdStudioPolicy.removeGenericOpening(result.caption) else result.caption
         if (delivery == null && artwork == result.ad && copy == result.caption) return result
         val metadata = artwork.studio?.let { JSONObject(it.toString()) } ?: JSONObject()

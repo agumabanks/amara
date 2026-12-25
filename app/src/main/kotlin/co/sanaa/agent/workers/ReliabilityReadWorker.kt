@@ -22,6 +22,7 @@ class ReliabilityReadWorker(context:Context,parameters:WorkerParameters):Corouti
             try {
                 co.sanaa.agent.actions.SanaaFonts.initialize(applicationContext)
                 result.put("checks",co.sanaa.agent.actions.KineticReview.render())
+                result.put("buyer_stories",co.sanaa.agent.actions.BuyerStoryReview.render())
             } catch(e:Exception) {
                 result.put("failure_kind",e.javaClass.simpleName)
             }

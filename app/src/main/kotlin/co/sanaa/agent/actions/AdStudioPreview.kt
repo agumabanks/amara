@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream
 /** The production scene at explicit timestamps; no sharing or publication path. */
 object AdStudioPreview {
     fun times(ad:AmaraAdSpec):List<Float> = if(ad.format!="video") listOf(0f)
+        else if(co.sanaa.agent.modules.BuyerStory.bound(ad)!=null) listOf(0f,3f,6f)
         else if(co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)) StudioFilm.preview
         else if(co.sanaa.agent.modules.ProductAdTemplate.current(ad) != null) listOf(1f, 3.5f, 6.5f, 9.5f, 12f, 14.8f)
         else if(co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null) ProductAdScene.previewTimes()

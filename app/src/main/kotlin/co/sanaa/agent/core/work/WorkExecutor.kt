@@ -1717,7 +1717,7 @@ class WorkExecutor(
             groupAd = promoteCreative?.ad ?: co.sanaa.agent.modules.SquareAdRotation(context).choose(
                 co.sanaa.agent.modules.AmaraAdSpec.from(listing,runtime.config.publicAdWhatsApp,shop.name,headline=prepared.headline),
                 shop.scope,item.dedupeKey)
-            co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shop.scope,"groups",item.dedupeKey,listing,groupAd!!,message,runtime.soko).let {
+            co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shop.scope,"groups",item.dedupeKey,listing,groupAd!!,message,runtime.soko,campaign=promoteCreative!=null).let {
                 groupAd=it.ad
                 if (promoteCreative == null) message=it.caption
                 else if(it.ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true)
@@ -2313,7 +2313,7 @@ class WorkExecutor(
         }
         if(!bound) {
             val studio=co.sanaa.agent.core.AdStudioSettings(context).prepareCurrent(shopScope,"tiktok",item.dedupeKey,listing,
-                promoteCreative?.ad ?: productContent.ad, promoteCreative?.caption ?: productContent.caption, runtime.soko)
+                promoteCreative?.ad ?: productContent.ad, promoteCreative?.caption ?: productContent.caption, runtime.soko, campaign=promoteCreative!=null)
             if(promoteCreative!=null && studio.ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true)
                 return WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,
                     "Check the campaign caption against the current seasonal price before posting",false))

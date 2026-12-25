@@ -56,7 +56,9 @@ class AdStudioService(private val context:Context,private val runtime:AgentRunti
         val art=AmaraCreativeDirector.forChannel(base,listing,if(channel=="groups")AmaraCreativeDirector.Channel.WHATSAPP_GROUP
             else if(channel=="status")AmaraCreativeDirector.Channel.STATUS else AmaraCreativeDirector.Channel.TIKTOK,0)
         val ad = AdStudioPolicy.finishArtwork(
-            AdStudioPolicy.apply(art, listing, channel, scope, settings.getLong("revision"), draft, template), channel,
+            co.sanaa.agent.modules.BuyerStory.bind(
+                AdStudioPolicy.apply(art, listing, channel, scope, settings.getLong("revision"), draft, template),
+                listing, channel, scope), channel,
         ).let { if (channel == "youtube") co.sanaa.agent.core.shorts.YouTubeLinkPolicy.artwork(it) else it }
         val primary=requireNotNull(listing.imageUrl)
         val job=kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]

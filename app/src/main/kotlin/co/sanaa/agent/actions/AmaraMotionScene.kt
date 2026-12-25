@@ -13,7 +13,9 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
         const val FPS = 24
         const val SECONDS = 12
         const val CLOSE_AT = 9f
-        fun durationSeconds(ad: AmaraAdSpec) = if (co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad))
+        fun durationSeconds(ad: AmaraAdSpec) = if (co.sanaa.agent.modules.BuyerStory.bound(ad) != null)
+            co.sanaa.agent.modules.BuyerStory.SECONDS
+            else if (co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad))
             co.sanaa.agent.modules.ProductAdTemplate.FILM_SECONDS
             else if (co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null) ProductAdScene.SECONDS
             else if (co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) && ad.promotion==null) SanaaScene.SECONDS
