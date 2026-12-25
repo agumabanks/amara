@@ -62,6 +62,29 @@ class TikTokProfileFeedNavigation47Test {
             assertNull(TikTokAdaptiveNavigation.feedSearch(f.copy(nodes=nodes),inputs))
     }
 
+    @Test fun staleOppoHighlightAllowsOnlyObservationUntilHomeBinds() {
+        val (original, _) = phoneFeed()
+        val p = original.packageName + ":id/"
+        val seed = original.nodes.first().copy(parent="header",text="",description="",selected=false,clickable=false)
+        val bar = seed.copy(id=p+"tabs",path="bar",parent="root",bounds=TikTokSoundSelection.Bounds(0,1490,720,1600))
+        val heading = seed.copy(id="android:id/text1",path="heading",text="For You",selected=true,
+            bounds=TikTokSoundSelection.Bounds(280,70,410,150))
+        val search = seed.copy(id=p+"ls6",path="icon",description="Search",clickable=true,
+            className="android.widget.ImageView",bounds=TikTokSoundSelection.Bounds(615,70,690,150))
+        val tabs = original.nodes.filter { it.parent == "bar" }.map { it.copy(className="android.widget.FrameLayout") }
+        val fresh = original.copy(nodes=tabs+bar+heading+search)
+        val stale = fresh.copy(nodes=fresh.nodes.map { if(it.parent=="bar") it.copy(selected=it.id==p+"q41") else it })
+        assertTrue(TikTokAdaptiveNavigation.settlingPhoneFeed(stale))
+        assertNull(TikTokAdaptiveNavigation.feedSearch(stale, emptyList()))
+        assertFalse(TikTokAdaptiveNavigation.settlingPhoneFeed(fresh))
+        assertEquals(search,TikTokAdaptiveNavigation.feedSearch(fresh, emptyList()))
+        for(nodes in listOf(stale.nodes-search, stale.nodes-heading, stale.nodes-bar,
+            stale.nodes+search.copy(path="other"), stale.nodes+seed.copy(text="Profile menu"),
+            stale.nodes+seed.copy(editable=true), stale.nodes+seed.copy(text="Post"),
+            stale.nodes+seed.copy(className="android.app.Dialog"), stale.nodes+seed.copy(windowId=55)))
+            assertFalse(TikTokAdaptiveNavigation.settlingPhoneFeed(stale.copy(nodes=nodes)))
+    }
+
     @Test fun oppo4824HomeOverlaysNeedAllFiveTabsAndNoDraft() {
         val (frame,inputs) = phoneFeed()
         assertTrue(TikTokProfileFeedNavigation.canLeave(frame,inputs))

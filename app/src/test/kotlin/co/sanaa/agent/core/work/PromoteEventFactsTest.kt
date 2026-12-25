@@ -22,6 +22,10 @@ class PromoteEventFactsTest {
             assertEquals("account_daily_cap", outbox.safeReasonCode("Daily account ceiling reached"))
             assertEquals("account_hourly_cap", outbox.safeReasonCode("Hourly account cap reached"))
             assertEquals("owner_boost_active", outbox.safeReasonCode("An owner boost is active; regular TikTok ads resume after it ends"))
+            assertEquals("service_scan_unconfirmed", outbox.safeReasonCode("The current Terminal service scan returned no verified services."))
+            assertEquals("services_manager_unavailable", outbox.safeReasonCode("The Terminal Services manager could not be opened."))
+            assertEquals("service_catalogue_unavailable", outbox.safeReasonCode("Terminal unavailable; authenticated service catalogue fallback failed (IOException)."))
+            assertEquals("point_of_sale_unavailable", outbox.safeReasonCode("The Soko Point of Sale screen could not be recovered."))
             assertNull(outbox.safeReasonCode("Private contact and message content"))
         }
     }

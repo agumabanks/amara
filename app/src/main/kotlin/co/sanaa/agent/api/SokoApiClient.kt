@@ -32,10 +32,17 @@ class SokoApiClient(private val config: SecureConfig, private val identity: () -
     suspend fun recentOrders(): List<JSONObject> = getArray("orders")
 
     /** Authenticated bridge applies the registered business scope server-side. */
-    suspend fun publishedServices(): List<JSONObject> = getArray("services").filter {
-        it.optString("id").isNotBlank() && it.optString("title").isNotBlank() &&
-            it.optString("currency").equals("UGX", true)
-    }
+    private fun usableService(row: JSONObject) =
+        !row.isNull("id") && row.optString("id").isNotBlank() &&
+            (row.opt("title") as? String)?.isNotBlank() == true &&
+            row.optString("currency").equals("UGX", true)
+
+    suspend fun publishedServices(): List<JSONObject> = getArray("services").filter(::usableService)
+
+    /** Only inventory reconciliation needs proof of an empty catalogue. An empty
+     * filtered list alone can also mean malformed or unsupported service rows. */
+    internal suspend fun inventoryServices(): List<JSONObject> =
+        getArray("services", inventory = true)
 
     /** Products and services share rotation, but preserve distinct IDs and routes. */
     suspend fun promotableOfferings(): List<SokoListing> {
@@ -85,7 +92,7 @@ class SokoApiClient(private val config: SecureConfig, private val identity: () -
 
     suspend fun isHealthy(): Boolean = runCatching { activeListings(); true }.getOrDefault(false)
 
-    private suspend fun getArray(resource: String, manualInspection: Boolean = false): List<JSONObject> = withContext(Dispatchers.IO) {
+    private suspend fun getArray(resource: String, manualInspection: Boolean = false, inventory: Boolean = false): List<JSONObject> = withContext(Dispatchers.IO) {
         check(manualInspection || config.ownerAllowsWork()) { "Amara is off by owner request" }
         if (config.agentToken.isBlank() || config.deviceId.isBlank()) {
             throw IllegalStateException("Agent is not registered")
@@ -115,7 +122,19 @@ class SokoApiClient(private val config: SecureConfig, private val identity: () -
             val responseJson=JSONObject(body)
             val confirmed=responseJson.getJSONObject("shop_identity")
             check(confirmed.getLong("seller_id")==shop.sellerId && confirmed.getLong("shop_id")==shop.shopId && identity().scope==shop.scope) { "Terminal shop changed during the request; old content discarded" }
-            val array = responseJson.optJSONArray("data") ?: JSONArray()
+            val array = if (inventory) responseJson.getJSONArray("data") else responseJson.optJSONArray("data") ?: JSONArray()
+            if (inventory) {
+                check(resource == "services" && (0 until array.length()).all { usableService(array.getJSONObject(it)) }) {
+                    "Service inventory contains an unreadable listing"
+                }
+                if (array.length() == 0) {
+                    check(responseJson.optString("resource") == resource &&
+                        responseJson.optString("data_source") == "soko_database_readonly" &&
+                        responseJson.has("next_after_id") && responseJson.isNull("next_after_id") &&
+                        (!responseJson.has("success") || responseJson.opt("success") == true) && responseJson.isNull("error") &&
+                        responseJson.isNull("errors")) { "Service inventory was not confirmed empty" }
+                }
+            }
             collected += (0 until array.length()).mapNotNull { array.optJSONObject(it)?.put("shop_scope",shop.scope)?.put("shop_name",shop.name) }
             val next = if (responseJson.isNull("next_after_id")) 0L else responseJson.optLong("next_after_id")
             check(next == 0L || (next > afterId && array.length() > 0)) { "Catalogue pagination did not advance" }

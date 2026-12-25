@@ -554,6 +554,11 @@ class AgentEventOutbox(private val context: Context,
             "tiktok image decode failed" in message -> "media_decode_failed"
             "tiktok image download http" in message -> "media_download_http"
             "shop changed" in message || "different-shop" in message -> "shop_scope_changed"
+            "authenticated service catalogue fallback failed" in message -> "service_catalogue_unavailable"
+            "authenticated product catalogue fallback failed" in message -> "product_catalogue_unavailable"
+            "terminal service scan returned no verified services" in message -> "service_scan_unconfirmed"
+            "terminal services manager could not be opened" in message -> "services_manager_unavailable"
+            "soko point of sale screen could not be recovered" in message -> "point_of_sale_unavailable"
             "terminal" in message || "shop verification" in message -> "shop_identity_unavailable"
             "profile" in message && ("unavailable" in message || "read" in message) -> "profile_unavailable"
             "search_surface: search control unavailable" in message ||

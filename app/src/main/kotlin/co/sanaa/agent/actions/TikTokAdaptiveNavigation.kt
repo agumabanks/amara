@@ -111,6 +111,26 @@ internal object TikTokAdaptiveNavigation {
         }
     }
 
+    // A verified profile read can leave Profile selected briefly over an OPPO
+    // feed. This grants extra observations only, never a click on a stale tab.
+    fun settlingPhoneFeed(frame: TikTokSoundSelection.Frame): Boolean {
+        val nav = tabs(frame) ?: return false
+        if (nav["Home"]?.id != "$PKG:id/q3z" || nav["Profile"]?.id != "$PKG:id/q41" ||
+            nav["Profile"]?.selected != true) return false
+        val visible = frame.nodes.filter { it.visible }
+        if (visible.any { it.packageName != PKG || it.windowId != frame.windowId ||
+                it.className.endsWith("Dialog") || label(it) in setOf("Profile menu", "Business Suite", "Edit profile") })
+            return false
+        val icon = visible.singleOrNull { it.id == "$PKG:id/ls6" } ?: return false
+        val view = frame.bounds
+        return frame.usable(icon) && icon.clickable && label(icon) == "Search" &&
+            icon.className == "android.widget.ImageView" &&
+            icon.bounds.left >= view.left+(view.right-view.left)*3/4 &&
+            icon.bounds.bottom <= view.top+(view.bottom-view.top)/6 &&
+            visible.count { frame.usable(it) && it.selected && label(it) == "For You" &&
+                it.bounds.right <= icon.bounds.left && it.bounds.bottom <= view.top+(view.bottom-view.top)/6 } == 1
+    }
+
     /** A feed may expose anonymous media overlays. They may only be ignored for a
      * labelled public Search control after the same frame and SDK fields agree. */
     fun feedSearch(frame: TikTokSoundSelection.Frame,

@@ -22,7 +22,7 @@ class SokoCatalogModule(
     ) {
         val offeringCount: Int get() = productsSynced + servicesSynced
         val success: Boolean get() = offeringCount > 0
-        val complete: Boolean get() = productFailure == null && serviceFailure == null
+        val complete: Boolean get() = success && productFailure == null && serviceFailure == null
         val failureSummary: String get() = listOfNotNull(productFailure, serviceFailure)
             .joinToString(" ").ifBlank { "Soko catalog sync produced no verified offerings." }
     }
@@ -77,6 +77,7 @@ class SokoCatalogModule(
             } else {
                 productFailure = "The current Terminal product scan returned no verified products."
             }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             productFailure = "Product sync failed: ${e.message ?: e.javaClass.simpleName}"
             android.util.Log.e(TAG, "Error syncing products", e)
@@ -107,6 +108,7 @@ class SokoCatalogModule(
             } else {
                 serviceFailure = "The current Terminal service scan returned no verified services."
             }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             serviceFailure = "Service sync failed: ${e.message ?: e.javaClass.simpleName}"
             android.util.Log.e(TAG, "Error syncing services", e)
@@ -132,12 +134,14 @@ class SokoCatalogModule(
         }
         if (result.servicesSynced == 0) {
             try {
-                val services = api.publishedServices()
+                val services = api.inventoryServices()
                 services.forEach { item ->
                     chatStore.storeOffering("SERVICE", item.getString("title"), item.optLong("base_price").takeIf { it > 0 }, null,
                         null, null, true, item.optString("description", item.optString("summary")), "Soko authenticated shop services")
                 }
-                if (services.isNotEmpty()) result = result.copy(servicesSynced = services.size, serviceFailure = null)
+                // A scoped response can confirm zero published services for a product shop.
+                // Never turn a failed product scan into a successful empty inventory.
+                result = result.copy(servicesSynced = services.size, serviceFailure = null)
             } catch (error: kotlinx.coroutines.CancellationException) { throw error
             } catch (error: Exception) {
                 result = result.copy(serviceFailure = "Terminal unavailable; authenticated service catalogue fallback failed (${error.javaClass.simpleName}).")

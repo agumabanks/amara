@@ -1073,17 +1073,23 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
         fun allowed() = OwnerPower(context).isOn() && !DeviceActivityMonitor.isUserLikelyActive()
         var previous: TikTokSoundSelection.Node? = null
         var viewport: TikTokSoundSelection.Bounds? = null
-        repeat(3) { attempt ->
-            if (attempt > 0) {
+        var attempts = 3
+        var attempt = 0
+        while (attempt < attempts) {
+            if (attempt++ > 0) {
                 delay(350)
                 if (!allowed()) return false
-                AccessibilityAgentService.instance?.refreshScreenObservation()
+                if (!refreshProfileTree()) {
+                    previous = null
+                    continue
+                }
             }
             val r = root()?.takeIf { it.windowId == window && allowed() } ?: return false
             val inputs = all(r).filter { it.isVisibleToUser && it.isEditable }
-            val frame = actions.tikTokSoundFrame(r) ?: run {
+            val frame = actions.tikTokSoundFrame(r)
+            if (frame == null) {
                 previous = null
-                return@repeat
+                continue
             }
             val target = TikTokAdaptiveNavigation.feedSearch(frame, feedFields(inputs))
             if (target != null && target == previous && frame.bounds == viewport) {
@@ -1101,13 +1107,21 @@ class TikTokSocialSurface(private val actions: AccessibilityActions) {
             }
             previous = target
             viewport = frame.bounds
-            if (attempt == 2) discoveryStage(when {
-                target != null -> "search_control_unstable"
-                inputs.isNotEmpty() -> "search_feed_editor_unconfirmed"
-                frame.nodes.none { it.visible && it.clickable && it.description.trim() == "Search" } ->
-                    "search_label_unavailable"
-                else -> "search_header_unconfirmed"
-            })
+            if (attempt == 3 && target == null && inputs.isEmpty() &&
+                TikTokAdaptiveNavigation.settlingPhoneFeed(frame)) {
+                discoveryStage("search_waiting_for_home")
+                attempts = 6
+            }
+            if (attempt == attempts) {
+                discoveryStage(when {
+                    target != null -> "search_control_unstable"
+                    inputs.isNotEmpty() -> "search_feed_editor_unconfirmed"
+                    frame.nodes.none { it.visible && it.clickable && it.description.trim() == "Search" } ->
+                        "search_label_unavailable"
+                    else -> "search_header_unconfirmed"
+                })
+                return false
+            }
         }
         return false
     }
