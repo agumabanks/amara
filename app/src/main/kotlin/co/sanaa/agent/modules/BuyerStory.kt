@@ -44,7 +44,7 @@ internal enum class BuyerStory(val beats: List<String>, val prompt: String) {
         return name.replace(Regex("\\s+"), " ").trim()
     }
 
-    fun reply(title: String): String = when {
+    fun responsePrompt(title: String): String = when {
         this == FOOTWEAR && Regex("(?i)\\bartemis\\b").containsMatchIn(title) -> "Send “ARTEMIS” + your size"
         this == RECEIPTS && Regex("(?i)\\ba5\\b").containsMatchIn(title) -> "Send “A5” + quantity + deadline"
         this == PHONE && Regex("(?i)\\biphone 12 pro max\\b").containsMatchIn(title) -> "Send “12 MAX” for unit details"
@@ -87,7 +87,7 @@ internal enum class BuyerStory(val beats: List<String>, val prompt: String) {
             // Use one catalogue cover. An unreviewed alternate can be another model.
             val photos = if (kind == FOOTWEAR) SanaaPhotoEvidence.shoeAngles(ad) else ad.gallery.take(1)
             return ad.copy(studio = metadata, attentionHook = opening, gallery = photos,
-                motion = ad.motion?.copy(hook = opening, question = kind.reply(title)))
+                motion = ad.motion?.copy(hook = opening, question = kind.responsePrompt(title)))
         }
     }
 }

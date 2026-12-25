@@ -138,7 +138,7 @@ internal class BuyerStoryScene(
         }
         box(0f, footer, 720f, if (square) 164f else 450f, ink)
         box(0f, footer, 720f, 7f, accent)
-        label(story.reply(name), footer + 16, 50, 36, accent)
+        label(story.responsePrompt(name), footer + 16, 50, 36, accent)
         label(route, footer + 68, 46, 32, Color.WHITE)
         val step = (width + 10) / 3f
         if (!square && ad.format == "video") {

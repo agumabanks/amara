@@ -223,7 +223,7 @@ object AdStudioPolicy {
         }
         if (story == BuyerStory.RECEIPTS) appendLine("Confirm the page count before ordering.")
         if (story == BuyerStory.PHONE) appendLine("Catalogue image. Ask for photos of the actual unit.")
-        appendLine((story?.reply(listing.title) ?: AttentionAdCopy.question(listing)).let {if(visible(ad,"showPrice"))it else withoutPrices(it)})
+        appendLine((story?.responsePrompt(listing.title) ?: AttentionAdCopy.question(listing)).let {if(visible(ad,"showPrice"))it else withoutPrices(it)})
         ad.whatsapp?.let {appendLine("WhatsApp: $it")}
         if(visible(ad,"showLink"))TikTokProductContent.shoppingUrl(listing)?.let {appendLine(it)}
         // Do not reintroduce disputed pack sizes or hidden prices through a title hashtag.
