@@ -1,5 +1,7 @@
+import '../../widgets/device_blocker_cards.dart';
 import '../../widgets/attention_card.dart';
 import '../doctor/doctor_screen.dart';
+import '../commercial/commercial_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -19,13 +21,13 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? _refreshTimer;
   bool _refreshing = false;
   Map<String, dynamic> _autonomy = const {},
-      _mission = const {},
       _market = const {},
       _revenue = const {};
   Map<String, dynamic> _operational = const {};
   Map<String, bool> _health = const {};
   bool _loading = true;
   bool _dataUnavailable = false;
+  bool _revenueUnavailable = true;
   @override
   void initState() {
     super.initState();
@@ -37,7 +39,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (widget.active) _pulse.repeat(reverse: true);
     _refresh();
     _refreshTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      const Duration(seconds: 15),
       (_) => _refresh(),
     );
   }
@@ -60,9 +62,8 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (widget.active && !MediaQuery.disableAnimationsOf(context)) {
+      if (widget.active && !MediaQuery.disableAnimationsOf(context))
         _pulse.repeat(reverse: true);
-      }
       _refresh();
     } else {
       _pulse.stop();
@@ -77,9 +78,8 @@ class _HomeScreenState extends State<HomeScreen>
       if (!MediaQuery.disableAnimationsOf(context) &&
           (WidgetsBinding.instance.lifecycleState == null ||
               WidgetsBinding.instance.lifecycleState ==
-                  AppLifecycleState.resumed)) {
+                  AppLifecycleState.resumed))
         _pulse.repeat(reverse: true);
-      }
       _refresh();
     }
   }
@@ -96,66 +96,81 @@ class _HomeScreenState extends State<HomeScreen>
       .whereType<Map>()
       .map((e) => e.cast<String, dynamic>())
       .toList();
+  bool _healthUnavailable = true;
+  bool _operationalUnavailable = true;
+
   Future<void> _refresh() async {
     if (!widget.active ||
         !mounted ||
         _refreshing ||
         (WidgetsBinding.instance.lifecycleState != null &&
             WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed)) {
+                AppLifecycleState.resumed))
       return;
-    }
     _refreshing = true;
     try {
-      var unavailable = false;
-      final extras = [
-        AgentChannel.missionControl()
+      await Future.wait([
+        AgentChannel.autonomousDashboard(overviewOnly: true)
+            .timeout(const Duration(seconds: 10))
             .then((value) {
-              if (mounted) setState(() => _mission = value);
+              if (value.isEmpty) throw StateError('Overview unavailable');
+              if (mounted)
+                setState(() {
+                  _autonomy = value;
+                  _dataUnavailable = false;
+                  _loading = false;
+                });
             })
-            .catchError((_) {}),
-        AgentChannel.marketDashboard()
+            .catchError((_) {
+              if (mounted)
+                setState(() {
+                  _dataUnavailable = true;
+                  _loading = false;
+                });
+            }),
+        AgentChannel.marketDashboard(summaryOnly: true)
+            .timeout(const Duration(seconds: 10))
             .then((value) {
               if (mounted) setState(() => _market = value);
             })
             .catchError((_) {}),
+        AgentChannel.capabilityHealth()
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (mounted)
+                setState(() {
+                  _health = value;
+                  _healthUnavailable = value.isEmpty;
+                });
+            })
+            .catchError((_) {
+              if (mounted) setState(() => _healthUnavailable = true);
+            }),
         AgentChannel.revenueDashboard()
             .timeout(const Duration(seconds: 10))
             .then((value) {
-              if (mounted) {
-                setState(() => _revenue = value ?? <String, dynamic>{});
-              }
+              if (mounted)
+                setState(() {
+                  _revenue = value ?? {};
+                  _revenueUnavailable = value == null || value.isEmpty;
+                });
             })
-            .catchError((_) {}),
-      ];
-      final core = await Future.wait<Object>([
-        AgentChannel.autonomousDashboard().catchError((_) {
-          unavailable = true;
-          return _autonomy;
-        }),
-        AgentChannel.capabilityHealth()
-            .timeout(const Duration(seconds: 10))
             .catchError((_) {
-              unavailable = true;
-              return _health;
+              if (mounted) setState(() => _revenueUnavailable = true);
             }),
         AgentChannel.operationalHealth()
             .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (mounted)
+                setState(() {
+                  _operational = value;
+                  _operationalUnavailable = value.isEmpty;
+                });
+            })
             .catchError((_) {
-              unavailable = true;
-              return _operational;
+              if (mounted) setState(() => _operationalUnavailable = true);
             }),
       ]);
-      if (mounted) {
-        setState(() {
-          _dataUnavailable = unavailable;
-          _autonomy = Map<String, dynamic>.from(core[0] as Map);
-          _health = Map<String, bool>.from(core[1] as Map);
-          _operational = Map<String, dynamic>.from(core[2] as Map);
-          _loading = false;
-        });
-      }
-      await Future.wait(extras);
     } finally {
       _refreshing = false;
     }
@@ -173,7 +188,12 @@ class _HomeScreenState extends State<HomeScreen>
         (_autonomy['queue'] as Map?)?.cast<String, dynamic>() ?? const {};
     final running = loop['running'] == true;
     final phoneReady = _health['accessibilityBound'] == true;
-    final statusUnknown = _loading || _dataUnavailable;
+    final workUnknown = _loading || _dataUnavailable;
+    final statusUnknown =
+        _loading ||
+        _dataUnavailable ||
+        _healthUnavailable ||
+        _operationalUnavailable;
     final blockers = _maps(loop['blockers']);
     if (_dataUnavailable) {
       blockers.insert(0, {
@@ -201,72 +221,50 @@ class _HomeScreenState extends State<HomeScreen>
     final queueCount = queue['dueCount'] ?? _maps(queue['items']).length;
     final scheduledCount = queue['scheduledCount'] ?? 0;
     final reviewCount = _maps(queue['needsReview']).length;
-    final schedules = [
-      ..._maps(_mission['systemSchedules']),
-      ..._maps(_mission['schedules']),
-    ].where((e) => e['enabled'] == true).length;
-    final templates = _maps(_mission['templates']).length;
     final recent = _maps(learning['recent']);
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: _refresh,
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 40),
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const RadialGradient(
-                        center: Alignment(-.35, -.4),
-                        radius: 1.1,
-                        colors: [
-                          Color(0xFFF1FFFB),
-                          Color(0xFF65E6C4),
-                          Color(0xFF5876E8),
-                          Color(0xFF151B29),
-                        ],
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF65E6C4).withValues(alpha: .2),
-                          blurRadius: 24,
-                          spreadRadius: 2,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
                   const Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'AMARA',
+                          'Home',
                           style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 2,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -.8,
                           ),
                         ),
+                        SizedBox(height: 2),
                         Text(
-                          'Private business intelligence',
-                          style: TextStyle(color: Colors.white54, fontSize: 12),
+                          'Your business, with Amara.',
+                          style: TextStyle(color: Colors.white54, fontSize: 14),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
                     onPressed: _refresh,
-                    icon: const Icon(Icons.refresh),
+                    tooltip: 'Refresh your overview',
+                    icon: const Icon(Icons.refresh_rounded),
                   ),
                 ],
               ),
               const SizedBox(height: 18),
+              DeviceBlockerCards(
+                health: _operational,
+                statusStale: _dataUnavailable || _operationalUnavailable,
+                onRetry: _refresh,
+              ),
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: _box(accent: running),
@@ -290,15 +288,17 @@ class _HomeScreenState extends State<HomeScreen>
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            statusUnknown
-                                ? 'Checking Amara'
+                            blockers.isNotEmpty && loop['ownerOn'] != false
+                                ? 'I need a little help'
+                                : statusUnknown
+                                ? 'Checking in…'
                                 : loop['ownerOn'] == false
-                                ? 'Amara is off'
+                                ? 'Taking a pause'
                                 : !phoneReady
-                                ? 'Needs phone access'
+                                ? 'I need a little help'
                                 : running
-                                ? 'Amara is on'
-                                : 'Waiting to reconnect',
+                                ? 'Ready for your business'
+                                : 'Waiting for a connection',
                             style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
@@ -322,8 +322,17 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      loop['lastSummary']?.toString() ??
-                          'Preparing a clear view of your business.',
+                      blockers.isNotEmpty && loop['ownerOn'] != false
+                          ? 'A few things need your attention.'
+                          : statusUnknown
+                          ? 'Getting your latest work…'
+                          : loop['ownerOn'] == false
+                          ? 'Resume when you’re ready. Your work and settings are saved.'
+                          : blockers.isNotEmpty
+                          ? 'A few things need your attention.'
+                          : running
+                          ? 'Your latest work is below.'
+                          : 'I’ll show current progress once the connection returns.',
                       style: const TextStyle(
                         color: Color(0xFFADB7B5),
                         fontSize: 14,
@@ -361,35 +370,36 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                       const SizedBox(height: 12),
                     ],
-                    if (blockers.isEmpty)
-                      FilledButton.icon(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const DoctorScreen(),
-                          ),
-                        ),
-                        icon: const Icon(Icons.health_and_safety),
-                        label: const Text('Health check'),
-                      ),
+                    FilledButton.icon(
+                      onPressed: () => getAppShellState(
+                        context,
+                      )?.switchTab(AppTab.chat.index),
+                      icon: const Icon(Icons.chat_bubble_outline),
+                      label: const Text('Talk to Amara'),
+                    ),
                     const SizedBox(height: 12),
                     AttentionCard(issues: blockers),
                     Row(
                       children: [
                         Expanded(
                           child: _metric(
-                            '${loop['cycleCount'] ?? 0}',
-                            'check-ins',
+                            workUnknown ? '—' : '$queueCount',
+                            'Tasks ready',
                           ),
                         ),
-                        Expanded(child: _metric('$queueCount', 'ready')),
-                        Expanded(child: _metric('$schedules', 'schedules')),
-                        Expanded(child: _metric('$templates', 'templates')),
+                        Expanded(
+                          child: _metric(
+                            workUnknown ? '—' : '$reviewCount',
+                            'Need your review',
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      '$scheduledCount scheduled for later · $reviewCount need review',
+                      workUnknown
+                          ? 'Waiting for the latest work overview'
+                          : '$scheduledCount tasks planned for later',
                       style: const TextStyle(color: Colors.white60),
                     ),
                   ],
@@ -402,8 +412,10 @@ class _HomeScreenState extends State<HomeScreen>
                     child: _quick(
                       Icons.work_outline,
                       'Work',
-                      'Queue & templates',
-                      () => getAppShellState(context)?.switchTab(1),
+                      'Plan & progress',
+                      () => getAppShellState(
+                        context,
+                      )?.switchTab(AppTab.work.index),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -411,34 +423,67 @@ class _HomeScreenState extends State<HomeScreen>
                     child: _quick(
                       Icons.radar,
                       'Market',
-                      '${_market['totalListings'] ?? 0} signals',
-                      () => getAppShellState(context)?.switchTab(2),
+                      '${_market['totalListings'] ?? '—'} signals',
+                      () => getAppShellState(
+                        context,
+                      )?.switchTab(AppTab.market.index),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: _quick(
                       Icons.tune,
-                      'Controls',
-                      'Safety & timing',
-                      () => getAppShellState(context)?.switchTab(4),
+                      'Settings',
+                      'Your preferences',
+                      () => getAppShellState(
+                        context,
+                      )?.switchTab(AppTab.settings.index),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 22),
-              _heading('TODAY AT A GLANCE'),
+              _heading('Your business today'),
               _today(governor),
+              if (_maps(_revenue['ownerReviewCases']).isNotEmpty) ...[
+                const SizedBox(height: 12),
+                ExpansionTile(
+                  title: Text(
+                    '${_maps(_revenue['ownerReviewCases']).length} conversations need your help',
+                  ),
+                  subtitle: const Text(
+                    'Saved questions and group buying interest',
+                  ),
+                  children: _maps(_revenue['ownerReviewCases'])
+                      .map(
+                        (review) => ListTile(
+                          isThreeLine: true,
+                          title: Text(
+                            '${review['conversation'] ?? 'WhatsApp'} · ${review['reference'] ?? ''}',
+                          ),
+                          subtitle: Text(
+                            '${review['question'] ?? ''}\n${review['nextStep'] ?? ''}',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
               const SizedBox(height: 22),
-              _heading('SYSTEM READINESS'),
-              _healthCard(),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Connections & setup'),
+                children: [_healthCard()],
+              ),
               const SizedBox(height: 22),
-              _heading('MARKET RADAR'),
+              _heading('Opportunities to explore'),
               _marketCard(),
               const SizedBox(height: 22),
-              _heading('RECENT ACTIVITY'),
+              _heading('What I’ve been working on'),
               if (recent.isEmpty)
-                _empty('Completed work will appear here.')
+                _empty(
+                  'No recent work to show yet. You can plan a task or ask Amara for help.',
+                )
               else
                 ...recent.take(6).map(_activity),
               if (_loading)
@@ -454,19 +499,64 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _today(Map<String, dynamic> g) {
-    final today =
-        (_revenue['today'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final setupMissing =
+        (_revenue['commercialSetupMissing'] as List?) ?? const [];
+    const setupLabels = {
+      'APPROVED_PRODUCTS': 'products Amara may sell',
+      'APPROVED_CHANNELS': 'approved sales channels',
+      'CUSTOMER_AUDIENCE': 'customers she may contact',
+      'REPORTING_TIMEZONE': 'your reporting timezone',
+    };
+    String figure(String key) =>
+        _revenueUnavailable || _revenue[key] is! num ? '—' : '${_revenue[key]}';
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: _box(),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _metric('${g['attemptsToday'] ?? 0}', 'attempts')),
-          Expanded(child: _metric('${g['successesToday'] ?? 0}', 'successes')),
-          Expanded(
-            child: _metric('${today['qualifiedInquiries'] ?? 0}', 'inquiries'),
+          Row(
+            children: [
+              Expanded(
+                child: _metric(
+                  figure('qualifiedInquiriesToday'),
+                  'Inquiries today',
+                ),
+              ),
+              Expanded(
+                child: _metric(
+                  figure('weeklyVerifiedSales'),
+                  'Sales · last 7 days',
+                ),
+              ),
+            ],
           ),
-          Expanded(child: _metric('${today['verifiedSales'] ?? 0}', 'sales')),
+          const SizedBox(height: 12),
+          Text(
+            _revenueUnavailable
+                ? 'Sales information is unavailable right now.'
+                : setupMissing.isNotEmpty
+                ? 'Sales setup needs attention: ${setupMissing.map((key) => setupLabels[key] ?? 'business settings').join(', ')}. These figures show recorded evidence; missing setup can prevent inquiries from being counted.'
+                : 'Qualified inquiries and verified sales, backed by records. Reporting timezone: ${_revenue['reportingZone'] ?? 'unavailable'}.',
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 12,
+              height: 1.4,
+            ),
+          ),
+          if (!_revenueUnavailable && setupMissing.isNotEmpty)
+            TextButton.icon(
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => CommercialScreen(revenue: _revenue),
+                  ),
+                );
+                if (mounted) _refresh();
+              },
+              icon: const Icon(Icons.tune, size: 18),
+              label: const Text('Finish sales setup'),
+            ),
         ],
       ),
     );
@@ -475,11 +565,12 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _healthCard() {
     final checks = {
       'Phone control': _health['accessibilityBound'] == true,
-      'Groq AI': _health['groqConfigured'] == true,
+      'Reply assistance': _health['groqConfigured'] == true,
       'Soko': _health['sokoTerminalInstalled'] == true,
-      'Soko PIN': _health['sokoPinStored'] == true,
-      'Terminal bridge':
-          (_autonomy['sokoBridge'] as Map?)?['state'] == 'connected',
+      'Shop access': _health['sokoPinStored'] == true,
+      if ((_autonomy['sokoBridge'] as Map?)?['state'] != 'not_checked')
+        'Business connection':
+            (_autonomy['sokoBridge'] as Map?)?['state'] == 'connected',
     };
     return Container(
       padding: const EdgeInsets.all(16),
@@ -543,10 +634,17 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               const Icon(Icons.lightbulb_outline, color: Color(0xFFF97316)),
               const SizedBox(width: 10),
-              Expanded(child: Text('$opportunities ranked opportunities')),
+              Expanded(
+                child: Text(
+                  _market['summaryOnly'] == true
+                      ? 'Open Market for evidence and price comparisons'
+                      : '$opportunities opportunities to review',
+                ),
+              ),
               TextButton(
-                onPressed: () => getAppShellState(context)?.switchTab(2),
-                child: const Text('Open radar'),
+                onPressed: () =>
+                    getAppShellState(context)?.switchTab(AppTab.market.index),
+                child: const Text('Explore'),
               ),
             ],
           ),
@@ -581,14 +679,14 @@ class _HomeScreenState extends State<HomeScreen>
                 a['details']?.toString() ?? '',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white38, fontSize: 11),
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
             ],
           ),
         ),
         Text(
           _pretty(a['domain']),
-          style: const TextStyle(color: Colors.white38, fontSize: 10),
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
         ),
       ],
     ),
@@ -614,7 +712,7 @@ class _HomeScreenState extends State<HomeScreen>
             subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white38, fontSize: 10),
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],
       ),
@@ -626,8 +724,8 @@ class _HomeScreenState extends State<HomeScreen>
       text,
       style: const TextStyle(
         color: Colors.white54,
-        fontSize: 11,
-        letterSpacing: 1.7,
+        fontSize: 16,
+        letterSpacing: .1,
         fontWeight: FontWeight.w800,
       ),
     ),
@@ -642,7 +740,7 @@ class _HomeScreenState extends State<HomeScreen>
           color: Color(0xFF50E3C2),
         ),
       ),
-      Text(label, style: const TextStyle(color: Colors.white38, fontSize: 10)),
+      Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
     ],
   );
   Widget _tag(String text) => Container(
@@ -665,7 +763,7 @@ class _HomeScreenState extends State<HomeScreen>
     decoration: _box(),
     child: Text(
       text,
-      style: TextStyle(color: Colors.white.withValues(alpha: .45)),
+      style: TextStyle(color: Colors.white.withValues(alpha: .7)),
     ),
   );
   BoxDecoration _box({bool accent = false}) => BoxDecoration(

@@ -12,12 +12,13 @@ class SokoTerminalBridge(private val context: Context) {
             "sharedFolderReady" to SokoSharedFolder(context).isReady())
         if (!installed) return base + ("state" to "terminal_missing")
         return runCatching {
-            context.contentResolver.query(Uri.parse("content://$PACKAGE.amara/context"),
+            val uri=Uri.parse("content://$PACKAGE.amara/context")
+            TerminalProviderAccess.read(context,uri) { client -> client.query(uri,
                 arrayOf("protocol_version", "package_name", "database_name", "database_access"), null, null, null)?.use { c ->
                 check(c.moveToFirst() && c.getInt(0) in 1..2 && c.getString(1) == PACKAGE) { "Unsupported Terminal bridge" }
                 base + mapOf("state" to "connected", "protocolVersion" to c.getInt(0),
                     "databaseName" to c.getString(2), "databaseAccess" to c.getString(3))
-            } ?: (base + ("state" to "terminal_update_needed"))
+            } ?: (base + ("state" to "terminal_update_needed")) }
         }.getOrElse { base + ("state" to "terminal_update_needed") }
     }
     fun shopStatus(): Map<String, Any> = runCatching {

@@ -43,13 +43,14 @@ class WorkBlockers(private val context: Context) {
     @Synchronized fun flag(key: String, task: String, reason: String, ownerAction: Boolean = false,
                            action: String = "Amara will retry when eligible. If this persists, inspect the affected app.",
                            global: Boolean = false, managerReport: Boolean = false, now: Long = System.currentTimeMillis(),
-                           failureClass: String = "") {
+                           failureClass: String = "", repeatAlert: Boolean = true) {
         val old = JSONObject(prefs.getString(key, "{}")!!)
         val category = classifyCategory(reason)
         val alertInterval = categoryAlertIntervals[category] ?: (30 * 60_000L)
         // WG-04: Alert on first observation, then throttle by category
         val alert = old.optLong("lastAlert") == 0L || old.optString("category") != category.name ||
-            old.optBoolean("ownerAction") != ownerAction || now - old.optLong("lastAlert") >= alertInterval
+            old.optBoolean("ownerAction") != ownerAction || if (repeatAlert) now - old.optLong("lastAlert") >= alertInterval
+            else old.optString("reason") != Redactor.redact(reason).take(600) || old.optString("action") != action
         val row = JSONObject().put("task", task).put("reason", Redactor.redact(reason).take(600))
             .put("managerReport", managerReport || old.optBoolean("managerReport")).put("ownerAction", ownerAction).put("action", action).put("global", global)
             .put("category", category.name)
@@ -99,10 +100,31 @@ class WorkBlockers(private val context: Context) {
             help ?: "Waiting for the stated condition or retry time. Other eligible work can continue.")
     }
 
+    fun reconcileYouTubeAlerts(enabled: Boolean, reviewed: Boolean, priorUploadHeld: Boolean) {
+        if (!enabled || reviewed) clear("youtube-policy", "Current YouTube settings no longer need this policy alert")
+        if (!enabled) clear("youtube-rate-cap", "YouTube Shorts is switched off")
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith("failure:YOUTUBE_SHORT_PUBLISH:") && !key.startsWith("wait:YOUTUBE_SHORT_PUBLISH:")) continue
+            val reason = runCatching { JSONObject(value.toString()).optString("reason") }.getOrDefault("")
+            if (!enabled || reviewed && reason in setOf("POLICY_STATE_UNKNOWN", "POLICY_STATE_DETECTED") ||
+                (!priorUploadHeld && reason.startsWith("A previous YouTube upload on this channel is unconfirmed."))) {
+                clear(key, "YouTube settings and receipt evidence were rechecked; upload history was preserved")
+            }
+        }
+    }
+
+    fun clearDisabledWhatsApp() {
+        for((key,value) in prefs.all) {
+            val row=runCatching { JSONObject(value.toString()) }.getOrNull() ?: continue
+            if(row.optString("reason") in setOf("WhatsApp autopilot is off","WhatsApp autopilot or inbound replies are off","Group autopilot is off","WhatsApp group autopilot is off"))
+                clear(key,"Owner disabled this automation; no send or repair claimed")
+        }
+    }
+
     fun admitted(item: WorkItem) = clear("wait:${scope(item)}")
 
     fun outcome(result: WorkResult, recovery: RecoveryDecision? = null) {
-        val key = "failure:${scope(result.item)}"
+        val key = failureKey(result.item, result.failure?.summary.orEmpty())
         if (result.status == WorkStatus.DONE) {
             resolveSuccess(result.item,System.currentTimeMillis(),"Completed and verified by the task executor")
             return
@@ -144,6 +166,10 @@ class WorkBlockers(private val context: Context) {
     /** Legacy keys are resolved only for the same destination after a newer verified success. */
     fun resolveSuccess(item: WorkItem, verifiedAt: Long, evidence: String) {
         val oldDestination=listOf("group_target","chat_key","contact_id").joinToString(":") { item.payload.optString(it) }
+        val receipt = receiptKey(item)
+        if (prefs.contains(receipt) && runCatching {
+                JSONObject(prefs.getString(receipt,"{}")!!).getLong("observedAt") <= verifiedAt
+            }.getOrDefault(false)) clear(receipt,evidence)
         val scopes=mutableSetOf(scope(item))
         if(item.kind != WorkKind.WA_REPLY_INBOUND &&
             !(item.kind == WorkKind.WA_BROADCAST && item.payload.optString("group_id").isNotBlank()))
@@ -181,10 +207,12 @@ class WorkBlockers(private val context: Context) {
     }
 
     /** Owner retires stale task notices; active work and permission/device safeguards remain visible. */
-    @Synchronized fun retireOwnerBacklog(cutoff: Long, activeScopes: Set<String>): Int {
+    @Synchronized fun retireOwnerBacklog(cutoff: Long, activeScopes: Set<String>, promotionalOnly: Boolean = false, whatsAppOnly: Boolean = false): Int {
         val keys = prefs.all.entries.mapNotNull { (key, value) ->
             val row = runCatching { JSONObject(value.toString()) }.getOrNull() ?: return@mapNotNull null
             val scope = key.removePrefix("failure:")
+            if (promotionalOnly && scope.substringBefore(':') !in setOf("TIKTOK_POST_PUBLISH", "TIKTOK_STORY_PUBLISH", "YOUTUBE_SHORT_PUBLISH", "INSTAGRAM_PUBLISH", "TIKTOK_COMMENT_REPLY", "WA_BROADCAST", "WA_MEDIA_STATUS", "MARKET_ANALYSIS")) return@mapNotNull null
+            if (whatsAppOnly && scope.substringBefore(':') !in setOf("WA_REPLY_INBOUND", "WA_FOLLOWUP", "WA_MEETING_REMINDER", "WA_BROADCAST", "WA_MEDIA_STATUS")) return@mapNotNull null
             val category = runCatching { BlockerCategory.valueOf(row.optString("category")) }.getOrDefault(BlockerCategory.GENERIC)
             val failure = row.optString("failure_class")
             val unknown = category == BlockerCategory.GROUP_RECOVERY_UNRESOLVED
@@ -232,15 +260,28 @@ class WorkBlockers(private val context: Context) {
     }
 
 
+        // A later post can prove platform recovery, never a different delivery.
+        private fun receiptKey(item:WorkItem) =
+            "failure:${item.kind}:receipt:${co.sanaa.agent.core.ContentHashing.hash(item.dedupeKey)}"
+        private fun failureKey(item:WorkItem, reason:String):String =
+            if (item.kind in setOf(WorkKind.INSTAGRAM_PUBLISH, WorkKind.TIKTOK_POST_PUBLISH,
+                    WorkKind.TIKTOK_STORY_PUBLISH, WorkKind.YOUTUBE_SHORT_PUBLISH) &&
+                (reason.contains("Uncertain(") || reason.contains("Any external effect is unproven")))
+                receiptKey(item) else "failure:${scope(item)}"
+
         internal fun scope(item: WorkItem): String {
             val fields = listOf("group_target", "chat_key", "contact_id", "target", "conversation_identity", "manager_report", "manager_command_candidate")
             val destination = (if(item.kind == WorkKind.WA_BROADCAST && item.payload.optString("group_id").isNotBlank())
                 listOf("group_id") + fields else fields).joinToString(":") { item.payload.optString(it) }
-            return "${item.kind}:${co.sanaa.agent.core.ContentHashing.hash(destination)}"
+            val channel = if (item.kind==WorkKind.WA_BROADCAST && item.payload.optBoolean("group_status_video"))
+                "group-status:${item.payload.optString("shop_scope")}:" else ""
+            return "${item.kind}:${co.sanaa.agent.core.ContentHashing.hash(channel+destination)}"
         }
         private fun notificationId(key: String) = 0x40000000 or (key.hashCode() and 0x0fffffff)
         private fun label(kind: WorkKind) = kind.name.lowercase().split('_').joinToString(" ").replaceFirstChar { it.uppercase() }
         private fun ownerHelp(reason: String): String? = when {
+            reason == co.sanaa.agent.actions.TikTokDraftResume.COMMENT_MESSAGE -> "Review the open comment in TikTok. Amara left its text untouched."
+            reason == co.sanaa.agent.actions.TikTokDraftResume.OWNER_MESSAGE -> "Open TikTok and choose Save draft."
             reason.contains("accessibility", true) -> "Open Phone access and enable Amara's Accessibility service."
             reason.contains("unlock", true) || reason.contains("keyguard", true) -> "Unlock this device so Amara can access the app."
             reason.contains("Terminal", true) && reason.contains("identity", true) || reason.contains("logged-in shop", true) -> "Open Soko Terminal, then verify the logged-in shop in Amara Settings."

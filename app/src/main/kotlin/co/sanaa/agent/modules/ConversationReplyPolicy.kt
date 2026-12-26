@@ -21,7 +21,9 @@ object ConversationReplyPolicy {
         val text = incoming.trim()
         if (text.length > 160 || Regex("(?i)\\b(price|cost|order|buy|deliver|service|product|stamp|design|quote)\\b").containsMatchIn(text)) return null
         val identity = Regex("(?i)\\b(?:(?:that['’]s|that is|is (?:that|this|it))\\s+you+|who (?:are you|is this)|are you (?:an? )?(?:bot|ai|human|real person|automated)|is this (?:an? )?(?:bot|ai|automated))\\b")
-        return if (identity.containsMatchIn(text)) "I’m Amara, the AI business assistant for $businessName." else null
+        if (!identity.containsMatchIn(text)) return null
+        val asksAutomation=Regex("(?i)\\b(bot|ai|human|real person|automated)\\b").containsMatchIn(text)
+        return "I’m Amara, the ${if(asksAutomation) "AI business" else "business"} assistant for $businessName."
     }
 
     fun groundedStage(proposed: ConversationStage): ConversationStage =

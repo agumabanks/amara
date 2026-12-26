@@ -4,59 +4,97 @@ import co.sanaa.agent.api.SokoListing
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
 class PromoteCreativeBuilderTest {
-    private val item = SokoListing("7", "Office chair", "Blue fabric.", 120000, "Furniture", 1, 0, 2,
-        "https://soko24.co/uploads/chair.jpg", JSONObject().put("slug", "office-chair"))
-    private val campaign = PromoteCampaign(
-        "campaign", "Weekend", item.id, listOf("8"), 100L, 24 * 3600000L, 4,
-        listOf(PromoteTarget(PromoteDestination.WHATSAPP_GROUPS, "group", "device")),
-        discount = PromoteDiscount("Weekend", "10% off", 100, 200),
-        widgets = listOf(PromoteWidget(PromoteWidget.Type.LOCATION, "Kampala")),
+    private val now = 2_000_000_000_000L
+    private val primary = SokoListing("polo", "Staff Polo Shirts", "Cotton staff shirts", 45000L,
+        "Clothing", 1, 0, 20, "https://soko24.co/polo.jpg",
+        JSONObject().put("slug", "staff-polo").put("shop_scope", "12:34"))
+
+    private fun campaign(destination: PromoteDestination) = PromoteCampaign(
+        id = "staff-campaign", name = "Staff clothing", primaryListingId = primary.id,
+        startsAtMillis = now, durationMillis = 4 * 3_600_000L, targetAdCount = 4,
+        targets = listOf(PromoteTarget(destination, if (destination == PromoteDestination.TIKTOK) "@fixture_shop" else "group-1", "device", 3_600_000L)),
+        discount = PromoteDiscount("Launch offer", "UGX 40,000", now, now + 3_600_000L),
+        widgets = listOf(PromoteWidget(PromoteWidget.Type.CALL_TO_ACTION, "Ask about sizes")),
     )
-    private val slots = PromoteSchedule.slots(campaign)
 
-    @Test fun multilineGroupCaptionKeepsTheOfferPhotoAndTimeLimitedDiscount() {
-        val creative = requireNotNull(PromoteCreativeBuilder.build(campaign, slots.first(), item, nowMillis = 100))
-        assertTrue(creative.caption.startsWith("Office chair — UGX 120,000\n"))
-        assertTrue(creative.caption.contains("https://soko24.co/product/office-chair\n\nWeekend: 10% off\nKampala"))
-        assertEquals(item.imageUrl, creative.imageUrl)
-        assertEquals("square", creative.ad.aspect)
-        assertEquals("photo", creative.ad.format)
-        val later = requireNotNull(PromoteCreativeBuilder.build(campaign, slots[1], item, nowMillis = 200))
-        assertFalse(later.caption.contains("10% off"))
-        assertNotEquals(creative.ad.template, later.ad.template)
+    @Test fun tiktokCreativePreservesGeneratedCaptionLineBreaksAndCampaignDetails() {
+        val campaign = campaign(PromoteDestination.TIKTOK)
+        val creative = PromoteCreativeBuilder.build(campaign, PromoteSchedule.slots(campaign).first(), primary,
+            businessName = "Fixture shop", nowMillis = now)
+        assertNotNull(creative)
+        assertTrue(creative!!.caption.contains('\n'))
+        assertTrue(creative.caption.contains("Launch offer: UGX 40,000"))
+        assertTrue(creative.caption.contains("Ask about sizes"))
+        assertEquals(primary.id, creative.primaryListingId)
+        assertTrue(creative.caption.length <= 2200)
+        assertFalse(creative.caption.any { it.isISOControl() && it != '\n' })
     }
 
-    @Test fun plannedHeadlineIsRetainedWhenLocalFallbackCannotNameTheProduct() {
-        val listing = item.copy(title = "Acme Premium Solid Oak Dining Table")
-        assertNull(PromoteCreativeBuilder.build(campaign, slots.first(), listing))
-        val creative = PromoteCreativeBuilder.build(campaign, slots.first(), listing, headline = "Dining Table")
-        assertEquals("Dining Table", creative?.ad?.headline)
+    @Test fun whatsappGroupCreativeAcceptsNormalMultilineCopy() {
+        val campaign = campaign(PromoteDestination.WHATSAPP_GROUPS)
+        val creative = PromoteCreativeBuilder.build(campaign, PromoteSchedule.slots(campaign).first(), primary,
+            businessName = "Fixture shop", nowMillis = now)
+        assertNotNull(creative)
+        assertTrue(creative!!.caption.contains('\n'))
+        assertTrue(creative.caption.length <= 2000)
     }
 
-    @Test fun supportingOfferCannotReplacePrimaryOrMoveToAnotherSlot() {
-        val support = item.copy(id = "8", title = "Office desk", raw = JSONObject().put("slug", "office-desk"))
-        assertNull(PromoteCreativeBuilder.build(campaign, slots.last(), item))
-        assertNull(PromoteCreativeBuilder.build(campaign, slots.last(), item, support.copy(stock = 0)))
-        assertNull(PromoteCreativeBuilder.build(campaign, slots.first().copy(supportingListingId = "8"), item, support))
-        val creative = requireNotNull(PromoteCreativeBuilder.build(campaign, slots.last(), item, support))
-        assertEquals("7", creative.primaryListingId)
-        assertTrue(creative.caption.contains("Also available: Office desk"))
-        assertTrue(creative.caption.contains("/product/office-desk"))
+    @Test fun expiredDiscountAndWrongListingHaveAccurateOutcomes() {
+        val campaign = campaign(PromoteDestination.TIKTOK)
+        val slot = PromoteSchedule.slots(campaign).first()
+        val creative = PromoteCreativeBuilder.build(campaign, slot, primary, nowMillis = now + 3_600_000L)
+        assertNotNull(creative)
+        assertFalse(creative!!.caption.contains("Launch offer"))
+        assertNull(PromoteCreativeBuilder.build(campaign, slot, primary.copy(id = "other"), nowMillis = now))
     }
 
-    @Test fun invalidStockMediaAndControlCharactersAreStillRejected() {
-        val slot = slots.first()
-        assertNull(PromoteCreativeBuilder.build(campaign, slot, item.copy(stock = 0)))
-        assertNull(PromoteCreativeBuilder.build(campaign, slot, item.copy(imageUrl = null)))
-        assertNull(PromoteCreativeBuilder.build(campaign, slot, item.copy(title = "Office chair\u0000")))
-        val long = campaign.copy(widgets = List(12) { PromoteWidget(PromoteWidget.Type.FEATURE, "x".repeat(240)) })
-        assertNull(PromoteCreativeBuilder.build(long, slot, item))
+    @Test fun supportingListingKeepsThePrimaryAndItsOwnShoppingLink() {
+        val supporting = primary.copy(id = "cap", title = "Staff cap", raw = JSONObject().put("slug", "staff-cap"))
+        val campaign = campaign(PromoteDestination.TIKTOK).copy(supportingListingIds = listOf(supporting.id))
+        val slot = PromoteSchedule.slots(campaign).last()
+        val creative = PromoteCreativeBuilder.build(campaign, slot, primary, supporting, nowMillis = now)
+        assertNotNull(creative)
+        assertEquals(primary.id, creative!!.primaryListingId)
+        assertEquals(supporting.id, creative.supportingListingId)
+        assertTrue(creative.caption.contains("Staff cap"))
+        assertTrue(creative.caption.contains("staff-cap"))
+        assertNull(PromoteCreativeBuilder.build(campaign, slot, primary, nowMillis = now))
+    }
+    @Test fun plannedHeadlineIsUsedForLongCatalogueTitles() {
+        val listing = primary.copy(title = "Branded Staff Polo Shirts")
+        val campaign = campaign(PromoteDestination.TIKTOK)
+        val creative = PromoteCreativeBuilder.build(campaign, PromoteSchedule.slots(campaign).first(), listing,
+            nowMillis = now, headline = "Staff Polo Shirts")
+        assertNotNull(creative)
+        assertEquals("Staff Polo Shirts", creative!!.ad.headline)
+    }
+
+    @Test fun nonprintingControlsStillRejectAGroupCaption() {
+        val campaign = campaign(PromoteDestination.WHATSAPP_GROUPS)
+        assertNull(PromoteCreativeBuilder.build(campaign, PromoteSchedule.slots(campaign).first(),
+            primary.copy(title = primary.title + "\u0000"), nowMillis = now))
+    }
+
+    @Test fun widgetsCannotExceedTheDestinationCaptionLimit() {
+        val campaign = campaign(PromoteDestination.TIKTOK).copy(widgets =
+            List(12) { PromoteWidget(PromoteWidget.Type.FEATURE, "x".repeat(240)) })
+        assertNull(campaign.validationError())
+        assertNull(PromoteCreativeBuilder.build(campaign, PromoteSchedule.slots(campaign).first(), primary, nowMillis = now))
+    }
+
+
+    @Test fun outOfStockOrOtherShopOffersCannotEnterTheCreative() {
+        val campaign = campaign(PromoteDestination.WHATSAPP_GROUPS).copy(
+            shopScope = "12:34", supportingListingIds = listOf("design"))
+        val slot = PromoteSchedule.slots(campaign).last()
+        val service = primary.copy(id = "design", title = "Graphic Design", stock = null,
+            raw = JSONObject(primary.raw.toString()).put("offering_type", "SERVICE").put("slug", "graphic-design"))
+        assertNotNull(PromoteCreativeBuilder.build(campaign, slot, primary, service))
+        assertNull(PromoteCreativeBuilder.build(campaign, slot, primary.copy(stock = 0), service))
+        assertNull(PromoteCreativeBuilder.build(campaign, slot, primary, service.copy(stock = -1)))
+        assertNull(PromoteCreativeBuilder.build(campaign, slot, primary, service.copy(
+            raw = JSONObject(service.raw.toString()).put("shop_scope", "12:35"))))
     }
 }

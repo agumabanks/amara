@@ -47,6 +47,17 @@ class RevenueSurfaceConsistencyTest {
 
     private fun now(): Long = System.currentTimeMillis()
 
+    @Test fun persistedDefaultPolicyIsNotReadyToMeasureCommercialActivity() {
+        runtime.store.savePolicy(CommercialPolicy(), nowMs = now())
+        val dashboard = runtime.dashboard.build()
+        assertEquals(true, dashboard["policyConfigured"])
+        assertEquals(false, dashboard["commercialSetupReady"])
+        assertEquals(setOf("APPROVED_PRODUCTS", "APPROVED_CHANNELS", "CUSTOMER_AUDIENCE", "REPORTING_TIMEZONE"),
+            (dashboard["commercialSetupMissing"] as List<*>).toSet())
+        runtime.store.savePolicy(policy, nowMs = now())
+        assertEquals(true, runtime.dashboard.build()["commercialSetupReady"])
+    }
+
     @Test fun productionCompositionConstructsEveryRevenueComponent() {
         assertTrue(runtime.policy() != null)
         // Every component reachable from ONE composition root.
@@ -62,7 +73,8 @@ class RevenueSurfaceConsistencyTest {
         listOf("c1" to 100_000L, "c2" to 200_000L).forEach { (contact, _) ->
             assertTrue(engine.recordQualifiedInquiry(
                 "whatsapp_chat", contact, RevenueMetricEngine.ContactKind.CUSTOMER, "soko-listing-42",
-                "i-$contact-$t", "how much?", t - 60_000, "whatsapp_chat", "wa://$contact/$t",
+                // Keep fixture inquiries in the reporting day under test, including its first minute.
+                "i-$contact-$t", "how much?", t, "whatsapp_chat", "wa://$contact/$t",
                 nowMs = t) is RevenueMetricEngine.Admission.Accepted)
         }
         listOf(Triple("o-1", "c1", 100_000L), Triple("o-2", "c2", 200_000L), Triple("o-3", "c3", 50_000L))
@@ -113,6 +125,26 @@ class RevenueSurfaceConsistencyTest {
         assertTrue(rendered.getValue("Reconciled Activity").contains("Qualified inquiries today: ${status.verifiedInquiries}"))
         assertTrue("brief renders the SAME active-sales count as the dashboard",
             !rendered.getValue("Reconciled Activity").contains("weekly=${weekly.salesContributed + 1}"))
+    }
+
+    @Test fun unpaidOrderIsRefusedAndCompletedEvidenceThenRefundReconcilesTheReport() {
+        val t=now()
+        val ingestion=runtime.revenueIngestion
+        assertTrue(ingestion.observeSokoOrderOrBooking(SaleEvidenceRecord.SaleEvidenceKind.SOKO_ORDER,"order-flow",
+            "pending","customer","soko-listing-42",75000,t-1000) is RevenueIngestion.IngestionResult.Refused)
+        assertEquals(0,runtime.dashboard.build()["weeklyVerifiedSales"])
+        assertEquals(0L,runtime.dashboard.build()["weeklyActiveSalesRevenue"])
+        val admitted=ingestion.observeSokoOrderOrBooking(SaleEvidenceRecord.SaleEvidenceKind.SOKO_ORDER,"order-flow",
+            "paid","customer","soko-listing-42",75000,t-500)
+        assertTrue(admitted is RevenueIngestion.IngestionResult.Recorded)
+        assertEquals(1,runtime.dashboard.build()["weeklyVerifiedSales"])
+        assertEquals(75000L,runtime.dashboard.build()["weeklyActiveSalesRevenue"])
+        assertTrue(ingestion.observeSokoOrderOrBooking(SaleEvidenceRecord.SaleEvidenceKind.SOKO_ORDER,"order-flow",
+            "paid","customer","soko-listing-42",75000,t-500) is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(ingestion.observeCancellationOrRefund((admitted as RevenueIngestion.IngestionResult.Recorded).uniqueKey,
+            SaleEvidenceRecord.SaleState.REFUNDED,"Full refund",t) is RevenueIngestion.IngestionResult.Recorded)
+        assertEquals(0,runtime.dashboard.build()["weeklyVerifiedSales"])
+        assertEquals(0L,runtime.dashboard.build()["weeklyActiveSalesRevenue"])
     }
 
     @Test fun unconfiguredPolicyFailsClosedEverywhereWithIdenticalSemantics() {

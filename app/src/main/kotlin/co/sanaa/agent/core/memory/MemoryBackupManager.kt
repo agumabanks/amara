@@ -4,40 +4,29 @@ import co.sanaa.agent.api.BackendSync
 import co.sanaa.agent.core.ChatStore
 import co.sanaa.agent.core.SecureConfig
 import co.sanaa.agent.core.knowledge.LearningLoop
-import org.json.JSONObject
 
-/** Versioned, merge-only relationship/learning backup. Raw WhatsApp messages and secrets never leave the phone. */
+/**
+ * Legacy relationship/learning snapshots have no business-bound provenance.
+ * Runtime transfer is contained until scoped storage and safe restore are ready.
+ * Existing local records and remote snapshots remain retained for reviewed migration.
+ */
+@Suppress("UNUSED_PARAMETER")
 class MemoryBackupManager(
     private val config: SecureConfig,
-    private val backend: BackendSync,
-    private val chats: ChatStore,
-    private val learning: LearningLoop,
-    private val social: co.sanaa.agent.core.social.TikTokSocialStore? = null,
+    backend: BackendSync,
+    chats: ChatStore,
+    learning: LearningLoop,
+    social: co.sanaa.agent.core.social.TikTokSocialStore? = null,
 ) {
-    suspend fun backupNow(): Result {
-        if (!config.memoryBackupEnabled) return Result(false, "Cloud memory backup is off", 0)
-        val snapshot = JSONObject()
-            .put("schema_version", 1)
-            .put("created_at", System.currentTimeMillis())
-            .put("business_name", config.businessName)
-            .put("relationship_memory", chats.exportMemory())
-            .put("learning_memory", learning.exportMemory())
-            .put("tiktok_social", social?.exportMemory())
-        backend.saveMemorySnapshot(MemorySnapshotCodec.encode(snapshot))
-        config.lastMemoryBackupAt = System.currentTimeMillis()
-        return Result(true, "Encrypted cloud snapshot saved", chats.summaryCount())
-    }
+    // Do not stamp today's business identity onto unscoped historical content.
+    // No exporter, importer or backend call may precede this decision.
+    suspend fun backupNow(): Result = unavailable()
+    suspend fun restoreLatest(): Result = unavailable()
 
-    suspend fun restoreLatest(): Result {
-        if (!config.memoryBackupEnabled) return Result(false, "Cloud memory backup is off", 0)
-        val envelope = backend.latestMemorySnapshot()
-        val stored = envelope.optJSONObject("snapshot") ?: return Result(false, "No backup exists yet", 0)
-        val snapshot = MemorySnapshotCodec.decode(stored)
-        val chatCount = chats.importMemory(snapshot.optJSONObject("relationship_memory") ?: JSONObject())
-        val learningCount = learning.importMemory(snapshot.optJSONObject("learning_memory") ?: JSONObject())
-        val socialCount = social?.importMemory(snapshot.optJSONObject("tiktok_social") ?: JSONObject()) ?: 0
-        return Result(true, "Memory merged from cards.sanaa.ug", chatCount + learningCount + socialCount)
-    }
+    private fun unavailable(): Result = if (!config.memoryBackupEnabled)
+        Result(false, "Cloud memory backup is off", 0)
+    else Result(false,
+        "Cloud memory transfer is paused until business-scoped storage and safe restore are ready. Your existing local memory is kept.", 0)
 
     data class Result(val success: Boolean, val message: String, val mergedItems: Int)
 }

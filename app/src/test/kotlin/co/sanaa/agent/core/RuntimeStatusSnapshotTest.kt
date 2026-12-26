@@ -122,12 +122,23 @@ class RuntimeStatusSnapshotTest {
     }
 
     @Test
+    fun staleOrInjectedLevelsCannotBecomeProductionCertification() {
+        val stale=RuntimeStatusSnapshot(isReady=true,certificationLevel=4)
+        assertEquals(0,stale.toMap()["certificationLevel"])
+        assertEquals("NOT_CERTIFIED",stale.toMap()["certificationStatus"])
+        assertEquals("UNMEASURED",stale.toMap()["productionReliability"])
+        RuntimeStatusRegistry.replace(stale)
+        assertEquals(0,RuntimeStatusRegistry.snapshot().certificationLevel)
+        assertEquals("SCOPED_INDEPENDENT_EVIDENCE_REQUIRED",RuntimeStatusRegistry.snapshot().toMap()["certificationReason"])
+    }
+
+    @Test
     fun snapshotToMapContainsAllBridgeKeys() {
         val map = RuntimeStatusRegistry.snapshot().toMap()
         for (key in listOf(
             "phase", "active", "blocked", "detail", "targetApp", "taskLabel",
             "stepIndex", "stepCount", "retryCount", "autonomyPhase",
-            "certificationLevel", "isReady", "updatedAtMillis",
+            "certificationLevel", "certificationStatus", "certificationReason", "productionReliability", "isReady", "updatedAtMillis",
         )) {
             assertTrue("snapshot map must contain key '$key'", map.containsKey(key))
         }
@@ -139,6 +150,8 @@ class RuntimeStatusSnapshotTest {
         val refresher = RuntimeStatusRefresher(context.applicationContext, scope)
         val snap = withTimeout(5_000) { refresher.refreshOnce() }
         assertTrue("refreshOnce must produce a ready snapshot", snap.isReady)
+        assertEquals(0,snap.certificationLevel)
+        assertEquals("NOT_CERTIFIED",snap.toMap()["certificationStatus"])
         RuntimeStatusRegistry.replace(snap)
         assertEquals(snap, RuntimeStatusRegistry.snapshot())
     }

@@ -1,0 +1,15 @@
+{
+  "java": "OpenJDK17",
+  "flutter": "3.35.2",
+  "dart": "3.9.0",
+  "gradle_wrapper": "8.12",
+  "android_gradle_plugin": "8.9.1",
+  "kotlin": "2.1.0",
+  "compileSdk": 36,
+  "targetSdk": 36,
+  "cmake": "3.22.1",
+  "sdk_path": "/usr/lib/android-sdk",
+  "flutter_path": "/opt/flutter",
+  "lock_file": "flutter_ui/pubspec.lock",
+  "build_execution": "VPS only"
+}

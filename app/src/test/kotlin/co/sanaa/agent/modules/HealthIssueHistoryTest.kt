@@ -31,6 +31,6 @@ class HealthIssueHistoryTest {
         val message = co.sanaa.agent.core.work.ManagerReportWork.blockerMessage(listOf("Battery is 7%; screen work pauses at 15% or lower"))
         assertTrue(message.contains("connect the phone to power"))
         assertFalse(message.contains("I requested"))
-        assertTrue(message.contains("not confirmed deliveries"))
+        assertTrue(message.contains("doesn’t confirm customer replies or deliveries"))
     }
 }

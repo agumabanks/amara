@@ -98,7 +98,7 @@ data class BrainFailureRecord(
 )
 
 /** Private, device-only memory stored at databases/amara_memory.db. */
-class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, 22), java.io.Closeable {
+class AmaraMemory(private val context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, 22), java.io.Closeable {
     private val appContext = context
     private val ownerPower = OwnerPower(context)
     fun ownerAllowsWork(): Boolean = ownerPower.isOn()
@@ -1481,6 +1481,28 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         val contentHash: String,
     )
 
+    /** Called under the exclusive device lease with zero live work claims. A
+     * stale active state becomes unknown, never a successful or replayable action. */
+    @Synchronized
+    fun holdStaleOrphanTransactions(before: Long, now: Long): Int {
+        val values = android.content.ContentValues().apply {
+            put("state", "UNCERTAIN"); put("updated_at", now)
+            put("evidence", "No active work claim after two hours; original outcome remains unknown. Review before any repeat.")
+        }
+        // Retain the prior evidence verbatim and append the orphan observation.
+        val rows = querySideEffectTransactions("state IN ('CLAIMED','ACTING','VERIFICATION_PENDING') AND updated_at<?", arrayOf(before.toString()))
+        writableDatabase.beginTransaction()
+        try {
+            rows.forEach { row ->
+                values.put("evidence", row.evidence + "\nNo live claim during quiet maintenance; outcome held unknown, no replay authorized.")
+                writableDatabase.update("side_effect_transactions", values, "idempotency_key=? AND updated_at<? AND state IN ('CLAIMED','ACTING','VERIFICATION_PENDING')", arrayOf(row.idempotencyKey, before.toString()))
+                writableDatabase.execSQL("UPDATE side_effect_receipts SET status='uncertain' WHERE idempotency_key=? AND status='started'", arrayOf(row.idempotencyKey))
+            }
+            writableDatabase.setTransactionSuccessful()
+        } finally { writableDatabase.endTransaction() }
+        return rows.size
+    }
+
     /** Crash recovery: a process death during acting/verification leaves the effect uncertain. */
     @Synchronized
     fun markOrphanedTransactionsUncertain() {
@@ -1532,18 +1554,28 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         val selection = "capability=? AND state IN ('ACTING','VERIFICATION_PENDING','UNCERTAIN')" +
             if (target == null) "" else " AND target=?"
         val args = if (target == null) arrayOf(capability) else arrayOf(capability, target)
-        return querySideEffectTransactions(selection, args).filterNot(archive::contains)
+        return co.sanaa.agent.core.shorts.YouTubeReceiptReconciliation(appContext).use { proof ->
+            querySideEffectTransactions(selection, args).filterNot { archive.contains(it) || proof.contains(it) }
+        }
     }
 
     @Synchronized
     fun activeUncertainSideEffectCount(): Int {
         val archive = OwnerBacklogArchive(appContext)
-        return querySideEffectTransactions("state='UNCERTAIN'", null).count { !archive.contains(it) }
+        return co.sanaa.agent.core.shorts.YouTubeReceiptReconciliation(appContext).use { proof ->
+            querySideEffectTransactions("state='UNCERTAIN'", null).count { !archive.contains(it) && !proof.contains(it) }
+        }
     }
 
     @Synchronized
     fun latestSideEffectAttemptAt(capability: String): Long = readableDatabase.rawQuery(
         "SELECT MAX(created_at) FROM side_effect_transactions WHERE capability=?", arrayOf(capability),
+    ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
+
+    @Synchronized
+    fun latestVerifiedSideEffectAt(capability: String, target: String): Long = readableDatabase.rawQuery(
+        "SELECT MAX(updated_at) FROM side_effect_transactions WHERE capability=? AND state='VERIFIED' AND target=? COLLATE NOCASE",
+        arrayOf(capability, target),
     ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
 
     @Synchronized
@@ -1562,19 +1594,50 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
     /** Active blockers only; full-ledger and exact-key reads retain retired unknowns. */
     fun activeSideEffectTransactions(): List<SideEffectTransaction> {
         val archive = OwnerBacklogArchive(appContext)
-        return allSideEffectTransactions().filterNot(archive::contains)
+        return co.sanaa.agent.core.shorts.YouTubeReceiptReconciliation(appContext).use { proof ->
+            allSideEffectTransactions().filterNot { archive.contains(it) || proof.contains(it) }
+        }
     }
 
     @Synchronized
     fun archivedContentBlocks(capability: String, target: String, contentHash: String): Boolean {
         val archive = OwnerBacklogArchive(appContext)
         return querySideEffectTransactions("capability=? AND target=? AND content_hash=? AND state='UNCERTAIN'",
-            arrayOf(capability, target, contentHash)).any(archive::contains)
+            arrayOf(capability, target, contentHash)).any(archive::recorded)
     }
 
     /** Full transaction listing remains available for audit/certification. */
     @Synchronized
+    /** Include pre-dispatch claims and historical receipts. Only the group executor
+     * can decide whether its scoped reconciliation or campaign authorization applies. */
+    fun groupRecoveryCandidates(targets: Collection<String>): List<SideEffectTransaction> {
+        val names = targets.distinct()
+        if (names.isEmpty()) return emptyList()
+        return names.chunked(200).flatMap { batch ->
+            val slots = batch.joinToString(",") { "?" }
+            querySideEffectTransactions(
+                "capability=? AND state IN ('CLAIMED','ACTING','VERIFICATION_PENDING','UNCERTAIN') AND target IN ($slots)",
+                (listOf(CapabilityIds.BROADCAST_GROUP_WHATSAPP) + batch).toTypedArray())
+        }
+    }
+
+    @Synchronized internal fun unknownReceipts(): List<SideEffectTransaction> =
+        querySideEffectTransactions("state='UNCERTAIN'",null)
+
+    @Synchronized internal fun recentTikTokVideos(account:String, since:Long): List<SideEffectTransaction> =
+        querySideEffectTransactions("capability=? AND state='VERIFIED' AND target=? AND updated_at>=?",
+            arrayOf(CapabilityIds.POST_TIKTOK,account,since.toString())).sortedByDescending { it.updatedAt }
+
     fun allSideEffectTransactions(): List<SideEffectTransaction> = querySideEffectTransactions(null, null)
+
+    fun hasInFlightPublication(capability: String, target: String): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM side_effect_transactions WHERE capability=? AND target=? COLLATE NOCASE AND state IN ('CLAIMED','ACTING','VERIFICATION_PENDING') LIMIT 1",
+        arrayOf(capability,target),
+    ).use { it.moveToFirst() }
+
+    /** Dashboard windows must not scan unrelated historical evidence. */
+    fun sideEffectTransactionsSince(since: Long): List<SideEffectTransaction> =
+        querySideEffectTransactions("updated_at>=?", arrayOf(since.toString()))
 
     private fun querySideEffectTransactions(selection: String?, args: Array<String>?): List<SideEffectTransaction> = readableDatabase.query(
         "side_effect_transactions",
@@ -1593,31 +1656,28 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
     /** Inserts a new transaction; fails when the key already exists (no silent overwrite). */
     @Synchronized
     fun upsertSideEffectTransaction(transaction: SideEffectTransaction): Boolean {
-        val existing = findSideEffectTransaction(transaction.idempotencyKey) ?: run {
-            writableDatabase.execSQL(
-                """INSERT INTO side_effect_transactions(
-                       idempotency_key, created_at, updated_at, capability, target, content_hash, approval_id, state, evidence)
-                   VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)""".trimIndent(),
-                arrayOf<Any?>(
-                    transaction.idempotencyKey, transaction.createdAt, transaction.updatedAt, transaction.capability,
-                    transaction.target.take(300), transaction.contentHash, transaction.approvalId, transaction.state.name,
-                    transaction.evidence.take(2_000),
-                ),
-            )
-            return true
+        if (transaction.target.length > 300) return false
+        // New claims are insert-only. The runner explicitly transitions a
+        // previously inspected claim, never replacing a competing binding.
+        return writableDatabase.compileStatement(
+            """INSERT OR IGNORE INTO side_effect_transactions(
+                idempotency_key, created_at, updated_at, capability, target, content_hash, approval_id, state, evidence)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (SELECT 1 FROM side_effect_transactions WHERE idempotency_key IN (?, ?))""",
+        ).use { statement ->
+            statement.bindString(1, transaction.idempotencyKey)
+            statement.bindLong(2, transaction.createdAt)
+            statement.bindLong(3, transaction.updatedAt)
+            statement.bindString(4, transaction.capability)
+            statement.bindString(5, transaction.target)
+            statement.bindString(6, transaction.contentHash)
+            transaction.approvalId?.let { statement.bindLong(7, it) } ?: statement.bindNull(7)
+            statement.bindString(8, transaction.state.name)
+            statement.bindString(9, transaction.evidence.take(2_000))
+            statement.bindString(10, transaction.idempotencyKey)
+            statement.bindString(11, Redactor.redact(transaction.idempotencyKey))
+            statement.executeInsert() != -1L
         }
-        // Re-claim is legal only within identical capability/content while pre-acting.
-        if (existing.capability != transaction.capability || existing.contentHash != transaction.contentHash) return false
-        if (!SideEffectState.canTransition(existing.state, transaction.state)) return false
-        writableDatabase.execSQL(
-            """UPDATE side_effect_transactions SET updated_at = ?, target = ?, approval_id = ?, state = ?, evidence = ?
-               WHERE idempotency_key = ? AND state = ?""",
-            arrayOf<Any?>(
-                clockNow(), transaction.target.take(300), transaction.approvalId, transaction.state.name,
-                transaction.evidence.take(2_000), existing.idempotencyKey, existing.state.name,
-            ),
-        )
-        return true
     }
 
     /** Atomic across ledger wrappers and database connections; ACTING is never reacquired. */
@@ -1639,14 +1699,21 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
     fun transitionSideEffectTransaction(idempotencyKey: String, newState: SideEffectState, evidence: String): Boolean {
         val existing = findSideEffectTransaction(idempotencyKey) ?: return false
         if (!SideEffectState.canTransition(existing.state, newState)) return false
-        val legalFromStates = (SideEffectState.LEGAL_TRANSITIONS.filterValues { newState in it }.keys + existing.state)
-            .joinToString(",") { "'${it.name}'" }
-        writableDatabase.execSQL(
+        // A second helper may have completed or swept the row since find().
+        // Only the exact observed state can move. A late callback must never
+        // rewrite a final receipt, even with the same outcome.
+        if (existing.state.terminal || existing.state == SideEffectState.UNCERTAIN) return false
+        return writableDatabase.compileStatement(
             """UPDATE side_effect_transactions SET state = ?, updated_at = ?, evidence = ?
-               WHERE idempotency_key = ? AND state IN ($legalFromStates)""",
-            arrayOf<Any?>(newState.name, clockNow(), evidence.take(2_000), existing.idempotencyKey),
-        )
-        return true
+               WHERE idempotency_key = ? AND state = ?""",
+        ).use { statement ->
+            statement.bindString(1, newState.name)
+            statement.bindLong(2, clockNow())
+            statement.bindString(3, evidence.take(2_000))
+            statement.bindString(4, existing.idempotencyKey)
+            statement.bindString(5, existing.state.name)
+            statement.executeUpdateDelete() == 1
+        }
     }
 
     /**
@@ -2220,9 +2287,9 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         arrayOf(currentVerifiedShopScope() ?: "", limit.coerceIn(1, 100).toString()),
     ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
 
-    fun currentVerifiedShopName(): String? = runCatching { TerminalShopIdentity.read(appContext).name }.getOrNull()
+    fun currentVerifiedShopName(): String? = runCatching { TerminalShopIdentity.readFresh(appContext).name }.getOrNull()
 
-    private fun currentVerifiedShopScope(): String? = runCatching { TerminalShopIdentity.read(appContext).scope }.getOrNull()
+    private fun currentVerifiedShopScope(): String? = runCatching { TerminalShopIdentity.readFresh(appContext).scope }.getOrNull()
 
     @Synchronized
     fun conversationHistory(contact: String, limit: Int = 30): List<MemoryChatMessage> {
@@ -2354,7 +2421,7 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         val rowId = db.query(
             "brain_failures", arrayOf("id"),
             "correlation_id = ? AND stage = ? AND terminal_outcome = ''",
-            arrayOf(correlationId.take(200), stage.take(80)),
+            arrayOf(Redactor.redact(correlationId).take(200), stage.take(80)),
             null, null, "created_at DESC, id DESC", "1",
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
             ?: return false
@@ -2375,7 +2442,7 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         if (correlationId.isBlank()) return emptyList()
         return readableDatabase.query(
             "brain_failures", null,
-            "correlation_id = ?", arrayOf(correlationId.take(200)),
+            "correlation_id = ?", arrayOf(Redactor.redact(correlationId).take(200)),
             null, null, "created_at DESC", limit.coerceIn(1, 500).toString(),
         ).use { cursor -> buildList { while (cursor.moveToNext()) add(brainFailureFromCursor(cursor)) } }
     }
@@ -2430,6 +2497,10 @@ class AmaraMemory(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
             arrayOf(cutoff.toString())
         ).use { if (it.moveToFirst()) it.getLong(0) else 0L }
     }
+
+    internal fun maintenanceMediaRetentionEnabled(): Boolean = context.getSharedPreferences("nightly_doctor",Context.MODE_PRIVATE).getBoolean("all_channel_backlog_cleanup",false)
+
+    internal fun ownerArchived(effect: SideEffectTransaction): Boolean = OwnerBacklogArchive(context).contains(effect)
 
     companion object {
         const val DATABASE_NAME = "amara_memory.db"

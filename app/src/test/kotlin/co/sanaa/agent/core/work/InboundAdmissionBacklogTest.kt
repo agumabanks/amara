@@ -27,6 +27,23 @@ class InboundAdmissionBacklogTest {
         riskTier=RiskTier.MEDIUM, createdAt=at)
     private fun fill(q: WorkQueue) { repeat(25) { assertEquals(WorkQueue.OfferResult.ACCEPTED,q.offer(inbound("occupied-$it"))) } }
 
+    @Test fun duplicateNotificationRequiresTheExactDurableJobOrOverflowEntry() {
+        WorkQueue(context).use { q ->
+            assertFalse(q.retainsInbound("first"))
+            fill(q)
+            q.offer(inbound("first"))
+        }
+        WorkQueue(context).use { q ->
+            assertTrue(q.retainsInbound("first"))
+            assertTrue(q.retainsInbound("occupied-0"))
+            assertFalse(q.retainsInbound("different-message-in-same-chat"))
+            q.complete("occupied-0")
+            assertEquals(1, q.admitDeferredWhatsApp(now + 1000))
+            assertTrue(q.retainsInbound("first"))
+            assertTrue(q.retainsInbound("occupied-0"))
+        }
+    }
+
     @Test fun fullQueueRetainsExactInputAcrossRestartWithoutResettingItsOwnerWindow() {
         val item=inbound("overflow",message="Correction: Sonde, not Ntinda")
         WorkQueue(context).use { q -> fill(q);assertEquals(WorkQueue.OfferResult.DEFERRED_CAP,q.offer(item));assertEquals(25,q.allPending().size) }

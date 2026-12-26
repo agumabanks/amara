@@ -42,6 +42,7 @@ internal class AmaraBrandedMotionScene(private val ad: AmaraAdSpec, private val 
     private val crops=photos.map(CataloguePhotoBounds::content)
     private fun ease(t:Float)=1f-(1f-t.coerceIn(0f,1f)).pow(3)
     private fun type(value:String,size:Float,color:Int,height:Int=300):StaticLayout {
+        if(value in pages || value==ad.stampWording) return CommercialTitle.fit(value,width,height,size,32f,color)
         val p=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color=color;textSize=size;letterSpacing=-.025f
             typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)

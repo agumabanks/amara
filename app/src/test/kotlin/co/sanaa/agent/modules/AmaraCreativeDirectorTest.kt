@@ -23,7 +23,7 @@ class AmaraCreativeDirectorTest {
         val listing=item("Annual Report Design").apply { raw.put("offering_type", "SERVICE") }
         val ad=AmaraCreativeDirector.forChannel(AmaraAdSpec.from(listing),listing,AmaraCreativeDirector.Channel.REEL,2)
         assertEquals("photo-reveal",ad.motion!!.direction)
-        assertTrue(ad.motion.hook.contains("story"));assertEquals("From UGX 25,000",ad.price)
+        assertTrue(ad.motion.hook.contains("story"));assertEquals("From 25,000/=",ad.price)
     }
     @Test fun catalogueFactMustBeCompleteShortAndFreeOfFaqOrHype() {
         for(description in listOf("Best stamp guaranteed to change your life.", "FAQs: Is it durable? Yes.", "A ".repeat(90), "")) {

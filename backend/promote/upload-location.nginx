@@ -1,0 +1,10 @@
+# In the HTTPS Cards server, send this exact route to Laravel with media upload limits.
+location = /api/agent/promote-assets {
+    client_max_body_size 41m;
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $realpath_root/index.php;
+    fastcgi_param SCRIPT_NAME /index.php;
+    fastcgi_param PHP_VALUE "upload_max_filesize=40M\npost_max_size=41M";
+    fastcgi_read_timeout 180s;
+    fastcgi_pass unix:/run/php/php8.4-fpm.sock;
+}

@@ -12,13 +12,21 @@ object AmaraVideoEncoder {
     internal const val HEIGHT = 1280
     internal const val FPS = 24
     fun render(output: File, ad: AmaraAdSpec, encodedPhotos: List<ByteArray>, ensureActive: () -> Unit = {}) {
+        renderFrames(output,ad,encodedPhotos,ensureActive,true)
+    }
+    internal fun renderPreview(output:File,ad:AmaraAdSpec,encodedPhotos:List<ByteArray>,ensureActive:()->Unit={}) {
+        renderFrames(output,ad,encodedPhotos,ensureActive,false)
+    }
+    private fun renderFrames(output:File,ad:AmaraAdSpec,encodedPhotos:List<ByteArray>,ensureActive:()->Unit,reportProgress:Boolean) {
         ensureActive()
-        require(encodedPhotos.size in 1..4)
+        val full=co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad)
+        require(encodedPhotos.isNotEmpty() && (full || encodedPhotos.size<=4))
         val photos=mutableListOf<Bitmap>()
         var codec: MediaCodec?=null;var muxer: MediaMuxer?=null;var started=false;var complete=false;var finished=false
         val frame=Bitmap.createBitmap(WIDTH,HEIGHT,Bitmap.Config.ARGB_8888)
         try {
-            encodedPhotos.forEach { bytes ->
+            if (full) photos+=StudioGallery.decode(encodedPhotos,ensureActive)
+            else encodedPhotos.forEach { bytes ->
                 ensureActive()
                 val opts=BitmapFactory.Options().apply { inJustDecodeBounds=true }
                 BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
@@ -37,13 +45,16 @@ object AmaraVideoEncoder {
                 setInteger(MediaFormat.KEY_FRAME_RATE,FPS)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1)
             }
-            val soundtrack = co.sanaa.agent.modules.ProductAdTemplate.current(ad)?.let { ProductSound.encode(it,ensureActive) }
+            val duration=AmaraMotionScene.durationSeconds(ad)
+            val soundtrack = co.sanaa.agent.modules.ProductAdTemplate.current(ad)
+                ?.takeUnless { ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true }?.let {
+                ProductSound.encode(it,ensureActive,duration,scene.gallerySize)
+            }
             var audioTrack = -1
             val encoder=MediaCodec.createEncoderByType("video/avc");codec=encoder
             encoder.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);encoder.start()
             val writer=MediaMuxer(output.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);muxer=writer
             val info=MediaCodec.BufferInfo();var track=-1;var inputDone=false;var index=0
-            val duration=AmaraMotionScene.durationSeconds(ad)
             val total=duration*FPS
             val pixels=IntArray(width*height)
             val deadline=android.os.SystemClock.elapsedRealtime()+180_000L
@@ -68,7 +79,7 @@ object AmaraVideoEncoder {
                             try { fillYuv(input,pixels,width,height) } finally { input.close() }
                             encoder.queueInputBuffer(slot,0,width*height*3/2,index*1_000_000L/FPS,0)
                             index++
-                            if (index % FPS == 0) co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Preparing artwork: ${index/FPS}/${duration} seconds")
+                            if (reportProgress && index % FPS == 0) co.sanaa.agent.core.RuntimeStatusBus.queueActivity("Preparing artwork: ${index/FPS}/${duration} seconds")
                         }
                     }
                 }

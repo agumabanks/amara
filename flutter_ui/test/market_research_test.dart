@@ -65,7 +65,7 @@ void main() {
         });
     await tester.pumpWidget(const MaterialApp(home: MarketScreen()));
     await tester.pumpAndSettle();
-    expect(find.text('0 saved observations'), findsOneWidget);
+    expect(find.textContaining('0 recent offers'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'receipt printer');
     await tester.ensureVisible(find.text('Research now'));
     await tester.tap(find.text('Research now'));
@@ -75,7 +75,7 @@ void main() {
       find.textContaining('Jumia needs vision configuration'),
       findsOneWidget,
     );
-    expect(find.textContaining('Queued: Jiji'), findsOneWidget);
+    expect(find.textContaining('Research queued.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
@@ -85,7 +85,7 @@ void main() {
     (tester) async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'marketDashboard') {
+            if (call.method == 'marketDashboard')
               return {
                 'totalListings': 120,
                 'sources': [],
@@ -106,7 +106,6 @@ void main() {
                   },
                 ],
               };
-            }
             return <String, dynamic>{};
           });
       await tester.pumpWidget(const MaterialApp(home: MarketScreen()));
@@ -116,13 +115,21 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('Jiji research is turned off'),
+        find.textContaining('Jiji automatic research is off'),
         findsOneWidget,
       );
-      await tester.ensureVisible(find.text('Use query'));
+      await tester.scrollUntilVisible(
+        find.text('Use query').hitTestable(),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.tap(find.text('Use query'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byType(TextField));
+      await tester.scrollUntilVisible(
+        find.byType(TextField).hitTestable(),
+        -180,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         'Office Chair',

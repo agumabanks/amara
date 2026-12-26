@@ -34,6 +34,7 @@ class RevenueOperatorRuntime private constructor(
     /** The ONLY authorized ingestion path from live business signals into the ledger. */
     val revenueIngestion: RevenueIngestion,
     private val uncertainSideEffects: () -> Int = { 0 },
+    private val uncertainWhatsAppEffects: () -> Int = uncertainSideEffects,
     /** Fresh device/channel observations supplied by the phone boundary. */
     private val liveHealth: () -> DailyCommercialCycle.HealthSignals,
 ) {
@@ -48,7 +49,7 @@ class RevenueOperatorRuntime private constructor(
      */
     fun healthSignals(): DailyCommercialCycle.HealthSignals {
         val observed = liveHealth()
-        val uncertain = uncertainSideEffects() +
+        val uncertain = uncertainWhatsAppEffects() +
             store.commercialActions(state = "AWAITING_RECONCILIATION").size
         val escalations = store.suppressions().any { it.first.startsWith("__escalation__") }
         return DailyCommercialCycle.HealthSignals(
@@ -70,6 +71,7 @@ class RevenueOperatorRuntime private constructor(
         fun create(
             memory: AmaraMemory,
             uncertainSideEffects: () -> Int = { 0 },
+            uncertainWhatsAppEffects: () -> Int = uncertainSideEffects,
             liveHealth: () -> DailyCommercialCycle.HealthSignals = {
                 DailyCommercialCycle.HealthSignals(
                     deviceSessionHealthy = false,
@@ -129,6 +131,7 @@ class RevenueOperatorRuntime private constructor(
                 store, metrics, policy, guard, ranker, experiments, cycle, dashboard, planner,
                 revenueIngestion = ingestion,
                 uncertainSideEffects = uncertainSideEffects,
+                uncertainWhatsAppEffects = uncertainWhatsAppEffects,
                 liveHealth = liveHealth,
             )
         }

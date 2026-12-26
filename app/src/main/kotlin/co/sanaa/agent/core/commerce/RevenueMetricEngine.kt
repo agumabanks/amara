@@ -33,7 +33,7 @@ class RevenueMetricEngine(
 
     sealed class Admission {
         data class Accepted(val uniqueKey: String) : Admission()
-        data class Refused(val reason: String) : Admission()
+        data class Refused(val reason: String, val reasonCode: String = "ADMISSION_REFUSED") : Admission()
     }
 
     enum class ContactKind { CUSTOMER, OWNER, AUTOMATED, TEST, SPAM, DUPLICATE, UNVERIFIABLE }
@@ -75,42 +75,45 @@ class RevenueMetricEngine(
         nowMs: Long = System.currentTimeMillis(),
     ): Admission {
         if (contactKind != ContactKind.CUSTOMER) {
-            return Admission.Refused("definition requires an external customer; got ${contactKind.name}")
+            return Admission.Refused("definition requires an external customer; got ${contactKind.name}", "CUSTOMER_IDENTITY_UNVERIFIED")
         }
         if (contactKind == ContactKind.DUPLICATE || contactKey.isNullOrBlank()) {
-            return Admission.Refused("unique external customer identity required")
-        }
-        if (productRef.isNullOrBlank()) {
-            return Admission.Refused("identifiable available product/service required")
+            return Admission.Refused("unique external customer identity required", "CUSTOMER_IDENTITY_MISSING")
         }
         val policyNow = policy()
+        if (policyNow.allowedProducts.isEmpty()) {
+            return Admission.Refused("allowed products must be configured first", "PRODUCT_SETUP_MISSING")
+        }
+        if (productRef.isNullOrBlank()) {
+            return Admission.Refused("identifiable available product/service required", "PRODUCT_UNRESOLVED")
+        }
         // Fail closed: a missing or EMPTY allowed-products list refuses every inquiry —
         // an unconfigured allow-list is never read as "every product is allowed".
         if (policyNow.allowedProducts.isEmpty() || productRef !in policyNow.allowedProducts) {
-            return Admission.Refused("product '$productRef' is not owner-approved/available (allowed products must be configured first)")
+            return Admission.Refused("product '$productRef' is not owner-approved/available (allowed products must be configured first)", "PRODUCT_NOT_APPROVED")
         }
         val interest = messageText?.lowercase().orEmpty()
         val interestWords = listOf("price", "how much", "available", "order", "buy", "book", "deliver",
             "bei", "gani", "ipo", "nahitaji", "nitumie", "offer", "discount", "purchase")
         if (interestWords.none(interest::contains)) {
-            return Admission.Refused("explicit commercial interest not present in the interaction")
+            return Admission.Refused("explicit commercial interest not present in the interaction", "NO_COMMERCIAL_INTEREST")
         }
         if (evidenceKind.isBlank() || evidenceRef.isBlank()) {
-            return Admission.Refused("durable evidence from an authorized source is mandatory")
+            return Admission.Refused("durable evidence from an authorized source is mandatory", "EVIDENCE_MISSING")
         }
         if (evidenceKind !in authorizedInquirySources) {
-            return Admission.Refused("evidence source '$evidenceKind' is not an authorized inquiry source")
+            return Admission.Refused("evidence source '$evidenceKind' is not an authorized inquiry source", "SOURCE_NOT_AUTHORIZED")
         }
         // Duplicate detection: exact interaction id OR same contact+product within the
         // dedupe horizon both refuse — one inquiry per customer per product.
         val uniqueKey = ContentHashing.hash("rq-inquiry|$channel|$contactKey|$productRef|$interactionId")
         if (store.findInquiry(uniqueKey) != null) {
-            return Admission.Refused("duplicate inquiry already on record")
+            return Admission.Refused("duplicate inquiry already on record", "DUPLICATE_INQUIRY")
         }
         val priorSameContactProduct = store.inquiries(atMs - DEDUPE_HORIZON_MS, atMs + 1)
             .any { it.contactKey == contactKey && it.productRef == productRef && it.interactionId != interactionId }
         if (priorSameContactProduct) {
-            return Admission.Refused("duplicate interest from the same customer for the same product inside the dedupe horizon")
+            return Admission.Refused("duplicate interest from the same customer for the same product inside the dedupe horizon", "DUPLICATE_INTEREST")
         }
         if (!store.insertInquiry(
                 QualifiedInquiry(
@@ -160,27 +163,12 @@ class RevenueMetricEngine(
         amountUgx: Long,
         atMs: Long,
         nowMs: Long = System.currentTimeMillis(),
-    ): Admission = recordSaleWithIdentity(
-        evidenceKind, saleRef, contactKey, productRef, amountUgx, atMs, nowMs, saleRef,
-    )
-
-    internal fun recordSaleWithIdentity(
-        evidenceKind: SaleEvidenceRecord.SaleEvidenceKind,
-        saleRef: String,
-        contactKey: String,
-        productRef: String,
-        amountUgx: Long,
-        atMs: Long,
-        nowMs: Long = System.currentTimeMillis(),
-        sourceIdentity: String,
     ): Admission {
         if (saleRef.isBlank()) return Admission.Refused("completed sale requires its unique source record reference")
         if (amountUgx <= 0) return Admission.Refused("a recorded sale carries its verified positive amount")
         val existingByRef = store.findSaleByRef(saleRef)
         if (existingByRef != null) return Admission.Refused("duplicate sale: source record '${saleRef.take(60)}' is already attributed")
-        // Source identity is stable across observations. Keep the full evidence
-        // hash on the row, while an edited order still collides on its original key.
-        val uniqueKey = ContentHashing.hash("rq-sale|$evidenceKind|$sourceIdentity")
+        val uniqueKey = ContentHashing.hash("rq-sale|$evidenceKind|$saleRef")
         if (!store.insertSale(
                 SaleEvidenceRecord(
                     uniqueKey = uniqueKey, evidenceKind = evidenceKind, saleRef = saleRef,

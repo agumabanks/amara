@@ -65,7 +65,10 @@ class GroupDiagnosticExport {
         val directoryAmbiguity: String? = null,
         val lastCheckPassed: Boolean? = null,
         val lastCheckAt: Long? = null,
-        val savedNameTruncated: Boolean? = null
+        val savedNameTruncated: Boolean? = null,
+        val intervalMinutes: Int? = null,
+        val requestStatus: String? = null,
+        val reservedDestination: Boolean? = null
     ) {
         fun toJson(): JSONObject = JSONObject().apply {
             put("groupIdHash", groupIdHash)
@@ -99,6 +102,9 @@ class GroupDiagnosticExport {
             put("lastCheckPassed", lastCheckPassed ?: JSONObject.NULL)
             put("lastCheckAt", lastCheckAt ?: JSONObject.NULL)
             put("savedNameTruncated", savedNameTruncated ?: JSONObject.NULL)
+            put("intervalMinutes", intervalMinutes ?: JSONObject.NULL)
+            put("requestStatus", requestStatus ?: JSONObject.NULL)
+            put("reservedDestination", reservedDestination ?: JSONObject.NULL)
         }
     }
 

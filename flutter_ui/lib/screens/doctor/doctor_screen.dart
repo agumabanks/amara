@@ -20,6 +20,7 @@ class _DoctorScreenState extends State<DoctorScreen>
   bool reviewingMedia = false;
   String? error;
   String? summary;
+  String? storageSummary;
   @override
   void initState() {
     super.initState();
@@ -140,6 +141,44 @@ class _DoctorScreenState extends State<DoctorScreen>
 
   String mediaSize(num bytes) =>
       '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+
+  Future<void> freeUpSpace() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final result = await channel.invokeMapMethod<String, dynamic>(
+        'runStorageCleanup',
+      );
+      if (!mounted) return;
+      final reclaimed = result?['reclaimedBytes'] as num? ?? 0;
+      final free = result?['deviceFreeBytes'] as num? ?? 0;
+      final reserve = result?['deviceReserveBytes'] as num? ?? 0;
+      final storage = free < reserve
+          ? ' The phone needs ${mediaSize(reserve - free)} more to reach its storage reserve.'
+          : ' ${mediaSize(free)} free on this phone.';
+      setState(() {
+        storageSummary = result == null
+            ? 'Storage cleanup couldn’t finish. Try again.'
+            : result['deferred'] == true
+            ? 'Storage cleanup will be available when current work finishes.'
+            : (reclaimed > 0
+                      ? '${mediaSize(reclaimed)} freed.'
+                      : 'No old files were ready to clear.') +
+                  storage;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => storageSummary = 'Storage cleanup couldn’t finish. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   Future<void> reviewMediaCleanup() async {
     if (busy) return;
@@ -271,10 +310,12 @@ class _DoctorScreenState extends State<DoctorScreen>
 
   Widget action(String reason) {
     final text = reason.toLowerCase();
-    if (text.contains('media evidence store full')) {
+    if (text.contains('media evidence store full') ||
+        text.contains('phone storage reserve') ||
+        text.contains('media allowance full')) {
       return TextButton(
-        onPressed: busy ? null : reviewMediaCleanup,
-        child: const Text('Review retained media'),
+        onPressed: busy ? null : freeUpSpace,
+        child: const Text('Free up space'),
       );
     }
     if (text.contains('timezone') || text.contains('commercial policy')) {
@@ -320,7 +361,22 @@ class _DoctorScreenState extends State<DoctorScreen>
     final operational = (health['blockers'] as List? ?? [])
         .map((e) => e.toString())
         .toList();
+    final historyCount = (health['historicalInquiryNotices'] as num?)?.toInt() ?? 0;
     final ownerAlert = health['ownerAlert'] as Map? ?? {};
+    final nightly = health['nightlyDoctor'] as Map? ?? {};
+    const nightReasons = {
+      'completed': 'Completed',
+      'disabled': 'Overnight care is switched off',
+      'outside_quiet_hours': 'Waiting for your quiet hours',
+      'waiting_for_current_work':
+          'Waiting for the current task or phone use to finish',
+      'already_ran_today': 'This quiet-hours session is already complete',
+      'owner_off': 'Waiting because Amara is switched off',
+      'owner_timezone_missing':
+          'Set the business timezone before overnight care can run',
+      'invalid_quiet_hours': 'Quiet-hours times need correcting',
+      'not_checked': 'No overnight check recorded yet',
+    };
     const progressLabels = {
       'DISABLED': 'Switched off by the owner',
       'WAITING_FOR_DUE_WORK': 'Waiting for scheduled work',
@@ -367,11 +423,42 @@ class _DoctorScreenState extends State<DoctorScreen>
             const Text(
               'Automatic checks are scheduled every 30 minutes while Amara is on. Android may delay background checks.',
             ),
+            if (historyCount > 0)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('Older WhatsApp notices ($historyCount)'),
+                subtitle: const Text(
+                  'These inquiries are over 24 hours old and still need review. Other work can continue.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open(const WorkScreen()),
+              ),
             if ((health['lastCheckAt'] as num? ?? 0) > 0)
               Text(
                 'Last checked: ${DateTime.fromMillisecondsSinceEpoch((health['lastCheckAt'] as num).toInt()).toLocal()}',
               ),
+            OutlinedButton.icon(
+              onPressed: busy ? null : freeUpSpace,
+              icon: const Icon(Icons.storage),
+              label: const Text('Free up space'),
+            ),
+            if (storageSummary != null)
+              Semantics(liveRegion: true, child: Text(storageSummary!)),
             const SizedBox(height: 16),
+            if (issues.any(
+              (issue) =>
+                  '${issue['task']} ${issue['reason']}'.toLowerCase().contains(
+                    'group',
+                  ) ||
+                  '${issue['task']} ${issue['reason']}'.toLowerCase().contains(
+                    'recipient',
+                  ),
+            ))
+              OutlinedButton.icon(
+                onPressed: busy ? null : deepRepairGroups,
+                icon: const Icon(Icons.auto_fix_high),
+                label: const Text('Deep repair WhatsApp groups'),
+              ),
             if ((ownerAlert['attemptedAt'] as num? ?? 0) > 0)
               Text(
                 'Owner WhatsApp alert: ${alertLabels[ownerAlert["status"]] ?? 'Delivery unconfirmed'}. An unresolved alert stays visible here.',
@@ -379,6 +466,109 @@ class _DoctorScreenState extends State<DoctorScreen>
             const Text(
               'Running is not proof of results. Posts and replies require verified receipts; income requires recorded sales.',
             ),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Overnight care',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      !nightly.containsKey('enabled')
+                          ? 'Checking overnight-care settings…'
+                          : nightly['enabled'] == true
+                          ? '${nightly['quietStart'] ?? ''}–${nightly['quietEnd'] ?? ''} · ${nightly['timezone']?.toString().isNotEmpty == true ? nightly['timezone'] : 'business timezone'}'
+                          : 'Off · enable overnight care in Settings',
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      nightly.isEmpty
+                          ? 'Waiting for the health snapshot.'
+                          : nightReasons[nightly['lastCheckReason']] ??
+                                'Last check needs review in Work',
+                    ),
+                    if ((nightly['lastRunAt'] as num? ?? 0) > 0) ...[
+                      Text(
+                        'Last completed: ${DateTime.fromMillisecondsSinceEpoch((nightly['lastRunAt'] as num).toInt()).toLocal()}',
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${nightly['learnedBlockers'] ?? 0} failure patterns saved · ${nightly['compactedPending'] ?? 0} queued items tidied · ${nightly['clearedStaleWaits'] ?? 0} stale waits cleared',
+                      ),
+                      Text(
+                        '${nightly['closedOldReviews'] ?? 0} old promotion reviews archived · ${nightly['orphanedActionsHeld'] ?? 0} abandoned actions held for review',
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Unanswered customers and unconfirmed delivery evidence stay recorded. Cleanup can free safe work to continue; it does not prove a failed action was repaired.',
+                      style: TextStyle(color: Colors.white60, height: 1.4),
+                    ),
+                    TextButton(
+                      onPressed: () => open(const SettingsScreen()),
+                      child: const Text('Quiet hours & overnight settings'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if ((data['customerRecoveryUnassigned'] as num? ?? 0) > 0)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    '${data['customerRecoveryUnassigned']} earlier customer attempts are preserved in local history without a verified shop identity. They will not be replayed or used as this shop’s sales context.',
+                  ),
+                ),
+              ),
+            if (rows('customerRecovery').isNotEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${rows('customerRecovery').length} customer conversations preserved',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Old failed attempts have been filed together. These requests are not marked answered. A fresh verified conversation can resolve a case; uncertain deliveries still need review.',
+                      ),
+                      for (final customer in rows('customerRecovery').take(10))
+                        ExpansionTile(
+                          title: Text(
+                            customer['customer']?.toString() ??
+                                'Customer request',
+                          ),
+                          subtitle: Text(
+                            '${customer['attempts']} attempts saved · ${customer['uncertain'] == true ? 'delivery uncertain' : 'fresh context needed'}',
+                          ),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(
+                                '${customer['request']}\n\n${customer['reason']}',
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (rows('customerRecovery').length > 10)
+                        const Text(
+                          'More preserved conversations remain in the local recovery record.',
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             for (final progress
                 in (health['businessProgress'] as List? ?? []).whereType<Map>())
               ListTile(
@@ -432,20 +622,6 @@ class _DoctorScreenState extends State<DoctorScreen>
               icon: const Icon(Icons.nightlight_round),
               label: const Text('Run quiet-hours cleanup now'),
             ),
-            if (issues.any(
-              (issue) =>
-                  '${issue['task']} ${issue['reason']}'.toLowerCase().contains(
-                    'group',
-                  ) ||
-                  '${issue['task']} ${issue['reason']}'.toLowerCase().contains(
-                    'recipient',
-                  ),
-            ))
-              OutlinedButton.icon(
-                onPressed: busy ? null : deepRepairGroups,
-                icon: const Icon(Icons.auto_fix_high),
-                label: const Text('Deep repair WhatsApp groups'),
-              ),
             OutlinedButton.icon(
               onPressed: busy ? null : reviewMediaCleanup,
               icon: const Icon(Icons.storage),

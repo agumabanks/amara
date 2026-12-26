@@ -91,14 +91,14 @@ class EmployeeReliabilityTest {
     }
 
     @Test fun lowercaseConsultationReferenceIsAcceptedWithoutChangingItsCustomer() {
-        val consultations = ManagerConsultations(context)
+        val consultations = ManagerConsultations(context,co.sanaa.agent.core.TestConsultationCodec)
         val ref = consultations.open("source", "shop-a", "customer-a", "Customer", "Question")
         assertEquals(ref, consultations.reference("${ref.lowercase()} Delivery is tomorrow"))
         assertEquals("customer-a", consultations.get(ref)!!.getString("contactId"))
     }
 
     @Test fun aDifferentShopsConsultationsDoNotInterceptManagerInstructions() {
-        val consultations = ManagerConsultations(context)
+        val consultations = ManagerConsultations(context,co.sanaa.agent.core.TestConsultationCodec)
         val a = consultations.open("source", "shop-a", "customer-a", "Customer A", "Question")
         val b = consultations.open("source", "shop-b", "customer-b", "Customer B", "Question")
         assertEquals(listOf(a), consultations.waitingReferences("shop-a"))

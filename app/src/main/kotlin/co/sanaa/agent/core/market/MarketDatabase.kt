@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * Jiji Market Intelligence Database.
  * Stores scraped listings, price history, competitor analysis.
  */
-class MarketDatabase(context: Context) : SQLiteOpenHelper(context, "amara_market.db", null, 2), java.io.Closeable {
+class MarketDatabase(context: Context) : SQLiteOpenHelper(context, "amara_market.db", null, 3), java.io.Closeable {
 
     override fun onCreate(db: SQLiteDatabase) {
         // Jiji listings scraped from the app
@@ -110,14 +110,34 @@ class MarketDatabase(context: Context) : SQLiteOpenHelper(context, "amara_market
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_jiji_seller ON jiji_listings(seller_name)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_jiji_scraped ON jiji_listings(scraped_at)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_market_source ON jiji_listings(source)")
+        createResearchHistory(db)
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_price_listing ON price_history(listing_key)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_snapshots_category ON market_snapshots(category)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 3) createResearchHistory(db)
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE jiji_listings ADD COLUMN source TEXT NOT NULL DEFAULT 'JIJI'")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_market_source ON jiji_listings(source)")
         }
     }
+    private fun createResearchHistory(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS research_runs(run_key TEXT PRIMARY KEY,source TEXT NOT NULL,query TEXT NOT NULL,started_at INTEGER NOT NULL,completed_at INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL,offers INTEGER NOT NULL DEFAULT 0,reason TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_market_seen ON jiji_listings(last_seen)")
+    }
+
+    fun researchStarted(key: String, source: String, query: String, now: Long = System.currentTimeMillis()) {
+        writableDatabase.execSQL("INSERT OR REPLACE INTO research_runs(run_key,source,query,started_at,status) VALUES(?,?,?,?,?)", arrayOf(key,source,query.take(120),now,"RUNNING"))
+    }
+    fun researchFinished(key: String, offers: Int, reason: String, now: Long = System.currentTimeMillis()) {
+        writableDatabase.execSQL("UPDATE research_runs SET completed_at=?,status=?,offers=?,reason=? WHERE run_key=?", arrayOf(now,if(offers>0) "OBSERVED" else "NO_EVIDENCE",offers,reason.take(160),key))
+        writableDatabase.execSQL("DELETE FROM research_runs WHERE run_key IN (SELECT run_key FROM research_runs ORDER BY started_at DESC LIMIT -1 OFFSET 200)")
+    }
+    fun researchHistory(now: Long = System.currentTimeMillis()): List<Map<String,Any>> = readableDatabase.rawQuery(
+        "SELECT source,query,started_at,completed_at,status,offers,reason FROM research_runs ORDER BY started_at DESC LIMIT 8",null).use { c -> buildList {
+            while(c.moveToNext()) add(mapOf("source" to c.getString(0),"query" to c.getString(1),"startedAt" to c.getLong(2),"completedAt" to c.getLong(3),
+                "status" to if(c.getString(4)=="RUNNING" && now-c.getLong(2)>30*60_000L) "INTERRUPTED" else c.getString(4),"offers" to c.getInt(5),"reason" to c.getString(6)))
+        } }
+
 }

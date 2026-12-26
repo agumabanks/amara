@@ -22,6 +22,10 @@ void main() {
         });
     await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Device & business');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Device & business').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Connect to Cards admin'));
     await tester.pumpAndSettle();
     expect(find.text('Device ID: device-for-this-shop'), findsOneWidget);

@@ -1,0 +1,11 @@
+--- a/public/js/amara-control-center.js
++++ b/public/js/amara-control-center.js
+@@ -302,7 +302,7 @@
+         const lock=element('div','acc-action-row');lock.append(button(d.lock_requested?'Release system lock':'Lock system access',()=>confirmControl(d.lock_requested?'system_unlock':'system_lockout')));wrap.append(lock);
+         wrap.append(element('p','acc-hint','Resume never overrides owner stop. Inputs and publications remain subject to the phone’s local permissions.'));
+         section(wrap,'Explore this phone');const branches=element('div','acc-branch-list');
+-        for(const [key,label]of [['promote','Promote campaigns'],['community','TikTok comments'],['youtube','YouTube activity'],['jobs','Work threads'],['events','All recorded events'],['controls','Remote command receipts'],['fleet_commands','Fleet command outcomes'],['reports','Device reports'],['recovery','Self-healing'],['copilot','Copilot inputs']])branches.append(button(label,async()=>{setView('graph',false);await expand(node);const branch=state.nodes.get(`branch:${d.id}:${key}`);if(branch){await expand(branch);focusMap(branch.id,{scale:.8});}},''));wrap.append(branches);
++        for(const [key,label]of [['promote','Promote campaigns'],['community','TikTok comments'],['youtube','YouTube activity'],['jobs','Work threads'],['device_skills','Device skills'],['events','All recorded events'],['controls','Remote command receipts'],['fleet_commands','Fleet command outcomes'],['reports','Device reports'],['recovery','Self-healing'],['copilot','Copilot inputs']])branches.append(button(label,async()=>{setView('graph',false);await expand(node);const branch=state.nodes.get(`branch:${d.id}:${key}`);if(branch){await expand(branch);focusMap(branch.id,{scale:.8});}},''));wrap.append(branches);
+         const links=element('div','acc-action-row');links.append(button('Health history',()=>manage(d.id,'health')),button('Advanced controls',()=>manage(d.id,'remote')));wrap.append(links);
+         wrap.append(element('p','acc-hint',`${d.counts.events} received events across ${d.counts.jobs} work threads in this range. These counts do not measure views, sales, or every physical tap.`));
+       } else {

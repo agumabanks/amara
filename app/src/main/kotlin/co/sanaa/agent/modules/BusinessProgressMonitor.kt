@@ -125,6 +125,24 @@ class BusinessProgressMonitor(context: Context) {
                 "eligibleMinutesWithoutResult" to elapsed / 60_000L,
                 "incomeStatus" to "Not inferred from activity")
         }
+    /** Remove orphan demand clocks when all actual work has settled or been filed.
+     * This is scheduling reconciliation, never a successful business receipt. */
+    @Synchronized fun reconcileWorkDemand(queue: co.sanaa.agent.core.work.WorkQueue, now: Long) {
+        val active=queue.withMediaCleanupReferences { rows -> rows.filter { it.status in setOf("PENDING","IN_FLIGHT","NEEDS_REVIEW") } }
+        val scopes=active.mapNotNull { row ->
+            runCatching { scope(WorkKind.valueOf(row.kind),JSONObject(row.payload)) }.getOrNull()
+        }.toMutableSet()
+        active.forEach { row ->
+            val original=runCatching { JSONObject(workRefs.getString(ContentHashing.hash(row.key),"{}")!!).optString("scope") }.getOrDefault("")
+            if(original.isNotBlank()) scopes.add(original)
+        }
+        for(key in prefs.all.keys) if(key !in scopes) read(key)?.takeIf { it.optLong("demandAt")>0 }?.let { row ->
+            row.put("demandAt",0L).put("elapsedMs",0L).put("lastObservedAt",now)
+                .put("demandFiledAt",now).put("demandDisposition","No queued obligation remains; consult task and customer recovery history. No result claimed.")
+            save(key,row)
+        }
+    }
+
     private fun read(key: String): JSONObject? {
         val raw = prefs.getString(key, null) ?: return null
         return runCatching { JSONObject(raw) }.getOrNull()

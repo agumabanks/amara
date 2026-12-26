@@ -1,0 +1,4 @@
+/bootstrap/cache/*
+/storage/
+/vendor/
+.phpunit.result.cache

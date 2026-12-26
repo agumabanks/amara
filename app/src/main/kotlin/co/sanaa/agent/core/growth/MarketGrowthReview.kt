@@ -15,6 +15,7 @@ class MarketGrowthReview(private val memory: AmaraMemory, private val market: Ma
         val decisions = JSONArray()
         val comparisons = JSONArray()
         var drafts = 0
+        val positions = market.positions(offerings)
         for (item in offerings) {
             val issues = co.sanaa.agent.modules.ServiceListingChecklist.missing(item).toMutableList()
             if (item.imageUrl.isNullOrBlank()) issues += "Supply an original photo of this offering"
@@ -23,12 +24,12 @@ class MarketGrowthReview(private val memory: AmaraMemory, private val market: Ma
             val clean = plainText(item.description)
             if (clean != item.description) issues += "Clean existing description formatting without changing product facts"
             if (clean.length < 80) issues += "Confirm specifications, scope, delivery terms and buyer questions before expanding the description"
-            val position = market.compareOurProduct(item.title, item.priceUgx.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            val position = positions.getValue(item.id)
             comparisons.put(JSONObject().put("listingId", item.id).put("title", item.title)
                 .put("type", GrowthStore.typeOf(item)).put("ownPriceUgx", item.priceUgx)
                 .put("comparableOffers", position.competitorCount).put("marketAverageUgx", position.marketAvgUgx)
                 .put("marketMinimumUgx", position.marketMinUgx).put("marketMaximumUgx", position.marketMaxUgx))
-            if (position.competitorCount >= 3) issues += position.recommendation
+            if (position.position != "UNKNOWN") issues += position.recommendation
             if (issues.isEmpty()) continue
             val evidence = JSONObject().put("listingId", item.id).put("ownTitle", item.title)
                 .put("ownDescription", item.description.take(1800)).put("ownPriceUgx", item.priceUgx)
@@ -50,6 +51,7 @@ class MarketGrowthReview(private val memory: AmaraMemory, private val market: Ma
             decisions.put(JSONObject().put("listingId", item.id).put("title", item.title).put("action", action)
                 .put("comparableOffers", position.competitorCount))
         }
+        val usefulComparisons = positions.values.count { it.position != "UNKNOWN" }
         val briefs = JSONArray()
         for (opportunity in market.findOpportunities().take(5)) {
             val next = "Confirm a supplier or service provider, actual available stock/capacity, original photos, specifications, landed cost and selling margin before creating a Soko listing. Test interest through relevant customer enquiries."
@@ -59,7 +61,8 @@ class MarketGrowthReview(private val memory: AmaraMemory, private val market: Ma
         }
         val report = JSONObject().put("generatedAt", System.currentTimeMillis()).put("shop_scope",shopScope).put("offeringsReviewed", offerings.size)
             .put("sourcingBriefs", briefs).put("decisions", decisions).put("comparisons", comparisons).put("exactTextDrafts", drafts)
-            .put("summary", "Reviewed ${offerings.size} products and services; ${decisions.length()} listing improvement plans; $drafts exact text drafts. Verified sales and costs, not posting volume, determine business growth.")
+            .put("marketEvidenceState", if(usefulComparisons==0) "FRESH_RESEARCH_NEEDED" else "RECENT_COMPARISONS")
+            .put("summary", "Catalogue review: ${offerings.size} offerings; ${decisions.length()} improvement plans; $drafts text drafts. $usefulComparisons offerings have enough recent matching asking-price observations; fresh research is needed for the rest. Sales require confirmed order and payment records.")
             .put("newListingRule", "Prepare sourcing/creation briefs from market evidence; publish only after business ownership, supplier, original media, price, stock or service capacity are verified. Terminal login is required for writes.")
         store.saveReport(report)
         return report
@@ -89,7 +92,7 @@ class MarketGrowthReview(private val memory: AmaraMemory, private val market: Ma
                 val count = row.optInt("comparableOffers")
                 val line = "${row.optString("title").take(100)}: ours " +
                     (if (price > 0) "UGX $price" else "price not confirmed") +
-                    if (count >= 3) "; $count comparable offers, UGX ${row.optLong("marketMinimumUgx")}-${row.optLong("marketMaximumUgx")}, average ${row.optLong("marketAverageUgx")}.\n"
+                    if (count >= 3 && row.optLong("marketAverageUgx") > 0) "; $count comparable offers, UGX ${row.optLong("marketMinimumUgx")}-${row.optLong("marketMaximumUgx")}, average ${row.optLong("marketAverageUgx")}.\n"
                     else "; only $count comparable offers, insufficient price evidence.\n"
                 if (length + line.length > 1150) break
                 append(line); included++

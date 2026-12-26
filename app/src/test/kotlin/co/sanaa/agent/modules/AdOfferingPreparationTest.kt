@@ -8,8 +8,57 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdOfferingPreparationTest {
+    @Test fun failedPhotoDownloadIsAReversibleRejectionAndOwnerCancellationStillStopsWork() = runBlocking {
+        assertFalse(AdOfferingPreparation.photoReady { throw java.io.IOException("synthetic HTTP failure") })
+        assertFalse(AdOfferingPreparation.photoReady { throw IllegalStateException("synthetic decode failure") })
+        assertTrue(AdOfferingPreparation.photoReady { })
+        try {
+            AdOfferingPreparation.photoReady { throw CancellationException("Owner stopped") }
+            fail("Cancellation must propagate")
+        } catch (_: CancellationException) { }
+    }
     private fun listing(id: String, title: String) = SokoListing(id, title, "", 1000, "", 1, 0, 0,
         "https://example.com/ad.jpg", JSONObject().put("slug", id))
+
+    @Test fun threeMissingPhotosDoNotPreventTheNextUsableOfferingFromGettingAModelHeadline() = runBlocking {
+        val rows = (1..3).map { listing("bad-$it", "Office Chair") } +
+            listing("good", "Sanaa SACCO Management System - Complete Multi-Branch Loan & Savings Solution")
+        val rejectedMedia = mutableListOf<String>()
+        val modelCalls = mutableListOf<String>()
+        val result = AdOfferingPreparation.choose(rows, select = { it.firstOrNull() },
+            headline = { modelCalls += it.id; "SACCO Management System" }, rejected = { fail("No copy rejected") },
+            mediaReady = { it.id == "good" }, mediaRejected = { rejectedMedia += it.id })
+        assertEquals("good", result!!.listing.id)
+        assertEquals(listOf("good"), modelCalls)
+        assertEquals(listOf("bad-1", "bad-2", "bad-3"), rejectedMedia)
+    }
+
+    @Test fun allBadMediaRemainsBoundedWithoutSpendingAnyModelRequests() = runBlocking {
+        var checks = 0
+        var rejected = 0
+        assertNull(AdOfferingPreparation.choose((1..20).map { listing("$it", "Office Chair") },
+            select = { it.firstOrNull() }, headline = { error("Media must be usable first") }, rejected = {},
+            mediaReady = { checks++; false }, mediaRejected = { rejected++ }))
+        assertEquals(8, checks)
+        assertEquals(8, rejected)
+    }
+
+    @Test fun fourMissingPhotoSetsAndTwoRejectedHeadlinesLeaveRoomForGroundedRecovery() = runBlocking {
+        val unavailable = (1..4).map { listing("no-photo-$it", "Office Chair") }
+        val noHeadline = (1..2).map { listing("no-headline-$it", "Unknown Catalogue Offering") }
+        val recovery = listing("recovery", "Office Chair")
+        val modelCalls = mutableListOf<String>()
+        val result = AdOfferingPreparation.choose(
+            unavailable + noHeadline + recovery,
+            select = { it.firstOrNull() },
+            headline = { modelCalls += it.id; throw AdHeadlineUnavailable() },
+            rejected = {},
+            mediaReady = { !it.id.startsWith("no-photo") },
+        )
+        assertEquals("recovery", result!!.listing.id)
+        assertEquals("Office Chair", result.headline)
+        assertEquals(noHeadline.map { it.id }, modelCalls)
+    }
 
     @Test fun providerFailureStillFindsGroundedCopyWithoutFourthModelCall() = runBlocking {
         val unknown = (1..3).map { listing("$it", "An unfamiliar long catalogue title ".repeat(6)) }

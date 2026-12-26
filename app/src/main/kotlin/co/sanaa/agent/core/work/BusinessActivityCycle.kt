@@ -38,10 +38,12 @@ class BusinessActivityCycle(context:Context,private val intervalMinutes:()->Long
             .put("interval_minutes",intervalMinutes()).put("lanes",planned)
             .put("group_strategy","rotate_due_groups"))
     }
-    fun retireFailedOccurrence(result:WorkResult)=enabled && lane(result.item)!=null && result.status in setOf(WorkStatus.FAILED,WorkStatus.SKIPPED,WorkStatus.PARTIAL)
+    fun retireFailedOccurrence(result:WorkResult)=enabled && lane(result.item)!=null &&
+        !result.isPromotePreparationWait &&
+        !TikTokPreparationRecovery.retryable(result) && result.status in setOf(WorkStatus.FAILED,WorkStatus.SKIPPED,WorkStatus.PARTIAL)
     @Synchronized fun outcome(result:WorkResult,now:Long=System.currentTimeMillis()) {
         if(!enabled) return
-        if(TikTokCommunityDeferral.valid(result)) return
+        if(TikTokPreparationRecovery.retryable(result) || result.isPromotePreparationWait)return
         val lane=lane(result.item) ?: return
         check(prefs.edit().putLong("turn:$lane",bucket(now)).commit())
         journal.record("business_cycle_turn",result.item.dedupeKey,JSONObject()
@@ -51,13 +53,17 @@ class BusinessActivityCycle(context:Context,private val intervalMinutes:()->Long
     }
     companion object {
         fun lane(item:WorkItem):String? = when(item.kind) {
-            WorkKind.TIKTOK_POST_PUBLISH -> "tiktok"
-            WorkKind.YOUTUBE_SHORT_PUBLISH -> "youtube"
+            // Owner boosts keep their own durable slots and account limits.
+            WorkKind.TIKTOK_POST_PUBLISH -> "tiktok".takeIf { item.payload.optString("promote_campaign_id").isBlank() }
+            WorkKind.YOUTUBE_SHORT_PUBLISH -> "youtube".takeUnless { item.payload.optBoolean("prepare_only") || item.payload.optString("promote_campaign_id").isNotBlank() }
             WorkKind.TIKTOK_STORY_PUBLISH -> "tiktok_story"
             WorkKind.TIKTOK_COMMENT_REPLY -> if(item.dedupeKey.startsWith("owner-community-proof:") && item.payload.optBoolean("manual_social_check")) null else "community"
             WorkKind.WA_BROADCAST -> when {
-                item.payload.optString("group_target").isNotBlank() -> "wa_groups"
-                item.payload.optBoolean("status_media") -> "wa_status"
+                // Each group has its own durable interval. A shared business turn
+                // must not suppress every other group after the first attempt.
+                item.payload.optString("group_target").isNotBlank() -> null
+                // Status also owns its saved cadence, independently of TikTok.
+                item.payload.optBoolean("status_media") -> null
                 else -> null
             }
             WorkKind.MARKET_ANALYSIS -> if(!item.payload.optBoolean("manager_orders")) "market" else null

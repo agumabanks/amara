@@ -44,16 +44,97 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
         if (oldVersion < DATABASE_VERSION) onCreate(db)
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (db.isReadOnly) return
+        // Restore only the exact redaction fingerprint of a retained owner
+        // confirmation. Equal group names alone cannot authorize consolidation.
+        val ids = db.rawQuery("SELECT id FROM contacts WHERE is_group=1", null).use { rows ->
+            buildList { while (rows.moveToNext()) add(rows.getString(0)) }
+        }
+        val mappings = db.rawQuery("SELECT key,value FROM meta WHERE key LIKE 'owner_group_duplicate:%'", null).use { rows ->
+            buildList { while (rows.moveToNext()) add(rows.getString(0) to rows.getString(1)) }
+        }
+        for ((key, value) in mappings) {
+            val storedId = key.removePrefix("owner_group_duplicate:")
+            if (!storedId.contains("[REDACTED:")) continue
+            val original = ids.singleOrNull { Redactor.redact(it) == storedId } ?: continue
+            if (value !in ids || value == original) continue
+            val restoredKey = "owner_group_duplicate:$original"
+            if (db.rawQuery("SELECT 1 FROM meta WHERE key=?", arrayOf(restoredKey)).use { it.moveToFirst() }) continue
+            db.execSQL("UPDATE meta SET key=? WHERE key=? AND value=?", arrayOf(restoredKey, key, value))
+        }
+    }
+
     @Synchronized
     fun upsert(entry: DirectoryEntry): DirectoryEntry {
         writableDatabase.beginTransactionNonExclusive()
         try {
-            val saved = upsertLocked(entry)
+            val canonical=canonicalGroupId(entry.id)
+            val incoming=if(canonical==entry.id) entry else {
+                val primary=requireNotNull(byIdLocked(canonical))
+                require(entry.isGroup && primary.isGroup &&
+                    (entry.displayName == primary.displayName || entry.displayName in primary.aliases)) {
+                    "Observed group identity changed after owner duplicate confirmation" }
+                entry.copy(id=canonical, displayName=primary.displayName)
+            }
+            val saved = upsertLocked(incoming)
             writableDatabase.setTransactionSuccessful()
             return saved
         } finally {
             writableDatabase.endTransaction()
         }
+    }
+
+    /** Owner-confirmed equivalence retains both rows and all historical IDs. */
+    @Synchronized
+    fun confirmSameGroup(canonicalId: String, duplicateId: String, expectedName: String): DirectoryEntry {
+        require(canonicalId.isNotBlank() && duplicateId.isNotBlank() && canonicalId != duplicateId)
+        val db=writableDatabase
+        db.beginTransactionNonExclusive()
+        try {
+            require(canonicalGroupId(canonicalId)==canonicalId && canonicalGroupId(duplicateId)==duplicateId)
+            val primary=requireNotNull(byIdLocked(canonicalId));val duplicate=requireNotNull(byIdLocked(duplicateId))
+            require(listOf(primary,duplicate).all { it.isGroup && it.normalizedPhone==null &&
+                it.displayName==expectedName && it.ambiguity!=Ambiguity.AMBIGUOUS_NUMBER && it.revocationEvidence==null })
+            require(exactNameMatchesLocked(expectedName,true).map { it.id }.toSet()==setOf(canonicalId,duplicateId)) {
+                "Resolve only the exact two owner-confirmed group entries" }
+            val permissions=Operation.entries.associateWith { op ->
+                val grants=listOf(primary.permissions[op],duplicate.permissions[op])
+                when { Permission.DENY in grants -> Permission.DENY
+                    Permission.ALLOW in grants -> Permission.ALLOW
+                    else -> Permission.NONE }
+            }
+            val merged=primary.copy(aliases=primary.aliases+duplicate.aliases,
+                permissions=permissions,ambiguity=Ambiguity.UNIQUE,
+                commercialConsent=if(CommercialConsent.SUPPRESSED in setOf(primary.commercialConsent,duplicate.commercialConsent))
+                    CommercialConsent.SUPPRESSED else primary.commercialConsent,
+                whatsappSurfaceEvidence="Owner confirmed saved duplicate group IDs refer to the same group")
+            val values=ContentValues().apply { put("key","owner_group_duplicate:$duplicateId");put("value",canonicalId) }
+            db.insertOrThrow("meta",null,values)
+            val redirected = ContentValues().apply { put("value", canonicalId) }
+            db.update("meta", redirected, "key GLOB 'owner_group_duplicate:*' AND value=?", arrayOf(duplicateId))
+            persistLocked(merged,System.currentTimeMillis())
+            db.setTransactionSuccessful()
+            return merged
+        } finally { db.endTransaction() }
+    }
+
+    private fun canonicalGroupId(id:String):String = readableDatabase.rawQuery(
+        "SELECT value FROM meta WHERE key=?",arrayOf("owner_group_duplicate:$id")
+    ).use { if(it.moveToFirst()) it.getString(0) else id }
+    private fun visibleIdentity(entry:DirectoryEntry):Boolean = !entry.isGroup || canonicalGroupId(entry.id)==entry.id
+
+    /** Owner correction changes classification only, never reply/outreach consent. */
+    @Synchronized
+    fun classifyByOwner(id: String, classification: Classification): Boolean {
+        val entry = byIdLocked(id) ?: return false
+        if (entry.isGroup || entry.ambiguity != Ambiguity.UNIQUE) return false
+        val values = android.content.ContentValues().apply {
+            put("classification", classification.name)
+            put("whatsapp_surface_evidence", "owner classified contact via app UI")
+        }
+        return writableDatabase.update("contacts", values, "id=?", arrayOf(id)) == 1
     }
 
     private fun byIdLocked(id: String): DirectoryEntry? = readableDatabase.query(
@@ -132,8 +213,11 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
 
     @Synchronized
     fun byId(id: String): DirectoryEntry? = readableDatabase.query(
-        "contacts", COLUMNS, "id = ?", arrayOf(id), null, null, null, "1",
-    ).use(::singleRow)
+        "contacts", COLUMNS, "id = ?", arrayOf(canonicalGroupId(id)), null, null, null, "1",
+    ).use(::singleRow)?.let { entry ->
+        if (entry.isGroup && entry.ambiguity == Ambiguity.AMBIGUOUS_NAME)
+            currentGroupNameState(entry, visibleRows()) else entry
+    }
 
     @Synchronized
     fun byPhone(normalizedPhone: String): DirectoryEntry? = readableDatabase.query(
@@ -142,18 +226,42 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
 
     /** Exact case-insensitive display-name or alias matches, optionally surface-filtered. */
     @Synchronized
-    fun exactNameMatches(name: String, isGroup: Boolean?): List<DirectoryEntry> = exactNameMatchesLocked(name, isGroup)
+    fun exactNameMatches(name: String, isGroup: Boolean?): List<DirectoryEntry> {
+        if (name.isBlank()) return emptyList()
+        val entries = visibleRows()
+        return nameMatches(entries, name.trim(), isGroup).map { currentGroupNameState(it, entries) }
+    }
 
     @Synchronized
-    fun listAmbiguous(): List<DirectoryEntry> = readableDatabase.query(
-        "contacts", COLUMNS, null, null, null, null, "updated_at ASC",
-    ).use { cursor -> allRows(cursor).filter { it.ambiguity != Ambiguity.UNIQUE } }
+    fun listAmbiguous(): List<DirectoryEntry> {
+        val entries = visibleRows("updated_at ASC")
+        return entries.map { currentGroupNameState(it, entries) }.filter { it.ambiguity != Ambiguity.UNIQUE }
+    }
 
     /** Every durable entry (single-authority listing source for owner UI and engines). */
     @Synchronized
-    fun listAll(): List<DirectoryEntry> = readableDatabase.query(
-        "contacts", COLUMNS, null, null, null, null, "display_name COLLATE NOCASE ASC",
-    ).use(::allRows)
+    fun listAll(): List<DirectoryEntry> {
+        val entries = visibleRows()
+        return entries.map { currentGroupNameState(it, entries) }
+    }
+
+    private fun visibleRows(order: String = "display_name COLLATE NOCASE ASC"): List<DirectoryEntry> =
+        readableDatabase.query("contacts", COLUMNS, null, null, null, null, order)
+            .use(::allRows).filter(::visibleIdentity)
+
+    /** A historical name flag can outlive the collision that set it. Clear
+     * only the effective flag for a group with no current competing name or alias. */
+    private fun currentGroupNameState(entry: DirectoryEntry, entries: List<DirectoryEntry>): DirectoryEntry {
+        if (!entry.isGroup || entry.ambiguity != Ambiguity.AMBIGUOUS_NAME || entry.displayName.isBlank() ||
+            entry.normalizedPhone != null || entry.revocationEvidence != null) return entry
+        val labels = (entry.aliases + entry.displayName).map(String::trim).filter(String::isNotBlank)
+        val collision = entries.any { other ->
+            other.id != entry.id && (other.aliases + other.displayName).any { candidate ->
+                labels.any { it.equals(candidate.trim(), ignoreCase = true) }
+            }
+        }
+        return if (collision) entry else entry.copy(ambiguity = Ambiguity.UNIQUE)
+    }
 
     @Synchronized
     fun setPermission(id: String, operation: Operation, allow: Boolean) {
@@ -336,12 +444,14 @@ class ContactDirectoryStore(context: Context) : SQLiteOpenHelper(context, DATABA
     private fun exactNameMatchesLocked(name: String, isGroup: Boolean?): List<DirectoryEntry> {
         val wanted = name.trim()
         if (wanted.isEmpty()) return emptyList()
-        val all = readableDatabase.query("contacts", COLUMNS, null, null, null, null, "display_name COLLATE NOCASE ASC").use(::allRows)
-        return all.filter { entry ->
+        return nameMatches(visibleRows(), wanted, isGroup)
+    }
+
+    private fun nameMatches(entries: List<DirectoryEntry>, wanted: String, isGroup: Boolean?): List<DirectoryEntry> =
+        entries.filter { entry ->
             (isGroup == null || entry.isGroup == isGroup) &&
                 (entry.displayName.equals(wanted, true) || entry.aliases.any { it.equals(wanted, true) })
         }
-    }
 
     /** Two entries sharing one display name are flagged so name resolution fails closed. */
     private fun recomputeNameAmbiguityLocked(displayName: String) {

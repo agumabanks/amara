@@ -29,12 +29,18 @@ internal object MediaStatusFreshness {
         if (attemptedAt <= 0 || now < attemptedAt || now - attemptedAt > 120_000L) return false
         fun format(pattern: String, at: Long) = java.text.SimpleDateFormat(pattern, java.util.Locale.ROOT)
             .apply { timeZone = zone }.format(java.util.Date(at))
-        val attemptMinute = format("HH:mm", attemptedAt)
-        val sameDay = format("yyyyMMdd", attemptedAt) == format("yyyyMMdd", now)
+        // WhatsApp timestamps the uploaded Status, which can settle in the next
+        // minute after final Send. Accept only minute buckets crossed within
+        // this attempt's existing bounded window, never earlier or future ones.
+        val today=format("yyyyMMdd",now)
+        val observedMinutes=generateSequence(attemptedAt/60_000L*60_000L) {it+60_000L}
+            .takeWhile {it<=now}.filter {format("yyyyMMdd",it)==today}
+            .flatMap { sequenceOf("today, "+format("HH:mm",it),
+                "today, "+format("h:mm a",it).lowercase(java.util.Locale.ROOT)) }.toSet()
         return labels.any { label ->
-            val clean = label.trim().lowercase(java.util.Locale.ROOT)
+            val clean = label.trim().replace('\u202f',' ').replace('\u00a0',' ').lowercase(java.util.Locale.ROOT)
             clean == "just now" || (clean == "1 minute ago" && now - attemptedAt >= 60_000L) ||
-                (sameDay && clean == "today, $attemptMinute")
+                clean in observedMinutes
         }
     }
 }
@@ -47,8 +53,13 @@ internal suspend fun awaitTikTokPublication(
     timeoutMs: Long = 90_000,
     pollMs: Long = 3_000,
     progress: () -> String? = { null },
+    monotonicNow: () -> Long = { System.nanoTime() / 1_000_000 },
 ): VerificationEvidence = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
-    val budget = UiProgressBudget(minOf(90_000L, timeoutMs), timeoutMs)
+    // A bounded six-candidate native scan itself can exceed 90 seconds. Give a
+    // delayed upload its already-authorized full verification window, never an
+    // unbounded extension or another Post tap. Repeating percentages add no time.
+    val limit=timeoutMs.coerceAtMost(180_000L)
+    val budget = UiProgressBudget(limit, limit, monotonicNow)
     while (true) {
         kotlinx.coroutines.delay(pollMs)
         if (!foregroundAllowed()) return@withTimeoutOrNull VerificationEvidence.impossible("TikTok verification yielded after the foreground app changed.")
@@ -167,7 +178,7 @@ object SendVerificationLogic {
         if (wanted.isEmpty()) return false
         return visibleLines.any { line ->
             val candidate = ContentHashing.normalize(line)
-            candidate.contains(wanted) || (wanted.length >= 24 && candidate.contains(wanted.take(120)))
+            candidate == wanted
         }
     }
 
@@ -219,46 +230,37 @@ class TargetBoundVerifiers(private val actions: AccessibilityActions) {
     }
 
     suspend fun verifyAttachment(target: String, caption: String): VerificationEvidence {
-        // Generic screen ticks can belong to an old or unrelated message. The
-        // photo verifier binds full caption, media and status to one outgoing row.
-        // Other/captionless attachments stay uncertain until they have an equally
-        // strong media-specific verifier; never infer delivery from another tick.
         if (caption.isBlank()) return VerificationEvidence.impossible(
-            "An attachment without a caption cannot be bound to an outgoing row; review delivery without resending.")
+            "Attachment has no bound caption; an unrelated delivery marker cannot prove this send")
         return actions.verifyCaptionedPhoto(target, caption)
     }
 
-    suspend fun verifyWhatsAppStatus(content: String): VerificationEvidence {
-        val unbindable = captionlessMediaStatusEvidence(content)
-        if (unbindable != null) return unbindable
-        return pollPublication(
-            content, "WhatsApp Status", PublicationSurfaces.WHATSAPP_PACKAGE,
-        ) { evaluatePublication(actions.snapshot(), content, "WhatsApp Status", PublicationSurfaces.WHATSAPP_PACKAGE) }
-    }
+    suspend fun verifyWhatsAppStatus(content: String): VerificationEvidence =
+        verifyWhatsAppMediaStatus(content)
 
     suspend fun verifyWhatsAppMediaStatus(caption: String): VerificationEvidence {
         captionlessMediaStatusEvidence(caption)?.let { return it }
         // Sending often returns to Chats. Reopen the published owner Status for read-only proof.
-        actions.openOwnWhatsAppStatus()
-        return pollPublication(caption, "WhatsApp media Status", PublicationSurfaces.WHATSAPP_PACKAGE) {
-            actions.observeOwnMediaStatus(caption)
-        }
+        return WhatsAppStatusReceiptAwait.await(
+            open={actions.openOwnWhatsAppStatus()},observe={actions.observeOwnMediaStatus(caption)},
+            expand={actions.expandOwnStatusCaption(caption)},settle={kotlinx.coroutines.delay(800)},
+            viewerPresent={actions.ownWhatsAppStatusViewerVisible()})
     }
 
-    suspend fun verifyTikTokPost(caption: String): VerificationEvidence {
+    suspend fun verifyTikTokPost(caption: String, account: String = ""): VerificationEvidence {
         // TikTok commonly returns to Home after accepting Post. Text on Home cannot
-        // prove our publication, so reopen the signed-in profile's newest grid item
-        // and bind verification to the exact caption on that post.
+        // prove our publication. Pinned posts can occupy the first grid positions;
+        // inspect the bounded own-account grid and require the exact caption.
         return awaitTikTokPublication(
             observe = { actions.observeTikTokPublishedCaption(caption) },
-            openLatest = { actions.openLatestTikTokPost() },
+            openLatest = { actions.openVerifiedTikTokSource(caption, account) },
             timeoutMs = 180_000,
             progress = { actions.snapshot().visibleText.firstOrNull { it.contains(Regex("\\b\\d{1,3}%")) } },
             foregroundAllowed = { actions.snapshot().packageName.let { it.isBlank() || it == PublicationSurfaces.TIKTOK_PACKAGE } },
         )
     }
 
-    suspend fun evaluateCurrentChat(target: String, content: String, preState: ChatPreState? = null): VerificationEvidence {
+    suspend fun evaluateCurrentChat(target: String, content: String, preState: ChatPreState? = actions.lastTextSendPreState): VerificationEvidence {
         var evidence = VerificationEvidence.impossible("Awaiting target-bound reply evidence")
         val deadline = android.os.SystemClock.elapsedRealtime() + 12_000L
         do {
@@ -285,7 +287,7 @@ class TargetBoundVerifiers(private val actions: AccessibilityActions) {
         if (preState == null || !evidence.verified) return evidence
         val sameMarker = preState.deliveryMarker != null &&
             preState.deliveryMarker.equals(evidence.deliveryState, true)
-        if (preState.contentVisibleAsSentBubble && sameMarker) {
+        if (preState.contentVisibleAsSentBubble) {
             return VerificationEvidence.impossible(
                 "An identical message with the same delivery state was already present before sending; this observation cannot prove a NEW send.",
                 evidence.observedPackage,
@@ -305,18 +307,14 @@ class TargetBoundVerifiers(private val actions: AccessibilityActions) {
         content: String,
     ): VerificationEvidence {
         val (inBubble, draftOnlyByRoles) = SendVerificationLogic.evaluateNodeRoles(content, nodeFacts)
-        // Line fallback only when the node tree yielded nothing decisive.
-        val lineFallbackBubble = !inBubble && !draftOnlyByRoles &&
-            SendVerificationLogic.contentMatches(snapshot.visibleText.filterNot { SendVerificationLogic.detectDraftOnly(listOf(it), content) }, content)
         val observation = SendObservation(
             observedPackage = snapshot.packageName,
             expectedPackage = PublicationSurfaces.WHATSAPP_PACKAGE,
-            targetVisible = snapshot.contains(target),
-            contentVisibleOutsideDraft = inBubble || lineFallbackBubble,
+            targetVisible = actions.isExactWhatsAppConversation(target),
+            contentVisibleOutsideDraft = inBubble,
             contentStillInDraftField = draftOnlyByRoles ||
                 (!inBubble && SendVerificationLogic.detectDraftOnly(snapshot.visibleText, content)),
-            deliveryState = actions.messageDeliveryState(content.take(40)) ?: nodeFacts.deliveryState
-                ?: snapshot.visibleText.lastOrNull { it.equals("Sent", true) || it.equals("Delivered", true) || it.equals("Read", true) },
+            deliveryState = nodeFacts.deliveryState,
             observedAtMs = System.currentTimeMillis(),
         )
         return SendVerificationLogic.evaluate(content, observation)

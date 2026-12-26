@@ -1,4 +1,6 @@
+import 'package:flutter/cupertino.dart';
 import 'dart:io';
+import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -34,7 +36,12 @@ void main() {
       matching: find.byType(SwitchListTile),
     );
     await tester.tap(
-      find.descendant(of: control, matching: find.byType(Switch)),
+      find.descendant(
+        of: control,
+        matching: find.byWidgetPredicate(
+          (w) => w is Switch || w is CupertinoSwitch,
+        ),
+      ),
     );
     await tester.pumpAndSettle();
     expect(writes.single.arguments, {'key': 'amaraOn', 'value': false});
@@ -52,7 +59,7 @@ void main() {
         final writes = <MethodCall>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
-              if (call.method == 'amaraSettings') {
+              if (call.method == 'amaraSettings')
                 return {
                   'amaraOn': true,
                   'appVersion': '0.10.109',
@@ -65,8 +72,33 @@ void main() {
                   'whatsAppInboundEnabled': true,
                   'whatsAppReplyDelaySeconds': 30,
                 };
-              }
               if (call.method == 'checkAppUpdate') return <String, dynamic>{};
+              if (call.method == 'youtubeManagement') {
+                return {
+                  'youtubeQueue': 'No Shorts queued',
+                  'youtubeManagement': {'channel': '', 'appInstalled': true},
+                };
+              }
+              if (call.method == 'whatsAppReplyHealth') {
+                return <String, dynamic>{
+                  'available': true,
+                  'observed': 0,
+                  'latencySamples': 0,
+                };
+              }
+              if (call.method == 'adPublishingPaused') return false;
+              if (call.method == 'adStudioTemplates') return '[]';
+              if (call.method == 'adStudioSample') {
+                return base64Decode(
+                  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
+                );
+              }
+              if (call.method == 'adStudio') {
+                throw PlatformException(
+                  code: 'SHOP_OFFLINE',
+                  message: 'Terminal is offline',
+                );
+              }
               writes.add(call);
               return true;
             });
@@ -147,7 +179,7 @@ void main() {
         await capture('overview');
         for (final panel in [
           'Soko Access',
-          'Ad publishing',
+          'Ad Studio 360',
           'TikTok',
           'Instagram',
           'YouTube Shorts',
@@ -156,14 +188,32 @@ void main() {
           'Market Intelligence',
           'General',
         ]) {
-          await tester.scrollUntilVisible(find.text(panel), 180);
-          await tester.tap(find.text(panel));
+          await tester.ensureVisible(find.byType(TextField));
+          await tester.enterText(find.byType(TextField), panel);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(panel, skipOffstage: true).last);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: panel);
+          if (panel == 'Ad Studio 360') {
+            expect(find.byTooltip('Refresh studio'), findsOneWidget);
+            expect(find.text('Template samples'), findsOneWidget);
+            expect(find.text('Save'), findsNothing);
+            await tester.pageBack();
+            await tester.pumpAndSettle();
+            continue;
+          }
           if (panel == 'WhatsApp Autopilot') await capture('whatsapp');
-          await tester.tap(find.text(panel));
+          await tester.tap(find.byTooltip('Back to settings'));
           await tester.pumpAndSettle();
         }
+        await tester.enterText(find.byType(TextField), 'WhatsApp Autopilot');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('WhatsApp Autopilot').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Soko Access'), findsNothing);
+        expect(find.text('Customer replies and contacts'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await capture('whatsapp-focused');
         expect(
           writes,
           isEmpty,

@@ -13,7 +13,13 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
         const val FPS = 24
         const val SECONDS = 12
         const val CLOSE_AT = 9f
-        fun durationSeconds(ad: AmaraAdSpec) = if (co.sanaa.agent.modules.ProductAdTemplate.current(ad)!=null || ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) 15 else SECONDS
+        fun durationSeconds(ad: AmaraAdSpec) = if (co.sanaa.agent.modules.BuyerStory.bound(ad) != null)
+            co.sanaa.agent.modules.BuyerStory.SECONDS
+            else if (co.sanaa.agent.modules.ProductAdTemplate.fullGallery(ad))
+            co.sanaa.agent.modules.ProductAdTemplate.FILM_SECONDS
+            else if (co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null) ProductAdScene.SECONDS
+            else if (co.sanaa.agent.modules.AdTemplateRegistry.isSanaa(ad.template) && ad.promotion==null) SanaaScene.SECONDS
+            else if (ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) 15 else SECONDS
         val INK = Color.rgb(12, 28, 31)
         val GREEN = Color.rgb(130, 232, 198)
         val PAPER = Color.WHITE
@@ -23,12 +29,14 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
         fun beat(seconds: Float) = when { seconds < 2.6f -> 0; seconds < 6f -> 1; seconds < 9f -> 2; else -> 3 }
         private fun ease(value: Float): Float { val t=value.coerceIn(0f,1f);return 1f-(1f-t).pow(3) }
     }
-    private val conversion = if(co.sanaa.agent.modules.ProductAdTemplate.current(ad)!=null || ad.motion?.version in setOf(co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION, co.sanaa.agent.modules.AmaraMotionPlan.REFERENCE_VERSION)) AmaraConversionScene(ad,photos) else null
+    private val conversion = if(ad.studio?.has(co.sanaa.agent.modules.SeasonalDeal.KEY)==true ||
+        co.sanaa.agent.modules.ProductAdTemplate.forArtwork(ad) != null || ad.motion?.version in setOf(co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION, co.sanaa.agent.modules.AmaraMotionPlan.REFERENCE_VERSION)) AmaraConversionScene(ad,photos) else null
+    internal val gallerySize get() = conversion?.gallerySize ?: 1
     private val septemberConversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.SEPTEMBER_CONVERSION_VERSION) AmaraConversionSceneV10(ad,photos) else null
     private val previousConversion = if(ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION) AmaraConversionSceneV9(ad,photos) else null
     private val legacy = if (ad.motion == null) AmaraStaticPortraitScene(ad, photos) else null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val crops = photos.map(CataloguePhotoBounds::content)
+    private val crops = if(conversion==null) photos.map(CataloguePhotoBounds::content) else emptyList()
     private val offering = if(ad.motion?.version in setOf("amara-motion-v7","amara-motion-v8")) AmaraOfferingMotionScene(ad,photos) else null
     private val campaign = if(ad.motion?.version == "amara-motion-v6") AmaraCampaignMotionScene(ad,photos) else null
     private val branded = if(ad.motion?.version == "amara-motion-v5") AmaraBrandedMotionScene(ad,photos) else null
@@ -47,7 +55,7 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
         val brief = requireNotNull(plan)
         listOf(
             AdTextLayout.headline(brief.hook, width, 340, 88f, 44f, foreground),
-            AdTextLayout.headline(ad.headline, width, 240, 64f, 36f, foreground),
+            CommercialTitle.fit(ad.headline, width, 240, 64f, 36f, foreground),
             AdTextLayout.headline(brief.detail, width, 250, 62f, 36f, foreground),
             AdTextLayout.headline(brief.question, width, 250, 60f, 36f, foreground)
         )
@@ -154,9 +162,9 @@ class AmaraMotionScene(private val ad: AmaraAdSpec, private val photos: List<Bit
                 layout(c,3,235f,local)
                 AdTextLayout.draw(c,layouts[1],left,565f)
                 line(c,ad.price,left,855f,44f,accent,true)
-                line(c,ad.whatsapp?.let { "WhatsApp  $it" } ?: if(ad.youtubeSafeCta) "Search Soko 24" else "View details · Link in caption",left,925f,28f,foreground,true)
+                line(c,ad.whatsapp?.let { "WhatsApp  $it" } ?: "View details · Link in caption",left,925f,28f,foreground,true)
                 line(c,if(ad.offeringType=="SERVICE")"Confirm the scope before booking." else "Confirm availability before ordering.",left,990f,24f,foreground)
-                line(c,if(ad.youtubeSafeCta) "Search Soko 24" else "soko24.co · Details in caption",left,1055f,24f,accent)
+                line(c,"soko24.co · Details in caption",left,1055f,24f,accent)
             }
         }
         // Calm progress and beat markers leave an obvious visual reason to continue.

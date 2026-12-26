@@ -18,6 +18,41 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ContactDirectoryTest {
 
+    @Test fun confirmedGroupDigestSurvivesScrubbingAndExactLegacyMappingRepairsOnReopen() {
+        val duplicate = "wa-origin:" + "a".repeat(16) + "256700123456" + "b".repeat(36)
+        val canonical = "dir-12345678-abcd-abcd-abcd-123456789abc"
+        store.upsert(entry("Saved group", id=duplicate, isGroup=true))
+        store.upsert(entry("Saved group", id=canonical, isGroup=true))
+        val key = "owner_group_duplicate:$duplicate"
+        val scrubbedKey = "owner_group_duplicate:${Redactor.redact(duplicate)}"
+        assertNotEquals(key, scrubbedKey)
+        store.writableDatabase.execSQL("INSERT INTO meta(key,value) VALUES(?,?)", arrayOf(key, canonical))
+        store.scrubSecrets()
+        assertEquals(canonical, store.readableDatabase.rawQuery("SELECT value FROM meta WHERE key=?", arrayOf(key)).use {
+            assertTrue(it.moveToFirst()); it.getString(0)
+        })
+        store.writableDatabase.execSQL("UPDATE meta SET key=? WHERE key=?", arrayOf(scrubbedKey, key))
+        store.close()
+        store = ContactDirectoryStore(context)
+        assertEquals(canonical, store.readableDatabase.rawQuery("SELECT value FROM meta WHERE key=?", arrayOf(key)).use {
+            assertTrue(it.moveToFirst()); it.getString(0)
+        })
+    }
+
+    @Test fun ownerClassificationPersistsWithoutGrantingReplyOrMarketingAuthority() {
+        val saved = store.upsert(entry("Pilot contact", id="pilot-contact"))
+        assertTrue(directory.classifyByOwner(saved.id, Classification.CUSTOMER))
+        val classified = directory.byId(saved.id)!!
+        assertEquals(Classification.CUSTOMER, classified.classification)
+        assertEquals(CommercialConsent.UNKNOWN, classified.commercialConsent)
+        assertFalse(classified.canReply)
+        assertFalse(classified.canSend)
+        assertTrue(directory.classifyByOwner(saved.id, Classification.TEST))
+        assertFalse(directory.byId(saved.id)!!.isRevenueEligible())
+        val group = store.upsert(entry("Pilot group", isGroup=true, id="pilot-group"))
+        assertFalse(directory.classifyByOwner(group.id, Classification.CUSTOMER))
+    }
+
     @Test fun shortGroupNamesRequireAnExactUniqueGroup() {
         store.upsert(entry("AB", isGroup = true, id = "short-group"))
         store.upsert(entry("AB", isGroup = false, id = "short-person"))
@@ -131,6 +166,21 @@ class ContactDirectoryTest {
         val groupResolution = directory.resolve(ContactQuery(name = "Family", isGroup = true))
         assertTrue(groupResolution is Resolution.Unique)
         assertTrue((groupResolution as Resolution.Unique).entry.isGroup)
+    }
+
+    @Test
+    fun `group name flags clear only after all competing names and aliases disappear`() {
+        val group = entry("Trade group", isGroup = true, id = "trade-group", level = ContactPermission.SEND)
+        val competing = entry("Other group", isGroup = true, id = "other-group")
+        store.upsert(group.copy(ambiguity = Ambiguity.AMBIGUOUS_NAME, aliases = setOf("Trade old")))
+        assertEquals(Ambiguity.UNIQUE, store.byId(group.id)?.ambiguity)
+        assertEquals(Ambiguity.UNIQUE, store.listAll().single().ambiguity)
+        assertTrue(store.byId(group.id)!!.canSend)
+
+        store.upsert(competing.copy(aliases = setOf("Trade old")))
+        assertEquals(Ambiguity.AMBIGUOUS_NAME, store.byId(group.id)?.ambiguity)
+        assertEquals(Ambiguity.AMBIGUOUS_NAME, store.exactNameMatches("Trade group", true).single().ambiguity)
+        assertTrue(store.listAmbiguous().any { it.id == group.id })
     }
 
     @Test

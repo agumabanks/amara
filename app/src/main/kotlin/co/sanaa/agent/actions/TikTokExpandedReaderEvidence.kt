@@ -15,14 +15,17 @@ internal object TikTokExpandedReaderEvidence {
         val close=TikTokCommentSheetReturn.close(frame,placeholderShown) ?: return null
         val f=requireNotNull(frame);val panel=f.parent(close) ?: return null
         val header=f.nodes.singleOrNull { f.usable(it) && it.parent==panel.path &&
-            it.id in setOf("${f.packageName}:id/zd3","${f.packageName}:id/zji") } ?: return null
+            it.id in setOf("${f.packageName}:id/zd3","${f.packageName}:id/zji","${f.packageName}:id/zgt") } ?: return null
         val creator=f.nodes.singleOrNull { f.usable(it) && f.inside(it,header) && it.id=="${f.packageName}:id/user_name" }
             ?.text?.trim()?.takeIf{it.isNotBlank()} ?: return null
+        val captionId=when(header.id.substringAfter(":id/")) {
+            "zd3"->"ejj";"zji"->"ekf";"zgt"->"ekd";else->return null
+        }
         val caption=f.nodes.singleOrNull { f.usable(it) && f.inside(it,panel) &&
-            it.id in setOf("${f.packageName}:id/ejj","${f.packageName}:id/ekf") }
+            it.id=="${f.packageName}:id/$captionId" }
             ?.text?.trim()?.takeIf{it.length in 8..2200 && !it.endsWith("…") && !it.endsWith("...") && !it.endsWith("...more",true) && !it.endsWith("…more",true)} ?: return null
         val comments=f.nodes.filter { f.usable(it) && f.inside(it,panel) &&
-            it.id in setOf("${f.packageName}:id/f15","${f.packageName}:id/f41","${f.packageName}:id/f4d","${f.packageName}:id/f4t","${f.packageName}:id/f67") }
+            it.id in setOf("${f.packageName}:id/f15","${f.packageName}:id/f41","${f.packageName}:id/f4d","${f.packageName}:id/f4t","${f.packageName}:id/f67","${f.packageName}:id/f62") }
             .map{it.text.trim()}.filter(String::isNotBlank).take(8).map{it.take(240)}
         return Content(creator,caption,comments)
     }

@@ -44,6 +44,42 @@ class AmaraReferencePortraitTest {
         legacy.recycle();current.recycle();photo.recycle()
     }
 
+    @Test fun linkFreeShortUsesTheWebsiteFreeClosingCard() {
+        val photo = Bitmap.createBitmap(60, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val ad = AmaraAdSpec("Date Stamp", "UGX 85,000", null, "Example Shop", motion = plan("spotlight"))
+        val linked = frame(ad, photo, 14f)
+        val short = frame(ad.copy(youtubeLinkFree = true), photo, 14f)
+        val expected = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888)
+        SokoSignatureMotion.draw(Canvas(expected), 2f, showLink = false)
+
+        assertTrue(short.sameAs(expected))
+        assertTrue(changes(linked, short, 780, 840) > 0)
+        assertEquals(0, changes(linked, short, 450, 770))
+        listOf(photo, linked, short, expected).forEach(Bitmap::recycle)
+    }
+
+    @Test fun lightProductPhotoSitsOnAFullStageAndStaysLargeInTheClosingBeat() {
+        val surface = Color.rgb(248, 245, 243)
+        val photo = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(surface) }
+        val objectInk = Paint().apply { color = Color.BLACK }
+        Canvas(photo).drawRect(35f, 35f, 265f, 265f, objectInk)
+        val ad = AmaraAdSpec("Date Stamp", "UGX 85,000", null, "Example Shop", motion = plan("spotlight"))
+        val original = frame(ad, photo, 11f)
+        val staged = frame(ad.copy(studio = org.json.JSONObject().put(co.sanaa.agent.modules.AdStudioPolicy.PHOTO_STAGE, true)), photo, 11f)
+        val testRow = 510
+
+        // The conservative pale-margin trim now enlarges the object into the old
+        // x=110 sample. Check the surrounding stage, then the actual object span.
+        assertEquals(surface, staged.getPixel(80, testRow))
+        assertEquals(surface, staged.getPixel(572, testRow))
+        assertNotEquals(surface, original.getPixel(80, testRow))
+        assertEquals(Color.BLACK, staged.getPixel(326, testRow))
+        assertTrue((54 until 598).count { staged.getPixel(it, testRow) == Color.BLACK } > 380)
+        assertTrue((54 until 598).count { staged.getPixel(it, testRow) == Color.BLACK } >
+            (54 until 598).count { original.getPixel(it, testRow) == Color.BLACK })
+        listOf(photo, original, staged).forEach(Bitmap::recycle)
+    }
+
     @Test fun renderReferenceComparisonAndAllTemplateTypes() {
         val file=File("../artifacts/defence-migration-20260909/gallery-0.img")
         require(file.exists()) { "The retained September comparison photo is required" }

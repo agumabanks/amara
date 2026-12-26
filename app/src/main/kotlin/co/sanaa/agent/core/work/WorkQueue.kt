@@ -59,6 +59,52 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         "SELECT payload FROM work_items WHERE dedupe_key=?", arrayOf(key),
     ).use { if(it.moveToFirst()) org.json.JSONObject(it.getString(0)) else null }
 
+    /** Read-only latest batch key/status per saved destination, including completed jobs. */
+    fun groupPromotionRequestDetails(): Map<String, Pair<String,String>> = readableDatabase.rawQuery(
+        "SELECT dedupe_key,status,payload FROM work_items WHERE kind='WA_BROADCAST' ORDER BY created_at DESC,id DESC", null
+    ).use { rows -> buildMap {
+        while(rows.moveToNext()) {
+            val payload=runCatching { org.json.JSONObject(rows.getString(2)) }.getOrNull() ?: continue
+            val id=payload.optString("group_id")
+            if(id.isNotBlank() && payload.optBoolean("owner_group_batch") && !containsKey(id))
+                put(id, rows.getString(0) to rows.getString(1))
+        }
+    } }
+
+    fun groupPromotionRequests(): Map<String,String> = groupPromotionRequestDetails().mapValues { it.value.second }
+
+    /** Owner admission has separately checked the exact no-dispatch receipt and absent effect. */
+    internal fun retryUnsentOwnerGroup(key:String,groupId:String,at:Long):Boolean {
+        val raw=readableDatabase.rawQuery("SELECT payload FROM work_items WHERE dedupe_key=? AND kind='WA_BROADCAST' AND status='COMPLETED'",
+            arrayOf(key)).use { if(it.moveToFirst())it.getString(0) else null } ?: return false
+        val payload=org.json.JSONObject(raw)
+        if(!key.startsWith("owner-group-batch:") || payload.optString("group_id")!=groupId ||
+            !payload.optBoolean("owner_group_batch") || !payload.optBoolean("owner_command"))return false
+        return writableDatabase.compileStatement("UPDATE work_items SET status='PENDING',not_before=?,attempt=attempt+1,in_flight_until=NULL WHERE dedupe_key=? AND kind='WA_BROADCAST' AND domain='WHATSAPP' AND status='COMPLETED' AND payload=? AND (SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND status='PENDING')<25").use {
+            it.bindLong(1,at);it.bindString(2,key);it.bindString(3,raw);it.executeUpdateDelete()==1
+        }
+    }
+
+    /** First verified execution binds a reply to its shop permanently. */
+    fun bindInboundScope(key:String,scope:String):Boolean {
+        if(key.isBlank() || scope.isBlank())return false
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val raw=db.rawQuery("SELECT payload FROM work_items WHERE dedupe_key=? AND kind='WA_REPLY_INBOUND'",arrayOf(key))
+                .use { if(it.moveToFirst())it.getString(0) else null } ?: return false
+            val payload=org.json.JSONObject(raw)
+            if(!payload.optBoolean("inbound"))return false
+            val existing=payload.optString("shop_scope")
+            if(existing.isNotBlank() && existing!=scope)return false
+            payload.put("shop_scope",scope)
+            val changed=db.compileStatement("UPDATE work_items SET payload=? WHERE dedupe_key=? AND payload=?").use {
+                it.bindString(1,payload.toString());it.bindString(2,key);it.bindString(3,raw);it.executeUpdateDelete()==1 }
+            if(changed)db.setTransactionSuccessful()
+            return changed
+        } finally { db.endTransaction() }
+    }
+
     fun sourceHealthBlockers(): List<String> = context.getSharedPreferences("work_source_health",Context.MODE_PRIVATE).all
         .filterKeys { it.startsWith("failure:") }.values.mapNotNull { raw ->
             runCatching { org.json.JSONObject(raw as String) }.getOrNull()?.let {
@@ -86,13 +132,12 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         var count = 0
         db.beginTransaction()
         try {
-            val rows = db.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE status='PENDING' AND kind IN ('WA_BROADCAST','TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','YOUTUBE_SHORT_PUBLISH')", null).use { c ->
+            val rows = db.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE status='PENDING' AND kind IN ('WA_BROADCAST','TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','YOUTUBE_SHORT_PUBLISH','INSTAGRAM_PUBLISH')", null).use { c ->
                 buildList { while(c.moveToNext()) add(c.getString(0) to c.getString(1)) }
             }
             for ((key, raw) in rows) {
                 val payload = org.json.JSONObject(raw)
-                val old = payload.optString("shop_scope")
-                if (old.isBlank() || old == scope) continue
+                if (!ShopPlanning.conflicts(payload, scope)) continue
                 payload.put("review_reason", "Shop changed; old-shop promotion quarantined. Inspect any existing receipt before reuse.")
                     .put("quarantined_for_scope", scope).put("review_at", System.currentTimeMillis())
                 db.execSQL("UPDATE work_items SET status='NEEDS_REVIEW',payload=? WHERE dedupe_key=? AND status='PENDING'", arrayOf(payload.toString(),key))
@@ -112,11 +157,15 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
 
     fun hasReadyCustomerOrPost(now: Long = System.currentTimeMillis(),
         kindAllowed: (WorkKind) -> Boolean = { true }): Boolean = readableDatabase.rawQuery(
-        "SELECT DISTINCT kind FROM work_items WHERE status='PENDING' AND kind IN ('WA_REPLY_INBOUND','WA_FOLLOWUP','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH') AND not_before<=? AND (deadline IS NULL OR deadline>=?)",
+        "SELECT DISTINCT kind FROM work_items WHERE status='PENDING' AND kind IN ('WA_REPLY_INBOUND','WA_FOLLOWUP','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') AND not_before<=? AND (deadline IS NULL OR deadline>=?)",
         arrayOf(now.toString(),now.toString()),
     ).use { cursor ->
         var ready = false
-        while (cursor.moveToNext()) if (kindAllowed(WorkKind.valueOf(cursor.getString(0)))) ready = true
+        val held = co.sanaa.agent.actions.WhatsAppSessionGuard.held(context)
+        while (cursor.moveToNext()) {
+            val kind = WorkKind.valueOf(cursor.getString(0))
+            if ((!held || kind !in regularWhatsAppKinds) && kindAllowed(kind)) ready = true
+        }
         ready
     }
 
@@ -130,6 +179,98 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         readableDatabase.rawQuery("SELECT 1 FROM work_items WHERE dedupe_key=? AND kind='TIKTOK_POST_PUBLISH' AND status IN ('COMPLETED','OWNER_CLOSED')", arrayOf(key))
             .use { it.moveToFirst() }
 
+    /** Let the schedule move past an interrupted preparation whose key has no effect receipt.
+     * Leave the original review row in place so it cannot run again. */
+    @Synchronized
+    internal fun canAdvancePastTikTokHandoff(key: String, hasEffect: (String) -> Boolean): Boolean {
+        if (!key.startsWith("tiktok-due-")) return false
+        val interrupted = readableDatabase.rawQuery(
+            "SELECT payload FROM work_items WHERE dedupe_key=? AND kind='TIKTOK_POST_PUBLISH' AND status='NEEDS_REVIEW'",
+            arrayOf(key),
+        ).use { rows ->
+            rows.moveToFirst() && runCatching {
+                val payload = org.json.JSONObject(rows.getString(0))
+                payload.optString("review_reason") == IncomingReplyCheckpoint.REVIEW_REASON ||
+                    payload.optString("quarantined_for_scope").isNotBlank()
+            }.getOrDefault(false)
+        }
+        return interrupted && !hasEffect(key)
+    }
+
+    /** An expired fixed interval opportunity is never catch-up debt. Keep its row
+     * and bound payload for review. A live claim or unconfirmed dispatch requires
+     * its existing recovery path. */
+    @Synchronized
+    internal fun expireFixedTikTokOpportunity(
+        key: String,
+        intervalMinutes: Long,
+        now: Long,
+        hasUnconfirmedDispatch: (String) -> Boolean,
+    ): Boolean {
+        val expiresAt = TikTokCadence.fixedOpportunityExpiresAt(key, intervalMinutes) ?: return false
+        if (now < expiresAt || hasUnconfirmedDispatch(key)) return false
+        val state = readableDatabase.rawQuery(
+            "SELECT kind,status,payload,in_flight_until FROM work_items WHERE dedupe_key=?",
+            arrayOf(key),
+        ).use { rows ->
+            if (!rows.moveToFirst()) return true
+            if (rows.getString(0) != WorkKind.TIKTOK_POST_PUBLISH.name) return false
+            val status = rows.getString(1)
+            if (status == "NEEDS_REVIEW") return true
+            if (status != "PENDING" && (status != "IN_FLIGHT" || rows.isNull(3) || rows.getLong(3) >= now))
+                return false
+            status to rows.getString(2)
+        }
+        val payload = runCatching { org.json.JSONObject(state.second) }.getOrNull() ?: return false
+        payload.put("review_reason", "Fixed TikTok opportunity expired after four posting intervals; no unconfirmed dispatch found")
+            .put("review_at", now)
+        val retired = writableDatabase.compileStatement(
+            "UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status=? AND (in_flight_until IS NULL OR in_flight_until<?)",
+        ).use {
+            it.bindString(1, payload.toString())
+            it.bindString(2, key)
+            it.bindString(3, state.first)
+            it.bindLong(4, now)
+            it.executeUpdateDelete() == 1
+        }
+        if (retired) evaluation.record("tiktok_fixed_opportunity_expired", key, org.json.JSONObject()
+            .put("expired_at", expiresAt).put("prior_status", state.first).put("new_dispatch_attempted", false))
+        return retired
+    }
+
+    /** A settled occurrence remains immutable. This only authorizes a separate
+     * read-only schedule check; the executor still requires original receipts. */
+    enum class SettledGroupSchedule { COMPLETED, OWNER_CLOSED, UNCLAIMED_CANCELLATION }
+
+    fun settledGroupSchedule(key: String, groupId: String, target: String): Boolean =
+        groupScheduleDisposition(key, groupId, target) != null
+
+    @Synchronized
+    fun groupScheduleDisposition(key: String, groupId: String, target: String): SettledGroupSchedule? =
+        readableDatabase.rawQuery("SELECT status,payload,attempt FROM work_items WHERE dedupe_key=? AND kind='WA_BROADCAST'",
+            arrayOf(key)).use { rows ->
+            if(!rows.moveToFirst()) return@use null
+            val payload=org.json.JSONObject(rows.getString(1))
+            if(payload.optString("group_id")!=groupId || payload.optString("group_target")!=target ||
+                payload.optBoolean("read_only") || payload.optBoolean("recovery_check")) return@use null
+            when {
+                rows.getString(0) == "COMPLETED" -> SettledGroupSchedule.COMPLETED
+                rows.getString(0) != "OWNER_CLOSED" ||
+                    payload.optString("owner_disposition") != "cancelled_before_claim" -> null
+                rows.getInt(2) == 0 -> SettledGroupSchedule.UNCLAIMED_CANCELLATION
+                else -> SettledGroupSchedule.OWNER_CLOSED
+            }
+        }
+
+    /** Notifications may repeat the whole conversation. A receipt by itself does
+     * not prove admission, especially after interruption between the two writes. */
+    @Synchronized
+    internal fun retainsInbound(key: String): Boolean {
+        val db = readableDatabase
+        return db.rawQuery("SELECT 1 FROM work_items WHERE dedupe_key=? AND kind='WA_REPLY_INBOUND'",
+            arrayOf(key)).use { it.moveToFirst() } || InboundAdmissionBacklog.contains(db, key)
+    }
+
     @Synchronized
     fun offer(item: WorkItem): OfferResult {
         val db = writableDatabase
@@ -138,7 +279,13 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             .use { it.moveToFirst() }
         if (alreadyKnown) return OfferResult.DEDUPED
         if (InboundAdmissionBacklog.contains(db, item.dedupeKey)) return OfferResult.DEFERRED_CAP
+        if (item.kind == WorkKind.WA_REPLY_INBOUND && item.payload.optBoolean("inbound") &&
+            (item.payload.optBoolean("trusted_whatsapp_notification") || item.payload.optBoolean("verified_origin_screen"))) {
+            co.sanaa.agent.core.WhatsAppIntakeStore(context).use { it.retainWorkReference(item) }
+        }
+        val publication = runCatching { PublicationObservation.fields(item) }.getOrNull()
         evaluation.record("offered", item.dedupeKey, org.json.JSONObject().put("kind", item.kind.name)
+            .put("publication",publication)
             .put("observed_at", item.payload.optLong("inbound_observed_at"))
             .put("eligible_at", item.payload.optLong("owner_takeover_at")))
 
@@ -189,7 +336,14 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             ).use { rows -> buildList {
                 while (rows.moveToNext()) {
                     val payload = org.json.JSONObject(rows.getString(1))
-                    if (!payload.optBoolean("owner_command") && !payload.optBoolean("owner_canary") &&
+                    fun scanFamily(p:org.json.JSONObject):String = when {
+                        p.optString("unfinished_whatsapp_source").isNotBlank() -> "unfinished_whatsapp"
+                        p.optBoolean("client_coverage_scan") -> "client_coverage"
+                        else -> "other_health"
+                    }
+                    val sameFamily=item.kind!=WorkKind.INTERNAL_HEALTH_CHECK || scanFamily(payload)==scanFamily(item.payload)
+                    if (sameFamily && !payload.optBoolean("owner_command") && !payload.optBoolean("owner_canary") &&
+                        payload.optString("promote_campaign_id").isBlank() &&
                         payload.optString("listing_id").isBlank() && rows.getInt(2) == 0) add(rows.getLong(0))
                 }
             } }
@@ -247,7 +401,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                 item.baseValueKes.toString(), item.deadline?.toString(), item.urgencyHalfLifeHours.toString(),
                 item.estimatedScreenSeconds.toString(), item.requires.joinToString(","),
                 item.riskTier.name, System.currentTimeMillis().toString(), item.attempt.toString(),
-                maxOf(item.payload.optLong("owner_takeover_at", 0L),
+                maxOf(WhatsAppReplyTiming.preparationAt(item.payload),
                     if(item.kind==WorkKind.TIKTOK_COMMENT_REPLY) item.payload.optLong("community_not_before",0L) else 0L).toString()
             )
         )
@@ -259,7 +413,9 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
      * admission slot. Existing inbound overflow stays FIFO; no work is evicted. */
     private fun reservedInboundCapacity(db: SQLiteDatabase, item: WorkItem, pending: Int): Boolean {
         if (!InboundAdmissionBacklog.eligible(item) || pending >= 30) return false
-        val replies = db.rawQuery("SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND kind='WA_REPLY_INBOUND' AND status='PENDING'", null)
+        // Manager digests use the same kind but must not consume customer reservations.
+        val replies = db.rawQuery("""SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND kind='WA_REPLY_INBOUND'
+            AND status='PENDING' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0""", null)
             .use { it.moveToFirst(); it.getInt(0) }
         return replies < 5
     }
@@ -368,6 +524,27 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         }
     }
 
+    /** Inspection only: a verified acknowledgement is not proof the underlying
+     * customer request or manager handoff was resolved. No queue rows change. */
+    fun replyEffectAudit(find: (String) -> co.sanaa.agent.core.SideEffectTransaction?): org.json.JSONArray {
+        val result = org.json.JSONArray()
+        readableDatabase.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE kind='WA_REPLY_INBOUND' AND status='NEEDS_REVIEW' ORDER BY created_at DESC LIMIT 1000", null).use { c ->
+            while (c.moveToNext()) {
+                val key = c.getString(0)
+                val payload = org.json.JSONObject(c.getString(1))
+                if (!payload.optBoolean("inbound") || payload.optBoolean("manager_report")) continue
+                val scope = payload.optString("shop_scope")
+                val effect = if (scope.isNotBlank()) find("$scope:$key") else null
+                val bound = effect?.takeIf { it.capability == co.sanaa.agent.core.CapabilityIds.REPLY_WHATSAPP }
+                result.put(org.json.JSONObject().put("key", co.sanaa.agent.core.ContentHashing.hash(key))
+                    .put("shop_bound", scope.isNotBlank()).put("effect_state", bound?.state?.name ?: "NO_BOUND_REPLY_EFFECT")
+                    .put("local_reply_verified", bound?.state == co.sanaa.agent.core.SideEffectState.VERIFIED)
+                    .put("owner_resolution_inferred", false).put("requires_thread_review", true))
+            }
+        }
+        return result
+    }
+
     fun evaluationSnapshot(): org.json.JSONArray {
         val rows = org.json.JSONArray()
         readableDatabase.rawQuery("SELECT dedupe_key,kind,status,payload,not_before,created_at,deadline,attempt FROM work_items WHERE status!='COMPLETED'", null).use { c ->
@@ -377,6 +554,10 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                     .put("kind",c.getString(1)).put("queue_status",c.getString(2))
                     .put("observed_at",payload.optLong("inbound_observed_at"))
                     .put("message_at",payload.optLong("inbound_message_at"))
+                    .put("group_id_hash", payload.optString("group_id").takeIf(String::isNotBlank)
+                        ?.let(co.sanaa.agent.core.ContentHashing::hash) ?: org.json.JSONObject.NULL)
+                    .put("read_only", payload.optBoolean("read_only") || payload.optBoolean("recovery_check"))
+                    .put("provider_retry_not_before", payload.optLong("provider_retry_not_before"))
                     .put("review_reason",co.sanaa.agent.core.Redactor.redact(payload.optString("review_reason")).take(600))
                     .put("owner_disposition",payload.optString("owner_disposition"))
                     .put("not_before",c.getLong(4)).put("created_at",c.getLong(5))
@@ -386,6 +567,24 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         }
         return rows
     }
+
+    /** Read-only checkpoint; never claims work or bypasses its eligibility time. */
+    fun hasReadyIncomingReply(now: Long = System.currentTimeMillis(),
+        excludeKinds: Set<WorkKind> = emptySet(), excludeKeys: Set<String> = emptySet(),
+        afterCreatedAt: Long? = null): Boolean =
+        peekBest(now, excludeKinds = excludeKinds + WorkKind.entries.filter { it != WorkKind.WA_REPLY_INBOUND }.toSet(),
+            excludeKeys = excludeKeys,
+            createdAfterAt = afterCreatedAt)?.let { it.kind == WorkKind.WA_REPLY_INBOUND &&
+            it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report") } == true
+
+    /** Freshly admitted customer work interrupts group preparation. Older
+     * enquiries remain pending and precede optional research, without indefinitely
+     * blocking due group promotions or their read-only delivery checks. Admission
+     * restoration preserves created_at, so overflow is never made fresh here. */
+    fun hasPriorityIncomingReply(now: Long = System.currentTimeMillis(),
+        excludeKinds: Set<WorkKind> = emptySet(), excludeKeys: Set<String> = emptySet(),
+        afterCreatedAt: Long? = null): Boolean = hasReadyIncomingReply(now, excludeKinds, excludeKeys,
+        afterCreatedAt = maxOf(afterCreatedAt ?: Long.MIN_VALUE, now - INCOMING_PRIORITY_MILLIS - 1L))
 
     fun nextWakeDelayMillis(now: Long): Long = readableDatabase.rawQuery(
         "SELECT MIN(not_before) FROM work_items WHERE status = 'PENDING' AND not_before > ?",
@@ -407,16 +606,23 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         excludeKeys: Set<String> = emptySet(),
         successRate: (WorkKind) -> Double = { 0.5 },
         timeFactor: (WorkKind) -> Double = { 1.0 },
+        createdAfterAt: Long? = null,
     ): WorkItem? {
         val db = readableDatabase
         val notBefore = now
         val notInFlight = now
 
-        val kindExclude = if (excludeKinds.isNotEmpty()) {
-            " AND kind NOT IN (${excludeKinds.joinToString(",") { "'${it.name}'" }})"
+        // Park WhatsApp before SQL ranking and LIMIT. A held reply must not
+        // interrupt unrelated work or be consumed as a completed occurrence.
+        val held = co.sanaa.agent.actions.WhatsAppSessionGuard.held(context)
+        val domainExclude = if (held) " AND domain != 'WHATSAPP'" else ""
+        val unavailable = if (held) excludeKinds + regularWhatsAppKinds else excludeKinds
+        val kindExclude = if (unavailable.isNotEmpty()) {
+            " AND kind NOT IN (${unavailable.joinToString(",") { "'${it.name}'" }})"
         } else ""
 
         val keyExclude = if (excludeKeys.isEmpty()) "" else " AND dedupe_key NOT IN (${excludeKeys.joinToString(",") { "?" }})"
+        val createdAfter = if (createdAfterAt == null) "" else " AND created_at > ?"
         val cursor = db.rawQuery(
             """SELECT id, dedupe_key, domain, kind, payload, base_value_kes, deadline,
                       urgency_half_life_hours, estimated_screen_seconds, requires, risk_tier,
@@ -425,11 +631,15 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                WHERE (status = 'PENDING' OR (status = 'IN_FLIGHT' AND in_flight_until < ?))
                  AND (not_before = 0 OR not_before <= ?)
                  AND (in_flight_until IS NULL OR in_flight_until < ?)
+                 AND (deadline IS NULL OR deadline >= ?)
+                 $domainExclude
                  $kindExclude
                  $keyExclude
-               ORDER BY CASE WHEN kind = 'WA_REPLY_INBOUND' THEN 0 WHEN kind IN ('TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 1 WHEN kind = 'WA_FOLLOWUP' THEN 2 ELSE 3 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
+                 $createdAfter
+               ORDER BY CASE WHEN kind = 'WA_BROADCAST' AND instr(payload,'"owner_fresh_status":true')>0 AND instr(payload,'"owner_command":true')>0 THEN -1 WHEN kind = 'WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')>0 AND instr(payload,'"manager_report":true')=0 AND created_at>=? THEN 0 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"inbound":true')=0 AND instr(payload,'"manager_report":true')=0 THEN 1 WHEN kind='WA_BROADCAST' AND instr(payload,'"owner_group_batch":true')>0 AND instr(payload,'"owner_command":true')>0 THEN 2 WHEN kind='WA_BROADCAST' AND ((instr(payload,'"group_id":')>0 AND instr(payload,'"group_target":')>0) OR (instr(payload,'"status_media":true')>0 AND instr(payload,'"owner_command":true')=0)) AND instr(payload,'"recovery_check":true')=0 AND instr(payload,'"read_only":true')=0 THEN 3 WHEN kind='WA_REPLY_INBOUND' AND instr(payload,'"manager_report":true')=0 THEN 4 WHEN kind='WA_REPLY_INBOUND' THEN 5 WHEN kind IN ('TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','INSTAGRAM_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') AND instr(payload,'"recovery_check":true')=0 AND instr(payload,'"read_only":true')=0 THEN 6 WHEN kind='WA_BROADCAST' THEN 7 WHEN kind = 'WA_FOLLOWUP' THEN 8 ELSE 9 END, CASE WHEN kind IN ('WA_REPLY_INBOUND','TIKTOK_POST_PUBLISH','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST') THEN 0 ELSE base_value_kes END DESC, created_at ASC
                LIMIT 50""",
-            (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString()) + excludeKeys).toTypedArray()
+            (listOf(notInFlight.toString(), notBefore.toString(), notInFlight.toString(), now.toString()) + excludeKeys +
+                listOfNotNull(createdAfterAt?.toString()) + (now - INCOMING_PRIORITY_MILLIS).toString()).toTypedArray()
         )
 
         val items = mutableListOf<WorkItem>()
@@ -459,26 +669,52 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             hoursSinceDomainTouched = { 0.0 },
             todFactor = timeFactor,
         )
-        // A waiting person outranks scheduled promotion/research, even after failures
-        // have lowered this kind's learned success rate. Finish the current action first.
-        val replies = items.filter { it.kind == WorkKind.WA_REPLY_INBOUND && !it.payload.optBoolean("manager_report") }
-        if (replies.isNotEmpty()) {
-            val first = replies.minByOrNull { it.createdAt }!!
+        val customerReplies=items.filter {it.kind==WorkKind.WA_REPLY_INBOUND && it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report")}
+        val replies = customerReplies.ifEmpty {items.filter { it.kind == WorkKind.WA_REPLY_INBOUND && !it.payload.optBoolean("manager_report") }}
+        fun firstReply(candidates: List<WorkItem>): WorkItem? {
+            val first = candidates.minByOrNull { it.createdAt } ?: return null
             val origin = first.payload.optString("conversation_identity")
-            // Notification callbacks can arrive out of order. Keep fairness
-            // between chats, but execute that chat's oldest observed message first.
-            return if (origin.isBlank()) first else replies.filter {
+            // Notification callbacks can arrive out of order. Preserve FIFO within
+            // this eligible priority class, without promoting older overflow rows.
+            return if (origin.isBlank()) first else candidates.filter {
                 it.payload.optString("conversation_identity") == origin
             }.minByOrNull { it.payload.optLong("inbound_message_at").takeIf { at -> at > 0 } ?: it.createdAt }
         }
+        // Match the pre-claim and rendering checks. Selecting Status again while a
+        // newer inquiry waits would spin until the session expires.
+        items.filter(IncomingReplyCheckpoint::ownerStatus).minByOrNull { it.createdAt }?.let { status ->
+            // The newer customer may be outside the first 50 rows.
+            val newer = peekBest(now, excludeKinds + WorkKind.entries.filter { it != WorkKind.WA_REPLY_INBOUND },
+                excludeKeys, createdAfterAt = status.createdAt)
+            return newer?.takeIf { it.payload.optBoolean("inbound") && !it.payload.optBoolean("manager_report") } ?: status
+        }
+        firstReply(replies.filter { !it.payload.optBoolean("inbound") ||
+            it.createdAt >= now - INCOMING_PRIORITY_MILLIS })?.let { return it }
+        items.filter { it.kind == WorkKind.WA_BROADCAST && it.payload.optBoolean("owner_group_batch") &&
+            it.payload.optBoolean("owner_command") && it.payload.optString("group_id").isNotBlank() &&
+            it.payload.optString("group_target").isNotBlank() }.minByOrNull { it.createdAt }?.let { return it }
+        fun recovery(item:WorkItem) = item.payload.optBoolean("recovery_check") || item.payload.optBoolean("read_only")
+        fun publication(item:WorkItem) = IncomingReplyCheckpoint.promotional(item)
+        // Due WhatsApp promotions progress ahead of old intake backlog. Recovery
+        // checks can use a backlog turn only when no real publication is ready;
+        // they must never displace a ready ad in this or another channel.
+        if(replies.isNotEmpty()) {
+            items.filter { (IncomingReplyCheckpoint.group(it) || IncomingReplyCheckpoint.scheduledStatus(it)) && !recovery(it) }
+                .minByOrNull { it.createdAt }?.let { return it }
+            if(items.none {publication(it) && !recovery(it)})
+                items.filter {IncomingReplyCheckpoint.group(it) && recovery(it)}
+                    .minByOrNull { it.createdAt }?.let { return it }
+        }
+        firstReply(replies)?.let { return it }
         // Explicit owner proof requests run after customer replies and before routine promotions.
         items.filter { it.kind == WorkKind.TIKTOK_COMMENT_REPLY &&
             it.dedupeKey.startsWith("owner-community-proof:") && it.payload.optBoolean("manual_social_check") &&
             it.payload.optBoolean("owner_always_on") }.minByOrNull { it.createdAt }?.let { return it }
-        // Due publication precedes optional engagement/research. Inbound still wins above.
+        // Other publication lanes retain their existing reply-first behaviour.
         items.filter { it.kind in setOf(WorkKind.TIKTOK_POST_PUBLISH, WorkKind.YOUTUBE_SHORT_PUBLISH) ||
-            (it.kind == WorkKind.WA_BROADCAST && it.payload.optString("group_id").isNotBlank() &&
-                it.payload.optString("group_target").isNotBlank() && !it.payload.optBoolean("recovery_check") && !it.payload.optBoolean("read_only")) }
+            (it.kind == WorkKind.WA_BROADCAST && (it.payload.optBoolean("status_media") ||
+                it.payload.optString("group_id").isNotBlank() && it.payload.optString("group_target").isNotBlank()) &&
+                !it.payload.optBoolean("recovery_check") && !it.payload.optBoolean("read_only")) }
             .minByOrNull { it.createdAt }?.let { return it }
         items.filter { it.kind == WorkKind.WA_FOLLOWUP }.minByOrNull { it.createdAt }?.let { return it }
         return items.maxByOrNull { WorkScorer.score(it, context) }
@@ -503,6 +739,15 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         val claimed = statement.use { it.executeUpdateDelete() == 1 }
         if (claimed) evaluation.record("started", dedupeKey)
         return claimed
+    }
+
+    /** Return the same proven pre-dispatch occurrence to pending; no attempt,
+     * payload, content identity or owner schedule is reset. */
+    @Synchronized fun releaseForIncomingReply(result: WorkResult, hasEffect: (String) -> Boolean): Boolean {
+        if (!IncomingReplyCheckpoint.valid(result) || hasEffect(result.item.dedupeKey)) return false
+        return writableDatabase.compileStatement("UPDATE work_items SET status='PENDING',in_flight_until=NULL WHERE dedupe_key=? AND status='IN_FLIGHT' AND in_flight_until>=?").use {
+            it.bindString(1, result.item.dedupeKey); it.bindLong(2, System.currentTimeMillis()); it.executeUpdateDelete() == 1
+        }
     }
 
     /** Expired leases are retained evidence, not currently executing work. */
@@ -553,23 +798,64 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         }
     }
 
+    /** Policy parking preserves original job identity and cannot be released by retry code. */
+    @Synchronized fun parkYouTubePolicy(reason: String): Int {
+        require(reason in setOf("POLICY_STATE_DETECTED", "POLICY_STATE_UNKNOWN"))
+        val rows = writableDatabase.rawQuery("SELECT dedupe_key,payload FROM work_items WHERE kind='YOUTUBE_SHORT_PUBLISH' AND status IN ('PENDING','IN_FLIGHT')",null).use { c ->
+            buildList { while(c.moveToNext()) add(c.getString(0) to org.json.JSONObject(c.getString(1))) }
+        }
+        for ((key,payload) in rows) {
+            payload.put("policy_block_reason",reason)
+            writableDatabase.execSQL("UPDATE work_items SET status='BLOCKED_POLICY',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status IN ('PENDING','IN_FLIGHT')",arrayOf(payload.toString(),key))
+            evaluation.record("policy_parked",key,org.json.JSONObject().put("reason_code",reason))
+        }
+        return rows.size
+    }
+    fun isPolicyParked(key: String): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM work_items WHERE dedupe_key=? AND status='BLOCKED_POLICY'",arrayOf(key)).use { it.moveToFirst() }
+
     /** Complete an item while retaining its dedupe key until stale cleanup. */
     @Synchronized
     fun complete(dedupeKey: String) {
-        writableDatabase.execSQL(
-            "UPDATE work_items SET status = 'COMPLETED', in_flight_until = NULL WHERE dedupe_key = ?",
-            arrayOf(dedupeKey),
-        )
-        evaluation.record("completed", dedupeKey)
+        val changed = writableDatabase.compileStatement(
+            "UPDATE work_items SET status='COMPLETED',in_flight_until=NULL WHERE dedupe_key=? AND status!='BLOCKED_POLICY'"
+        ).use { it.bindString(1,dedupeKey); it.executeUpdateDelete() }
+        if(changed>0) evaluation.record("completed",dedupeKey)
     }
 
     /** Unresolved customer work remains visible and is never silently called complete. */
+    /** Attempt is local to one queue opening. This count survives all automatic reopen paths. */
+    internal fun reviewRounds(payload:org.json.JSONObject,attempt:Int=0):Int {
+        val legacy=if(payload.optInt("context_recovery_count")>0 || payload.optInt("unfinished_recovery_count")>0) 4
+            else (attempt+1).coerceIn(1,4)
+        return payload.optInt("review_rounds",legacy).coerceIn(1,4)
+    }
+
+    internal fun historyOnly(payload:org.json.JSONObject,now:Long):Boolean {
+        val at=payload.optLong("inbound_message_at",payload.optLong("inbound_observed_at"))
+        return reviewRounds(payload)>=4 || (at>0 && now-at>=86400000L &&
+            DistributionHistory.enabled(context,payload.optString("shop_scope")))
+    }
+
     @Synchronized
     fun requireReview(item: WorkItem, reason: String) {
-        val payload=org.json.JSONObject(item.payload.toString()).put("review_reason",reason)
-            .put("review_at",System.currentTimeMillis())
-        writableDatabase.execSQL("UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=?",
-            arrayOf(payload.toString(),item.dedupeKey))
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            // Execution can bind a verified shop after this WorkItem was loaded.
+            // Preserve the durable payload; the stale scheduling copy must not erase it.
+            val payload=boundPayload(item.dedupeKey) ?: return
+            if (item.kind==WorkKind.WA_REPLY_INBOUND && payload.optBoolean("inbound")) {
+                val spent=payload.optInt("rounds_before_resume",0).coerceIn(0,4)
+                val used=(spent+item.attempt.coerceIn(0,3)+1).coerceAtMost(4)
+                payload.put("review_rounds",maxOf(used,payload.optInt("review_rounds")))
+            }
+            payload.put("review_reason",reason).put("review_at",System.currentTimeMillis())
+            db.execSQL("UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status!='BLOCKED_POLICY'",
+                arrayOf(payload.toString(),item.dedupeKey))
+            if(db.rawQuery("SELECT changes()",null).use { it.moveToFirst(); it.getInt(0) } == 0) return
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
         evaluation.record("needs_review",item.dedupeKey,org.json.JSONObject().put("kind",item.kind.name))
     }
 
@@ -608,6 +894,40 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         return recover.size
     }
 
+    /** A bounded second preparation, only for a recent verified-origin route and
+     * a fault known to precede dispatch. Normal context and send guards rerun. */
+    @Synchronized fun recoverRecentInboundReviews(routeAvailable: (String) -> Boolean,
+        hasEffect: (String) -> Boolean, now: Long = System.currentTimeMillis(),
+        hasSourceEffect: (String,org.json.JSONObject)->Boolean = { _, _ -> false }): Int {
+        val pending=readableDatabase.rawQuery("SELECT COUNT(*) FROM work_items WHERE domain='WHATSAPP' AND status IN ('PENDING','IN_FLIGHT')",null).use { it.moveToFirst();it.getInt(0) }
+        val room=(20-pending).coerceIn(0,3)
+        if(room==0)return 0
+        val rows=readableDatabase.rawQuery("SELECT dedupe_key,payload,attempt FROM work_items WHERE kind='WA_REPLY_INBOUND' AND status='NEEDS_REVIEW' AND created_at>=? ORDER BY created_at DESC LIMIT 100",arrayOf((now-3_600_000L).toString())).use { c -> buildList {
+            while(c.moveToNext()) {
+                val p=org.json.JSONObject(c.getString(1))
+                add(c.getString(0) to p.put("review_rounds",reviewRounds(p,c.getInt(2))))
+            }
+        } }
+        var recovered=0
+        for((key,payload) in rows) {
+            if(recovered>=room)break
+            val identity=payload.optString("conversation_identity");val scope=payload.optString("shop_scope")
+            val reason=payload.optString("review_reason")
+            if(payload.optLong("provider_retry_not_before") > now || historyOnly(payload,now)) continue
+            val preDispatch=isDefinitelyPreDispatchWhatsAppReview(reason) || reason in setOf(
+                "WhatsApp conversation changed before send; reply held","WhatsApp thread changed during reply preparation; stale draft held without sending",
+                "Originating conversation changed during reply preparation")
+            if(!payload.optBoolean("inbound") || payload.optBoolean("manager_command_candidate") || !preDispatch ||
+                scope.isBlank() || identity.isBlank() || payload.optInt("context_recovery_count")>=1 ||
+                !routeAvailable(identity) || hasEffect(key) || hasEffect("$scope:$key") || hasSourceEffect(key,payload))continue
+            payload.put("rounds_before_resume",reviewRounds(payload)).put("context_recovery_count",1).put("context_recovery_at",now).remove("review_reason")
+            writableDatabase.execSQL("UPDATE work_items SET status='PENDING',payload=?,not_before=?,attempt=0,in_flight_until=NULL WHERE dedupe_key=? AND status='NEEDS_REVIEW'",arrayOf(payload.toString(),now,key))
+            recovered++
+        }
+        if(recovered>0)evaluation.record("recent_inbound_context_recovery",fields=org.json.JSONObject().put("count",recovered).put("delivery_verified",false))
+        return recovered
+    }
+
     /** Owner disposition only: never sends, retries or claims that delivery was verified. */
     @Synchronized
     fun closeReview(dedupeKey: String, disposition: String): Boolean {
@@ -619,6 +939,8 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         val changed = writableDatabase.compileStatement(
             "UPDATE work_items SET status='OWNER_CLOSED',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND status='NEEDS_REVIEW'",
         ).use { it.bindString(1, payload.toString()); it.bindString(2, dedupeKey); it.executeUpdateDelete() == 1 }
+        if (changed) WorkBlockers(context).clear("unfinished-whatsapp:"+co.sanaa.agent.core.ContentHashing.hash(dedupeKey),
+            "Owner explicitly closed this inquiry; no delivery or automatic repair claimed")
         if (changed) evaluation.record("owner_review_closed", dedupeKey,
             org.json.JSONObject().put("disposition", disposition).put("delivery_verified", false))
         return changed
@@ -658,7 +980,7 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
 
     data class OwnerCleanup(val reviews: Int, val pending: Int, val inbound: Int)
 
-    @Synchronized fun retireOwnerBacklog(cutoff: Long, now: Long, promotionalOnly:Boolean=false, activeEffect: (String) -> Boolean): OwnerCleanup {
+    @Synchronized fun retireOwnerBacklog(cutoff: Long, now: Long, promotionalOnly:Boolean=false, whatsAppOnly:Boolean=false, activeEffect: (String) -> Boolean): OwnerCleanup {
         val rows = readableDatabase.rawQuery(
             "SELECT dedupe_key,status,created_at,not_before,deadline,payload,kind FROM work_items WHERE status IN ('NEEDS_REVIEW','PENDING') AND created_at<?",
             arrayOf(cutoff.toString()),
@@ -667,7 +989,8 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
                 val key = c.getString(0)
                 val status = c.getString(1)
                 val payload = org.json.JSONObject(c.getString(5))
-                if(promotionalOnly && c.getString(6) !in setOf("TIKTOK_POST_PUBLISH","TIKTOK_STORY_PUBLISH","YOUTUBE_SHORT_PUBLISH","TIKTOK_COMMENT_REPLY","WA_BROADCAST","WA_MEDIA_STATUS","MARKET_ANALYSIS")) continue
+                if(promotionalOnly && c.getString(6) !in setOf("TIKTOK_POST_PUBLISH","TIKTOK_STORY_PUBLISH","YOUTUBE_SHORT_PUBLISH","INSTAGRAM_PUBLISH","TIKTOK_COMMENT_REPLY","WA_BROADCAST","WA_MEDIA_STATUS","MARKET_ANALYSIS")) continue
+                if (whatsAppOnly && c.getString(6) !in setOf("WA_REPLY_INBOUND", "WA_FOLLOWUP", "WA_MEETING_REMINDER", "WA_BROADCAST")) continue
                 val futureSlot = payload.optString("daily_plan").isNotBlank() && !c.isNull(4) && c.getLong(4) > now
                 if (OwnerBacklogPolicy.retireWork(status, c.getLong(2), cutoff, c.getLong(3), now, futureSlot, activeEffect(key)))
                     add(key to status)
@@ -769,35 +1092,51 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
         return count == 1
     }
 
+    /** Persist provider wait before any retry or review transition. */
+    @Synchronized
+    fun retainInboundPreparationWait(key: String, delayMs: Long, now: Long = System.currentTimeMillis()) {
+        val delay = delayMs.coerceAtLeast(0L)
+        val until = if (delay > Long.MAX_VALUE - now) Long.MAX_VALUE else now + delay
+        val payload = boundPayload(key) ?: return
+        payload.put("provider_retry_not_before", maxOf(until, payload.optLong("provider_retry_not_before")))
+        writableDatabase.execSQL(
+            "UPDATE work_items SET payload=?,not_before=MAX(not_before,?) WHERE dedupe_key=? AND kind='WA_REPLY_INBOUND' AND status IN ('PENDING','IN_FLIGHT','NEEDS_REVIEW')",
+            arrayOf(payload.toString(), until, key))
+    }
+
     /**
      * Requeue a work item for later retry.
      */
     @Synchronized
     fun requeue(dedupeKey: String, notBefore: Long, attempt: Int) {
-        writableDatabase.execSQL(
-            "UPDATE work_items SET status = 'PENDING', not_before = ?, attempt = ?, in_flight_until = NULL WHERE dedupe_key = ? AND status!='BLOCKED_POLICY'",
-            arrayOf(notBefore.toString(), attempt.toString(), dedupeKey)
-        )
-        evaluation.record("deferred", dedupeKey, org.json.JSONObject().put("not_before", notBefore).put("attempt", attempt))
+        val changed=writableDatabase.compileStatement(
+            "UPDATE work_items SET status='PENDING',not_before=?,attempt=?,in_flight_until=NULL WHERE dedupe_key=? AND status!='BLOCKED_POLICY'"
+        ).use { it.bindLong(1,notBefore);it.bindLong(2,attempt.toLong());it.bindString(3,dedupeKey);it.executeUpdateDelete() }
+        if(changed>0)evaluation.record("deferred",dedupeKey,org.json.JSONObject().put("not_before",notBefore).put("attempt",attempt))
     }
 
     /** Remove not-yet-started work when its owner-controlled channel is disabled. */
     @Synchronized
-    fun cancelPending(kinds: Set<WorkKind>): Int {
+    fun cancelPausedChats(config: co.sanaa.agent.core.SecureConfig): Int {
+        val disabled = buildSet {
+            if (!config.whatsAppAutomationEnabled || !config.whatsAppInboundEnabled) add(WorkKind.WA_REPLY_INBOUND)
+            if (!config.whatsAppAutomationEnabled || !config.whatsAppFollowUpsEnabled) add(WorkKind.WA_FOLLOWUP)
+        }
+        // Manager updates share the reply kind but have their own cadence and destination.
+        return cancelPending(disabled, preserveReports = true)
+    }
+
+    @Synchronized
+    fun cancelPending(kinds: Set<WorkKind>, preserveReports: Boolean = false): Int {
         if (kinds.isEmpty()) return 0
         val placeholders = kinds.joinToString(",") { "?" }
+        val filter = if (preserveReports) """ AND NOT (kind='WA_REPLY_INBOUND' AND instr(payload,'"manager_report":true')>0)""" else ""
         val statement = writableDatabase.compileStatement(
-            "DELETE FROM work_items WHERE status = 'PENDING' AND kind IN ($placeholders)",
+            "DELETE FROM work_items WHERE status = 'PENDING' AND kind IN ($placeholders)$filter",
         )
         kinds.forEachIndexed { index, kind -> statement.bindString(index + 1, kind.name) }
         return statement.executeUpdateDelete()
     }
-
-    /** Policy notice parking has no automatic release path. */
-    @Synchronized
-    fun parkPendingYouTubePolicy(): Int = writableDatabase.compileStatement(
-        "UPDATE work_items SET status='BLOCKED_POLICY' WHERE status IN ('PENDING','IN_FLIGHT') AND kind='YOUTUBE_SHORT_PUBLISH'",
-    ).executeUpdateDelete()
 
     /** Debug canaries are one-shot supervision artifacts and must never survive an
      * app update as ordinary autonomous work. */
@@ -875,13 +1214,34 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
     fun expireStale(now: Long): Int {
         val ttl = now - (48L * 3_600_000) // 48h default TTL
         val db = writableDatabase
-        val statement = db.compileStatement(
-            "DELETE FROM work_items WHERE status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED') AND (deadline < ? OR created_at < ?) AND (status != 'IN_FLIGHT' OR in_flight_until < ?)",
-        )
-        statement.bindLong(1, now)
-        statement.bindLong(2, ttl)
-        statement.bindLong(3, now)
-        return statement.executeUpdateDelete()
+        // An elapsed scheduling window is not a completed customer obligation.
+        // Preserve original clocks and the prior reason; never turn expiry into proof.
+        val inbound=db.rawQuery("SELECT dedupe_key,payload,deadline,status FROM work_items WHERE kind='WA_REPLY_INBOUND' AND status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED','COMPLETED') AND (deadline<? OR created_at<?) AND (status!='IN_FLIGHT' OR in_flight_until<?)",
+            arrayOf(now.toString(),ttl.toString(),now.toString())).use { c -> buildList {
+            while(c.moveToNext()) add(arrayOf(c.getString(0),c.getString(1),if(c.isNull(2)) null else c.getLong(2),c.getString(3)))
+        } }
+        var retained=0
+        for(row in inbound) {
+            val raw=row[1] as String
+            val payload=org.json.JSONObject(raw)
+            if(UnfinishedWhatsAppRecovery.activePreparationWindow(payload,row[2] as Long?,now)) continue
+            payload.put("previous_review_reason",payload.optString("review_reason",payload.optString("previous_review_reason")))
+                .put("review_reason","Scheduling window expired without an established completed response; inspect the current conversation and any earlier transaction.")
+                .put("review_at",now)
+            retained+=db.compileStatement("UPDATE work_items SET status='NEEDS_REVIEW',payload=?,in_flight_until=NULL WHERE dedupe_key=? AND payload=? AND status=?").use {
+                it.bindString(1,payload.toString());it.bindString(2,row[0] as String)
+                it.bindString(3,raw);it.bindString(4,row[3] as String);it.executeUpdateDelete()
+            }
+        }
+        val deleted=db.compileStatement(
+            "DELETE FROM work_items WHERE status NOT IN ('NEEDS_REVIEW','OWNER_CLOSED','BLOCKED_POLICY') AND (kind!='WA_REPLY_INBOUND' OR status='COMPLETED') AND ((deadline < ? AND NOT (kind='TIKTOK_POST_PUBLISH' AND dedupe_key GLOB 'tiktok-due-*' AND status!='COMPLETED')) OR created_at < ?) AND (status != 'IN_FLIGHT' OR in_flight_until < ?)",
+        ).use { statement ->
+            statement.bindLong(1,now);statement.bindLong(2,ttl);statement.bindLong(3,now)
+            statement.executeUpdateDelete()
+        }
+        if(retained>0)evaluation.record("expired_inbound_retained",fields=org.json.JSONObject()
+            .put("count",retained).put("delivery_verified",false))
+        return deleted+retained
     }
 
     /**
@@ -929,6 +1289,8 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
     }
 
     companion object {
+        internal const val INCOMING_PRIORITY_MILLIS = 10 * 60_000L
+
         internal fun untouchedOriginalShort(key:String,payload:org.json.JSONObject,attempt:Int):Boolean =
             attempt==0 && key.startsWith("youtube-original:") && payload.optBoolean("catalogue_cycle") &&
                 payload.optString("source_post_key")==key &&
@@ -971,7 +1333,8 @@ class WorkQueue(private val context: Context) : SQLiteOpenHelper(context, "amara
             while (c.moveToNext()) timing[c.getString(0)] = c.getLong(1)
         }
         val pending = allPending()
-        val due = pending.filter { (timing[it.dedupeKey] ?: 0L) <= now && (it.deadline == null || it.deadline >= now) && it.createdAt >= now - 48L * 3_600_000 }
+        val due = pending.filter { (timing[it.dedupeKey] ?: 0L) <= now && (it.deadline == null || it.deadline >= now) && (it.createdAt >= now - 48L * 3_600_000 ||
+            (it.kind==WorkKind.WA_REPLY_INBOUND && UnfinishedWhatsAppRecovery.activePreparationWindow(it.payload,it.deadline,now))) }
         return mapOf(
             "inboundAdmission" to InboundAdmissionBacklog.summary(readableDatabase),
             "inboundAdmissionReviews" to InboundAdmissionBacklog.reviews(readableDatabase),

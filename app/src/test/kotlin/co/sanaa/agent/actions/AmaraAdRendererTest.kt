@@ -61,10 +61,10 @@ class AmaraAdRendererTest {
             val pixel=output.getPixel(x,blueRows[blueRows.size/2])
             Color.blue(pixel)>220 && Color.red(pixel)<30 && Color.green(pixel)<30
         }
-        assertTrue(blueRows.size>250)
+        assertTrue("The tall product keeps at least 700 visible rows",blueRows.size>=700)
         assertTrue(kotlin.math.abs(blueRows.size.toDouble()/blueColumns.size-2.0)<0.03)
-        assertTrue(blueRows.first()>126 && blueRows.last()<842)
-        assertTrue(Color.red(output.getPixel(80,400))>220)
+        assertTrue("The enlarged photo stays below the brand and above the ordering panel",blueRows.first()>80 && blueRows.last()<895)
+        assertTrue("Copy and photo retain the outer page margin",Color.red(output.getPixel(30,400))>220)
         java.io.File("build/reports/ad-preview").apply { mkdirs() }.resolve("amara-group-square-tall.jpg").writeBytes(rendered)
         source.recycle();output.recycle()
     }
@@ -145,5 +145,46 @@ class AmaraAdRendererTest {
             }
         }
         source.recycle()
+    }
+    @Test fun squareProductPhotoStaysLargeWithBrandHeadlineHookAndAmountAfterFormatting() {
+        val source=Bitmap.createBitmap(600,300,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val bytes=ByteArrayOutputStream().also { source.compress(Bitmap.CompressFormat.PNG,100,it) }.toByteArray()
+        for (design in co.sanaa.agent.modules.SquareAdRotation.DESIGNS) {
+            val ad=AmaraAdSpec("Nike Leather Sneakers","100,000/=","+256700000001","Example Shop",
+                template=design,format="photo",aspect="square",attentionHook="Which pair fits your next outfit?")
+            val rendered=AmaraAdRenderer.render(bytes,ad)
+            val output=BitmapFactory.decodeByteArray(rendered,0,rendered.size)
+            var minX=output.width;var maxX=0;var minY=output.height;var maxY=0
+            for(y in 0 until output.height step 2) for(x in 0 until output.width step 2) {
+                val pixel=output.getPixel(x,y)
+                if(Color.red(pixel)>220 && Color.green(pixel)<30 && Color.blue(pixel)<30) {
+                    minX=minOf(minX,x);maxX=maxOf(maxX,x);minY=minOf(minY,y);maxY=maxOf(maxY,y)
+                }
+            }
+            assertTrue("Large complete photo in $design",maxX-minX>=490 && maxY-minY>=245)
+            assertTrue("Photo retains its aspect in $design",kotlin.math.abs((maxX-minX).toDouble()/(maxY-minY)-2.0)<0.04)
+            assertTrue("Photo ends before price/contact in $design",maxY<870)
+            output.recycle()
+        }
+        source.recycle()
+    }
+
+
+    @Test fun amountFirstPriceRendersConsistentlyOnDailySquareAndPortraitAds() {
+        val bytes = javaClass.getResourceAsStream("/artwork-original-stamp.jpg")!!.use { it.readBytes() }
+        for (aspect in listOf("square", "portrait")) {
+            val ad = AmaraAdSpec("Self-Inking Stamp", "UGX 100,000", "+256700000001", "Example Shop", aspect=aspect)
+            assertArrayEquals(AmaraAdRenderer.render(bytes, ad), AmaraAdRenderer.render(bytes, ad.copy(price="100000/=")))
+        }
+        val path = System.getenv("AMARA_OFFER_PREVIEW_SOURCE")
+        val output = System.getenv("AMARA_CLIENT_PREVIEW_DIR")
+        if (path != null && output != null) {
+            val photo = java.io.File(path).readBytes()
+            for (aspect in listOf("square", "portrait")) {
+                val ad = AmaraAdSpec("Pink Hummel Shoes", "100,000/=", "+256700000001", "EXAMPLE SHOP",
+                    aspect=aspect, format="photo", attentionHook="Meet your next pair.")
+                java.io.File(output).apply { mkdirs() }.resolve("daily-$aspect.jpg").writeBytes(AmaraAdRenderer.render(photo, ad))
+            }
+        }
     }
 }

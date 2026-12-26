@@ -147,7 +147,8 @@ class SafetyGovernor(
         val dailyMessages = getCounter("daily", "messages_sent", dayStart)
         // Owner-scheduled groups have their own cadence, permissions and delivery
         // holds. Customer replies must not silently consume their entire allowance.
-        if (!destinationManagedGroup && dailyMessages >= 40 && item.kind in setOf(WorkKind.WA_FOLLOWUP, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER)) {
+        val mediaStatus = item.kind == WorkKind.WA_BROADCAST && item.payload.optBoolean("status_media")
+        if (!destinationManagedGroup && !mediaStatus && dailyMessages >= 40 && item.kind in setOf(WorkKind.WA_FOLLOWUP, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER)) {
             return BreakerVerdict(false, "Daily message limit reached (40)")
         }
 
@@ -175,7 +176,10 @@ class SafetyGovernor(
 
         if (result.status == WorkStatus.DONE) {
             incrementCounter("daily", "successes", dayStart, 1)
-            if (result.item.kind in setOf(WorkKind.WA_FOLLOWUP, WorkKind.WA_REPLY_INBOUND, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER)) {
+            // Status consumes its existing wa_status publishing allowance, not a
+            // direct-message slot. Never reset historical message counters.
+            val mediaStatus = result.item.kind == WorkKind.WA_BROADCAST && result.item.payload.optBoolean("status_media")
+            if (!mediaStatus && !result.noExternalAction && result.item.kind in setOf(WorkKind.WA_FOLLOWUP, WorkKind.WA_REPLY_INBOUND, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER)) {
                 incrementCounter("daily", "messages_sent", dayStart, 1)
             }
         } else if (result.status == WorkStatus.FAILED) {
@@ -301,7 +305,7 @@ class SafetyGovernor(
     /** Overnight reset releases old publishing cooldowns; receipts and totals stay intact. */
     @Synchronized fun resetPublishingBefore(cutoff:Long):Int {
         if(cutoff<=0) return 0
-        return writableDatabase.compileStatement("UPDATE kind_breakers SET cooldown_until=0,consecutive_failures=0,trip_count=0 WHERE kind IN ('TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','TIKTOK_COMMENT_REPLY','YOUTUBE_SHORT_PUBLISH','WA_BROADCAST','WA_MEDIA_STATUS','MARKET_ANALYSIS') AND last_trip_at<?").use {
+        return writableDatabase.compileStatement("UPDATE kind_breakers SET cooldown_until=0,consecutive_failures=0,trip_count=0 WHERE kind IN ('TIKTOK_POST_PUBLISH','TIKTOK_STORY_PUBLISH','TIKTOK_COMMENT_REPLY','YOUTUBE_SHORT_PUBLISH','INSTAGRAM_PUBLISH','WA_BROADCAST','WA_MEDIA_STATUS','MARKET_ANALYSIS','JIJI_SCRAPE','JUMIA_CAPTURE') AND last_trip_at<?").use {
             it.bindLong(1,cutoff);it.executeUpdateDelete()
         }
     }

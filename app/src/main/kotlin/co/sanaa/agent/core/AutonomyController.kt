@@ -24,8 +24,13 @@ class AutonomyController(private val context: Context) {
     private val state = runtime.state
 
     suspend fun execute(command: String, selectedContact: String, selectedPhone: String, deviceLeaseHeld: Boolean = false, conversationContext: String = ""): CommandResult {
-        if (!OwnerPower(context).isOn()) return CommandResult(false, "needs_owner", "Amara is off. Turn me on in Settings to resume work.")
         runtime.config.remoteWorkBlocker()?.let { return CommandResult(false, "needs_owner", it) }
+        // A strictly parsed WhatsApp status query only reads current settings and
+        // local service bindings. Keep that diagnostic available while automation
+        // is paused; every other command remains behind the owner power switch.
+        if (!OwnerPower(context).isOn() && !WhatsAppStatusCommand.matches(command)) {
+            return CommandResult(false, "needs_owner", "Amara is off. Turn me on in Settings to resume work.")
+        }
         RuntimeStatusBus.clear(RUNTIME_WORKER_ID)
         return try {
             val result = executeInternal(command, selectedContact, selectedPhone, deviceLeaseHeld, conversationContext)
@@ -69,6 +74,24 @@ class AutonomyController(private val context: Context) {
         state.putBool(CANCEL_KEY, false)
         state.putBool("agent_active", true)
         progress("observe", "Reading your current request")
+
+        if (WhatsAppStatusCommand.matches(safeCommand)) {
+            val config=runtime.config
+            val answer=WhatsAppStatusCommand.render(WhatsAppStatusCommand.Snapshot(
+                config.whatsAppAutomationEnabled,config.whatsAppInboundEnabled,
+                config.whatsAppFollowUpsEnabled,config.whatsAppGroupsEnabled,
+                config.whatsAppStatusEnabled,config.whatsAppAlwaysOn,config.whatsAppReplyDelaySeconds,
+                co.sanaa.agent.services.AccessibilityAgentService.isBound(),
+                co.sanaa.agent.services.AgentNotificationListenerService.instance != null,
+                OwnerPower(context).isOn(),runtime.workLoop.inspectionPauseActive(),
+                runtime.workLoop.supervisorRunning()))
+            runtime.memory.updateInstruction(instructionId,"done")
+            runtime.memory.updateTaskJournal(taskId,"completed","report",answer)
+            runtime.memory.recordAmaraChat(answer)
+            return CommandResult(true,"completed",answer,observation="Read current WhatsApp settings and service connections.",
+                steps=listOf(mapOf("action" to "read_whatsapp_status", "success" to true,
+                    "summary" to "Current settings and access read; delivery not assessed")))
+        }
 
         ApprovalCommandParser.parse(safeCommand)?.let { decision ->
             val pending = runtime.memory.pendingApprovals().asReversed()
@@ -133,9 +156,39 @@ class AutonomyController(private val context: Context) {
             return CommandResult(success, if (success) "completed" else "needs_owner", answer, "Checked pending approval requests.", "Resolved only an exact pending change and made no unapproved phone edit.")
         }
 
+        OwnerGroupDuplicates.target(safeCommand)?.let { name ->
+            val outcome=runCatching { OwnerGroupDuplicates.confirm(runtime,name) }
+            val success=outcome.isSuccess
+            val answer=outcome.getOrNull() ?: "Duplicate groups were not combined: ${outcome.exceptionOrNull()?.message.orEmpty()}"
+            runtime.memory.updateInstruction(instructionId,if(success) "done" else "pending")
+            runtime.memory.updateTaskJournal(taskId,if(success) "completed" else "needs_owner","report",answer)
+            runtime.memory.recordAmaraChat(answer)
+            return CommandResult(success,if(success) "completed" else "needs_owner",answer)
+        }
+
+        GroupPromotionCommand.parse(safeCommand)?.let { request ->
+            val outcome = runCatching { OwnerGroupPromotions.queue(runtime, request, "owner-command:$taskId") }
+            val accepted = outcome.getOrNull()?.let { it.queued > 0 || it.existing > 0 } == true
+            val answer = outcome.getOrNull()?.message() ?: "Group promotions could not be queued: ${outcome.exceptionOrNull()?.message.orEmpty()}"
+            runtime.memory.updateInstruction(instructionId, if (accepted) "queued" else "pending")
+            runtime.memory.updateTaskJournal(taskId, if (accepted) "completed" else "needs_owner", "report", answer)
+            runtime.memory.recordAmaraChat(answer)
+            return CommandResult(accepted, if (accepted) "queued" else "needs_owner", answer)
+        }
+
+        if(OwnerStatusCampaignRestart.matches(safeCommand)) {
+            val accepted = OwnerStatusCampaignRestart.queue(runtime, "owner-fresh-status:$taskId")
+            val answer=if(accepted)"Queued a fresh Status campaign. Earlier delivery remains unknown; old jobs will not replay and retained old offerings are excluded. This is not proof of a new post."
+                else "Fresh Status was not queued. Check owner power and WhatsApp Status settings."
+            runtime.memory.updateInstruction(instructionId,if(accepted)"queued" else "pending")
+            runtime.memory.updateTaskJournal(taskId,if(accepted)"completed" else "needs_owner","report",answer)
+            runtime.memory.recordAmaraChat(answer)
+            return CommandResult(accepted,if(accepted)"queued" else "needs_owner",answer)
+        }
+
         GroupAdCommand.target(safeCommand)?.let { requested ->
             val group = runtime.contacts.listAll().filter { it.isGroup && it.displayName.equals(requested, true) }.singleOrNull()
-            val enabled = runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled
+            val enabled = runtime.config.whatsAppGroupsEnabled
             val allowed = group != null && runtime.groupSettings.allows(group, "promote")
             val item = group?.let {
                 co.sanaa.agent.core.work.WorkItem(
@@ -155,7 +208,7 @@ class AutonomyController(private val context: Context) {
             if (accepted) runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_group_ad", item!!.dedupeKey))
             val answer = when {
                 group == null -> "I need one exact saved group matching '$requested'. Check its full name in WhatsApp groups."
-                !enabled -> "WhatsApp Autopilot or group ads are off in Settings. No ad was queued."
+                !enabled -> "WhatsApp group ads are off in Settings. No ad was queued."
                 !allowed -> "Promotion permission is off for ${group.displayName}. No ad was queued."
                 !accepted -> "The work queue could not accept this group ad. Nothing was sent."
                 else -> "Queued one catalogue ad for ${group.displayName}. Existing uncertain sends remain held for review; queued is not delivered."
@@ -1099,12 +1152,12 @@ class AutonomyController(private val context: Context) {
                     lower.contains("enter your phone number") -> listOf(
                         PlannedStep("unsupported", "", "", "Soko Terminal", "Soko Terminal is signed out at the account phone-number screen."),
                     )
-                    lower.contains("staff login") -> listOf(
-                        PlannedStep("open_app", "", "", "Soko Terminal", "Reopen Soko Terminal to retry staff login"),
-                        PlannedStep("remember_soko_pin", "", "", "Soko Terminal", "The saved PIN was not accepted"),
-                    )
                     lower.contains("session expired") -> listOf(
                         PlannedStep("unsupported", "", "", "Soko Terminal", "Session expired. The owner must sign in again."),
+                    )
+                    lower.contains("staff login") -> listOf(
+                        PlannedStep("open_app", "", "", "Soko Terminal", "Reopen Soko Terminal to check the staff lock"),
+                        PlannedStep("read_screen", "", "", "Soko Terminal", "Verify the current lock and signed shop; a login screen does not prove a rejected PIN"),
                     )
                     else -> emptyList()
                 }

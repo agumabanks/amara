@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../bridge/agent_channel.dart';
+import '../settings/whatsapp_groups_screen.dart';
 
 /// Uganda/E.164 normalization mirroring the Android ContactDirectory normalizer:
 /// 07… → +256…, 2567… → +256…, 7… (9 digits) → +256…; null when unparseable.
@@ -206,14 +207,13 @@ class _ContactPermissionsScreenState extends State<ContactPermissionsScreen> {
                   leading: const Icon(Icons.groups_outlined),
                   title: const Text('WhatsApp Groups'),
                   subtitle: const Text(
-                    'Dedicated monitoring and reply permissions for groups',
+                    'Discover, add, permissions, schedules and posting',
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.push<void>(
                     context,
                     MaterialPageRoute(
-                      builder: (_) =>
-                          const ContactPermissionsScreen(groupsOnly: true),
+                      builder: (_) => const WhatsAppGroupsScreen(),
                     ),
                   ).then((_) => _refresh()),
                 ),
@@ -280,6 +280,9 @@ class _ContactPermissionsScreenState extends State<ContactPermissionsScreen> {
                     isGroup: c['isGroup'] == true,
                     permission: c['permission']?.toString() ?? 'NONE',
                     source: c['source']?.toString(),
+                    contactId: c['id']?.toString(),
+                    classification:
+                        c['classification']?.toString() ?? 'UNKNOWN',
                     ambiguous: c['ambiguous'] == true,
                     onSet: (p) => _setPermission(
                       c['name']?.toString() ?? '',
@@ -307,6 +310,9 @@ class _ContactPermissionsScreenState extends State<ContactPermissionsScreen> {
                     isGroup: c['isGroup'] == true,
                     permission: c['permission']?.toString() ?? 'NONE',
                     source: c['source']?.toString(),
+                    contactId: c['id']?.toString(),
+                    classification:
+                        c['classification']?.toString() ?? 'UNKNOWN',
                     ambiguous: c['ambiguous'] == true,
                     onSet: (p) => _setPermission(
                       c['name']?.toString() ?? '',
@@ -347,8 +353,19 @@ class _ContactPermissionsScreenState extends State<ContactPermissionsScreen> {
     required String permission,
     required ValueChanged<String> onSet,
     String? source,
+    String? contactId,
+    String classification = 'UNKNOWN',
     bool ambiguous = false,
   }) {
+    const roles = {
+      'UNKNOWN': 'Not classified',
+      'CUSTOMER': 'Customer',
+      'OWNER': 'Owner',
+      'EMPLOYEE': 'Employee',
+      'TEST': 'Test contact',
+      'SUPPLIER': 'Supplier',
+      'PERSONAL': 'Personal contact',
+    };
     const options = ['NONE', 'MONITOR', 'REPLY', 'SEND', 'FULL'];
     const labels = ['None', 'Watch', 'Reply', 'Send', 'All'];
     final currentIndex = options
@@ -361,6 +378,42 @@ class _ContactPermissionsScreenState extends State<ContactPermissionsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (!isGroup && contactId != null)
+              DropdownButtonFormField<String>(
+                initialValue: roles.containsKey(classification)
+                    ? classification
+                    : 'UNKNOWN',
+                decoration: const InputDecoration(
+                  labelText: 'Relationship to this business',
+                  helperText:
+                      'Does not grant messaging or marketing permission.',
+                ),
+                items: roles.entries
+                    .map(
+                      (e) =>
+                          DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    )
+                    .toList(),
+                onChanged: ambiguous
+                    ? null
+                    : (role) async {
+                        if (role == null) return;
+                        final changed = await AgentChannel.classifyContact(
+                          contactId,
+                          role,
+                        );
+                        if (!mounted) return;
+                        if (!changed)
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Could not update this contact. Resolve its identity first.',
+                              ),
+                            ),
+                          );
+                        await _refresh();
+                      },
+              ),
             Row(
               children: [
                 Icon(

@@ -77,9 +77,10 @@ class AutonomousBypassStructureTest {
     }
 
     @Test fun inboundNotificationsProposeWorkWithoutRunningConversationDirectly() {
+        val notification = File(root, "app/src/main/kotlin/co/sanaa/agent/services/AgentNotificationListenerService.kt").readText()
+        assertTrue(notification.contains("InboundWorkProposer.offerWhatsApp"))
         listOf("AgentNotificationListenerService.kt", "AccessibilityAgentService.kt").forEach { name ->
             val service = File(root, "app/src/main/kotlin/co/sanaa/agent/services/$name").readText()
-            assertTrue(service.contains("InboundWorkProposer.offerWhatsApp"))
             assertFalse(service.contains("conversation.observeWhatsApp"))
         }
     }
@@ -113,6 +114,8 @@ class AutonomousBypassStructureTest {
         assertTrue(ui.contains("_updateSetting('amaraOn', value)"))
         assertTrue(ui.contains("'Amara is on'"))
         assertTrue(ui.contains("Contact control"))
-        assertTrue(ui.contains("Back up now"))
+        assertTrue(ui.contains("Cloud memory transfer is paused"))
+        assertFalse(ui.contains("Back up now"))
+        assertFalse(ui.contains("_memoryAction("))
     }
 }

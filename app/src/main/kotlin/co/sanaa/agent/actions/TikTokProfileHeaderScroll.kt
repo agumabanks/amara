@@ -23,6 +23,18 @@ internal object TikTokProfileHeaderScroll {
         return gesture(Bounds(frame.bounds.left,top,frame.bounds.right,profile.bounds.top),
             Bounds(frame.bounds.left,frame.bounds.top,frame.bounds.right,frame.bounds.bottom),profile.bounds.top)
     }
+    enum class Recovery { NONE, ANCESTOR, PANEL }
+    /** Hidden retained header nodes must not suppress the independently proven
+     * own-profile panel recovery. This authorizes navigation, never identity. */
+    fun recovery(selectedProfile:Boolean, uniqueHeader:Boolean, headerVisible:Boolean,
+        headerAboveViewport:Boolean, ownerControlSeen:Boolean, unsafeSurface:Boolean,
+        frame:TikTokSoundSelection.Frame?):Recovery {
+        if (permitted(selectedProfile,uniqueHeader,headerVisible,headerAboveViewport,ownerControlSeen,unsafeSurface))
+            return Recovery.ANCESTOR
+        if (selectedProfile && uniqueHeader && !headerVisible && !unsafeSurface &&
+            frame != null && recycledGesture(frame) != null) return Recovery.PANEL
+        return Recovery.NONE
+    }
     data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
     data class Swipe(val x: Float, val startY: Float, val endY: Float)
     fun gesture(viewport: Bounds, window: Bounds, profileTabTop: Int): Swipe? {

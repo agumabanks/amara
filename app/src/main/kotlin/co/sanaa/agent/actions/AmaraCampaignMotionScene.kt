@@ -19,6 +19,7 @@ internal class AmaraCampaignMotionScene(private val ad:AmaraAdSpec,private val p
     private val detail=AmaraPolishedMotionScene.conciseDetail(plan.detail).takeIf{plan.detailSource=="description"}
     private fun ease(t:Float)=1f-(1f-t.coerceIn(0f,1f)).pow(3)
     private fun block(value:String,size:Float,color:Int,height:Int=300):StaticLayout {
+        if(value in pages || value==ad.stampWording) return CommercialTitle.fit(value,width,height,size,32f,color)
         val tp=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color=color;textSize=size;letterSpacing=-.028f
             typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)

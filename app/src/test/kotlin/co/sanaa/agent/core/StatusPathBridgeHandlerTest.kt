@@ -87,12 +87,9 @@ class StatusPathBridgeHandlerTest {
         val snap = RuntimeStatusRegistry.snapshot()
         val map = snap.toMap()
         val detail = map["detail"].toString()
-        assertTrue(
-            "GAP: RuntimeStatusRefresher.refreshOnce must redact detail before publishing — " +
-                "currently the snapshot carries raw secret shapes (\"$detail\") to the Flutter bridge. " +
-                "Once fixed, change this test to assert the redacted form.",
-            detail.contains("123456") && detail.contains("gsk-DEADBEEF"),
-        )
+        assertFalse("terminal PIN must not cross the Flutter status bridge", detail.contains("123456"))
+        assertFalse("provider credentials must not cross the Flutter status bridge", detail.contains("gsk-DEADBEEF"))
+        assertTrue("sensitive status details should be visibly redacted", detail.contains(Redactor.REDACTION_PREFIX))
     }
 
     @Test

@@ -1,0 +1,13 @@
+# Amara canonical source
+
+This VPS repository is the only authority for future Amara changes and builds. Start from its current Git history; do not overwrite it from older mission folders or manually maintained changed-files lists. Preserve existing local work. Every change must be committed here before producing a distributable APK. Separate branches must merge here before release.
+
+The consolidation baseline contains work newer than installed287. It is not an exact installed287 source freeze. The next distributable build must use a new versionCode, never reuse287 for different source.
+
+Build and run Flutter/Android/native tests on the VPS only. Keep Flutter dependency lock, UI tests, Android tests, native tests, boundary scripts and required public/synthetic fixtures in Git. Keep SDK paths, credentials, signing keys, customer data, private device snapshots and generated build outputs outside Git. External validation outputs belong beside this checkout, not in it. Never commit service account or Android app runtime configuration.
+
+Before release, use scripts/release/validate.sh from a clean committed checkout. Compare known Android failures by exact class/name/variant; do not accept just equal failure totals. Flutter and native checks must pass. A new missing file, disabled/deleted regression test or unexplained failure blocks release. Record commit/tree, source hashes, toolchain, dependency-lock hash, tests, APK hash, DEX hashes, ABI and certificate. Install only the exact tested artifact after owner approval; verify its installed hash. Do not silently rebuild for installation.
+
+No Phase4 implementation is approved by the consolidation baseline. Mission01 is limited to the owner's revised reporting-only scope; no gate/circuit-breaker/shared-lease redesign. No platform publishing/status APIs, OAuth/app registrations or API keys. Android UI actions only. No publication replay to resolve uncertainty. Preserve same-content/key suppression, claim-act-verify-finalize, owner stop/grace/takeover, orphan holds, contact/shop isolation, health/control-loss alerts and evidence-based revenue. No installations, live posts or client service restarts without explicit owner authorization.
+
+Owner approval on 19 October 2026 authorizes the minimal Mission01 Phase4 implementation from consolidated commit 6d9d2c5, plus bounded Soko workspace-load retry and investigation of current social posting blockers. This does not authorize the broader Mission02 grounding implementation, a circuit breaker, gate/lease redesign, installations, live imports, publication/replay, or client service restarts. Separate approval must describe any automatic reporting backfill that a future installed build would run.

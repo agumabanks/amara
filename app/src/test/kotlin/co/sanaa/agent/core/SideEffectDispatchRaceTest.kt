@@ -15,6 +15,38 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SideEffectDispatchRaceTest {
+    @Test fun databaseMustAcknowledgeAReceiptWriteAndRetainTheOriginalEvidence() {
+        AmaraMemory(ApplicationProvider.getApplicationContext()).use { db ->
+            val key = "receipt-cas"
+            assertTrue(db.upsertSideEffectTransaction(SideEffectTransaction(
+                key, CapabilityIds.REPLY_WHATSAPP, "Customer", ContentHashing.hash("Message"),
+                null, SideEffectState.VERIFICATION_PENDING, 1, 1, "Original proof")))
+            // Simulate a lost compare-and-set without relying on thread timing.
+            db.writableDatabase.execSQL("""CREATE TRIGGER ignore_receipt BEFORE UPDATE ON side_effect_transactions
+                WHEN OLD.idempotency_key='receipt-cas' BEGIN SELECT RAISE(IGNORE); END""")
+            try {
+                assertFalse(db.transitionSideEffectTransaction(key, SideEffectState.VERIFIED, "Late proof"))
+                assertEquals(SideEffectState.VERIFICATION_PENDING, db.findSideEffectTransaction(key)?.state)
+            } finally { db.writableDatabase.execSQL("DROP TRIGGER ignore_receipt") }
+            assertTrue(db.transitionSideEffectTransaction(key, SideEffectState.UNCERTAIN, "Interrupted"))
+            assertFalse(db.transitionSideEffectTransaction(key, SideEffectState.UNCERTAIN, "Replacement"))
+            assertFalse(db.transitionSideEffectTransaction(key, SideEffectState.VERIFIED, "Late proof"))
+            assertEquals("Interrupted", db.findSideEffectTransaction(key)?.evidence)
+        }
+    }
+
+    @Test fun competingInsertCannotChangeDestinationOrOverwriteEvidence() {
+        AmaraMemory(ApplicationProvider.getApplicationContext()).use { db ->
+            val tx = SideEffectTransaction("race-target", CapabilityIds.REPLY_WHATSAPP, "First",
+                ContentHashing.hash("Message"), null, SideEffectState.CLAIMED, 1, 1, "Original")
+            assertFalse(db.upsertSideEffectTransaction(tx.copy(target = "x".repeat(301))))
+            assertTrue(db.upsertSideEffectTransaction(tx))
+            assertFalse(db.upsertSideEffectTransaction(tx.copy(target = "Second")))
+            assertFalse(db.upsertSideEffectTransaction(tx.copy(evidence = "Replaced")))
+            assertEquals(tx, db.findSideEffectTransaction(tx.idempotencyKey))
+        }
+    }
+
     @Test fun separateDatabaseHelpersCannotReacquireActing() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         AmaraMemory(context).use { first ->

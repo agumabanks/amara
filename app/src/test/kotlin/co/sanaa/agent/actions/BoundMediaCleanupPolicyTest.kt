@@ -93,6 +93,52 @@ class BoundMediaCleanupPolicyTest {
         assertFalse(file.exists());assertEquals(2,memory.allSideEffectTransactions().size)
     }
 
+    @Test fun oldMediaWithRecentReceiptsCannotUseTheCleanupBudget() {
+        val now = 1_800_000_000_000L
+        val recentReceipts = (1..4).map { i ->
+            val key = "recent-receipt-$i"
+            val file = binding(key, bytes = byteArrayOf(i.toByte()))
+            memory.writableDatabase.execSQL("UPDATE side_effect_transactions SET updated_at=? WHERE idempotency_key=?",
+                arrayOf(now - 3_600_000L, key))
+            assertTrue(file.setLastModified(now - 3 * 86_400_000L))
+            file
+        }
+        val eligible = binding("eligible-receipt", bytes = byteArrayOf(21))
+        assertTrue(eligible.setLastModified(now - 2 * 86_400_000L))
+
+        assertEquals(1, policy.reclaimOldVerified(now)["removedCount"])
+        assertFalse(eligible.exists())
+        assertTrue(recentReceipts.all { it.exists() })
+    }
+
+    @Test fun automaticCleanupReclaimsOnlyObsoletePreparationAndOcrCaptures() {
+        val now = 1_800_000_000_000L
+        val old = now - 8 * 86_400_000L
+        val directory = File(root, "evidence/screenshots").apply { mkdirs() }
+        fun capture(timestamp: Long, label: String, modified: Long = timestamp) =
+            File(directory, "${timestamp}_$label.png").apply {
+                writeBytes(byteArrayOf(1, 2, 3))
+                assertTrue(setLastModified(modified))
+            }
+
+        val duplicate = capture(old, "tiktok_composer_0123456789ab")
+        val latest = capture(old + 1000, "tiktok_composer_0123456789ab")
+        val ocr = capture(old, "local_text")
+        val current = capture(now, "local_text")
+        val restored = capture(old + 1000, "local_text", now)
+        val unconfirmed = capture(old, "tiktok_story_unconfirmed")
+        val policyNotice = capture(old, "youtube_policy_notice")
+        val unique = capture(old, "tiktok_story_composer_ab0123456789")
+
+        val result = policy.reclaimOldVerified(now)
+        assertEquals(2, result["obsoleteCaptureCount"])
+        assertEquals(6L, result["reclaimedBytes"])
+        assertFalse(duplicate.exists())
+        assertFalse(ocr.exists())
+        assertTrue(listOf(latest, current, restored, unconfirmed, policyNotice, unique).all { it.exists() })
+        assertEquals(0L, policy.reclaimOldVerified(now)["reclaimedBytes"])
+    }
+
     @Test fun periodicCleanupRetainsRecentUncertainAndPendingMedia() {
         val old = binding("old-verified")
         val recent = binding("recent", bytes = byteArrayOf(4))
@@ -447,4 +493,41 @@ class BoundMediaCleanupPolicyTest {
         assertFalse(policy.releaseUnusedOriginal(unique,protected));assertTrue(protected.exists())
     }
 
+    @Test fun authorizedRetentionReclaimsOldOrphanButPreservesActiveAndUnarchivedUnknown() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("nightly_doctor",0).edit().putBoolean("all_channel_backlog_cleanup",true).commit()
+        val store=File(root,"tiktok-bound-video")
+        val orphan=BoundTikTokMedia.prepare(store,"pruned-preparation",extension="mp4") { byteArrayOf(71) }
+        val pending=BoundTikTokMedia.prepare(store,"active-preparation",extension="mp4") { byteArrayOf(72) }
+        row("active-preparation",status="PENDING")
+        val uncertain=binding("unarchived",state=SideEffectState.UNCERTAIN,bytes=byteArrayOf(73),video=true)
+        val now=System.currentTimeMillis()
+        listOf(orphan,pending,uncertain).forEach { it.setLastModified(now-8*86_400_000L) }
+        assertEquals(1L,policy.reclaimRetiredStorage(now))
+        assertFalse(orphan.exists());assertTrue(pending.exists());assertTrue(uncertain.exists())
+        assertTrue(File(store,BoundTikTokMedia.sha256("pruned-preparation".toByteArray())+".reclaimed").exists())
+    }
+    @Test fun retiredUnknownMediaCanExpireWithoutChangingItsReceipt() {
+        val context=RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("nightly_doctor",0).edit().putBoolean("all_channel_backlog_cleanup",true).commit()
+        val file=binding("retired",state=SideEffectState.UNCERTAIN,bytes=byteArrayOf(74),video=true)
+        val now=System.currentTimeMillis();file.setLastModified(now-2*86_400_000L)
+        co.sanaa.agent.core.OwnerBacklogArchive(context).retire(memory.allSideEffectTransactions(),now-86_400_000L,now)
+        assertEquals(1L,policy.reclaimRetiredStorage(now))
+        assertFalse(file.exists());assertEquals(SideEffectState.UNCERTAIN,memory.findSideEffectTransaction("retired")!!.state)
+    }
+    @Test fun retainedStorageUsesBoundedBatchesAndStableHashEncoding() {
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",BoundTikTokMedia.sha256("abc".toByteArray()))
+        RuntimeEnvironment.getApplication().getSharedPreferences("nightly_doctor",0).edit().putBoolean("all_channel_backlog_cleanup",true).commit()
+        val now=System.currentTimeMillis();val store=File(root,"tiktok-bound-video")
+        val files=(1..7).map { n -> BoundTikTokMedia.prepare(store,"orphan-$n",extension="mp4") { byteArrayOf(n.toByte()) }.also { it.setLastModified(now-8*86_400_000L) } }
+        assertEquals(4L,policy.reclaimRetiredStorage(now));assertEquals(3,files.count { it.exists() })
+        assertEquals(3L,policy.reclaimRetiredStorage(now));assertTrue(files.none { it.exists() })
+    }
+    @Test fun normalizedContentHashesRetainTheirLegacyIdentity() {
+        val values=listOf("  Hello   WORLD  ","📷 Exact caption\nsecond line","receipt-key:328:41","", "éclair")
+        for(value in values) {
+            val legacy=java.security.MessageDigest.getInstance("SHA-256").digest(ContentHashing.normalize(value).toByteArray()).joinToString("") { "%02x".format(it) }
+            assertEquals(legacy,ContentHashing.hash(value))
+        }
+    }
 }

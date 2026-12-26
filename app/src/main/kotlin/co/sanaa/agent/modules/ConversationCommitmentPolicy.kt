@@ -11,6 +11,8 @@ object ConversationCommitmentPolicy {
     private val quotePromise = Regex("(?i)\\b(?:i|we)(?:['’]ll|\\s+(?:will|shall))\\s+(?:prepare|create|send|issue)\\b.{0,40}\\b(?:quote|quotation|invoice)\\b")
     private val unconfirmed = Regex("(?i)\\b(?:cannot|can['’]t|not (?:yet )?confirmed|need(?:s)? (?:to be )?confirm|unable to confirm|could not confirm|can['’]t guarantee|cannot guarantee|not guaranteed)\\b")
     fun blocker(reply: String): String? {
+        if(Regex("(?i)\\b(?:our loan terms|we (?:offer|provide) loans|flexible repayment|interest rate (?:is|of))\\b").containsMatchIn(reply))
+            return "Financial terms need explicit verified owner evidence; generated terms held"
         for (sentence in reply.split(Regex("[.!?\\n]+"))) {
             if (unconfirmed.containsMatchIn(sentence)) continue
             if (employerClaim.containsMatchIn(sentence) || availableJobs.containsMatchIn(sentence))

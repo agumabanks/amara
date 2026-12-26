@@ -1,60 +1,99 @@
 package co.sanaa.agent.modules
 
 import android.app.PendingIntent
+import android.content.Context
+import co.sanaa.agent.actions.WhatsAppSessionGuard
 import android.service.notification.StatusBarNotification
 import co.sanaa.agent.core.ContentHashing
 
 /** WhatsApp-owned launch tokens, never name-based links or guessed contact IDs. */
 object WhatsAppConversationRoutes {
-    private data class Route(val intent: PendingIntent, val expiresAt: Long, val expectedName: String?, val targetPackage: String?)
-    private val routes = java.util.concurrent.ConcurrentHashMap<String, Route>()
+    private const val PACKAGE = "com.whatsapp"
+    private const val LIFETIME_MS = 24 * 3_600_000L
+    private data class Route(val app: Context, val intent: PendingIntent, val originalAt: Long,
+                             val expectedName: String?)
+
+    // The guard's monitor serializes registration and the last launch check with
+    // account loss and owner review. Never hold it while querying the listener.
+    private val routes = mutableMapOf<String, Route>()
+    internal fun clearSession() = synchronized(WhatsAppSessionGuard) { routes.clear() }
+
     fun identity(shortcut: String?, notificationKey: String, isGroup: Boolean): String =
         "wa-origin:" + java.security.MessageDigest.getInstance("SHA-256").digest("${if(isGroup) "group" else "direct"}|${shortcut?.takeIf { it.isNotBlank() } ?: notificationKey}".toByteArray()).joinToString("") { "%02x".format(it) }
 
-    /**
-     * WG-03: Register a route with expected identity for later verification.
-     */
-    fun register(sbn: StatusBarNotification, isGroup: Boolean, expectedName: String? = null, targetPackage: String? = null): String {
-        val id=identity(sbn.notification.shortcutId,sbn.key,isGroup)
-        val intent=sbn.notification.contentIntent
-        val now=System.currentTimeMillis()
-        routes.entries.removeIf { it.value.expiresAt < now }
-        if (intent != null && intent.creatorPackage == "com.whatsapp" && sbn.packageName == "com.whatsapp" &&
-            (targetPackage == null || targetPackage == "com.whatsapp"))
-            routes[id] = Route(intent, now + 24 * 3_600_000L, expectedName, "com.whatsapp")
+    /** Intake retains its identity when launch permission is withheld. */
+    internal fun register(context: Context, sbn: StatusBarNotification, incoming: WhatsAppInbound): String {
+        val id = identity(sbn.notification.shortcutId, sbn.key, incoming.isGroup)
+        if (sbn.packageName == PACKAGE) {
+            remember(context, id, sbn.notification.contentIntent, sbn.postTime,
+                incoming.messageTimestamp, incoming.target)
+        }
         return id
     }
 
-    /**
-     * WG-03: Open a route with identity verification.
-     * Returns the route ID if successful, null if the route is invalid or expired.
-     */
+    /** Accessibility events lack an sbn key. Use only a verified shortcut. */
+    internal fun registerOwnedNotification(context: Context, notification: android.app.Notification,
+                                            incoming: WhatsAppInbound): String {
+        require(!notification.shortcutId.isNullOrBlank())
+        val id = identity(notification.shortcutId, "", incoming.isGroup)
+        remember(context, id, notification.contentIntent, incoming.messageTimestamp,
+            incoming.messageTimestamp, null)
+        return id
+    }
+
+    private fun remember(context: Context, id: String, intent: PendingIntent?, postedAt: Long,
+                         messageAt: Long, expectedName: String?) {
+        if (intent == null || intent.creatorPackage != PACKAGE) return
+        synchronized(WhatsAppSessionGuard) {
+            val now = System.currentTimeMillis()
+            routes.entries.removeIf { now - it.value.originalAt !in 0 until LIFETIME_MS }
+            // Legacy notifications only have postTime. After an account change,
+            // workBlocker requires the original message time independently.
+            if (postedAt !in 1..now || messageAt !in 0..now ||
+                WhatsAppSessionGuard.workBlocker(context, now, postedAt, messageAt) != null) return
+            val original = minOf(postedAt, messageAt.takeIf { it > 0 } ?: postedAt)
+            if (now - original >= LIFETIME_MS) return
+            val current = routes[id]
+            if (current != null && (current.originalAt > original ||
+                current.originalAt == original && current.expectedName != null && expectedName == null)) return
+            routes[id] = Route(context.applicationContext, intent, original, expectedName)
+        }
+    }
+
+    private fun current(id: String, now: Long): Route? {
+        val route = routes[id] ?: return null
+        if (now - route.originalAt !in 0 until LIFETIME_MS || route.intent.creatorPackage != PACKAGE ||
+            WhatsAppSessionGuard.workBlocker(route.app, route.originalAt) != null) {
+            routes.remove(id)
+            return null
+        }
+        return route
+    }
+
     fun open(id: String): Boolean {
-        if(routes[id]?.expiresAt?.let { it > System.currentTimeMillis() } != true)
-            co.sanaa.agent.services.AgentNotificationListenerService.instance?.refreshWhatsAppRoutes()
-        val route=routes[id] ?: return false
-        if(route.expiresAt<System.currentTimeMillis()) { routes.remove(id);return false }
-        return try { route.intent.send();true } catch (_: PendingIntent.CanceledException) { routes.remove(id);false }
+        if (!available(id)) co.sanaa.agent.services.AgentNotificationListenerService.instance?.refreshWhatsAppRoutes()
+        return launch(id, null)
     }
 
-    /**
-     * WG-03: Open a route with full identity binding.
-     * Verifies that the route matches the expected group/package before opening.
-     */
-    fun openWithIdentity(id: String, expectedName: String, expectedPackage: String): Boolean {
-        val route = routes[id] ?: return false
-        if (route.expiresAt < System.currentTimeMillis()) { routes.remove(id); return false }
-        // Verify identity match
-        if (route.expectedName != expectedName) return false
-        if (route.targetPackage != expectedPackage || route.intent.creatorPackage != expectedPackage) return false
-        return try { route.intent.send(); true } catch (_: PendingIntent.CanceledException) { routes.remove(id); false }
+    fun openWithIdentity(id: String, expectedName: String, expectedPackage: String): Boolean =
+        expectedPackage == PACKAGE && launch(id, expectedName)
+
+    private fun launch(id: String, expectedName: String?): Boolean = synchronized(WhatsAppSessionGuard) {
+        val route = current(id, System.currentTimeMillis()) ?: return false
+        if (expectedName != null && route.expectedName != expectedName) return false
+        try {
+            route.intent.send()
+            true
+        } catch (_: PendingIntent.CanceledException) {
+            routes.remove(id)
+            false
+        }
     }
 
-    /**
-     * WG-03: Get route identity hash for verification.
-     */
-    fun routeIdentityHash(id: String): String? {
-        return routes[id]?.takeIf { it.expectedName != null && it.targetPackage != null }
-            ?.let { ContentHashing.hash("$id:${it.expectedName}:${it.targetPackage}") }
+    fun available(id: String, now: Long = System.currentTimeMillis()): Boolean =
+        synchronized(WhatsAppSessionGuard) { current(id, now) != null }
+
+    fun routeIdentityHash(id: String): String? = synchronized(WhatsAppSessionGuard) {
+        current(id, System.currentTimeMillis())?.expectedName?.let { ContentHashing.hash("$id:$it:$PACKAGE") }
     }
 }

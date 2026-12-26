@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import co.sanaa.agent.core.AgentRuntime
-import co.sanaa.agent.core.commerce.CommercialEvidence
 import co.sanaa.agent.core.commerce.DailyCommercialCycle
 import co.sanaa.agent.core.commerce.FunnelStage
 import co.sanaa.agent.core.work.WakeReason
@@ -80,7 +79,7 @@ class CommercialCycleRunner(private val context: Context) {
         return "Prepared the bounded commercial plan for $dayKey"
     }
 
-    private suspend fun runSignalPass(dayKey: String): String {
+    private fun runSignalPass(dayKey: String): String {
         val now = System.currentTimeMillis()
         val health = liveHealth(buildSnapshot().inventory)
         var checked = 0
@@ -138,39 +137,16 @@ class CommercialCycleRunner(private val context: Context) {
         return "Committed the verified commercial close-out for $dayKey"
     }
 
-    private suspend fun buildSnapshot(): DailyCommercialCycle.BusinessSnapshot {
+    private fun buildSnapshot(): DailyCommercialCycle.BusinessSnapshot {
         val store = runtime.revenueStore
         val allowed = runtime.revenueOps.policy()?.allowedProducts.orEmpty()
         val inventory = CommercialCycleWorker.provenInventory(runtime.memory.recentProductNames(), allowed)
-        val recentOrders = try {
-            runtime.soko.recentOrders()
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            emptyList()
-        }
-        val orderEvidence = recentOrders.mapNotNull { CommercialEvidence.completedOrder(it) }
-        orderEvidence.forEach { evidence ->
-            runtime.revenueIngestion.observeSokoOrderOrBooking(
-                kind = co.sanaa.agent.core.commerce.SaleEvidenceRecord.SaleEvidenceKind.SOKO_ORDER,
-                sourceRecordId = evidence.sourceRecordId,
-                observedState = evidence.state,
-                contactKey = evidence.contactKey,
-                productRef = evidence.productRef,
-                amountUgx = evidence.amountUgx,
-                observedAtMs = evidence.occurredAtMs,
-            )
-        }
         val followUps = store.opportunities(stages = setOf(FunnelStage.ENGAGED, FunnelStage.QUALIFIED_INQUIRY))
             .filter { !store.isSuppressed(it.contactKey) && it.productRef in inventory }
             .map { DailyCommercialCycle.BusinessSnapshot.PendingFollowUp(it.id, it.contactKey, it.productRef, it.updatedAtMs) }
         return DailyCommercialCycle.BusinessSnapshot(
-            inventory = inventory,
-            weakListings = emptyList(),
-            orders = recentOrders.mapNotNull { it.optString("code").ifBlank { it.optString("id") }.takeIf(String::isNotBlank) },
-            bookings = emptyList(),
-            salesSignals = orderEvidence.map { "${it.sourceRecordId}:${it.state}" },
-            inboundInquiries = emptyList(), pendingFollowUps = followUps,
+            inventory = inventory, weakListings = emptyList(), orders = emptyList(), bookings = emptyList(),
+            salesSignals = emptyList(), inboundInquiries = emptyList(), pendingFollowUps = followUps,
             campaignAnalytics = emptyList(),
         )
     }

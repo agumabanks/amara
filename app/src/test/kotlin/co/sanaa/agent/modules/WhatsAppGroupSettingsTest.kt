@@ -12,6 +12,99 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class WhatsAppGroupSettingsTest {
+    @Test fun groupStatusCadenceSurvivesReloadWithoutMovingChatOrPermissions() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val directory=ContactDirectory(ContactDirectoryStore(context))
+        val entry=directory.upsert(DirectoryEntry("status-test","Studio group",null,emptySet(),true,
+            EntrySource.WHATSAPP,1L,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,
+            mapOf(Operation.SEND to Permission.ALLOW),null,null))
+        val settings=WhatsAppGroupSettings(context)
+        settings.update(directory,entry.id,"intervalMinutes",60)
+        settings.outcome(entry,"DONE","","receipt","VERIFIED")
+        val chatDue=settings.row(entry)["nextPromotionAt"]
+        assertEquals(180,settings.statusInterval(entry))
+        for (m in listOf(120,180,300,0)) {
+            settings.update(directory,entry.id,"groupStatusMinutes",m)
+            assertEquals(m,WhatsAppGroupSettings(context).statusInterval(entry))
+            assertEquals(60,settings.interval(entry))
+            assertEquals(chatDue,settings.row(entry)["nextPromotionAt"])
+            assertTrue(directory.byId(entry.id)!!.canSend)
+        }
+        assertTrue(runCatching { settings.update(directory,entry.id,"groupStatusMinutes",1) }.isFailure)
+        assertEquals(0,settings.statusInterval(entry))
+    }
+
+    @Test fun olderDeliveryHoldSurvivesIdentityChecksAndReloadWithoutChangingTheAttempt() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val directory=ContactDirectory(ContactDirectoryStore(context))
+        for(legacy in listOf(false,true)) {
+            val entry=directory.upsert(DirectoryEntry("old-review-$legacy","Older review $legacy",null,emptySet(),true,
+                EntrySource.WHATSAPP,1L,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,
+                mapOf(Operation.SEND to Permission.ALLOW),null,null))
+            val settings=WhatsAppGroupSettings(context)
+            settings.outcome(entry,"DONE","","original-verified","VERIFIED")
+            if(legacy) {
+                val prefs=context.getSharedPreferences("whatsapp_group_settings",Context.MODE_PRIVATE)
+                val data=org.json.JSONObject(prefs.getString(entry.id,"{}")!!).put("paused",true)
+                    .put("lastCheckPassed",false).put("lastCheck",GroupPromotionReadiness.PRIOR_DISPATCH_REVIEW)
+                prefs.edit().putString(entry.id,data.toString()).commit()
+            } else settings.retainUnresolvedHold(entry)
+            settings.recordCheck(entry,true,"Matching conversation opened; no message sent. Posting permission still requires its own check.")
+            val restored=WhatsAppGroupSettings(context).row(entry)
+            assertEquals(true,restored["priorDeliveryHold"])
+            assertEquals("DELIVERY_REVIEW",GroupPromotionReadiness.describe(restored,1,true)["promotionState"])
+            assertEquals("original-verified",restored["lastWorkKey"])
+            assertEquals("VERIFIED",restored["lastDispatchState"])
+            assertEquals(true,restored["lastCheckPassed"])
+            assertTrue(directory.byId(entry.id)!!.canSend)
+            settings.update(directory,entry.id,"name","Corrected older review $legacy")
+            assertEquals(true,settings.row(directory.byId(entry.id)!!)["priorDeliveryHold"])
+            settings.update(directory,entry.id,"resume",true)
+            assertEquals(false,settings.row(directory.byId(entry.id)!!)["priorDeliveryHold"])
+            assertEquals("original-verified",settings.row(entry)["lastWorkKey"])
+        }
+    }
+
+    @Test fun legacySelfAndStatusEntriesAreNotReportedAsPromotionGroups() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val settings=WhatsAppGroupSettings(context)
+        for(name in listOf("You","You (You)","Message yourself","My status","My statuses")) {
+            val entry=DirectoryEntry("reserved-$name",name,null,emptySet(),true,
+                EntrySource.WHATSAPP,1L,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,
+                mapOf(Operation.SEND to Permission.ALLOW),null,null)
+            val row=settings.row(entry)
+            assertEquals(true,row["unsupportedDestination"])
+            assertEquals(false,row["promote"])
+            assertEquals(false,row["promotionsReady"])
+            assertTrue(entry.canSend) // Raw historical grants are not rewritten.
+        }
+    }
+    @Test fun thirtyMinuteOwnerIntervalSurvivesReloadAndVerifiedDelivery() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val directory=ContactDirectory(ContactDirectoryStore(context))
+        val entry=directory.upsert(DirectoryEntry("half-hour-group","Half hour group",null,emptySet(),true,
+            EntrySource.WHATSAPP,1L,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,
+            mapOf(Operation.SEND to Permission.ALLOW),null,null))
+        val settings=WhatsAppGroupSettings(context){100_000L}
+        settings.update(directory,entry.id,"intervalMinutes",30)
+        settings.outcome(entry,"DONE","","new-send","VERIFIED")
+        val restored=WhatsAppGroupSettings(context){100_000L}
+        assertEquals(30,restored.interval(entry))
+        assertEquals(100_000L+30*60_000L,restored.due(entry))
+    }
+    @Test fun provenNoTriggerGroupFailureGetsOneNormalCadenceThenHolds() {
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val entry=DirectoryEntry("pre-send-group-failure","Permitted group",null,emptySet(),true,
+            EntrySource.WHATSAPP,1L,Ambiguity.UNIQUE,Classification.UNKNOWN,CommercialConsent.UNKNOWN,emptyMap(),null,null)
+        val settings=WhatsAppGroupSettings(context)
+        val reason="Group publication: Failed(reason=external trigger was never dispatched.)"
+        settings.outcome(entry,"FAILED",reason,"first","FAILED")
+        assertEquals(false,settings.row(entry)["paused"])
+        assertEquals("FAILED",settings.row(entry)["lastDispatchState"])
+        settings.outcome(entry,"FAILED","Group publication: recipient_composer_unverified","second","FAILED")
+        assertEquals(true,settings.row(entry)["paused"])
+    }
+
     @Test fun dispatchEvidenceSurvivesSettingsReloadAndUnknownOutcomeReplacesIt() {
         val context=ApplicationProvider.getApplicationContext<Context>()
         val entry=DirectoryEntry("recovery-proof","Recovery group",null,emptySet(),true,
@@ -124,6 +217,7 @@ class WhatsAppGroupSettingsTest {
         assertFalse(settings.resumeVerifiedSchedule(entry, "different-occurrence"))
         assertEquals(true, settings.row(entry)["paused"])
         assertTrue(settings.resumeVerifiedSchedule(entry, "delivered-occurrence"))
+        assertEquals(false,settings.row(entry)["priorDeliveryHold"])
         assertEquals(100_000L + 120 * 60_000L, settings.due(entry))
         assertEquals("delivered-occurrence", settings.row(entry)["lastWorkKey"])
         assertEquals("VERIFIED", settings.row(entry)["lastDispatchState"])

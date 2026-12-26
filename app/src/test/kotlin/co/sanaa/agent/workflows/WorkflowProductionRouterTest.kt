@@ -465,9 +465,13 @@ class WorkflowProductionRouterTest {
         runToCompletion(workflow, "cert-restart-1", mapOf("customer_id" to "customer-rp", "product_id" to "product-rp", "target" to "+256700444333"), now)
         val dispatchesAfterFirstCompletion = surface.dispatchedCount
         // A third invocation of the same completed run must be a no-op (terminal state).
-        val third = runBlocking { executor().run(workflow, contract("cert-restart-1", workflow, now), mapOf("target" to "+256700444333")) }
+        val originalInputs=mapOf("customer_id" to "customer-rp", "product_id" to "product-rp", "target" to "+256700444333")
+        val third = runBlocking { executor().run(workflow, contract("cert-restart-1", workflow, now), originalInputs) }
         assertEquals("third was $third", dispatchesAfterFirstCompletion, surface.dispatchedCount)
         assertTrue("third was $third", third is DepartmentWorkflowExecutor.Outcome.Completed)
+        val changed=runBlocking { executor().run(workflow,contract("cert-restart-1",workflow,now),mapOf("target" to "+256700444333")) }
+        assertTrue(changed is DepartmentWorkflowExecutor.Outcome.RefusedByEnforcement)
+        assertEquals(dispatchesAfterFirstCompletion,surface.dispatchedCount)
     }
 
     // ---------- UNBYPASSABLE commercial preflight (anti-spam guard at the boundary) ----------

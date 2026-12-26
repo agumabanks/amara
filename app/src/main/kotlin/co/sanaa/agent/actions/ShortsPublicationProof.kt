@@ -15,7 +15,7 @@ internal class ShortsPublicationProof(
             matchingUploadObserved = false
             return false
         }
-        val uploading = labels.any { it.matches(Regex("(?i)Uploading(?:\\s+[0-9]{1,3}%|\\.{3}|…)?")) }
+        val uploading = labels.any { ShortsUploadRowProof.uploading(it) }
         if (uploading) {
             matchingUploadObserved = true
             return false

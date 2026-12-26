@@ -21,9 +21,34 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
             require(minimumSeconds in 30L..150L) { "Invalid shop proof preparation window" }
             return identity.expiresAt-now>minimumSeconds
         }
+        /** The Terminal publisher can renew a valid but short lease on its next refresh. */
+        internal suspend fun awaitPreparationRenewal(context: Context, expectedScope: String): TerminalShopIdentity? =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val renewed = awaitSameShopProof(expectedScope, read = {
+                    if (OwnerPower(context).isOn()) read(context) else null
+                }, settle = { kotlinx.coroutines.delay(3_000) })
+                // The wait ran outside the identity lock. Never let a slow renewal
+                // overwrite a more recent switch observed by another feature.
+                if (renewed == null || !OwnerPower(context).isOn()) null
+                else readFresh(context, 150L).takeIf { it.scope == expectedScope }
+            }
+
+        internal suspend fun awaitSameShopProof(expectedScope: String, read: () -> TerminalShopIdentity?,
+            settle: suspend () -> Unit, now: () -> Long = { System.currentTimeMillis() / 1000 }): TerminalShopIdentity? {
+            repeat(16) { attempt ->
+                val proof = try { read() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { return null }
+                if (proof == null || proof.scope != expectedScope || proof.expiresAt <= now()) return null
+                if (hasRemainingLifetime(proof, 150L, now())) return proof
+                if (attempt < 15) settle()
+            }
+            return null
+        }
         @Synchronized fun readFresh(context: Context,minimumRemainingSeconds:Long=30L): TerminalShopIdentity {
             require(minimumRemainingSeconds in 30L..150L) { "Invalid shop proof preparation window" }
-            val current = runCatching { read(context) }.getOrNull()
+            val current = try { read(context) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { null }
             if (current != null && hasRemainingLifetime(current,minimumRemainingSeconds)) {
                 acknowledgeScope(context, current)
                 return current
@@ -31,29 +56,30 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
             check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
                 "Shop verification refresh must run in background"
             }
-            val response = context.contentResolver.call(Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara"),
-                "refresh_identity", null, null)
+            val response = TerminalProviderAccess.read(context, Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara")) {
+                it.call("refresh_identity", null, null)
+            }
             check(response?.getBoolean("refreshed") == true) { "Terminal shop verification could not refresh; open Terminal to restore its session." }
             val refreshed = read(context)
             check(hasRemainingLifetime(refreshed,minimumRemainingSeconds)) { "Terminal shop identity refresh did not provide a fresh proof." }
             acknowledgeScope(context, refreshed, event = "terminal_identity_refreshed")
             return refreshed
         }
-        internal fun acknowledgeScope(context: Context, identity: TerminalShopIdentity, event: String = "terminal_identity_observed") {
+        @Synchronized internal fun acknowledgeScope(context: Context, identity: TerminalShopIdentity, event: String = "terminal_identity_observed") {
+            // Queue isolation and persistence must succeed before consumers see
+            // the new shop. Only diagnostic writes are best effort.
+            val prefs = context.getSharedPreferences("terminal_shop_identity", Context.MODE_PRIVATE)
+            val previous = prefs.getString("scope", null)
+            if (previous != identity.scope) {
+                co.sanaa.agent.core.work.WorkQueue(context).use { it.quarantineOtherShopAds(identity.scope) }
+            }
+            val changed = previous != identity.scope || prefs.getString("name", null) != identity.name ||
+                prefs.getLong("expires_at", -1L) != identity.expiresAt
+            if (changed) check(prefs.edit().putString("scope", identity.scope)
+                .putString("name", identity.name).putLong("expires_at", identity.expiresAt).commit())
+            if (!changed && event == "terminal_identity_observed") return
             runCatching {
-                val prefs = context.getSharedPreferences("terminal_shop_identity", Context.MODE_PRIVATE)
-                val previous = prefs.getString("scope", null)
-                if (previous != identity.scope) {
-                    co.sanaa.agent.core.work.WorkQueue(context).use { it.quarantineOtherShopAds(identity.scope) }
-                }
-                val changed = previous != identity.scope || prefs.getString("name", null) != identity.name ||
-                    prefs.getLong("expires_at", -1L) != identity.expiresAt
-                if (changed) check(prefs.edit().putString("scope", identity.scope)
-                    .putString("name", identity.name).putLong("expires_at", identity.expiresAt).commit())
-                // A signed proof is read many times before it expires. Preserve
-                // each new proof and refresh, without repeating the same journal
-                // row and SharedPreferences write on every read.
-                if (changed || event != "terminal_identity_observed") EvaluationJournal(context).record(event, fields = JSONObject()
+                EvaluationJournal(context).record(event, fields = JSONObject()
                     .put("shop_scope", identity.scope).put("shop_changed", previous != null && previous != identity.scope)
                     .put("expires_at", identity.expiresAt))
                 if (previous != null && previous != identity.scope) {
@@ -62,10 +88,12 @@ data class TerminalShopIdentity(val sellerId: Long, val shopId: Long, val name: 
                 }
             }
         }
-        fun read(context: Context): TerminalShopIdentity {
-            val assertion = context.contentResolver.query(
-                Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara/identity"), arrayOf("assertion"), null, null, null
-            )?.use { c -> if(c.moveToFirst()) c.getString(0) else null }.orEmpty()
+        private fun read(context: Context): TerminalShopIdentity {
+            val uri = Uri.parse("content://${SokoTerminalBridge.PACKAGE}.amara/identity")
+            val assertion = TerminalProviderAccess.read(context, uri) { client ->
+                client.query(uri, arrayOf("assertion"), null, null, null)
+                    ?.use { c -> if(c.moveToFirst()) c.getString(0) else null }.orEmpty()
+            }
             check(assertion.isNotBlank()) { "Open Soko Terminal to verify the logged-in shop before business automation." }
             return verify(assertion, context.assets.open("soko-identity-public.pem").bufferedReader().use { it.readText() })
         }

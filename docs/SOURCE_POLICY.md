@@ -1,0 +1,13 @@
+# Source and feature preservation policy
+
+The initial canonical application source comes from the complete local device-reliability-mission-20261019/source tree (declares287), including the final TikTok empty-comment caption check, caller and regression test. Build support, Flutter tests, release rules and boundary fixtures come from the existing VPS whatsapp-audit mission source. Additional Home/Market/Doctor/startup tests were recovered from the local amara-sales-readiness source. Exact origin hashes are in docs/source-origins.json.
+
+Consolidation restores saved promotion/reply outcomes, sourcing briefs and opportunity detail access in the Market screen. They are observations, not inferred sales. The newer market research, absolute owner-chosen price proposals, contact classification, overnight care, customer recovery, lazy startup, conversation/follow-up and native/publication safeguards are preserved. Using a suggested research query can prepare input without submitting it. Settings update checks now honor visibility/background state.
+
+Old tests must follow current approved behavior without losing their business assertions. Doctor tests navigate to offscreen controls before tapping. Home tests follow current wording and the 15-second refresh interval; they continue checking blocker details/recovery. Price tests validate an owner-entered amount, not the obsolete automatic percentage reduction. Three recovered UI test files are in the default test directory.
+
+The Android known-failing baseline remains four executions, three names. These test defects are documented, not patched as part of consolidation. New Flutter findings were addressed instead of being silently accepted as an expanded known-failing baseline. Historical helper/test-name removals are mapped in docs/historical-review.json; a renamed helper or intentionally revised policy is not a reason to restore obsolete behavior. Search inventory cannot prove every historical intent or all phone behavior. Each future affected phone flow still requires supervised validation.
+
+Private historical captures remain outside this repository. The redaction gate scans repository validation evidence; passing it does not certify private captures that are deliberately excluded. The only evidence directory here contains source-validation scope documentation. The gallery images are the existing rendering fixtures used by the original tests, not newly captured customer exports.
+
+Do not call this baseline amara-287-frozen: installed287 and the newer source differ. Preserve the installed APK/hash as a separate reference outside Git. Phase4 starts only after owner confirmation; no deployment is implied by a clean repository or passing tests.

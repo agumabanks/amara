@@ -11,7 +11,7 @@ class HealthIssueHistory(context: Context) {
         val active = issues.distinct().associateBy { ContentHashing.hash(it.replace(Regex("\\d+"), "#")) }
         val editor = prefs.edit()
         for ((key, reason) in active) {
-            val previous = prefs.getString(key, null)?.let(::JSONObject)
+            val previous = prefs.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
             val record = previous ?: JSONObject().put("firstSeen", now).put("episodes", 0).put("recoveryAttempts", 0)
             if (previous == null || record.optLong("resolvedAt") > 0) record.put("episodes", record.optInt("episodes") + 1)
             record.put("reason", reason).put("lastSeen", now).put("resolvedAt", 0)
@@ -23,7 +23,7 @@ class HealthIssueHistory(context: Context) {
         }
         for ((key, value) in prefs.all) {
             if (key in active) continue
-            val record = JSONObject(value as String)
+            val record = runCatching { JSONObject(value as? String ?: "") }.getOrNull() ?: continue
             if (record.optLong("resolvedAt") == 0L) {
                 record.put("resolvedAt", now).put("evidence", "A later health check no longer observed this condition")
                 editor.putString(key, record.toString())
@@ -31,8 +31,8 @@ class HealthIssueHistory(context: Context) {
         }
         check(editor.commit())
     }
-    fun rows(): List<Map<String, Any>> = prefs.all.values.map {
-        val o = JSONObject(it as String)
+    fun rows(): List<Map<String, Any>> = prefs.all.values.mapNotNull {
+        val o = runCatching { JSONObject(it as? String ?: "") }.getOrNull() ?: return@mapNotNull null
         o.keys().asSequence().associateWith { key -> o.get(key) }
-    }.sortedByDescending { (it["lastSeen"] as Number).toLong() }
+    }.sortedByDescending { (it["lastSeen"] as? Number)?.toLong() ?: 0L }
 }

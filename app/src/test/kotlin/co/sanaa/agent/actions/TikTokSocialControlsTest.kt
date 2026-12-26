@@ -96,4 +96,10 @@ class TikTokSocialControlsTest {
         for(id in listOf(prefix+"eol",prefix+"eoj",prefix+"unknown","other.app:id/vhf"))
             assertFalse(TikTokSocialControls.globalSearch(id,"Search"))
     }
+    @org.junit.Test fun capturedTpsUnlabelledGlobalSearchRemainsDistinctFromCaptionSearch() {
+        org.junit.Assert.assertTrue(TikTokSocialControls.globalSearch("com.zhiliaoapp.musically:id/kap",""))
+        org.junit.Assert.assertFalse(TikTokSocialControls.globalSearch("com.zhiliaoapp.musically:id/mig",""))
+        org.junit.Assert.assertFalse(TikTokSocialControls.globalSearch("com.zhiliaoapp.musically:id/kap","Send"))
+    }
+
 }

@@ -26,7 +26,7 @@ void main() {
       final saves = <Map<dynamic, dynamic>>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'getDailyPostingSchedule') {
+            if (call.method == 'getDailyPostingSchedule')
               return {
                 'platform': 'tiktok',
                 'account': '@soko24',
@@ -35,7 +35,6 @@ void main() {
                 'config': jsonEncode(config),
                 'days': '[]',
               };
-            }
             if (call.method == 'saveDailyPostingSchedule') {
               saves.add(call.arguments as Map);
               return true;
@@ -74,7 +73,7 @@ void main() {
       var saves = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'getDailyPostingSchedule') {
+            if (call.method == 'getDailyPostingSchedule')
               return {
                 'platform': 'tiktok',
                 'account': '@soko24',
@@ -83,7 +82,6 @@ void main() {
                 'config': jsonEncode(config),
                 'days': '[]',
               };
-            }
             if (call.method == 'saveDailyPostingSchedule') {
               saves++;
               throw PlatformException(

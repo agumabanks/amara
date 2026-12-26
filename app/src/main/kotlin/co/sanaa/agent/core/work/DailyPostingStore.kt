@@ -26,6 +26,7 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
     private val legacyDispatchTimes: (String,String) -> List<Long> = { _, _ -> emptyList() }) {
     private val journal=EvaluationJournal(context)
     // Excludes this transaction's ACTING reservation: a reservation is not its own prior dispatch.
+    internal var tikTokProfilePinned: (String, String) -> Boolean = { _, _ -> false }
     internal var intervalPolicy: () -> Pair<Long,Int>? = { null }
     internal var intervalDispatchTimes: (String,String,String) -> List<Long> = { platform,handle,_ -> legacyDispatchTimes(platform,handle) }
     companion object {
@@ -61,6 +62,25 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         require(handle.matches(Regex("@[A-Za-z0-9._]{2,40}")))
         check(prefs.edit().putString("tiktok_handle",handle).commit())
     }
+    /** Owner-authorized follow-active-profile behavior. Never rewrites old plans or receipts.
+     * Preserve an existing destination's configuration; carry current limits only for a new one. */
+    @Synchronized fun followObservedTikTokProfile(previous:String,observed:String,shop:String):Boolean {
+        if(!TikTokActiveProfilePolicy.valid(observed) || !tikTokHandle().equals(previous,true))return false
+        val old=storedSettingsAccount("tiktok",previous) ?: return false
+        if(old.shop!=shop)return false
+        if(previous.equals(observed,true))return true
+        if(tikTokProfilePinned(previous, shop))return false
+        val next=PostingAccount("tiktok",observed,shop)
+        val existing=db.rawQuery("SELECT 1 FROM posting_configs WHERE account_key=?",arrayOf(next.key)).use {it.moveToFirst()}
+        if(!existing)db.execSQL("INSERT OR IGNORE INTO posting_configs(account_key,config) VALUES(?,?)",
+            arrayOf(next.key,configJson(config(old)).toString()))
+        check(prefs.edit().putString("tiktok_handle",observed).putString("account:tiktok",observed)
+            .putString("shop:tiktok",shop).commit())
+        event("profile:tiktok", "posting_profile_followed",JSONObject()
+            .put("previous_account",previous).put("account",observed).put("shop",shop)
+            .put("old_work_rebound",false).put("publication_attempted",false),System.currentTimeMillis())
+        return true
+    }
     // Cache the shared connection after background first use. Re-entering the
     // SQLiteOpenHelper monitor between beginTransaction/endTransaction can deadlock
     // against a queue reader holding that monitor while waiting for our connection.
@@ -80,8 +100,11 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         if(item.payload.optBoolean("prepare_only")) return
         val platform=if(item.kind==WorkKind.YOUTUBE_SHORT_PUBLISH) "youtube" else "tiktok"
         val local=Instant.ofEpochMilli(now).atZone(ZoneId.of("Africa/Kampala")).toLocalDate()
-        event("fixed:$platform:$accountHandle:$local","posting_outcome",JSONObject().put("timestamp",now)
-            .put("account",accountHandle.ifBlank { "unknown:identity-not-observed" }).put("platform",platform)
+        // A later profile observation cannot relabel the destination bound to this work.
+        val receiptAccount=if(platform=="tiktok") item.payload.optString("posting_account")
+            .takeIf(TikTokActiveProfilePolicy::valid) ?: accountHandle else accountHandle
+        event("fixed:$platform:$receiptAccount:$local","posting_outcome",JSONObject().put("timestamp",now)
+            .put("account",receiptAccount.ifBlank { "unknown:identity-not-observed" }).put("platform",platform)
             .put("shop",item.payload.optString("shop_scope")).put("listing_id",item.payload.optString("listing_id"))
             .put("post_ref",item.payload.optString("published_post_url")).put("work_key",item.dedupeKey)
             .put("status",status.name).put("mode","fixed"),now)
@@ -132,22 +155,24 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         event("fixed:$platform:$selectedHandle","posting_shop_followed",JSONObject().put("old_shop",old.shop).put("new_shop",scope).put("old_content_reused",false),System.currentTimeMillis())
         return next
     }
-    /** Read-only settings identity; never grants execution or dispatch permission. */
+    /** The owner chose an account. Its saved shop is only a legacy offline
+     * fallback. All new planning follows the same signed observation as General.
+     * Account keys, existing daily plans and already claimed slots never move. */
     fun storedSettingsAccount(platform: String, selectedHandle: String): PostingAccount? {
         if(platform !in setOf("tiktok","youtube")) return null
         val handle=prefs.getString("account:$platform","").orEmpty()
         val shop=prefs.getString("shop:$platform","").orEmpty()
         if(!handle.matches(Regex("@[A-Za-z0-9._-]{2,100}")) || !handle.equals(selectedHandle,true) ||
             !shop.matches(Regex("[1-9][0-9]*:[1-9][0-9]*"))) return null
-        return PostingAccount(platform,handle,shop)
+        val selected = co.sanaa.agent.core.TerminalShopIdentity.observedScopeHint(context) ?: shop
+        return PostingAccount(platform,handle,selected)
     }
     /** Internal planning may use a previously owner-bound shop while offline.
      * It authorizes no external action; execution and dispatch recheck fresh identity. */
     fun ensureActivePlans(now: Long=System.currentTimeMillis(), platformEnabled: (String) -> Boolean) {
         for(platform in listOf("tiktok","youtube")) if(mode(platform)=="daily" && platformEnabled(platform)) {
             val handle=prefs.getString("account:$platform","").orEmpty()
-            val shop=prefs.getString("shop:$platform","").orEmpty()
-            if(handle.isNotBlank() && shop.isNotBlank()) ensurePlan(PostingAccount(platform,handle,shop),now)
+            storedSettingsAccount(platform, handle)?.let { ensurePlan(it,now) }
         }
     }
     private fun event(plan: String, name: String, data: JSONObject, now: Long) {
@@ -262,7 +287,7 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         // Recheck mode at the final tap even for work admitted under interval mode.
         // A mode change during rendering must not leak an unscheduled publication.
         if(plan.isBlank()) {
-            if(mode(platform)=="daily") return "Unscheduled publishing held while daily mode is selected"
+            if(mode(platform)=="daily" && p.optString("promote_campaign_id").isBlank()) return "Unscheduled publishing held while daily mode is selected"
             if(platform != "tiktok") return null
             val selected = tikTokHandle()
             val account = storedSettingsAccount(platform, selected) ?: return null // legacy unbound settings
@@ -315,6 +340,32 @@ class DailyPostingStore(private val context: Context, private val queue: WorkQue
         if(dispatch) db.execSQL("UPDATE posting_slots SET state='DISPATCHED',dispatched_at=? WHERE slot_key=? AND state='CLAIMED'",arrayOf(now,slot))
         return null
     }
+
+    data class PromoteAvailability(val nextAt: Long, val remainingToday: Int, val dailyCap: Int,
+        val timezone: String, val dispatchTimes: List<Long>)
+
+    /** Read the same account-wide dispatch history used by the final publisher guard. */
+    @Synchronized fun promoteTikTokAvailability(handle: String, now: Long=System.currentTimeMillis()): PromoteAvailability? {
+        if(!TikTokActiveProfilePolicy.valid(handle) || !handle.equals(tikTokHandle(),true)) return null
+        val account=storedSettingsAccount("tiktok",handle) ?: return null
+        val policy=intervalPolicy() ?: return null
+        val gap=policy.first.coerceIn(10L,480L)*60_000L
+        val zone=ZoneId.of(config(account).timezone)
+        val local=Instant.ofEpochMilli(now).atZone(zone)
+        val start=local.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        val end=local.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val stored=db.rawQuery("SELECT s.dispatched_at FROM posting_slots s JOIN posting_plans p ON p.plan_key=s.plan_key WHERE p.platform='tiktok' AND p.account=? COLLATE NOCASE AND s.dispatched_at IS NOT NULL",arrayOf(handle))
+            .use { c -> buildList { while(c.moveToNext()) add(c.getLong(0)) } }
+        val times=stored+intervalDispatchTimes("tiktok",handle,"")
+        val cap=policy.second.coerceIn(1,144)
+        val remaining=(cap-times.count { it>=start && it<end }).coerceAtLeast(0)
+        val last=times.maxOrNull() ?: 0L
+        val eligible=maxOf(now,if(last>0) last+gap else now,if(remaining==0) end else now)
+        return PromoteAvailability(eligible,remaining,cap,zone.id,times)
+    }
+    @Synchronized fun promoteTikTokReady(handle: String, now: Long=System.currentTimeMillis()): Boolean =
+        promoteTikTokAvailability(handle,now)?.let { it.nextAt<=now && it.remainingToday>0 } == true
+
     /** Idempotent outcome/back-off. Returns notification only when newly paused. */
     @Synchronized fun outcome(item: WorkItem, status: WorkStatus, reason: String, now: Long=System.currentTimeMillis(), postRef: String=""): String? {
         val p=item.payload;val plan=p.optString("daily_plan");val slot=p.optString("daily_slot")

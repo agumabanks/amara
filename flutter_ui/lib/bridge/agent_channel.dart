@@ -17,12 +17,9 @@ class PermissionState {
     notifications: map['notifications'] == true,
   );
   final bool accessibility, battery, overlay, notificationAccess, notifications;
-  bool get ready =>
-      accessibility &&
-      battery &&
-      overlay &&
-      notificationAccess &&
-      notifications;
+  // Phone control is essential. Device-specific background and notification
+  // features improve operation but must not prevent first-time setup.
+  bool get ready => accessibility;
 }
 
 class CapabilityLabel {
@@ -67,6 +64,137 @@ class CommitmentSummary {
 }
 
 class AgentChannel {
+  static Future<Map<String,dynamic>> businessDraftPracticeStatus(String id,int revision) async {
+    final raw=await _channel.invokeMethod<String>('businessDraftPracticeStatus',{'businessId':id,'revision':revision});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+  static Future<Map<String,dynamic>> allowBusinessDraftPractice(String id,int revision) async {
+    final raw=await _channel.invokeMethod<String>('allowBusinessDraftPractice',{'businessId':id,'revision':revision});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+  static Future<void> revokeBusinessDraftPractice(String id) async {
+    final raw=await _channel.invokeMethod<String>('revokeBusinessDraftPractice',{'businessId':id});
+    if((jsonDecode(raw!) as Map)['revoked']!=true)throw StateError('Practice recording stop was not confirmed');
+  }
+  static Future<List<Map<String,dynamic>>> businessMarketingDraftHistory(String id,int revision) async {
+    final raw=await _channel.invokeMethod<String>('businessMarketingDraftHistory',{'businessId':id,'revision':revision});
+    final rows=(jsonDecode(raw!) as Map)['drafts'] as List;
+    return rows.map((row)=>Map<String,dynamic>.from(row as Map)).toList();
+  }
+  static Future<Map<String, dynamic>> businessMarketingStatus(String id, int revision) async {
+    final raw=await _channel.invokeMethod<String>('businessMarketingStatus', {'businessId':id,'revision':revision});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+  static Future<Map<String, dynamic>> allowBusinessMarketingDrafts(String id, int revision, int days) async {
+    final raw=await _channel.invokeMethod<String>('allowBusinessMarketingDrafts', {'businessId':id,'revision':revision,'validDays':days});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+  static Future<void> revokeBusinessMarketingDrafts(String id) async {
+    final raw=await _channel.invokeMethod<String>('revokeBusinessMarketingDrafts', {'businessId':id});
+    if((jsonDecode(raw!) as Map)['revoked']!=true)throw StateError('Consent revocation was not acknowledged');
+  }
+  static Future<Map<String,dynamic>> generateBusinessMarketingDraft(String id,int revision,String channel,String language) async {
+    final raw=await _channel.invokeMethod<String>('generateBusinessMarketingDraft',
+      {'businessId':id,'revision':revision,'channel':channel,'language':language});
+    return Map<String,dynamic>.from(jsonDecode(raw!) as Map);
+  }
+
+  static Future<void> viewYouTubePolicyEvidence() async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('viewYouTubePolicyEvidence');
+    if (result?['viewerRequested'] != true || result?['policyReleased'] != false) {
+      throw StateError('Policy evidence viewer was not requested');
+    }
+  }
+
+  static Future<void> reviewYouTubePolicy(String channel) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'reviewYouTubePolicy', {'channel': channel, 'noRestrictionsConfirmed': true},
+    );
+    if (result?['reviewRecorded'] != true || result?['parkedJobsReleased'] != false) {
+      throw StateError('YouTube policy review was not recorded');
+    }
+  }
+
+  static Future<Map<String, dynamic>> reviewBusinessFacts(
+    String businessId,
+    int revision,
+    int validDays,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('reviewBusinessFacts', {
+      'businessId': businessId,
+      'revision': revision,
+      'validDays': validDays,
+    });
+    return Map<String, dynamic>.from(jsonDecode(raw!) as Map);
+  }
+
+  static Future<Map<String, dynamic>> businessDraftKnowledge(
+    String businessId,
+    int revision,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('businessDraftKnowledge', {
+      'businessId': businessId,
+      'revision': revision,
+    });
+    return Map<String, dynamic>.from(jsonDecode(raw!) as Map);
+  }
+
+  static Future<Map<String, dynamic>> deleteBusinessProfile(
+    String businessId,
+    int revision,
+  ) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'deleteBusinessProfile',
+      {'businessId': businessId, 'revision': revision},
+    );
+    if (result == null) throw StateError('Deletion was not acknowledged');
+    return Map<String, dynamic>.from(result);
+  }
+
+  static Future<Map<String, dynamic>> importTerminalBusinessProfile() async {
+    final raw = await _channel.invokeMethod<String>(
+      'importTerminalBusinessProfile',
+    );
+    return Map<String, dynamic>.from(jsonDecode(raw!) as Map);
+  }
+
+  static Future<List<Map<String, dynamic>>> businessChannelInventory() async {
+    final rows = await _channel.invokeMethod<List<dynamic>>(
+      'businessChannelInventory',
+    );
+    if (rows == null) throw StateError('Channel inventory unavailable');
+    return rows.map((row) => Map<String, dynamic>.from(row as Map)).toList();
+  }
+
+  static Future<Map<String,dynamic>> proposeLearningInvestigation() async => Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('proposeLearningInvestigation'))!) as Map);
+  static Future<Map<String,dynamic>> learningInvestigationHistory() async => Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('learningInvestigationHistory'))!) as Map);
+
+  static Future<Map<String,dynamic>> learningReviewStatus() async => Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('learningReviewStatus'))!) as Map);
+  static Future<Map<String,dynamic>> allowReceiptLearning() async => Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('allowReceiptLearning'))!) as Map);
+  static Future<Map<String,dynamic>> stopReceiptLearning() async => Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('stopReceiptLearning'))!) as Map);
+
+  static Future<Map<String, dynamic>> businessIntakePreview(String businessId, int revision) async {
+    final raw = await _channel.invokeMethod<String>('businessIntakePreview', {'businessId': businessId, 'revision': revision});
+    return Map<String, dynamic>.from(jsonDecode(raw!) as Map);
+  }
+
+  static Future<List<Map<String, dynamic>>> businessProfiles() async {
+    final raw = await _channel.invokeMethod<String>('businessProfiles');
+    return (jsonDecode(raw ?? '[]') as List)
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+  }
+
+  static Future<Map<String, dynamic>> saveBusinessProfile(
+    Map<String, dynamic> profile,
+  ) async {
+    final raw = await _channel.invokeMethod<String>('saveBusinessProfile', {
+      'profile': jsonEncode(profile),
+      'expectedRevision': profile['revision'] ?? 0,
+    });
+    return Map<String, dynamic>.from(jsonDecode(raw!) as Map);
+  }
+
   static Future<bool> chooseSokoSharedFolder() async =>
       await _channel.invokeMethod<bool>('chooseSokoSharedFolder') ?? false;
   static Future<int> exportSokoSharedMedia() async =>
@@ -81,6 +209,9 @@ class AgentChannel {
             ) ??
             const {},
       );
+  static Future<String> restScreen() async =>
+      await _channel.invokeMethod<String>('restScreen') ?? 'unconfirmed';
+
   static Future<Map<String, bool>> capabilityHealth() async =>
       (await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'capabilityHealth',
@@ -159,18 +290,28 @@ class AgentChannel {
         await _channel.invokeMethod<Map>('inspectTerminalShop') ?? {},
       );
 
-  static Future<List<Map<String, dynamic>>> promoteCatalog() async =>
-      ((await _channel.invokeMethod<List<dynamic>>('promoteCatalog')) ?? const [])
+  static Future<List<Map<String, dynamic>>> promoteCatalog({String? scope}) async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteCatalog', {'scope': scope})) ?? const [])
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList(growable: false);
-  static Future<List<Map<String, dynamic>>> promoteTargets() async =>
-      ((await _channel.invokeMethod<List<dynamic>>('promoteTargets')) ?? const [])
+  static Future<bool> syncPromoteCampaignProgress(String id) async =>
+      await _channel.invokeMethod<bool>('syncPromoteCampaignProgress', {'id': id}) ?? false;
+
+  static Future<List<Map<String, dynamic>>> promoteTargets({String? scope}) async =>
+      ((await _channel.invokeMethod<List<dynamic>>('promoteTargets', {'scope': scope})) ?? const [])
           .map((row) => Map<String, dynamic>.from(row as Map))
           .toList(growable: false);
-  static Future<List<Map<String, dynamic>>> promoteCampaigns() async =>
-      ((await _channel.invokeMethod<List<dynamic>>('promoteCampaigns')) ?? const [])
-          .map((row) => Map<String, dynamic>.from(row as Map))
-          .toList(growable: false);
+  static Future<({String scope, List<Map<String, dynamic>> campaigns})> promoteOverview() async {
+    final row = (await _channel.invokeMapMethod<String, dynamic>(
+      'promoteCampaigns', {'includeScope': true},
+    ))!;
+    return (
+      scope: row['scope'] as String,
+      campaigns: (row['campaigns'] as List)
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList(growable: false),
+    );
+  }
   static Future<Map<String, dynamic>> createPromoteCampaign(
     Map<String, dynamic> campaign,
   ) async =>
@@ -178,37 +319,14 @@ class AgentChannel {
         await _channel.invokeMethod<Map>('createPromoteCampaign', campaign) ??
             const {},
       );
-  static Future<Map<String, dynamic>> updatePromoteDraft(
-    Map<String, dynamic> draft,
-  ) async =>
-      Map<String, dynamic>.from(
-        await _channel.invokeMethod<Map>('updatePromoteDraft', draft) ??
-            const {},
-      );
-
-  static Future<Map<String, dynamic>> previewPromoteDraft({
-    required String id,
-    required int revision,
-    required int index,
-  }) async => Map<String, dynamic>.from(
-    await _channel.invokeMethod<Map>('previewPromoteDraft', {
-          'id': id,
-          'revision': revision,
-          'index': index,
-        }) ??
-        const {},
-  );
-
   static Future<Map<String, dynamic>> setPromoteCampaignStatus({
     required String id,
     required String status,
-    required int revision,
   }) async =>
       Map<String, dynamic>.from(
         await _channel.invokeMethod<Map>('setPromoteCampaignStatus', {
               'id': id,
               'status': status,
-              'revision': revision,
             }) ??
             const {},
       );
@@ -286,30 +404,11 @@ class AgentChannel {
         'isReady': false,
       };
 
-  static final _snapshots = <String, Map<String, dynamic>>{};
-  static final _snapshotReads = <String, Future<Map<String, dynamic>>>{};
-  static Map<String, dynamic> cachedSnapshot(String name) =>
-      Map<String, dynamic>.unmodifiable(_snapshots[name] ?? const {});
-
-  static Future<Map<String, dynamic>> _readSnapshot(String name) {
-    if (_snapshotReads[name] case final pending?) return pending;
-    final request = _channel
-        .invokeMethod<Map<dynamic, dynamic>>(name)
-        .timeout(const Duration(seconds: 10))
-        .then((value) {
-          final snapshot = Map<String, dynamic>.from(value ?? const {});
-          _snapshots[name] = snapshot;
-          return snapshot;
-        })
-        .whenComplete(() {
-          _snapshotReads.remove(name);
-        });
-    _snapshotReads[name] = request;
-    return request;
-  }
-
-  static Future<Map<String, dynamic>> missionControl() =>
-      _readSnapshot('missionControl');
+  static Future<Map<String, dynamic>> missionControl() async =>
+      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'missionControl',
+      ))?.cast<String, dynamic>() ??
+      const {'approvals': [], 'findings': [], 'schedules': [], 'settings': {}};
 
   static Future<bool> setProactiveReadOnlyAudits(bool enabled) async =>
       await _channel.invokeMethod<bool>('setProactiveReadOnlyAudits', {
@@ -339,6 +438,13 @@ class AgentChannel {
               const [])
           .map((item) => (item as Map).cast<String, dynamic>())
           .toList();
+
+  static Future<bool> classifyContact(String id, String classification) async =>
+      await _channel.invokeMethod<bool>('classifyContact', {
+        'contactId': id,
+        'classification': classification,
+      }) ??
+      false;
 
   static Future<bool> setContactPermission({
     required String name,
@@ -383,10 +489,75 @@ class AgentChannel {
                 MapEntry(key.toString(), value is num ? value.toInt() : 0),
           );
 
-  static Future<Map<String, dynamic>?> pickAttachment() async =>
-      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'pickAttachment',
-      ))?.cast<String, dynamic>();
+  static Future<Map<String, dynamic>?> pickAttachment({
+    bool mediaOnly = false,
+  }) async => (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+    'pickAttachment',
+    mediaOnly ? {'mediaOnly': true} : null,
+  ))?.cast<String, dynamic>();
+
+  static Future<List<Map<String, dynamic>>> pickCampaignMedia() async {
+    final items = await _channel.invokeListMethod<dynamic>('pickAttachment', {
+      'mediaOnly': true, 'multiple': true,
+    });
+    return [for (final item in items ?? []) Map<String, dynamic>.from(item as Map)];
+  }
+
+  static Future<Map<String,dynamic>> planPromoteAd(Map<String,dynamic> request) async =>
+      (jsonDecode(await _channel.invokeMethod<String>('planPromoteAd', request) ?? '{}') as Map).cast<String,dynamic>();
+
+  static Future<void> openPromoteTerminal() async { await _channel.invokeMethod<bool>('openPromoteTerminal'); }
+
+  static Future<Map<String, dynamic>> promoteMediaInfo(
+    String uri, {
+    String aspect = 'portrait',
+    int design = 0,
+    double atSeconds = 0,
+    String arrangement = 'single', int assetCount = 1,
+  }) async =>
+      (await _channel.invokeMapMethod<String, dynamic>('promoteMediaInfo', {
+        'uri': uri,
+        'aspect': aspect,
+        'design': design,
+        'atSeconds': atSeconds, 'arrangement': arrangement, 'assetCount': assetCount,
+      })) ??
+      {};
+
+  static Future<String?> reviewOfferMovie(Map<String, dynamic> recipe) =>
+      _channel.invokeMethod<String>('reviewOfferMovie', recipe);
+
+  static Future<String> promoteAssetLibrary() async =>
+      (await _channel.invokeMethod<String>('promoteAssetLibrary'))!;
+
+  static Future<Map<String, dynamic>> promoteEditorDrafts() async =>
+      (await _channel.invokeMapMethod<String, dynamic>('promoteEditorDrafts'))!;
+
+  static Future<void> savePromoteEditorDraft(Map<String, dynamic> recipe) async {
+    await _channel.invokeMethod<bool>('savePromoteEditorDraft', {
+      'scope': recipe['scope'],
+      'briefId': recipe['briefId'],
+      'recipe': jsonEncode(recipe),
+    });
+  }
+
+  static Future<void> deletePromoteEditorDraft(String scope, String id) async {
+    await _channel.invokeMethod<bool>('deletePromoteEditorDraft', {'scope': scope, 'briefId': id});
+  }
+
+  static Future<Map<String, dynamic>> promoteUploadContext({String? copyId, String? draftId, String? scope}) async =>
+      (await _channel.invokeMapMethod<String, dynamic>(
+        'promoteUploadContext', {if (copyId != null) 'copyId': copyId, if (draftId != null) 'draftId': draftId, if (scope != null) 'scope': scope},
+      ))!;
+
+  static Future<Uint8List> previewOfferDesign(Map<String, dynamic> recipe) async =>
+      (await _channel.invokeMethod<Uint8List>('previewOfferDesign', recipe))!;
+
+  static Future<Map<String, dynamic>> savePromoteAsset(
+    Map<String, dynamic> brief,
+  ) async => (await _channel.invokeMapMethod<String, dynamic>(
+    'savePromoteAsset',
+    brief,
+  ))!;
 
   static Future<bool> sendWhatsAppAttachment({
     required String uri,
@@ -441,8 +612,9 @@ class AgentChannel {
       await _channel.invokeMethod<bool>('isAccessibilityBound') ?? false;
 
   static Future<Map<String, dynamic>?> revenueDashboard() async =>
-      await _channel.invokeMethod<Map<dynamic, dynamic>>('revenueDashboard')
-          as Map<String, dynamic>?;
+      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'revenueDashboard',
+      ))?.cast<String, dynamic>();
 
   // ---- Owner commerce controls: policy, consent, sales, opt-outs ----
 
@@ -512,30 +684,123 @@ class AgentChannel {
       }) ??
       false;
 
+  static Future<bool?> adPublishingPaused() =>
+      _channel.invokeMethod<bool>('adPublishingPaused');
+
+  static Future<List<Map<String, dynamic>>> adStudioTemplates() async {
+    final response = await _channel.invokeMethod<String>('adStudioTemplates');
+    return (jsonDecode(response!) as List)
+        .map((value) => Map<String, dynamic>.from(value as Map))
+        .toList();
+  }
+
+  static Future<Map<String, dynamic>> adStudio({bool includeLibrary = true}) async =>
+      Map<String, dynamic>.from(
+        jsonDecode((await _channel.invokeMethod<String>('adStudio', {'includeLibrary': includeLibrary}))!) as Map,
+      );
+  static Future<Map<String, dynamic>> saveAdStudio(
+    String scope,
+    int revision,
+    Map<String, dynamic> channels,
+  ) async => Map<String, dynamic>.from(
+    jsonDecode(
+          (await _channel.invokeMethod<String>('saveAdStudio', {
+            'scope': scope,
+            'revision': revision,
+            'channels': channels,
+          }))!,
+        )
+        as Map,
+  );
+  static Future<List<Map<String, dynamic>>> adStudioCatalogue(
+    String scope,
+  ) async =>
+      (jsonDecode(
+                (await _channel.invokeMethod<String>('adStudioCatalogue', {
+                  'scope': scope,
+                }))!,
+              )
+              as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+  static Future<Uint8List> adStudioSample(
+    String channel,
+    String template,
+  ) async => (await _channel.invokeMethod<Uint8List>('adStudioSample', {
+    'channel': channel,
+    'template': template,
+  }))!;
+  static Future<Map<String, dynamic>> adStudioPreview(
+    String scope,
+    String channel,
+    String template,
+    String listingId, {
+    Map<String, dynamic>? options,
+    int? revision,
+  }) async => Map<String, dynamic>.from(
+    (await _channel.invokeMethod<Map>('adStudioPreview', {
+      'scope': scope,
+      'channel': channel,
+      'template': template,
+      'listingId': listingId,
+      if (options != null) 'options': options,
+      if (revision != null) 'revision': revision,
+    }))!,
+  );
+  static Future<Uint8List> adStudioThumbnail(String scope, String id) async =>
+      (await _channel.invokeMethod<Uint8List>('adStudioThumbnail', {
+        'scope': scope,
+        'id': id,
+      }))!;
+  static Future<bool> adStudioOpenArtwork(String scope, String id) async =>
+      await _channel.invokeMethod<bool>('adStudioOpenArtwork', {
+        'scope': scope,
+        'id': id,
+      }) ??
+      false;
+
+  static Future<bool> adStudioPlayPreview(String scope, String channel, String template, String listingId,
+      {Map<String, dynamic>? options, int? revision, String? offerFingerprint}) async =>
+      await _channel.invokeMethod<bool>('adStudioPlayPreview', {
+        'scope': scope, 'channel': channel, 'template': template, 'listingId': listingId,
+        if (options != null) 'options': options,
+        if (revision != null) 'revision': revision,
+        if (offerFingerprint != null) 'offerFingerprint': offerFingerprint,
+      }) ?? false;
+
+  static Future<Map<String, dynamic>> whatsAppAiSettings() async =>
+      Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('whatsAppAiSettings'))!) as Map);
+  static Future<Map<String, dynamic>> saveWhatsAppAiSettings(Map<String,dynamic> settings) async =>
+      Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('saveWhatsAppAiSettings',settings))!) as Map);
+  static Future<Map<String, dynamic>> testWhatsAppAi() async =>
+      Map<String,dynamic>.from(jsonDecode((await _channel.invokeMethod<String>('testWhatsAppAi'))!) as Map);
+
   // ---- Amara Settings ----
 
-  static final Map<String, dynamic> _settingsCache = {};
-  static final Map<String, int> _settingVersions = {};
-  static int _settingsVersion = 0;
-  static Map<String, dynamic> get cachedAmaraSettings =>
-      Map<String, dynamic>.unmodifiable(_settingsCache);
+  static Future<Map<String, dynamic>> whatsAppReplyHealth() async =>
+      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'whatsAppReplyHealth',
+      ))?.cast<String, dynamic>() ??
+      const {'available': false};
 
   static Future<Map<String, dynamic>> amaraSettings({
-    bool includeDetails = true,
-  }) async {
-    final version = _settingsVersion;
-    final values =
-        (await _channel.invokeMethod<Map<dynamic, dynamic>>('amaraSettings', {
-          'includeDetails': includeDetails,
-        }))?.cast<String, dynamic>() ??
-        const <String, dynamic>{};
-    for (final entry in values.entries) {
-      if ((_settingVersions[entry.key] ?? 0) <= version) {
-        _settingsCache[entry.key] = entry.value;
-      }
-    }
-    return cachedAmaraSettings;
-  }
+    bool summaryOnly = false,
+    bool detailsOnly = false,
+    List<String>? detailKeys,
+  }) async =>
+      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'amaraSettings',
+        summaryOnly || detailsOnly
+            ? {'summaryOnly': summaryOnly, 'detailsOnly': detailsOnly,
+                if (detailKeys != null) 'detailKeys': detailKeys}
+            : null,
+      ))?.cast<String, dynamic>() ??
+      const {};
+
+  static Future<Map<String, dynamic>> youtubeManagement() async =>
+      (await _channel.invokeMethod<Map<dynamic, dynamic>>('youtubeManagement'))
+          ?.cast<String, dynamic>() ??
+      const {};
 
   static Future<Map<String, dynamic>> checkAppUpdate() async =>
       (await _channel.invokeMethod<Map<dynamic, dynamic>>(
@@ -546,19 +811,12 @@ class AgentChannel {
   static Future<bool> openAppUpdate(String url) async =>
       await _channel.invokeMethod<bool>('openAppUpdate', {'url': url}) ?? false;
 
-  static Future<bool> setAmaraSetting(String key, dynamic value) async {
-    final saved =
-        await _channel.invokeMethod<bool>('setAmaraSetting', {
-          'key': key,
-          'value': value,
-        }) ??
-        false;
-    if (saved) {
-      _settingVersions[key] = ++_settingsVersion;
-      _settingsCache[key] = value;
-    }
-    return saved;
-  }
+  static Future<bool> setAmaraSetting(String key, dynamic value) async =>
+      await _channel.invokeMethod<bool>('setAmaraSetting', {
+        'key': key,
+        'value': value,
+      }) ??
+      false;
 
   static Future<Map<String, dynamic>> backupMemoryNow() async =>
       (await _channel.invokeMethod<Map<dynamic, dynamic>>(
@@ -591,11 +849,19 @@ class AgentChannel {
       await _channel.invokeMethod<String>('marketReport') ??
       'No market data has been collected yet.';
 
-  static Future<Map<String, dynamic>> marketDashboard() =>
-      _readSnapshot('marketDashboard');
+  static Future<Map<String, dynamic>> marketDashboard({
+    bool summaryOnly = false,
+  }) async =>
+      (await _channel.invokeMethod<Map<dynamic, dynamic>>('marketDashboard', {
+        'summaryOnly': summaryOnly,
+      }))?.cast<String, dynamic>() ??
+      const {};
 
-  static Future<Map<String, dynamic>> autonomousDashboard() =>
-      _readSnapshot('autonomousDashboard');
+  static Future<Map<String, dynamic>> autonomousDashboard({bool overviewOnly = false}) async =>
+      (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'autonomousDashboard', {'overviewOnly': overviewOnly},
+      ))?.cast<String, dynamic>() ??
+      const {};
 
   static Future<bool> wakeAutonomousLoop() async =>
       await _channel.invokeMethod<bool>('wakeAutonomousLoop') ?? false;

@@ -11,29 +11,67 @@ class WhatsAppFollowUpSource(
     private val chatStore: ChatStore,
     private val enabled: () -> Boolean = { true },
     private val dormantDays: () -> Int = { 7 },
+    private val coverage: co.sanaa.agent.core.ClientInquiryCoverage? = null,
+    private val shopScope: () -> String = { "" },
+    private val coverageEnabled: () -> Boolean = enabled,
+    private val unfinished: (String, Long) -> UnfinishedWhatsAppRecovery.Candidate? = { _, _ -> null },
 ) : WorkSource {
 
     override val domain: Domain = Domain.WHATSAPP
 
     override suspend fun propose(snapshot: WorldSnapshot): List<WorkItem> {
-        if (!enabled() || !snapshot.networkAvailable || !snapshot.canSendExternal) return emptyList()
+        val followUps=enabled()
+        val scans=coverageEnabled()
+        if ((!followUps && !scans) || !snapshot.networkAvailable || !snapshot.canSendExternal) return emptyList()
         if (snapshot.ownerActive) return emptyList()
 
         val items = mutableListOf<WorkItem>()
-        val dormantChats = chatStore.getDormantChats(dormantDays().coerceIn(1, 30))
-
-        for (chatKey in dormantChats.take(3)) {
+        val scope=runCatching(shopScope).getOrDefault("")
+        // No retroactive enrollment from old summaries or another shop.
+        val now=System.currentTimeMillis()
+        val cutoff = coverage?.sessionCutoff() ?: 0L
+        if (cutoff == Long.MAX_VALUE) return emptyList()
+        if(followUps)coverage?.expire(scope,now)
+        // Decisions and timers live in SQLite. Read the screen only for due recovery
+        // or a bounded missed-notification check, never every source proposal.
+        val active=(if(scans)coverage?.active(scope,now,cutoff).orEmpty() else emptyList()).filter {
+            val interval=if(it.optString("state")=="NEEDS_REPLY") 60_000L else 15*60_000L
+            now>=it.optLong("due_at") && now-it.optLong("last_checked")>=interval &&
+                (!followUps || coverage?.followUpEligible(it,now)!=true)
+        }
+        val old=if(scans && (active.isEmpty() || now/60_000L%2L==0L)) unfinished(scope,now) else null
+        if(old!=null) items.add(WorkItem(
+            dedupeKey="wa-unfinished-scan:"+co.sanaa.agent.core.ContentHashing.hash(old.key)+":"+now/(15*60_000L),
+            domain=Domain.WHATSAPP,kind=WorkKind.INTERNAL_HEALTH_CHECK,
+            payload=org.json.JSONObject().put("unfinished_whatsapp_source",old.key).put("shop_scope",scope),
+            baseValueKes=250.0,urgencyHalfLifeHours=0.25,estimatedScreenSeconds=20,
+            requires=setOf(Capability.SCREEN,Capability.NETWORK),deadline=now+120_000L))
+        if(active.isNotEmpty() && old==null) {
+            val minute=System.currentTimeMillis()/60_000L
+            val lead=active.first()
+            items.add(WorkItem(dedupeKey="wa-coverage-scan:$scope:$minute",domain=Domain.WHATSAPP,
+                kind=WorkKind.INTERNAL_HEALTH_CHECK,payload=org.json.JSONObject().put("client_coverage_scan",true)
+                    .put("chat_key",lead.getString("chat_key")).put("shop_scope",scope),
+                baseValueKes=250.0,urgencyHalfLifeHours=0.25,estimatedScreenSeconds=20,
+                requires=setOf(Capability.SCREEN,Capability.NETWORK),deadline=System.currentTimeMillis()+120_000L))
+        }
+        val due=(if(followUps)coverage?.due(scope,now,cutoff).orEmpty() else emptyList()).filter { coverage?.followUpEligible(it,now)==true }
+        for (lead in due.take(3)) {
+            val chatKey=lead.getString("chat_key")
             val stage = chatStore.getStage(chatKey)
             if (stage == "CONFIRMED" || stage == "DORMANT") continue
 
             val summary = chatStore.getSummary(chatKey) ?: continue
 
             items.add(WorkItem(
-                dedupeKey = "wa-followup:${co.sanaa.agent.core.ContentHashing.hash(chatKey)}:${co.sanaa.agent.core.ContentHashing.hash(summary)}",
+                dedupeKey = "wa-lead:${co.sanaa.agent.core.ContentHashing.hash(chatKey)}:${lead.getString("source_key")}:${lead.optInt("followups")}",
                 domain = Domain.WHATSAPP,
                 kind = WorkKind.WA_FOLLOWUP,
                 payload = org.json.JSONObject()
                     .put("target", chatKey)
+                    .put("shop_scope",scope).put("coverage_source",lead.getString("source_key"))
+                    .put("expected_last_reply",lead.getString("last_reply"))
+                    .put("expected_followups",lead.optInt("followups"))
                     .put("summary", summary)
                     .put("stage", stage),
                 baseValueKes = WorkScorer.defaultBaseValue(WorkKind.WA_FOLLOWUP),
@@ -145,6 +183,7 @@ class TikTokWorkSource(
             ))
         }
 
+        if (!snapshot.shopPlanningAvailable) return items
         // The owner's selected cadence is honored all day only under the explicit
         // always-on switch; otherwise it is restricted to the peak window.
         if (dailyMode()) {
@@ -169,6 +208,7 @@ class TikTokWorkSource(
                 kind = WorkKind.TIKTOK_POST_PUBLISH,
                 payload = fixedPayload().put("owner_always_on", alwaysOn()),
                 baseValueKes = WorkScorer.defaultBaseValue(WorkKind.TIKTOK_POST_PUBLISH),
+                deadline = TikTokCadence.fixedOpportunityExpiresAt(postKey, intervalMinutes()),
                 urgencyHalfLifeHours = WorkScorer.defaultHalfLife(WorkKind.TIKTOK_POST_PUBLISH),
                 estimatedScreenSeconds = WorkScorer.defaultScreenSeconds(WorkKind.TIKTOK_POST_PUBLISH),
                 requires = setOf(Capability.SCREEN, Capability.NETWORK, Capability.GROQ, Capability.CONSENT_TIER_2),

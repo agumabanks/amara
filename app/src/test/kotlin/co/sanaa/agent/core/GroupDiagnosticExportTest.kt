@@ -42,13 +42,15 @@ class GroupDiagnosticExportTest {
             directoryMatchCount = 1,
             directoryAmbiguity = "UNIQUE",
             lastCheckPassed = true,
-            lastCheckAt = 4000L
+            lastCheckAt = 4000L,
+            reservedDestination = true
         )
         val json = export.toJson()
         assertEquals(2, json.getInt("unresolvedEffectCount"))
         assertEquals(1, json.getInt("directoryMatchCount"))
         assertTrue(json.getBoolean("lastCheckPassed"))
         assertEquals(4000L, json.getLong("lastCheckAt"))
+        assertTrue(json.getBoolean("reservedDestination"))
         // Verify allowlisted fields are present
         assertTrue(json.has("groupIdHash"))
         assertTrue(json.has("shopScopeHash"))

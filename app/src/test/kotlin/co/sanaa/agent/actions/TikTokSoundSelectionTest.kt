@@ -68,6 +68,25 @@ class TikTokSoundSelectionTest {
         Result(verified, events)
     }
 
+    @Test fun transientSystemOverlayRequiresSamePickerAndDoesNotRepeatTrackTap() = runBlocking {
+        suspend fun run(interruption: String, changed: Boolean): Boolean {
+            val empty = picker().let { it.copy(nodes=it.nodes.take(2)) }
+            val frames = listOf(composer(), empty, empty.copy(packageName=interruption),
+                if (changed) picker().copy(windowId=8) else picker(), picker(true), picker(true))
+            var reads = 0
+            var taps = 0
+            val result = TikTokSoundSelection.select(
+                observe = { frames.getOrNull(reads++) ?: composer(track) },
+                openPicker = { true }, tapRow = { frame,_ -> assertEquals(pkg,frame.packageName); taps++; true },
+                dismiss = { _,_ -> true }, pause = {})
+            assertEquals(if(result) 1 else 0,taps)
+            return result
+        }
+        assertTrue(run("com.android.systemui",false))
+        assertFalse(run("com.android.systemui",true))
+        assertFalse(run("other.app",false))
+    }
+
     @Test fun selectedRowTransitionThenOutsideAndComposerIsConfirmed() {
         val result = flow()
         assertTrue(result.verified)

@@ -1,3 +1,4 @@
+import 'task_labels.dart';
 import 'package:flutter/material.dart';
 import '../../bridge/agent_channel.dart';
 
@@ -11,6 +12,7 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
   Map<String, dynamic> dashboard = const {};
   Map<String, dynamic> mission = const {};
   bool loading = true;
+  bool failed = false;
 
   Map<String, dynamic> map(dynamic value) =>
       value is Map ? Map<String, dynamic>.from(value) : const {};
@@ -24,22 +26,42 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
     refresh();
   }
 
+  bool scheduleFailed = false;
+  bool schedulesLoading = true;
+  int revision = 0;
+
   Future<void> refresh() async {
-    setState(() => loading = true);
-    try {
-      final values = await Future.wait([
-        AgentChannel.autonomousDashboard(),
-        AgentChannel.missionControl(),
-      ]);
-      if (mounted) {
-        setState(() {
-          dashboard = values[0];
-          mission = values[1];
-        });
+    final current = ++revision;
+    setState(() {
+      loading = true;
+      failed = false;
+      schedulesLoading = true;
+      scheduleFailed = false;
+      mission = const {};
+    });
+    Future<void> loadSchedules() async {
+      try {
+        final value = await AgentChannel.missionControl().timeout(const Duration(seconds: 12));
+        if (mounted && revision == current) setState(() => mission = value);
+      } catch (_) {
+        if (mounted && revision == current) setState(() => scheduleFailed = true);
+      } finally {
+        if (mounted && revision == current) setState(() => schedulesLoading = false);
       }
-    } finally {
-      if (mounted) setState(() => loading = false);
     }
+
+    Future<void> loadDashboard() async {
+      try {
+        final value = await AgentChannel.autonomousDashboard().timeout(const Duration(seconds: 12));
+        if (mounted && revision == current) setState(() => dashboard = value);
+      } catch (_) {
+        if (mounted && revision == current) setState(() => failed = true);
+      } finally {
+        if (mounted && revision == current) setState(() => loading = false);
+      }
+    }
+
+    await Future.wait([loadDashboard(), loadSchedules()]);
   }
 
   Widget metric(String label, Object? value, IconData icon) => Card(
@@ -96,7 +118,7 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
         appBar: AppBar(
           title: const Text('Jobs and analysis'),
           actions: [
-            IconButton(onPressed: refresh, icon: const Icon(Icons.refresh)),
+            IconButton(tooltip: 'Refresh jobs', onPressed: loading ? null : refresh, icon: const Icon(Icons.refresh)),
           ],
           bottom: const TabBar(
             isScrollable: true,
@@ -110,24 +132,29 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
         ),
         body: loading
             ? const Center(child: CircularProgressIndicator())
-            : TabBarView(
+            : failed
+                ? Center(child: ListTile(
+                    title: const Text('Couldn’t load jobs and analysis'),
+                    trailing: TextButton(onPressed: refresh, child: const Text('Retry')),
+                  ))
+                : TabBarView(
                 children: [
                   ListView(
                     padding: const EdgeInsets.all(12),
                     children: [
                       metric(
                         'All recorded attempts',
-                        totals['attempts'] ?? 0,
+                        totals['attempts'] ?? '—',
                         Icons.analytics_outlined,
                       ),
                       metric(
                         'Reported successful tasks',
-                        totals['successes'] ?? 0,
+                        totals['successes'] ?? '—',
                         Icons.verified_outlined,
                       ),
                       metric(
                         'Due now',
-                        queue['dueCount'] ?? 0,
+                        queue['dueCount'] ?? '—',
                         Icons.play_circle_outline,
                       ),
                       metric(
@@ -137,7 +164,7 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
                       ),
                       metric(
                         'Failures today',
-                        governor['failuresToday'] ?? 0,
+                        governor['failuresToday'] ?? '—',
                         Icons.error_outline,
                       ),
                       if ((governor['openBreakers'] as List?)?.isNotEmpty ==
@@ -188,7 +215,7 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
                                   ? Icons.play_arrow
                                   : Icons.schedule,
                             ),
-                            title: Text('${job['kind']}'.replaceAll('_', ' ')),
+                            title: Text(taskLabel(job['kind']) ?? '${job['kind']}'.replaceAll('_', ' ')),
                             subtitle: Text(
                               '${job['domain']} · attempt ${job['attempt']} · ${job['risk']} risk',
                             ),
@@ -205,6 +232,11 @@ class _JobsAnalysisScreenState extends State<JobsAnalysisScreen> {
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
                         ),
+                      ),
+                      if (schedulesLoading) const Text('Checking schedules…'),
+                      if (scheduleFailed) ListTile(
+                        title: const Text('Schedules unavailable'),
+                        trailing: TextButton(onPressed: refresh, child: const Text('Retry')),
                       ),
                       ...scheduled.map(
                         (job) => ListTile(

@@ -22,7 +22,12 @@ internal class ShortsUploadRowProof(private val title: String, private val chann
         return progressObserved && row.any { complete(it) }
     }
     companion object {
-        private fun uploading(value: String)=value.matches(Regex("(?i)Uploading(?:\\s+[0-9]{1,3}%|\\.{3}|…)?"))
+        private val upload=Regex("(?i)Uploading(?:[.]{3}|…)?(?:[ \\p{Z}]+([0-9]{1,3}(?:[.,][0-9]{1,2})?)[ \\p{Z}]*%)?")
+        fun uploading(value:String):Boolean {
+            val match=upload.matchEntire(value.trim()) ?: return false
+            val percent=match.groupValues[1]
+            return percent.isBlank() || percent.replace(',','.').toDoubleOrNull()?.let { it in 0.0..100.0 }==true
+        }
         private fun complete(value: String)=value.equals("Upload complete",true)||value.equals("Upload completed",true)||value.equals("Uploaded",true)||value.equals("Published",true)
         fun hasUploadState(row: List<String>)=row.any { uploading(it)||complete(it) }
     }

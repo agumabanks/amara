@@ -147,22 +147,82 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
         // The abandoned share editor remains retained in Instagram; no media is deleted.
         return runCatching {
             (AccessibilityAgentService.instance ?: context).startActivity(Intent().setComponent(
-                android.content.ComponentName(target.packageName,target.activity)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                android.content.ComponentName(target.packageName,target.activity)).addFlags(InstagramMainLaunchPolicy.flags))
             co.sanaa.agent.core.EvaluationJournal(context).record("instagram_main_navigation",fields=org.json.JSONObject()
                 .put("installed_main_entry",true).put("publication_attempted",false).put("task_data_retained",true))
             true
         }.getOrDefault(false)
     }
+    // The tablet sometimes renders just the left navigation. Never navigate
+    // away from an editor, dialog, scroller, warning or populated content.
+    private fun blankTabletTab(window:android.view.accessibility.AccessibilityNodeInfo):String? {
+        if(window.packageName?.toString()!=PACKAGE)return null
+        val nodes=mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
+        fun collect(node:android.view.accessibility.AccessibilityNodeInfo,depth:Int):Boolean {
+            if(depth>32 || nodes.size>=64 || node.windowId!=window.windowId)return false
+            if(node.isVisibleToUser) {
+                if(node.packageName?.toString()!=PACKAGE || node.isEditable || node.isScrollable ||
+                    !node.text.isNullOrBlank() || node.className?.toString()?.endsWith("Dialog")==true)return false
+                nodes+=node
+            }
+            for(i in 0 until node.childCount)if(!collect(node.getChild(i) ?: return false,depth+1))return false
+            return true
+        }
+        if(!collect(window,0))return null
+        fun unique(id:String)=nodes.singleOrNull { it.viewIdResourceName=="$PACKAGE:id/$id" }
+        unique("ls_nav_bar") ?: return null
+        val home=unique("feed_tab") ?: return null
+        val profile=unique("profile_tab") ?: return null
+        val selected=listOf(home,profile).singleOrNull { it.isSelected && it.isEnabled && it.isClickable }
+        return selected?.viewIdResourceName?.substringAfterLast('/')
+    }
+
+    private fun reopenInstagram(window:Int,tab:String,account:String):Boolean {
+        val current=root() ?: return false
+        if(current.windowId!=window || blankTabletTab(current)!=tab ||
+            !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive())return false
+        val url=InstagramMainLaunchPolicy.profileUrl(account) ?: return false
+        val route=Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url))
+            .setPackage(PACKAGE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            (AccessibilityAgentService.instance ?: context).startActivity(route)
+            true
+        }.getOrDefault(false)
+    }
+
     suspend fun detectAccount():String? {
         verifiedProfileAccount="";verifiedProfileAt=0L
         if(!openProfileApplication())return null
         if(actions.waitForForegroundPackage(PACKAGE,30_000)==null)return null
-        val deadline=android.os.SystemClock.elapsedRealtime()+20_000L
+        var deadline=android.os.SystemClock.elapsedRealtime()+20_000L
+        var recoveryAccount:String?=null
+        val blank=InstagramBlankNavigation()
         var profileRequested=false
         var preservedEditors=0
         while(android.os.SystemClock.elapsedRealtime()<deadline) {
             if(!OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive())return null
-            refresh();val text=labels()
+            refresh()
+            // The profile route can keep its own activity. Only read it while
+            // settling, without tapping tabs or navigating through an editor.
+            if(recoveryAccount!=null) {
+                val current=root() ?: return null
+                val visible=actions.snapshot().visibleText
+                if(PostingAccountWarning.reason(visible)!=null ||
+                    ProtectedScreenClassifier.classify(visible)!=null || captionFields().isNotEmpty())return null
+                val header=headerAccounts(current).singleOrNull()
+                val controls=visible.any { it in setOf("Edit profile","Professional dashboard","Share profile","Your dashboard") }
+                if(controls && header!=null) {
+                    if(!recoveryAccount.equals(header,true) || current.windowId!=root()?.windowId ||
+                        !OwnerPower(context).isOn() || DeviceActivityMonitor.isUserLikelyActive())return null
+                    verifiedProfileAccount=header
+                    verifiedProfileAt=android.os.SystemClock.elapsedRealtime()
+                    stage("blank_profile_verified")
+                    return header
+                }
+                delay(500)
+                continue
+            }
+            val text=labels()
             if(PostingAccountWarning.reason(text)!=null)return null
             if(preservedEditors<3 && preserveKnownEditor(
                     co.sanaa.agent.core.instagram.InstagramSettings(context).account,text)) {
@@ -176,6 +236,16 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
                 co.sanaa.agent.core.EvaluationJournal(context).record("instagram_account_detection",fields=org.json.JSONObject()
                     .put("owner_controls",true).put("unique_header_account",true).put("publication_attempted",false))
                 return account
+            }
+            val tab=root?.let(::blankTabletTab)
+            if(blank.observe(android.os.SystemClock.elapsedRealtime(),root?.windowId ?: -1,tab)) {
+                val expected=co.sanaa.agent.core.instagram.InstagramSettings(context).account
+                if(root==null || tab==null || !reopenInstagram(root.windowId,tab,expected))return null
+                stage("blank_profile_requested")
+                recoveryAccount=expected
+                deadline=android.os.SystemClock.elapsedRealtime()+20_000L
+                delay(1200)
+                continue
             }
             if(!profileRequested)profileRequested=actions.clickExactLabel("Profile","Profile tab","Your profile") ||
                 actions.clickViewId("$PACKAGE:id/profile_tab")
@@ -320,7 +390,7 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
         return candidates.singleOrNull()?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)==true
     }
     suspend fun verify(account:String,caption:String):VerificationEvidence {
-        val budget=UiProgressBudget(30_000,120_000)
+        val budget=UiProgressBudget(if(actions.extraObservation("instagram_upload")) 45_000 else 30_000,120_000)
         var lastForegroundAt=android.os.SystemClock.elapsedRealtime()
         var uploadProgressObserved=false
         var expandedCaption=false
@@ -336,9 +406,10 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
             lastForegroundAt=android.os.SystemClock.elapsedRealtime()
             val text=labels()
             if(PostingAccountWarning.reason(text)!=null)break
-            if(InstagramReceiptPolicy.uploading(text))uploadProgressObserved=true
+            val uploading=InstagramReceiptPolicy.uploading(text)
+            if(uploading)uploadProgressObserved=true
             val ownControls=text.any { it in setOf("View insights","Boost reel","Boost post") }
-            if(!expandedCaption && uploadProgressObserved && expandOwnPublishedCaption(account,caption,text)) {
+            if(!expandedCaption && uploadProgressObserved && !uploading && expandOwnPublishedCaption(account,caption,text)) {
                 expandedCaption=true;delay(400);continue
             }
             val completion=text.any { it in setOf("Your reel has been shared","Your post has been shared","Post shared","Reel shared") }
@@ -351,11 +422,12 @@ internal class InstagramDeviceSurface(private val context:Context,private val ac
                 .put("editor_visible",editor).put("after_dispatch",afterDispatch)
                 .put("current_upload_progress",uploadProgressObserved).put("own_published_controls",ownControls)
                 .put("unscoped_failure_row",text.any { it in setOf("Not posted yet. Try again.","Couldn't upload. Try again.") }))
-            if(InstagramReceiptPolicy.verified(completion,exactCaption,exactAccount,editor,afterDispatch,uploadProgressObserved,ownControls))
+            if(InstagramReceiptPolicy.verified(completion,exactCaption,exactAccount,editor,afterDispatch,uploadProgressObserved,ownControls,uploading))
                 return VerificationEvidence(true,0.9,PACKAGE,"fresh_matching_instagram_publication",System.currentTimeMillis())
             budget.progress(text.firstOrNull { it.matches(Regex(".*[0-9]{1,3}%.*")) });delay(600)
         }
-        actions.captureScreenshot("instagram_receipt_unconfirmed")
+        if(OwnerPower(context).isOn() && !DeviceActivityMonitor.isUserLikelyActive() &&
+            actions.snapshot().packageName==PACKAGE) actions.captureScreenshot("instagram_receipt_unconfirmed")
         return VerificationEvidence.impossible("Instagram may have published; match the configured account and saved content before retrying")
     }
     companion object { const val PACKAGE="com.instagram.android"

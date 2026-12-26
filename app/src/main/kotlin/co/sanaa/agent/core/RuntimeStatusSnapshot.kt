@@ -45,18 +45,22 @@ data class RuntimeStatusSnapshot(
         "phase" to phase,
         "active" to active,
         "blocked" to blocked,
-        "detail" to detail,
-        "targetApp" to targetApp,
-        "taskLabel" to taskLabel,
+        "detail" to Redactor.redactForExport(detail, 600),
+        "targetApp" to Redactor.redactCredentialShapes(targetApp).take(120),
+        "taskLabel" to Redactor.redactForExport(taskLabel, 180),
         "stepIndex" to stepIndex,
         "stepCount" to stepCount,
         "retryCount" to retryCount,
         "autonomyPhase" to autonomyPhase,
-        "certificationLevel" to certificationLevel,
+        // Legacy numeric field remains compatible; it is not an earned autonomy/quality score.
+        "certificationLevel" to 0,
+        "certificationStatus" to "NOT_CERTIFIED",
+        "certificationReason" to "SCOPED_INDEPENDENT_EVIDENCE_REQUIRED",
+        "productionReliability" to "UNMEASURED",
         "isReady" to isReady,
         "updatedAtMillis" to updatedAtMillis,
         "readinessState" to readinessState,
-        "readinessDetail" to readinessDetail,
+        "readinessDetail" to Redactor.redactForExport(readinessDetail, 400),
         "groupHoldCount" to groupHoldCount,
         "unresolvedEffectCount" to unresolvedEffectCount,
     )
@@ -85,7 +89,16 @@ object RuntimeStatusRegistry {
 
     /** Replaces the snapshot atomically. Called only from the background loop. */
     fun replace(next: RuntimeStatusSnapshot) {
-        snapshotRef.set(next)
+        // The snapshot crosses the native/Flutter boundary. Sanitize on write
+        // so secrets do not remain in the shared live status object, then again
+        // in toMap() as the final serialization guard.
+        snapshotRef.set(next.copy(
+            certificationLevel = 0,
+            detail = Redactor.redactForExport(next.detail, 600),
+            targetApp = Redactor.redactCredentialShapes(next.targetApp).take(120),
+            taskLabel = Redactor.redactForExport(next.taskLabel, 180),
+            readinessDetail = Redactor.redactForExport(next.readinessDetail, 400),
+        ))
         refreshCount.incrementAndGet()
     }
 
@@ -134,7 +147,7 @@ object RuntimeStatusRegistry {
  * Background coroutine that owns the AgentRuntime / AmaraMemory reads needed
  * to populate [RuntimeStatusRegistry]. Started by [MainActivity] on
  * `Dispatchers.IO`; suspends until `AgentRuntime.get(context).awaitReady()`
- * completes, then samples the chip state, certification level, and autonomy
+ * completes, then samples the chip state and autonomy
  * detail periodically and atomically swaps the snapshot. The status path on the main
  * thread never invokes this — it only reads the registry.
  */
@@ -153,11 +166,8 @@ class RuntimeStatusRefresher(
         val detail = chip.status?.blocker
             ?: chip.status?.taskLabel
             ?: state.string(AutonomyController.DETAIL_KEY, "Ready for the next thing")
-        val certLevel = runCatching {
-            co.sanaa.agent.certification.CertificationEvaluator.promoteToLevel(
-                co.sanaa.agent.certification.CertificationEvaluator.compute(runtime.certificationRunRecords()),
-            )
-        }.getOrDefault(0)
+        // Unscoped workflow flags cannot certify independent correctness/safety.
+        // Scoped reviewed certificates are not implemented; do not derive one from activity.
         return RuntimeStatusSnapshot(
             isReady = true,
             phase = chip.phase.name.lowercase(),
@@ -170,10 +180,9 @@ class RuntimeStatusRefresher(
             stepCount = (chip.status?.stepCount ?: 0),
             retryCount = (chip.status?.retryCount ?: 0),
             autonomyPhase = chip.phase.name.lowercase(),
-            certificationLevel = certLevel,
+            certificationLevel = 0,
             updatedAtMillis = System.currentTimeMillis(),
             readinessState = when {
-                !runtime.config.whatsAppAutomationEnabled -> "AUTOPILOT_OFF"
                 !runtime.config.whatsAppGroupsEnabled -> "FEATURE_OFF"
                 !co.sanaa.agent.services.AccessibilityAgentService.isBound() -> "ACCESSIBILITY_UNBOUND"
                 else -> "UNKNOWN"

@@ -69,13 +69,17 @@ class FakeSurfaceShadow {
     }
 
     @Implementation
-    suspend fun sendInCurrentChat(message: String): Boolean {
+    suspend fun sendInCurrentChatGuarded(message: String, canDispatch: () -> Boolean): Boolean {
+        if (!canDispatch()) return false
         lastTyped = message
         return true
     }
 
     @Implementation
     fun `isExactWhatsAppConversation$app_debug`(target: String): Boolean = openedTarget == target
+
+    @Implementation
+    fun `isExactWhatsAppConversation$app_release`(target: String): Boolean = openedTarget == target
 
     @Implementation
     fun snapshot(): WhatsAppScreenSnapshot = WhatsAppScreenSnapshot(

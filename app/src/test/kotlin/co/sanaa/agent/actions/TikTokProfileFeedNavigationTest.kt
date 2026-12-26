@@ -22,6 +22,50 @@ class TikTokProfileFeedNavigationTest {
     private fun fields(frame:TikTokSoundSelection.Frame)=frame.nodes.filter { it.editable }.map {
         TikTokProfileFeedNavigation.Field(it.id,it.text,it.description,false,it.packageName,it.windowId,it.bounds)
     }
+    @Test fun tabletPhotoFeedAllowsProfileReadOnlyWithAnEmptyUnfocusedOverlay() {
+        val pkg=TikTokSoundSelection.PACKAGE
+        fun node(id:String,desc:String,box:TikTokSoundSelection.Bounds,selected:Boolean=false)=
+            TikTokSoundSelection.Node("0/$id","0",pkg,1,"$pkg:id/$id","android.widget.FrameLayout","",desc,
+                box,clickable=true,selected=selected)
+        val tabs=listOf("osc" to "Home","osb" to "Friends","os9" to "Create","osd" to "Inbox","ose" to "Profile")
+            .mapIndexed { i,(id,name) -> node(id,name,TikTokSoundSelection.Bounds(i*160,1151,i*160+160,1216),i==0) }
+        val edit=node("field","",TikTokSoundSelection.Bounds(364,456,436,522))
+            .copy(id="",className="android.widget.EditText",editable=true)
+        val header=node("feed","",TikTokSoundSelection.Bounds(449,32,551,109),true)
+            .copy(id="android:id/text1",text="For You")
+        val nodes=tabs+listOf(edit,header,header.copy(path="0/other",text="Following",selected=false),
+            node("kfv","",TikTokSoundSelection.Bounds(725,33,800,108)).copy(className="android.widget.ImageView"),
+            node("long_press_layout","Video",TikTokSoundSelection.Bounds(0,0,800,1216)),
+            node("user_avatar","Example profile",TikTokSoundSelection.Bounds(730,631,789,690)),
+            node("psc","Sound: test",TikTokSoundSelection.Bounds(716,1067,800,1132)),
+            node("title","",TikTokSoundSelection.Bounds(20,904,218,933)).copy(text="Example"))
+        val f=TikTokSoundSelection.Frame(pkg,1,TikTokSoundSelection.Bounds(0,0,800,1280),nodes)
+        fun check(n:List<TikTokSoundSelection.Node>)=TikTokProfileFeedNavigation.canLeave(f.copy(nodes=n),fields(f))
+        assertTrue(check(nodes))
+        val bar=node("v2v","",TikTokSoundSelection.Bounds(0,32,800,109))
+        val stale=nodes.map { n -> when(n.id) {
+            "$pkg:id/osc" -> n.copy(selected=false)
+            "$pkg:id/ose" -> n.copy(selected=true)
+            "android:id/text1" -> n.copy(path=bar.path+"/"+n.path,parent=bar.path,
+                bounds=if(n.selected)n.bounds else n.bounds.copy(left=331,right=449))
+            "$pkg:id/kfv" -> n.copy(path=bar.path+"/icon",parent=bar.path)
+            else -> n
+        } }+bar
+        val comments=node("exn","Read or add comments. 25 comments",TikTokSoundSelection.Bounds(720,796,800,882))
+            .copy(className="android.widget.Button")
+        val caption=node("desc","",TikTokSoundSelection.Bounds(20,1041,359,1118)).copy(text="Market tips")
+        val publicFeed=stale+comments+caption
+        assertTrue(check(publicFeed))
+        assertFalse(check(stale))
+        assertFalse(check(publicFeed-comments))
+        assertFalse(check(publicFeed-edit+edit.copy(text="Owner draft")))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(f.copy(nodes=publicFeed),fields(f).map { it.copy(focused=true) }))
+        for(item in nodes)assertFalse(check(nodes-item))
+        assertFalse(check(nodes-edit+edit.copy(text="draft")))
+        assertFalse(check(nodes+edit.copy(path="0/another")))
+        assertFalse(check(nodes+edit.copy(path="0/send",editable=false,text="Post")))
+        assertFalse(TikTokProfileFeedNavigation.canLeave(f,fields(f).map { it.copy(focused=true) }))
+    }
     @Test fun capturedOrdinaryFeedCanNavigateOnlyWithFreshUnfocusedEmptyField() {
         val f=captured();assertTrue(TikTokProfileFeedNavigation.canLeave(f,fields(f)))
         assertFalse(TikTokProfileFeedNavigation.canLeave(f,fields(f).map { it.copy(focused=true) }))

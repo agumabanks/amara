@@ -35,6 +35,29 @@ class WhatsAppThreadEvidenceTest {
         assertNotEquals(evidence(incoming), evidence(incoming,
             WhatsAppThreadEvidence.Node("com.whatsapp:id/conversation_row", "This message was deleted", "")))
     }
+    @Test fun aMediaOnlyChatKeepsExactCaptionEvidenceButQuotedCaptionsDoNotQualify() {
+        fun image(caption: String) = WhatsAppThreadEvidence.Node("com.whatsapp:id/conversation_row_image", "", "",
+            listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/main_layout", "", "",
+                listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/text_and_date", "", "",
+                    listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/caption", caption, "")))))))
+        val original = evidence(image("Updated reference details"))
+        assertTrue(original.isNotBlank())
+        assertNotEquals(original, evidence(image("Corrected reference details")))
+        val quote = WhatsAppThreadEvidence.Node("com.whatsapp:id/conversation_row_image", "", "",
+            listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/quoted_text", "", "",
+                listOf(WhatsAppThreadEvidence.Node("com.whatsapp:id/caption", "Old reference", "")))))
+        assertEquals("", evidence(quote))
+    }
+    @Test fun templateBodyRequiresAnUnquotedMessageAndPreservesEdits() {
+        fun wrap(id:String,n:WhatsAppThreadEvidence.Node)=WhatsAppThreadEvidence.Node("com.whatsapp:id/$id","","",listOf(n))
+        fun body(s:String)=WhatsAppThreadEvidence.Node("com.whatsapp:id/bottom_message",s,"")
+        fun template(s:String)=wrap("template_message",wrap("template_message_content",wrap("text_and_date",body(s))))
+        assertTrue(evidence(template("Five")).isNotBlank())
+        assertNotEquals(evidence(template("Five")),evidence(template("Six")))
+        assertEquals("",evidence(body("Five")))
+        assertEquals("",evidence(wrap("quoted_text",template("Five"))))
+        assertEquals("",evidence(wrap("template_message",body("Five"))))
+    }
     @Test fun missingListOrTextEvidenceFailsClosed() {
         assertEquals("", WhatsAppThreadEvidence.encode(WhatsAppThreadEvidence.Node("toolbar", "Question", "")))
         assertEquals("", evidence())

@@ -1,0 +1,10 @@
+<frame window_id="1">
+  <node path="0" parent="" package="com.whatsapp" id="com.whatsapp:id/my_status_row_container" class="android.widget.RelativeLayout" text="" description="My statuses" clickable="true" bounds="0,308,720,479" />
+  <node path="0/0" parent="0" package="com.whatsapp" id="com.whatsapp:id/container" class="android.widget.RelativeLayout" text="" description="" clickable="false" bounds="0,308,720,479" />
+  <node path="0/0/0" parent="0/0" package="com.whatsapp" id="com.whatsapp:id/contact_selector" class="android.widget.FrameLayout" text="" description="" clickable="false" bounds="0,308,180,479" />
+  <node path="0/0/0/0" parent="0/0/0" package="com.whatsapp" id="com.whatsapp:id/contact_photo" class="android.widget.ImageView" text="" description="" clickable="false" bounds="27,330,153,456" />
+  <node path="0/0/0/1" parent="0/0/0" package="com.whatsapp" id="com.whatsapp:id/wdsProfilePicture" class="android.widget.ImageView" text="" description="" clickable="false" bounds="28,335,145,452" />
+  <node path="0/0/1" parent="0/0" package="com.whatsapp" id="com.whatsapp:id/contact_text_container" class="android.widget.LinearLayout" text="" description="" clickable="false" bounds="180,343,720,443" />
+  <node path="0/0/1/0" parent="0/0/1" package="com.whatsapp" id="com.whatsapp:id/contact_name" class="android.widget.TextView" text="My status" description="" clickable="false" bounds="180,343,346,392" />
+  <node path="0/0/1/1" parent="0/0/1" package="com.whatsapp" id="com.whatsapp:id/date_time" class="android.widget.TextView" text="Yesterday" description="" clickable="false" bounds="180,397,330,443" />
+</frame>

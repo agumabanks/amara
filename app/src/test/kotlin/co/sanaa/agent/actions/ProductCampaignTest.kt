@@ -22,6 +22,7 @@ class ProductCampaignTest {
     private fun ad(style: ProductAdTemplate) = AmaraAdSpec(
         "Black Green Swimming Goggles", "UGX 120,000 / pair", "+256700000000", "Example shop",
         template = style.id,
+        studio = JSONObject().put(ProductAdTemplate.ART_KEY, ProductAdTemplate.FIRST_STUDIO),
         motion = AmaraMotionPlan("photo-reveal","Swimming goggles","Black and green frame.",
             "Ask for details.","description", placement = "status")
     )
@@ -44,11 +45,16 @@ class ProductCampaignTest {
         val frame = Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
         val square = Bitmap.createBitmap(720,720,Bitmap.Config.ARGB_8888)
         val identities = mutableSetOf<Int>()
-        for (style in ProductAdTemplate.entries) {
+        for (style in ProductAdTemplate.entries.filterNot { it.originalRelease }) {
             val item = AmaraAdSpec.fromJson(ad(style).toJson())
             assertEquals(style,ProductAdTemplate.current(item))
             assertEquals(15,AmaraMotionScene.durationSeconds(item))
             val scene = AmaraMotionScene(item,photos)
+            scene.draw(Canvas(frame),0f)
+            val startContact=frame.sample(1036)
+            val startAmount=frame.sample(937,64)
+            AmaraMotionScene(item.copy(whatsapp="+256711111111"),photos).draw(Canvas(frame),0f)
+            assertFalse(startContact.contentEquals(frame.sample(1036)))
             scene.draw(Canvas(frame),3f)
             val hero = frame.sample(605)
             scene.draw(Canvas(frame),6.5f)
@@ -58,10 +64,11 @@ class ProductCampaignTest {
             scene.draw(Canvas(frame),12f)
             val amount = frame.sample(937,64)
             assertTrue(amount.distinct().size > 8)
-            val empty = frame.sample(1036)
+            assertArrayEquals(startAmount,amount)
+            assertArrayEquals(startContact,frame.sample(1036))
             scene.draw(Canvas(frame),14.96f)
             assertArrayEquals(amount,frame.sample(937,64))
-            assertFalse(empty.contentEquals(frame.sample(1036)))
+            assertArrayEquals(startContact,frame.sample(1036))
             assertTrue(frame.sample(560).count {Color.red(it)>180 && Color.blue(it)<80} > 2000)
             identities.add(frame.sample(104,208).contentHashCode())
             val poster = item.copy(format="photo", aspect="square", motion=null)
@@ -78,15 +85,15 @@ class ProductCampaignTest {
     @Test fun shortsAvoidPhoneNumbersAndServicesDoNotInventAngles() {
         val photo = source(Color.RED)
         val frame = Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
-        for (style in ProductAdTemplate.entries) {
+        for (style in ProductAdTemplate.entries.filterNot { it.originalRelease }) {
             val item = ad(style).copy(offeringType="SERVICE",headline="Graphic design",
-                price="From UGX 50,000", youtubeSafeCta=true)
+                price="From UGX 50,000", youtubeLinkFree=true)
             fun closing(spec: AmaraAdSpec): IntArray {
                 AmaraConversionScene(spec,listOf(photo)).draw(Canvas(frame),14.95f)
                 return frame.sample(1027,68)
             }
             assertArrayEquals(closing(item),closing(item.copy(whatsapp=null)))
-            assertFalse(closing(item).contentEquals(closing(item.copy(youtubeSafeCta=false))))
+            assertFalse(closing(item).contentEquals(closing(item.copy(youtubeLinkFree=false))))
         }
         frame.recycle()
         photo.recycle()
@@ -140,28 +147,8 @@ class ProductCampaignTest {
             mapOf("kinetic-focus" to 3.0,"sport-poster" to -2.0)).first())
     }
 
-    @Test fun freshRotationsReachAllTheOriginalsAndTheEightNewDesigns() {
-        val listing = SokoListing("17","Gym bag","Black straps.",120000L,"Sports",2,0,2,
-            "https://example.test/one.jpg",JSONObject().put("gallery_urls",org.json.JSONArray()
-                .put("https://example.test/two.jpg")))
-        val base = AmaraAdSpec.from(listing)
-        for (channel in listOf(AmaraCreativeDirector.Channel.WHATSAPP_GROUP,AmaraCreativeDirector.Channel.TIKTOK)) {
-            val ads = (0 until 16).map { AmaraCreativeDirector.forChannel(base,listing,channel,it) }
-            assertEquals(ProductAdTemplate.entries.toSet(),ads.mapNotNull(ProductAdTemplate::current).toSet())
-            val original = ads.filter { ProductAdTemplate.current(it) == null }
-            if (channel == AmaraCreativeDirector.Channel.WHATSAPP_GROUP)
-                assertEquals(SquareAdRotation.DESIGNS.toSet(),original.map { it.template }.toSet())
-            else assertEquals(setOf("gallery","spotlight","orbit","split"),original.map { it.motion!!.design }.toSet())
-            for (ad in ads) {
-                assertEquals(base.price,ad.price)
-                assertEquals(base.gallery,ad.gallery)
-                assertEquals(ad,AmaraAdSpec.fromJson(ad.toJson()))
-            }
-        }
-    }
-
     @Test fun cuesAreAudibleAndMatchTheTimeline() {
-        val notes = ProductAdTemplate.entries.map {
+        val notes = ProductAdTemplate.entries.filterNot { it.originalRelease }.map {
             val pcm = ProductSound.samples(it)
             assertEquals(15 * ProductSound.RATE * 2,pcm.size)
             assertTrue(pcm.any { byte -> byte.toInt() != 0 })

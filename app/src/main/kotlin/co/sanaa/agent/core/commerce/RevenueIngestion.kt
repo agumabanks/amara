@@ -24,7 +24,7 @@ class RevenueIngestion(
 
     sealed class IngestionResult {
         data class Recorded(val uniqueKey: String, val detail: String) : IngestionResult()
-        data class Refused(val reason: String) : IngestionResult()
+        data class Refused(val reason: String, val reasonCode: String = "ADMISSION_REFUSED") : IngestionResult()
     }
 
     /**
@@ -40,6 +40,8 @@ class RevenueIngestion(
         atMs: Long,
         sourcePackage: String,
         contactKind: RevenueMetricEngine.ContactKind = RevenueMetricEngine.ContactKind.CUSTOMER,
+        priorCustomerMessage: String? = null,
+        priorCustomerMessageAt: Long? = null,
     ): IngestionResult {
         if (interactionId.isBlank()) return IngestionResult.Refused("an observation needs its source interaction id")
         val evidenceKind = when {
@@ -47,15 +49,24 @@ class RevenueIngestion(
             channel == "soko" -> "soko_order_message"
             else -> return IngestionResult.Refused("channel '$channel' from '$sourcePackage' is not an authorized inquiry source")
         }
-        val evidenceRef = "$evidenceKind:${ContentHashing.hash("$sourcePackage|$interactionId|$messageText")}" 
-        val resolvedProduct = metrics.resolveObservedProduct(productRef, messageText)
+        val evidenceRef = "$evidenceKind:${ContentHashing.hash("$sourcePackage|$interactionId|$messageText|$priorCustomerMessageAt|$priorCustomerMessage")}" 
+        val directProduct = metrics.resolveObservedProduct(productRef, messageText)
+        // Only a narrow referential follow-up may use the immediately preceding
+        // customer turn. Never search older messages past a correction/topic change.
+        val referential = messageText.orEmpty().trim().lowercase().trimEnd('?', '.', '!') in setOf(
+            "how much", "how much is it", "what is the price", "price", "is it available",
+            "can you deliver it", "bei gani")
+        val recentPrior = priorCustomerMessageAt != null && atMs > priorCustomerMessageAt &&
+            atMs - priorCustomerMessageAt <= 30 * 60_000L
+        val resolvedProduct = directProduct ?: if (productRef.isNullOrBlank() && referential && recentPrior)
+            metrics.resolveObservedProduct(null, priorCustomerMessage) else null
         return when (val admission = metrics.recordQualifiedInquiry(
             channel = channel, contactKey = contactKey, contactKind = contactKind,
             productRef = resolvedProduct, interactionId = interactionId, messageText = messageText,
             atMs = atMs, evidenceKind = evidenceKind, evidenceRef = evidenceRef,
         )) {
             is RevenueMetricEngine.Admission.Accepted -> IngestionResult.Recorded(admission.uniqueKey, "qualified inquiry admitted")
-            is RevenueMetricEngine.Admission.Refused -> IngestionResult.Refused(admission.reason)
+            is RevenueMetricEngine.Admission.Refused -> IngestionResult.Refused(admission.reason, admission.reasonCode)
         }
     }
 
@@ -141,14 +152,12 @@ class RevenueIngestion(
         // re-derive exactly what was observed; the durable sale row carries both.
         val evidenceHash = ContentHashing.hash("sale|$kind|$sourcePackage|$saleRef|$amountUgx|$atMs")
         val durableRef = "$sourcePackage:$saleRef#${evidenceHash.take(16)}"
-        return when (val admission = metrics.recordSaleWithIdentity(
+        return when (val admission = metrics.recordSale(
             evidenceKind = kind, saleRef = durableRef,
-            sourceIdentity = if (kind == SaleEvidenceRecord.SaleEvidenceKind.SOKO_ORDER)
-                "$sourcePackage:$saleRef" else durableRef,
             contactKey = contactKey, productRef = productRef, amountUgx = amountUgx, atMs = atMs,
         )) {
             is RevenueMetricEngine.Admission.Accepted -> IngestionResult.Recorded(admission.uniqueKey, "evidence=$evidenceHash")
-            is RevenueMetricEngine.Admission.Refused -> IngestionResult.Refused(admission.reason)
+            is RevenueMetricEngine.Admission.Refused -> IngestionResult.Refused(admission.reason, admission.reasonCode)
         }
     }
 

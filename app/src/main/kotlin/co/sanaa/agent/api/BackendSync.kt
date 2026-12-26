@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
@@ -71,84 +72,222 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         }
     }
 
+    /** Explicit server grants bind this device/shop to a shared destination. */
+    suspend fun coordinatePublication(operation:String,channel:String,scope:String,claimId:String,leaseToken:String,
+        workHash:String,mediaSha256:String,outcome:String?=null,evidenceHash:String?=null,isolationIdentity:String?=null):JSONObject {
+        require(config.configSyncEnabled && config.ownerAllowsWork() && config.agentToken.isNotBlank()) {
+            "Shared publication coordination requires the existing authenticated connection"
+        }
+        ensureDeviceId()
+        val payload=JSONObject().put("device_id",config.deviceId).put("operation",operation)
+            .put("channel",channel).put("shop_scope",scope).put("claim_id",claimId).put("lease_token",leaseToken)
+            .put("work_hash",workHash).put("media_sha256",mediaSha256)
+        isolationIdentity?.let { require(it.matches(Regex("[a-f0-9]{64}")));payload.put("isolation_version",2).put("content_identity",it) }
+        outcome?.let { payload.put("outcome",it) }
+        if(outcome=="not_dispatched")payload.put("external_trigger_dispatched",false)
+        evidenceHash?.let { payload.put("evidence_hash",it) }
+        return post("publication-coordinate",payload)
+    }
+
     suspend fun status(): JSONObject {
         require(co.sanaa.agent.core.OwnerPower(context).isOn()) { "Amara is off by owner request" }
         require(config.configSyncEnabled) { "Configuration sync is disabled by the owner." }
         return get("status/${config.deviceId}")
     }
 
-    suspend fun consoleState(): JSONObject {
-        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return JSONObject()
-        return runCatching { get("console/${config.deviceId}") }.getOrDefault(JSONObject())
+    suspend fun conversationLearning(scope: String): JSONObject {
+        require(config.ownerAllowsWork() && config.configSyncEnabled && config.telemetryOptIn && config.agentToken.isNotBlank())
+        require(scope.matches(Regex("[0-9]+:[0-9]+")))
+        ensureDeviceId()
+        val endpoint=url("learning-insights").toHttpUrl().newBuilder()
+            .addQueryParameter("device_id",config.deviceId).addQueryParameter("shop_scope",scope).build()
+        return request(Request.Builder().url(endpoint).get().authenticated().build())
     }
 
-    // Fleet command channel. Reads need config sync; writes need the agent token and
-    // an owner-approved device. Commands are typed work, never raw strings.
-    suspend fun pendingFleetCommands(): List<JSONObject> {
-        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return emptyList()
-        val response = get("fleet-commands/${config.deviceId}")
-        val commands = response.optJSONArray("commands") ?: return emptyList()
-        return (0 until commands.length()).map { commands.getJSONObject(it) }
-    }
-
-    /** Only the first successful claim can authorize execution. A lost response stays held. */
-    suspend fun claimFleetCommand(commandId: String): Boolean {
-        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return false
-        if (!commandId.matches(Regex("[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"))) return false
-        return try {
-            val result = post("fleet-commands/${config.deviceId}/$commandId/claim", JSONObject())
-            result.opt("claimed") == true && result.optString("command_id") == commandId
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
+    fun boundPromoteMedia(scope: String, offer: co.sanaa.agent.core.promote.UploadedOffer, channel: String,
+        binding: String, directory: String, original: Boolean = false): java.io.File {
+        val shop = TerminalShopIdentity.readFresh(context)
+        check(shop.scope == scope && config.ownerAllowsWork() && config.configSyncEnabled && offer.valid())
+        val digest = if (channel == "youtube_shorts") offer.shortDigest else if(channel=="whatsapp_status") offer.statusDigest else if (original) offer.originalDigest else offer.portraitDigest
+        val extension = if (!original || offer.mime == "video/mp4") "mp4" else when (offer.mime) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
         }
-    }
-
-    /** A claimed command never goes back into the execution queue on a lost receipt. */
-    suspend fun drainFleetCommands(fleetCommands: FleetCommandExecutor) {
-        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return
-        for (command in pendingFleetCommands()) {
-            val id = command.optString("id")
-            val name = command.optString("command")
-            if (command.optString("target_state") != "pending" || !claimFleetCommand(id)) continue
-            if (!config.ownerAllowsWork() || !config.configSyncEnabled) return
-            val outcome = when (name) {
-                "pause_work", "resume_work", "system_lockout", "system_unlock" -> {
-                    // Re-read the current revision. Never apply a stale command over a newer hold.
-                    val current = fetchConfig()
-                    val matches = when (name) {
-                        "pause_work" -> current.opt("remote_work_paused") == true
-                        "resume_work" -> current.opt("remote_work_paused") == false
-                        "system_lockout" -> current.opt("system_lockout") == true
-                        else -> current.opt("system_lockout") == false
-                    }
-                    if (matches) FleetCommandExecutor.Outcome("acked", reportState = "done")
-                    else FleetCommandExecutor.Outcome("acked", "CONTROL_UNAVAILABLE", "failed")
-                }
-                else -> if (name != "ask_status" && config.remoteWorkBlocker() != null) {
-                    FleetCommandExecutor.Outcome("acked", "POLICY_BLOCKED", "failed")
-                } else fleetCommands.execute(name, command.optJSONObject("payload") ?: org.json.JSONObject())
+        val limit = 40 * 1024 * 1024
+        return co.sanaa.agent.actions.BoundTikTokMedia.prepare(java.io.File(context.filesDir, directory),binding,extension,limit) {
+            val address = url("promote-assets").toHttpUrl().newBuilder().addPathSegment(offer.id).addPathSegment(channel)
+                .addQueryParameter("device_id",pairingDeviceId()).build()
+            val request = Request.Builder().url(address).header("X-Terminal-Identity",shop.assertion).authenticated().build()
+            client.newCall(request).execute().use { response ->
+                check(response.isSuccessful && response.header("X-Content-SHA256") == digest) { "Saved media could not be verified." }
+                val content = checkNotNull(response.body)
+                check(content.contentLength() in 1..limit.toLong())
+                val bytes = content.bytes()
+                check(co.sanaa.agent.actions.BoundTikTokMedia.sha256(bytes) == digest)
+                bytes
             }
-            val recorded = reportFleetCommand(id, outcome.reportState ?: "failed", outcome.reasonCode, outcome.detail)
-            android.util.Log.i("AgentRuntime", "Fleet command $name/$id outcome recorded=$recorded")
+        }.also { check(co.sanaa.agent.actions.BoundTikTokMedia.sha256(it) == digest) }
+    }
+
+    suspend fun promoteAssetLibrary(): JSONObject {
+        require(config.configSyncEnabled && config.ownerAllowsWork()) { "Connect Amara to Cards first." }
+        val shop = TerminalShopIdentity.readFresh(context)
+        val address = url("promote-assets").toHttpUrl().newBuilder()
+            .addQueryParameter("device_id", pairingDeviceId()).build()
+        return request(Request.Builder().url(address).get().header("Accept", "application/json")
+            .header("X-Terminal-Identity", shop.assertion).authenticated().build())
+    }
+
+    private fun mediaBody(uri: android.net.Uri): okhttp3.RequestBody {
+        val resolver = context.contentResolver
+        return object : okhttp3.RequestBody() {
+            override fun contentType() = (resolver.getType(uri) ?: "application/octet-stream").toMediaType()
+            override fun writeTo(sink: okio.BufferedSink) {
+                val input = resolver.openInputStream(uri) ?: error("Choose your asset again.")
+                input.use {
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = it.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 40L * 1024 * 1024) throw IOException("Choose a file up to 40 MiB.")
+                        sink.write(buffer, 0, count)
+                    }
+                }
+            }
         }
     }
 
-    suspend fun acknowledgeFleetCommand(commandId: String, state: String, reasonCode: String? = null, detail: JSONObject? = null): Boolean {
-        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return false
-        val body = JSONObject().put("state", state)
-        reasonCode?.let { body.put("reason_code", it) }
-        detail?.let { body.put("detail", it) }
-        return runCatching { post("fleet-commands/${config.deviceId}/$commandId/acknowledge", body).optBoolean("received", true) }.getOrDefault(false)
+    fun renderPromotePreview(recipe: Map<*, *>): android.net.Uri {
+        val shop = TerminalShopIdentity.readFresh(context)
+        require(config.configSyncEnabled && config.ownerAllowsWork() && recipe["scope"] == shop.scope)
+        val sources = (recipe["sources"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+        require(sources.size in 1..5 && ((recipe["layoutVersion"] as? Number)?.toInt()==3 || sources.distinct().size == sources.size))
+        val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("device_id", pairingDeviceId()).addFormDataPart("render_preview", "1")
+        val photoSeconds = (recipe["photoSeconds"] as? Number)?.toDouble() ?: 2.5
+        require(photoSeconds in listOf(1.5, 2.5, 4.0, 6.0)) { "Choose a supported photo pace." }
+        form.addFormDataPart("photo_seconds", photoSeconds.toString())
+        val version=(recipe["layoutVersion"] as? Number)?.toInt() ?: 0
+        val modern=version>=2
+        val studio=version==3
+        var uploadBytes=0L
+        val clipIndexes=org.json.JSONArray()
+        if(modern) {
+            val designer=co.sanaa.agent.core.promote.OfferDesigner(context,recipe)
+            val edits=(recipe["media"] as? List<*>)?.filterIsInstance<Map<*,*>>().orEmpty()
+            val ordered=org.json.JSONArray().also { rows -> sources.forEachIndexed { index,source ->
+                val edit=(if(studio)edits.getOrNull(index) else edits.firstOrNull { it["uri"]==source }).orEmpty()
+                rows.put(org.json.JSONObject().also { row ->
+                    for(key in listOf("fit","zoom","focalX","focalY","rotate","trimStart","trimEnd"))
+                        edit[key]?.let { row.put(key,it) }
+                })
+            } }
+            form.addFormDataPart("layout_version",version.toString()).addFormDataPart("aspect",recipe["aspect"] as? String ?: "portrait")
+                .addFormDataPart("family",designer.frameFamily.toString())
+                .addFormDataPart("scene_edits",ordered.toString()).addFormDataPart("matte",designer.heroMatte)
+        }
+        if(studio)for(key in listOf("arrangement","transition","treatment","motion"))
+            form.addFormDataPart(key,recipe[key] as? String ?: when(key){"arrangement"->"single";"transition"->"dissolve";"treatment"->"clean";else->"still"})
+        var hasClip = false
+        sources.forEachIndexed { index, source ->
+            val uri = android.net.Uri.parse(source)
+            require(uri.scheme == "content")
+            val order=listOf(index)+sources.indices.filter {it!=index}
+            val scene = recipe.entries.associate { it.key to it.value }.toMutableMap().apply {
+                put("sources", order.map {sources[it]})
+                if(studio)put("media",order.map { (recipe["media"] as? List<*>)?.getOrNull(it) ?: emptyMap<String,Any>() })
+            }
+            val designer = co.sanaa.agent.core.promote.OfferDesigner(context, scene)
+            if (index == 0) form.addFormDataPart("movie_y", designer.movieY.toString())
+            val poster=if(studio)designer.renderMotionBase() else designer.render()
+            uploadBytes+=poster.size
+            form.addFormDataPart("slides[]", "slide.jpg", poster.toRequestBody("image/jpeg".toMediaType()))
+            if(studio) {
+                val overlay=designer.renderMotionOverlay();uploadBytes+=overlay.size
+                form.addFormDataPart("overlays[]","graphics.png",overlay.toRequestBody("image/png".toMediaType()))
+            }
+            if (context.contentResolver.getType(uri) == "video/mp4") {
+                require(studio || !hasClip) { "Use one clip per design." }
+                hasClip = true
+                if(studio) {
+                    clipIndexes.put(index);require(clipIndexes.length()<=2) {"Choose up to two clips."}
+                    var size=context.contentResolver.openFileDescriptor(uri,"r")!!.use {it.statSize}
+                    if(size<0)size=context.contentResolver.openInputStream(uri)!!.use { input ->
+                        val buffer=ByteArray(65536);var total=0L
+                        while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=40L*1024*1024)};total
+                    }
+                    uploadBytes+=size
+                    form.addFormDataPart("clips[]","clip.mp4",mediaBody(uri))
+                } else form.addFormDataPart("clip_index", index.toString()).addFormDataPart("clip", "clip.mp4", mediaBody(uri))
+            }
+        }
+        if(studio) {
+            require(uploadBytes<=40L*1024*1024) {"Shorten the clips so all assets fit within 40 MiB."}
+            form.addFormDataPart("clip_indexes",clipIndexes.toString())
+        }
+        val request = Request.Builder().url(url("promote-assets")).post(form.build())
+            .header("Accept", "application/json").header("X-Terminal-Identity", shop.assertion).authenticated().build()
+        return uploadClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val message = runCatching { JSONObject(response.peekBody(4096).string()).optString("message") }.getOrNull()
+                error(message?.takeIf { it.isNotBlank() } ?: "Could not render this video. Try a smaller clip.")
+            }
+            val content = requireNotNull(response.body)
+            check(content.contentType()?.toString() == "video/mp4" && content.contentLength() in 1..40L*1024*1024)
+            val bytes = content.bytes()
+            val digest = co.sanaa.agent.actions.BoundTikTokMedia.sha256(bytes)
+            check(response.header("X-Content-SHA256") == digest)
+            val dir = java.io.File(context.cacheDir, "agent-creatives/promote-" + shop.scope.replace(':', '-'))
+            dir.mkdirs()
+            dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis()-86400000L }?.forEach { it.delete() }
+            val file = java.io.File.createTempFile("review-", ".mp4", dir)
+            file.writeBytes(bytes)
+            androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        }
     }
 
-    suspend fun reportFleetCommand(commandId: String, state: String, reasonCode: String? = null, detail: JSONObject? = null): Boolean {
-        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return false
-        val body = JSONObject().put("state", state)
-        reasonCode?.let { body.put("reason_code", it) }
-        detail?.let { body.put("detail", it) }
-        return runCatching { post("fleet-commands/${config.deviceId}/$commandId/report", body).optBoolean("received", true) }.getOrDefault(false)
+    suspend fun savePromoteAsset(uri: android.net.Uri, expectedScope: String, briefId: String,
+        title: String, description: String, price: String, hours: Int, design: ByteArray? = null, movieY: Int = 0, portraitUri:android.net.Uri?=null): JSONObject {
+        require(config.configSyncEnabled && config.ownerAllowsWork()) { "Connect Amara to Cards first." }
+        require(uri.scheme == "content") { "Choose your asset again." }
+        val shop = TerminalShopIdentity.readFresh(context)
+        require(shop.scope == expectedScope) { "Your shop changed. Reopen the offer in the correct shop." }
+        val resolver = context.contentResolver
+        val body = mediaBody(uri)
+        val approvedDigest=portraitUri?.let { portrait ->
+            require(portrait.scheme=="content")
+            val size=resolver.openFileDescriptor(uri,"r")!!.use {it.statSize}
+            val verticalSize=resolver.openFileDescriptor(portrait,"r")!!.use {it.statSize}
+            require(size>0 && verticalSize>0 && size+verticalSize<=40L*1024*1024) {"Shorten the video so both formats fit within 40 MiB."}
+            resolver.openInputStream(portrait)!!.use {co.sanaa.agent.actions.BoundTikTokMedia.sha256(it.readBytes())}
+        }
+        val approvedOriginalDigest=portraitUri?.let {
+            resolver.openInputStream(uri)!!.use { input -> co.sanaa.agent.actions.BoundTikTokMedia.sha256(input.readBytes()) }
+        }
+        val poster = design?.toRequestBody("image/jpeg".toMediaType())
+        val movie = poster != null && resolver.getType(uri) == "video/mp4"
+        val form = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("device_id", pairingDeviceId()).addFormDataPart("brief_id", briefId)
+            .addFormDataPart("title", title).addFormDataPart("description", description)
+            .addFormDataPart("price", price).addFormDataPart("hours", hours.toString())
+            .addFormDataPart("asset", "creative", if (movie) body else poster ?: body)
+            .apply {
+                if(portraitUri!=null)addFormDataPart("portrait_asset","portrait.mp4",mediaBody(portraitUri))
+                if (movie) {
+                    addFormDataPart("poster", "layout.jpg", requireNotNull(poster))
+                    addFormDataPart("movie_y", movieY.toString())
+                }
+            }.build()
+        return request(Request.Builder().url(url("promote-assets")).post(form)
+            .header("Accept", "application/json").header("X-Terminal-Identity", shop.assertion)
+            .authenticated().build(), uploadClient).also { response ->
+                check(portraitUri==null || response.optBoolean("portrait_approved") && response.optString("portrait_digest")==approvedDigest) {"Review the portrait version again."}
+                check(portraitUri==null || response.optString("original_digest")==approvedOriginalDigest) {"Review the exported video again."}
+                check(!movie || response.optBoolean("design_applied")) { "Cards could not confirm the selected video design." }
+            }
     }
 
     /** Report only the shop named in Terminal's signed, short-lived assertion. */
@@ -219,24 +358,6 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         (snapshot["remoteWorkPaused"] as? Boolean)?.let { body.put("remote_work_paused", it) }
         (snapshot["systemLockout"] as? Boolean)?.let { body.put("system_lockout", it) }
         (snapshot["operationalAlerts"] as? org.json.JSONArray)?.let { body.put("operational_alerts", it) }
-        // Privacy-safe queue summary for the admin brain: counts by domain/kind only.
-        // Never export work keys, targets, payloads or conversation text.
-        (snapshot["queueSummary"] as? Map<*, *>)?.let { queue ->
-            val summary = JSONObject()
-            (queue["pending"] as? Number)?.toInt()?.takeIf { it in 0..1_000_000 }?.let { summary.put("pending", it) }
-            (queue["byDomain"] as? Map<*, *>)?.let { domains ->
-                val obj = JSONObject()
-                domains.forEach { (k, v) -> if (k is String && k.length <= 40 && v is Number) obj.put(k, v.toInt().coerceIn(0, 1_000_000)) }
-                if (obj.length() > 0) summary.put("by_domain", obj)
-            }
-            (queue["topKinds"] as? Map<*, *>)?.let { kinds ->
-                val obj = JSONObject()
-                kinds.forEach { (k, v) -> if (k is String && k.length <= 60 && v is Number) obj.put(k, v.toInt().coerceIn(0, 1_000_000)) }
-                if (obj.length() > 0) summary.put("top_kinds", obj)
-            }
-            (queue["needsReview"] as? Number)?.toInt()?.takeIf { it in 0..1_000_000 }?.let { summary.put("needs_review", it) }
-            if (summary.length() > 0) body.put("queue_summary", summary)
-        }
         return body
     }
 
@@ -330,6 +451,12 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         if (config.deviceId.isBlank()) config.deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: java.util.UUID.randomUUID().toString()
     }
 
+    suspend fun pollFinanceOtp(ready: Boolean): JSONObject = post("otp/poll", JSONObject()
+        .put("device_id", config.deviceId).put("ready", ready))
+
+    suspend fun financeOtpResult(id: String, token: String, action: String): JSONObject = post("otp/$id/result", JSONObject()
+        .put("device_id", config.deviceId).put("claim_token", token).put("action", action))
+
     private suspend fun get(path: String): JSONObject = request(Request.Builder().url(url(path)).get().authenticated().build())
     private suspend fun post(path: String, body: JSONObject, authenticated: Boolean = true): JSONObject {
         val builder = Request.Builder().url(url(path)).post(body.toString().toRequestBody(JSON)).header("Accept", "application/json")
@@ -337,10 +464,12 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         return request(builder.build())
     }
 
-    private suspend fun request(request: Request): JSONObject = suspendCancellableCoroutine { continuation ->
+    private val uploadClient by lazy { client.newBuilder().callTimeout(4,TimeUnit.MINUTES).readTimeout(2,TimeUnit.MINUTES).build() }
+
+    private suspend fun request(request: Request, http: OkHttpClient = client): JSONObject = suspendCancellableCoroutine { continuation ->
         val requestId = UUID.randomUUID().toString()
         val correlated = request.newBuilder().header("X-Amara-Request-ID", requestId).build()
-        val call = client.newCall(correlated)
+        val call = http.newCall(correlated)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -353,6 +482,8 @@ class BackendSync(private val context: Context, private val config: SecureConfig
                     try {
                         val body = response.body?.string().orEmpty()
                         if (!response.isSuccessful) throw IllegalStateException(when (response.code) {
+                            507 -> "Your Promote storage is full."
+                            413 -> "The upload exceeds the server limit."
                             401 -> "Cards connection needs pairing. Open Settings → Connect to Cards admin."
                             429 -> "Cards is receiving too many requests. Try again in a minute."
                             else -> "Cards could not complete the request (HTTP ${response.code}; reference $requestId). Try again shortly."

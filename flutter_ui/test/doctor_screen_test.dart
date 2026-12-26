@@ -11,6 +11,32 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  testWidgets(
+    'storage cleanup reports freed space and the remaining shortfall',
+    (tester) async {
+      const mib = 1024 * 1024;
+      var cleanups = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method != 'runStorageCleanup') return <String, dynamic>{};
+            cleanups++;
+            return {
+              'reclaimedBytes': 8 * mib,
+              'deviceFreeBytes': 900 * mib,
+              'deviceReserveBytes': 1024 * mib,
+            };
+          });
+      await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Free up space'));
+      await tester.pumpAndSettle();
+
+      expect(cleanups, 1);
+      expect(find.textContaining('8.0 MiB freed'), findsOneWidget);
+      expect(find.textContaining('124.0 MiB more'), findsOneWidget);
+    },
+  );
+
   testWidgets('group repair refreshes the observed issue list', (tester) async {
     var repaired = false;
     var reads = 0;
@@ -37,7 +63,12 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
     await tester.pumpAndSettle();
     final button = find.text('Deep repair WhatsApp groups');
-    await tester.ensureVisible(button);
+    await tester.scrollUntilVisible(
+      button.hitTestable(),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(reads, 2);
@@ -91,6 +122,12 @@ void main() {
               return null;
             });
         await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Review obsolete media').hitTestable(),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Review obsolete media'));
         await tester.pumpAndSettle();
@@ -148,6 +185,12 @@ void main() {
         });
     await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Review obsolete media').hitTestable(),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Review obsolete media'));
     await tester.pumpAndSettle();
     expect(
@@ -168,6 +211,12 @@ void main() {
               : {'health': {}, 'issues': [], 'resolved': []};
         });
     await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Review obsolete media').hitTestable(),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Review obsolete media'));
     await tester.pumpAndSettle();
@@ -210,6 +259,12 @@ void main() {
           });
       await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Review obsolete media').hitTestable(),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Review obsolete media'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('obsolete-a'));
@@ -220,6 +275,12 @@ void main() {
         find.textContaining('Media review could not finish'),
         findsOneWidget,
       );
+      await tester.scrollUntilVisible(
+        find.text('Review obsolete media').hitTestable(),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Review obsolete media'));
       await tester.pumpAndSettle();
       expect(previews, 2);
@@ -254,6 +315,12 @@ void main() {
           return {'health': {}, 'issues': [], 'resolved': []};
         });
     await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Review obsolete media').hitTestable(),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Review obsolete media'));
     await tester.pumpAndSettle();
@@ -301,11 +368,28 @@ void main() {
         });
     await tester.pumpWidget(const MaterialApp(home: DoctorScreen()));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Open phone access').hitTestable(),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Open phone access'), findsOneWidget);
+    await tester.ensureVisible(find.text('Check & repair now'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Check & repair now'));
     await tester.pumpAndSettle();
     expect(find.text('Phone control is unavailable'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('No current blockers found').hitTestable(),
+      -180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('No current blockers found'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Latest check details').hitTestable(),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Latest check details'), findsOneWidget);
     expect(find.text('Service checked'), findsNothing);
     await tester.tap(find.text('Latest check details'));

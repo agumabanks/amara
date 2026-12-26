@@ -55,6 +55,19 @@ object ScreenController {
         }
     }
 
+    /** Hold only while an admitted screen task runs; timeout is a crash safety net. */
+    suspend fun <T> withScreenAwake(context: Context, timeoutMs: Long, block: suspend () -> T): T {
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        @Suppress("DEPRECATION")
+        val hold = power?.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "SanaaAgent:active-work")
+        try {
+            hold?.acquire(timeoutMs.coerceIn(1_000L, 660_000L))
+            return block()
+        } finally {
+            if (hold?.isHeld == true) hold.release()
+        }
+    }
+
     fun isScreenOn(context: Context): Boolean {
         screenOnOverride?.let { return it }
         val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false

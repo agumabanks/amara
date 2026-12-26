@@ -23,26 +23,23 @@ data class PromoteCampaign(
     val widgets: List<PromoteWidget> = emptyList(),
     val status: PromoteStatus = PromoteStatus.DRAFT,
     val createdAtMillis: Long = System.currentTimeMillis(),
-    val revision: Int = 0,
+    /** New boosts are explicitly bound to their creating shop. Legacy history stays unchanged. */
     val shopScope: String = "",
-    val previewHeadline: String = "",
+    val startOnActivation: Boolean = false,
+    val primaryTitle: String = "",
+    val primaryImageUrl: String = "",
+    val uploadedOffer: UploadedOffer? = null,
 ) {
     val endsAtMillis: Long get() = startsAtMillis + durationMillis
 
-    /** Review time does not consume slots. A pause keeps the original schedule. */
-    fun forActivation(now: Long): PromoteCampaign = copy(
-        status = PromoteStatus.ACTIVE,
-        startsAtMillis = if (status == PromoteStatus.DRAFT) maxOf(now, startsAtMillis) else startsAtMillis,
-    )
-
-    /**
-     * Validate at creation and again before activation. Duration is limited to 30
-     * days so an old campaign cannot remain silently active indefinitely.
-     */
-    fun validationError(): String? = when {
+    /** Validate fields needed for a durable draft; does not assert it can run now. */
+    /** Drafts retain the owner's requested settings even when current limits make
+     * the schedule impossible to activate. Activation re-runs [validationError]. */
+    fun draftValidationError(): String? = when {
         id.isBlank() || id.length > 100 -> "Campaign needs a valid ID."
         name.isBlank() || name.length > 100 -> "Campaign name must be 1–100 characters."
-        primaryListingId.isBlank() -> "Choose a primary product or service from the catalogue."
+        uploadedOffer != null && (!uploadedOffer.valid() || primaryListingId.isNotEmpty() || supportingListingIds.isNotEmpty()) -> "Invalid uploaded offer."
+        uploadedOffer == null && primaryListingId.isBlank() -> "Choose a primary product or service from the catalogue."
         supportingListingIds.any(String::isBlank) -> "Supporting listings must have valid catalogue IDs."
         primaryListingId in supportingListingIds -> "The primary listing cannot also be a supporting listing."
         supportingListingIds.distinct().size != supportingListingIds.size -> "Choose each supporting listing only once."
@@ -50,24 +47,24 @@ data class PromoteCampaign(
         durationMillis !in MIN_DURATION_MILLIS..MAX_DURATION_MILLIS -> "Campaign duration must be between 1 hour and 30 days."
         startsAtMillis > Long.MAX_VALUE - durationMillis -> "Campaign end time is outside the supported range."
         targetAdCount !in 1..MAX_ADS -> "Choose between 1 and $MAX_ADS ads."
-        targets.isEmpty() -> "Choose at least one approved posting destination."
         targets.any { it.validationError() != null } -> targets.first { it.validationError() != null }.validationError()
-        targets.distinctBy { Triple(it.destination, it.targetId, it.deviceId) }.size != targets.size -> "Choose each posting destination only once."
-        (0 until targetAdCount).groupBy { it % targets.size }.any { (targetIndex, slotIndexes) ->
-            val required = targets[targetIndex].minIntervalMillis
-            slotIndexes.zipWithNext().any { (first, second) -> durationMillis / targetAdCount * (second - first) < required }
-        } -> "The requested ad count is too frequent for at least one destination. Extend the campaign or lower the count."
+        targets.distinct().size != targets.size -> "Choose each posting destination only once."
         discount?.validationError() != null -> discount.validationError()
         widgets.size > MAX_WIDGETS -> "A campaign can include at most $MAX_WIDGETS ad widgets."
         widgets.any { it.validationError() != null } -> widgets.first { it.validationError() != null }.validationError()
         else -> null
     }
 
-    // Older saved schedules may have unused selections. Keep them readable.
-    fun selectionError(): String? = when {
-        targets.size > targetAdCount -> "Schedule at least one ad per selected group."
-        supportingListingIds.size > targetAdCount / 4 -> "Every fourth ad can feature one supporting listing."
-        else -> null
+    /** Full posting feasibility check. Duration is capped at 30 days so an old
+     * campaign cannot remain silently active indefinitely. */
+    fun validationError(): String? {
+        draftValidationError()?.let { return it }
+        if (targets.isEmpty()) return "Choose at least one approved posting destination before activation."
+        return if ((0 until targetAdCount).groupBy { it % targets.size }.any { (targetIndex, slotIndexes) ->
+            val required = targets[targetIndex].minIntervalMillis
+            slotIndexes.zipWithNext().any { (first, second) -> durationMillis / targetAdCount * (second - first) < required }
+        }) "The requested ad count is too frequent for at least one destination. Extend the campaign, lower the count, or add more ready destinations."
+        else null
     }
 
     companion object {
@@ -76,6 +73,14 @@ data class PromoteCampaign(
         const val MIN_DURATION_MILLIS = 60 * 60 * 1000L
         const val MAX_DURATION_MILLIS = 30 * 24 * 60 * 60 * 1000L
     }
+}
+
+data class UploadedOffer(val id: String, val originalDigest: String, val portraitDigest: String,
+    val mime: String, val caption: String, val studioRevision: Long, val shortDigest: String = "", val statusDigest:String=originalDigest) {
+    fun valid() = id.matches(Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) &&
+        (shortDigest.isEmpty() || shortDigest.matches(Regex("[a-f0-9]{64}"))) &&
+        listOf(originalDigest,portraitDigest,statusDigest).all { it.matches(Regex("[a-f0-9]{64}")) } &&
+        mime in setOf("image/jpeg","image/png","image/webp","video/mp4") && caption.isNotBlank() && studioRevision >= 0
 }
 
 enum class PromoteDestination { WHATSAPP_GROUPS, WHATSAPP_STATUS, TIKTOK, YOUTUBE, INSTAGRAM }
@@ -168,12 +173,14 @@ object PromoteSchedule {
         return "promote:${slot.campaignId}:${slot.index}:${slot.target.destination.name.lowercase()}:${slot.target.targetId}"
     }
 
-    fun deadline(campaign: PromoteCampaign, slot: PromoteSlot): Long =
-        slot.scheduledAtMillis + (campaign.durationMillis / campaign.targetAdCount / 2).coerceAtMost(30 * 60_000L)
+    fun claimWindowMillis(campaign: PromoteCampaign): Long =
+        (campaign.durationMillis / campaign.targetAdCount / 2).coerceAtMost(30 * 60_000L)
 
-    fun isOpen(campaign: PromoteCampaign, slot: PromoteSlot, nowMillis: Long): Boolean =
-        campaign.status == PromoteStatus.ACTIVE && nowMillis >= slot.scheduledAtMillis &&
-            nowMillis < deadline(campaign, slot) && nowMillis < campaign.endsAtMillis
+    fun nextOpenOrUpcoming(campaign: PromoteCampaign, now: Long, claimed: Set<Int>): PromoteSlot? {
+        if (campaign.status != PromoteStatus.ACTIVE || campaign.endsAtMillis <= now || campaign.validationError() != null) return null
+        val window = claimWindowMillis(campaign)
+        return slots(campaign).firstOrNull { it.index !in claimed && now - it.scheduledAtMillis < window }
+    }
 
     fun dueSlots(
         campaign: PromoteCampaign,
@@ -184,7 +191,9 @@ object PromoteSchedule {
         if (campaign.status != PromoteStatus.ACTIVE || nowMillis < campaign.startsAtMillis || nowMillis >= campaign.endsAtMillis) return emptyList()
         val all = slots(campaign)
         val next = all.firstOrNull { slot ->
-            isOpen(campaign, slot, nowMillis) && slot.index !in alreadyClaimedIndexes && eligible(slot)
+            val lateWindow = claimWindowMillis(campaign)
+            slot.scheduledAtMillis <= nowMillis && nowMillis - slot.scheduledAtMillis < lateWindow &&
+                slot.index !in alreadyClaimedIndexes && eligible(slot)
         } ?: return emptyList()
         // At most one slot is released on a work-loop pass. Missed slots cannot
         // accumulate into a burst when a device reconnects after being offline.

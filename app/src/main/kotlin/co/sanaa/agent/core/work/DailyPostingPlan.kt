@@ -35,7 +35,7 @@ data class DailyPostingConfig(
     }
     companion object {
         val DEFAULT_WEIGHTS = listOf(0.0,0.0,0.0,0.0,0.0,0.0,1.0,3.0,4.0,3.0,1.0,2.0,4.0,4.0,2.0,1.0,2.0,3.0,4.0,5.0,5.0,3.0,1.0,0.0)
-        fun defaults(platform: String) = if(platform == "youtube") DailyPostingConfig(dailyMin=1,dailyMax=2,dailyCeiling=2,minGapMinutes=240,hourlyCap=1) else DailyPostingConfig()
+        fun defaults(platform: String) = if(platform == "youtube") DailyPostingConfig(dailyMin=1,dailyMax=2,dailyCeiling=2) else DailyPostingConfig()
     }
 }
 

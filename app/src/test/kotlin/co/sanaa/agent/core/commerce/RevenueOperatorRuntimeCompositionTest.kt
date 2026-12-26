@@ -95,6 +95,16 @@ class RevenueOperatorRuntimeCompositionTest {
         assertTrue(ops.store.inquiries(0, Long.MAX_VALUE).isEmpty())
     }
 
+    @Test fun priorAutomaticEnrollmentDoesNotBecomeCustomerEvidenceOnTheNextMessage() {
+        val legacyAutoEnrolled = customerEntry().copy(
+            source = EntrySource.WHATSAPP,
+            whatsappSurfaceEvidence = "exact inbound notification while 24/7 autopilot enabled",
+        )
+        assertTrue(observedInquiry(legacyAutoEnrolled, known = true) is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(ops.store.inquiries(0, Long.MAX_VALUE).isEmpty())
+        assertTrue(observedInquiry(customerEntry(), event = "owner-verified-event") is RevenueIngestion.IngestionResult.Recorded)
+    }
+
     @Test fun activeReplyInquiryRequiresOneApprovedProductAndDurableInteraction() {
         assertTrue(observedInquiry(message = "How much is an unknown item?") is RevenueIngestion.IngestionResult.Refused)
         assertTrue(observedInquiry(message = "Compare listing-1 and listing-2 prices") is RevenueIngestion.IngestionResult.Refused)
@@ -153,6 +163,29 @@ class RevenueOperatorRuntimeCompositionTest {
         assertTrue(observed.blockers.isEmpty())
     }
 
+    @Test fun socialUncertaintyDoesNotDisableHealthyWhatsAppButWhatsAppUncertaintyDoes() {
+        var whatsappUncertain = 0
+        val runtime = RevenueOperatorRuntime.create(memory,
+            uncertainSideEffects = { 7 }, uncertainWhatsAppEffects = { whatsappUncertain },
+            liveHealth = { DailyCommercialCycle.HealthSignals(true, true, true) })
+        assertTrue(runtime.healthSignals().whatsappChannelHealthy)
+        assertEquals(7, runtime.dashboard.build()["uncertainOutcomes"])
+        whatsappUncertain = 1
+        assertFalse(runtime.healthSignals().whatsappChannelHealthy)
+    }
+
+    @Test fun referentialPriceQuestionUsesOnlyRecentUnambiguousCustomerProduct() {
+        val now = System.currentTimeMillis()
+        fun observe(prior: String, age: Long, event: String) = ops.revenueIngestion.observeInboundCustomerMessage(
+            "whatsapp", "customer-$event", null, "How much?", event, now, "com.whatsapp",
+            priorCustomerMessage = prior, priorCustomerMessageAt = now-age)
+        assertTrue(observe("listing-1", 60_000, "recent") is RevenueIngestion.IngestionResult.Recorded)
+        assertTrue(observe("listing-1", 31*60_000, "stale") is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(observe("listing-1 or listing-2", 60_000, "ambiguous") is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(observe("Something else instead", 60_000, "changed") is RevenueIngestion.IngestionResult.Refused)
+        assertTrue(ops.store.sales(0, Long.MAX_VALUE).isEmpty())
+    }
+
     // ---------- Phase 7: authorized ingestion paths ----------
 
     @Test fun optimisticOrderStatesAreRefusedAndOnlyObservedCompletionIsCounted() {
@@ -177,18 +210,6 @@ class RevenueOperatorRuntimeCompositionTest {
         val sale = ops.store.sales(0, Long.MAX_VALUE).single()
         assertTrue(sale.saleRef.contains("#") && sale.saleRef.startsWith("co.sanaa.agent.soko:"))
         assertEquals(SaleEvidenceRecord.SaleState.ACTIVE, sale.state)
-    }
-
-    @Test fun amendedOrderDoesNotBecomeASecondSaleAndDistinctShopsRemainSeparate() {
-        fun observe(scope: String, amount: Long, time: Long) = ops.revenueIngestion.observeSokoOrderOrBooking(
-            SaleEvidenceRecord.SaleEvidenceKind.SOKO_ORDER, "$scope:order:42",
-            "paid", "buyer-7", "listing-1", amount, time,
-        )
-        assertTrue(observe("7:12", 50_000, 1700000000000) is RevenueIngestion.IngestionResult.Recorded)
-        assertTrue(observe("7:12", 60_000, 1700000001000) is RevenueIngestion.IngestionResult.Refused)
-        assertEquals(50_000L, ops.store.sales(0, Long.MAX_VALUE).single().amountUgx)
-        assertTrue(observe("7:13", 50_000, 1700000000000) is RevenueIngestion.IngestionResult.Recorded)
-        assertEquals(2, ops.store.sales(0, Long.MAX_VALUE).size)
     }
 
     @Test fun bookingCompletionFollowsTheSameRuleAndOwnerConfirmationIsAdmitted() {

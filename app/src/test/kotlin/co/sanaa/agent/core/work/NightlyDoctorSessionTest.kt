@@ -25,6 +25,18 @@ class NightlyDoctorSessionTest {
         assertFalse(NightlyDoctorCleanup.canRetireOldEffects(listOf(old.copy(capability = co.sanaa.agent.core.CapabilityIds.REPLY_WHATSAPP)), now))
         assertEquals(co.sanaa.agent.core.SideEffectState.UNCERTAIN, old.state)
     }
+    @Test fun previousDayRecoverySelectsOnlySettledUnknownGroupEffectsBeforeLocalMidnight() {
+        val cutoff = 200_000_000L
+        val old = co.sanaa.agent.core.SideEffectTransaction("old", co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP,
+            "Group", "hash", null, co.sanaa.agent.core.SideEffectState.UNCERTAIN, cutoff - 10, cutoff - 1, "Unknown")
+        val justUpdated = old.copy(idempotencyKey = "updated", updatedAt = cutoff)
+        val today = old.copy(idempotencyKey = "today", createdAt = cutoff)
+        val replied = old.copy(idempotencyKey = "reply", capability = co.sanaa.agent.core.CapabilityIds.REPLY_WHATSAPP)
+        val active = old.copy(idempotencyKey = "active", state = co.sanaa.agent.core.SideEffectState.ACTING)
+        assertEquals(listOf(old), NightlyDoctorCleanup.previousDayUnknownGroupEffects(
+            listOf(old, justUpdated, today, replied, active), cutoff))
+        assertEquals(co.sanaa.agent.core.SideEffectState.UNCERTAIN, old.state)
+    }
     @Test fun midnightDoesNotCreateAnotherMaintenanceSession() {
         val quiet = QuietHoursPolicy.parse("22:00", "06:00")!!
         val zone = ZoneId.of("Africa/Kampala")

@@ -25,9 +25,19 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
         "SELECT listing_id, offering_type FROM promotions WHERE audience=? AND outcome='VERIFIED' GROUP BY listing_id, offering_type ORDER BY MAX(created_at) DESC", arrayOf(audience),
     ).use { c -> buildList { while (c.moveToNext()) add(Promotion(c.getString(0), c.getString(1))) } }
 
-    fun unresolvedListingIds(audience: String): Set<String> = readableDatabase.rawQuery(
-        "SELECT DISTINCT listing_id FROM promotions WHERE audience=? AND outcome='UNCERTAIN'", arrayOf(audience),
-    ).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+    fun unresolvedListingIds(audience: String): Set<String> {
+        val rows=readableDatabase.rawQuery(
+            "SELECT work_key,listing_id FROM promotions WHERE audience IN (?,?) AND outcome='UNCERTAIN'",arrayOf(audience,legacyTikTokAudience(audience)),
+        ).use { c->buildList { while(c.moveToNext())add(c.getString(0) to c.getString(1)) } }
+        if(!audience.startsWith("tiktok:") || rows.isEmpty())return rows.map{it.second}.toSet()
+        val archive=co.sanaa.agent.core.OwnerBacklogArchive(context)
+        return co.sanaa.agent.core.AmaraMemory(context).use { memory ->
+            rows.filterNot { (key,_) ->
+                val receipt=memory.findSideEffectTransaction(key)
+                receipt!=null && receipt.capability==co.sanaa.agent.core.CapabilityIds.POST_TIKTOK && archive.contains(receipt)
+            }.map{it.second}.toSet()
+        }
+    }
 
     /** Verified exposure controls coverage; attempt recency prevents one broken item monopolizing it. */
     fun selectForAudience(listings: List<SokoListing>, audience: String,
@@ -61,8 +71,8 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
 
     fun recentTikTokListingIds(audience: String): Set<String> =
         if (!audience.startsWith("tiktok:")) emptySet() else readableDatabase.rawQuery(
-            "SELECT DISTINCT listing_id FROM promotions WHERE audience=? AND outcome='VERIFIED' AND created_at>=?",
-            arrayOf(audience, (System.currentTimeMillis() - 6 * 60 * 60 * 1000L).toString()),
+            "SELECT DISTINCT listing_id FROM promotions WHERE audience IN (?,?) AND outcome='VERIFIED' AND created_at>=?",
+            arrayOf(audience, legacyTikTokAudience(audience), (System.currentTimeMillis() - 6 * 60 * 60 * 1000L).toString()),
         ).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
 
     fun bind(key: String, audience: String, listing: SokoListing) {
@@ -79,10 +89,20 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
         outcome(key, "MEDIA_REJECTED")
     }
 
-    private fun mediaFingerprint(listing:SokoListing):String = co.sanaa.agent.core.ContentHashing.hash(
-        listOf(listing.id,listing.title,listing.imageUrl.orEmpty(),
-            listing.raw.optJSONArray("gallery_urls")?.toString().orEmpty(),
-            co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION).joinToString("\u0000"))
+    /** A later layout can use a different subset of the same photos. Preserve
+     * attempt recency without excluding the entire listing from the next slot. */
+    fun recordLayoutRejection(workKey: String, audience: String, listing: SokoListing) {
+        val key = "layout:$workKey:${mediaFingerprint(listing)}"
+        bind(key, audience, listing)
+        outcome(key, "LAYOUT_REJECTED")
+    }
+
+    private fun mediaFingerprint(listing:SokoListing):String =
+        co.sanaa.agent.actions.BoundTikTokMedia.sha256(
+            listOf(listing.id,listing.title,listing.imageUrl.orEmpty(),
+                listing.raw.optJSONArray("gallery_urls")?.toString().orEmpty(),
+                listing.raw.optJSONArray(co.sanaa.agent.modules.StudioCatalogue.GALLERY)?.toString().orEmpty(),
+                co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION).joinToString("\u0000").toByteArray())
 
     /** Applies even to previously successful items. A changed photo/title/version
      * is immediately eligible; unchanged failed media is retried after one hour. */
@@ -115,7 +135,7 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
             buildList<Long> { while(it.moveToNext()) add(it.getLong(0)) }
         }
         val saved = report()
-        val scope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.read(context).scope }.getOrNull()
+        val scope = runCatching { co.sanaa.agent.core.TerminalShopIdentity.readFresh(context).scope }.getOrNull()
         val report = if (MarketGrowthReview.reportMatchesScope(saved,scope)) saved else JSONObject()
 
         return mapOf("promotionOutcomes" to promotions, "replyOutcomes" to replies,
@@ -134,6 +154,14 @@ class GrowthStore(private val context: Context) : SQLiteOpenHelper(context, "ama
     }
 
     companion object {
+        fun tikTokAudience(shop:String,profile:String):String {
+            require(shop.matches(Regex("[1-9][0-9]*:[1-9][0-9]*")))
+            require(profile.matches(Regex("@[A-Za-z0-9._]{2,40}")))
+            return "tiktok:$shop:${profile.lowercase()}"
+        }
+        internal fun legacyTikTokAudience(audience:String)=
+            if(audience.matches(Regex("tiktok:[1-9][0-9]*:[1-9][0-9]*:@[A-Za-z0-9._]{2,40}")))
+                audience.substringBeforeLast(":") else audience
         fun groupAudience(shopScope: String, groupId: String): String {
             require(shopScope.isNotBlank() && groupId.isNotBlank())
             return "wa-group:$shopScope:$groupId"

@@ -26,6 +26,12 @@ class TikTokCommentReplySurface(private val actions: AccessibilityActions) {
         }
         return null
     }
+    /** Snapshot only the proven comment container; surrounding feed text is not conversation history. */
+    fun context(author:String,body:String):String? = row(author,body)?.let { container ->
+        all(container).filter { it.isVisibleToUser }.map(::label)
+            .filter { it.isNotBlank() && !it.equals("Reply",true) }
+            .distinct().joinToString("\n").take(2400)
+    }
     private fun exactThread(author:String,body:String) = row(author,body)!=null
     @RequiresTransaction(reason="Reply to exact own-video TikTok comment")
     suspend fun reply(author:String,body:String,response:String):Boolean {

@@ -58,9 +58,17 @@ class RevenueDashboard(
         val campaignTouches = store.campaignTouches(fromMs = monthStart, toMs = now)
         val deliveryObservations = store.deliveryObservations(fromMs = monthStart, toMs = now)
 
+        val setupMissing = buildList {
+            if (policyNow?.allowedProducts.isNullOrEmpty()) add("APPROVED_PRODUCTS")
+            if (policyNow?.approvedChannels.isNullOrEmpty()) add("APPROVED_CHANNELS")
+            if (policyNow?.permittedAudience.isNullOrBlank()) add("CUSTOMER_AUDIENCE")
+            if (configuredZone == null) add("REPORTING_TIMEZONE")
+        }
         return mapOf(
             // Targets (owner-configured; NOT-CONFIGURED when absent — never invented).
             "policyConfigured" to (policyNow != null),
+            "commercialSetupReady" to setupMissing.isEmpty(),
+            "commercialSetupMissing" to setupMissing,
             "reportingZone" to zone.id,
             "reportingZoneState" to if (configuredZone != null) "OWNER_CONFIGURED" else "UTC_FALLBACK_OWNER_TIMEZONE_MISSING",
             "dailyInquiryTarget" to policyNow?.dailyQualifiedInquiryTarget,

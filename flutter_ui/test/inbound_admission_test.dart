@@ -11,7 +11,7 @@ void main() {
   ) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-          if (call.method == 'autonomousDashboard') {
+          if (call.method == 'autonomousDashboard')
             return {
               'queue': {
                 'inboundAdmission': {'waiting': 2, 'needsReview': 1},
@@ -25,11 +25,12 @@ void main() {
                 ],
               },
             };
-          }
           return <String, dynamic>{};
         });
     await tester.pumpWidget(const MaterialApp(home: WorkScreen()));
     await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.textContaining('Attention').first);
+    await tester.pumpAndSettle();
     expect(find.text('2 incoming messages waiting'), findsOneWidget);
     expect(
       find.text('Saved for when queue space opens. No reply has been sent.'),

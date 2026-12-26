@@ -1,0 +1,18 @@
+{
+  "app/Services/AmaraControlCenter.php": {
+    "before_sha256": "a93f36da568cf346b1856df0d3fcb49cd52013b7c12faac79074610f79d22fbb",
+    "after_sha256": "700675668f3b92ec188c3f6733c8f11cb1e05dc8674e2634d18e812511f0ae80"
+  },
+  "public/js/amara-control-center.js": {
+    "before_sha256": "c84b84c784814006e4d4bb48d93a2cf19424be31f9bac8f8393fef4969e86484",
+    "after_sha256": "b89160481d7c2682bdef8c38def73c9dd49539ab9de9224dbfb1f56a9b92c595"
+  },
+  "public/css/amara-control-center.css": {
+    "before_sha256": "76d9a45e05eb4eaa01a18dbee15ffd685f67482642ceb1558138e31a11a1f118",
+    "after_sha256": "b3e19c670d806e9bacaef883dec04e181812ab03b915a499acd38f6b04d07b98"
+  },
+  "tests/Feature/AmaraControlCenterTest.php": {
+    "before_sha256": "408d0e5410c8ff25edd3a72ac7ca09543fd4397477c4497ba78876bf310ec06a",
+    "after_sha256": "633fd681887ec53056f2ffab02f35dca5c23fdb68c177b6a99718f310cb5560d"
+  }
+}

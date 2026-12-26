@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../bridge/agent_channel.dart';
 import '../contacts/contact_permissions_screen.dart';
 import '../permissions/phone_access_screen.dart';
+import '../settings/whatsapp_groups_screen.dart';
 
 class ToolsTab extends StatefulWidget {
   const ToolsTab({super.key});
@@ -72,6 +73,18 @@ class _ToolsTabState extends State<ToolsTab> {
                       ),
                     );
                   },
+                ),
+                const SizedBox(height: 24),
+                _sectionHeader('WHATSAPP GROUPS', 0),
+                _navTile(
+                  Icons.groups_outlined,
+                  'WhatsApp groups',
+                  'Discover, add, manage and post to groups',
+                  () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const WhatsAppGroupsScreen(),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 24),
                 _sectionHeader('CONTACTS', 0),

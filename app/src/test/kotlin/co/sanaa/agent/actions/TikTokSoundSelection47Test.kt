@@ -63,4 +63,18 @@ class TikTokSoundSelection47Test {
         val sheet=capsule.copy(path="0/picker",parent="0",id="${TikTokSoundSelection.PACKAGE}:id/g0z")
         assertFalse(TikTokSoundSelection.composerConfirmed(f.copy(nodes=f.nodes+sheet),track))
     }
+
+    @Test fun storyTriggerStaysOnTheConfirmedTrackAndDistinctFromNext() {
+        val frame = captured("composer-bless-my-hustle")
+        val track = "Bless My Hustle"
+        val target = TikTokPublishControl.recheck(frame,frame,"caption",track)
+        assertNotNull(target)
+        assertTrue(target!!.clickable)
+        assertFalse(frame.inside(frame.nodes.single { it.text == "Next" }, target))
+        assertNull(TikTokPublishControl.recheck(frame,captured("composer-no-sound"),"caption",track))
+        assertNull(TikTokPublishControl.recheck(frame,captured("composer-breathe-the-sky"),"caption",track))
+        assertNull(TikTokPublishControl.recheck(frame,frame.change("tv_quick_publish") {
+            it.copy(text="Post")
+        },"caption",track))
+    }
 }

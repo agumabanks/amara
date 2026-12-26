@@ -6,10 +6,10 @@ import androidx.security.crypto.MasterKey
 import org.json.JSONObject
 
 class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
-    private val shopIdentityPrefs = context.getSharedPreferences("terminal_shop_identity", Context.MODE_PRIVATE)
+    private val observedShop = { TerminalShopIdentity.observedScopeHint(context.applicationContext) }
     private val ownerPower = OwnerPower(context)
     fun ownerAllowsWork(): Boolean = ownerPower.isOn()
-    /** Read on every dispatch; configuration sync must remain available to unlock. */
+    /** Remote work holds are checked at dispatch; config sync retains its owner gate. */
     fun remoteWorkBlocker(): String? = when {
         systemLockout -> "System access is locked by remote control"
         remoteWorkPaused -> "Work is paused by remote control"
@@ -35,6 +35,48 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
      * the UI, logs, telemetry, or a model prompt.
      */
     var groqApiKeys: String by stringPreference("groq_api_keys")
+
+    /** Owner-only WhatsApp routing. Never part of remote overrides or public settings. */
+    internal fun whatsAppAiConfiguration():org.json.JSONObject = runCatching {
+        org.json.JSONObject(prefs.getString("whatsapp_ai_configuration","{}")!!)
+    }.getOrDefault(org.json.JSONObject())
+    internal fun retainWhatsAppAiConfiguration(value:org.json.JSONObject) {
+        require(value.keys().asSequence().all {it in setOf("mode","model","reserved","keys")})
+        check(prefs.edit().putString("whatsapp_ai_configuration",value.toString()).commit())
+    }
+    internal fun whatsAppGroqCooldowns():Map<String,Long> = runCatching {
+        val value=org.json.JSONObject(prefs.getString("whatsapp_groq_cooldowns","{}")!!)
+        value.keys().asSequence().filter {it.matches(Regex("[a-f0-9]{64}"))}.associateWith(value::getLong)
+    }.getOrDefault(emptyMap())
+    internal fun retainWhatsAppGroqCooldowns(value:Map<String,Long>) {
+        require(value.keys.all {it.matches(Regex("[a-f0-9]{64}"))})
+        check(prefs.edit().putString("whatsapp_groq_cooldowns",org.json.JSONObject(value).toString()).commit())
+    }
+
+    internal fun groqCooldowns(): Map<String, Long> = runCatching {
+        val value = org.json.JSONObject(prefs.getString("groq_cooldowns", "{}")!!)
+        value.keys().asSequence().filter { it.matches(Regex("[a-f0-9]{64}")) }
+            .associateWith { value.getLong(it) }
+    }.getOrDefault(emptyMap())
+
+    internal fun retainGroqCooldowns(value: Map<String, Long>) {
+        require(value.keys.all { it.matches(Regex("[a-f0-9]{64}")) })
+        check(prefs.edit().putString("groq_cooldowns", org.json.JSONObject(value).toString()).commit())
+    }
+
+    internal fun retainGroqCapacity(observation: org.json.JSONObject) {
+        // Fields originate from the bounded structural allowlist in GroqClient.
+        require(observation.keys().asSequence().all { it in setOf("observed_at", "http_status",
+            "limit_requests_rpd", "remaining_requests_rpd", "limit_tokens_tpm", "remaining_tokens_tpm", "model", "stage", "request_bytes",
+            "retry_after_ms","limit_kind","quota_limit","quota_used","quota_requested") })
+        check(prefs.edit().putString("groq_capacity", observation.toString()).commit())
+        if(observation.optString("stage") in setOf("sales_reply","follow_up_decision","whatsapp_inbound_classification","conversation_reply","conversation_decision"))
+            check(prefs.edit().putString("whatsapp_groq_capacity",observation.toString()).commit())
+    }
+    fun whatsAppGroqCapacity():org.json.JSONObject=runCatching {org.json.JSONObject(prefs.getString("whatsapp_groq_capacity","{}")!!)}.getOrDefault(org.json.JSONObject())
+    fun groqCapacityObservation(): org.json.JSONObject = runCatching {
+        org.json.JSONObject(prefs.getString("groq_capacity", "{}")!!)
+    }.getOrDefault(org.json.JSONObject())
     var groqEndpoint: String by stringPreference("groq_endpoint", DEFAULT_ENDPOINT)
     var groqModel: String by stringPreference("groq_model", DEFAULT_MODEL)
     var groqVisionModel: String by stringPreference("groq_vision_model")
@@ -55,13 +97,20 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
             // Repeated backend config sync is not owner consent to move an old
             // brief to a newly logged-in shop. Preserve its original binding.
             val scope=if(bounded==businessBrief) prefs.getString("business_brief_scope", "").orEmpty()
-                else shopIdentityPrefs.getString("scope", "").orEmpty()
+                else observedShop().orEmpty()
             prefs.edit().putString("business_brief", bounded)
                 .putString("business_brief_scope", scope).apply()
         }
     fun businessBriefForShop(scope: String): String =
         businessBrief.takeIf { scope.isNotBlank() && prefs.getString("business_brief_scope", "") == scope }.orEmpty()
     var managerWhatsApp: String by stringPreference("manager_whatsapp")
+    var managerReportCadence: String by stringPreference("manager_report_cadence", "daily")
+    var managerReportHour: Int
+        get()=prefs.getInt("manager_report_hour",18).coerceIn(0,23)
+        set(value) { prefs.edit().putInt("manager_report_hour",value.coerceIn(0,23)).apply() }
+    var managerReportDay: Int
+        get()=prefs.getInt("manager_report_day",5).coerceIn(1,7)
+        set(value) { prefs.edit().putInt("manager_report_day",value.coerceIn(1,7)).apply() }
     var ownerPhone: String by stringPreference("owner_phone")
     var whatsAppGroupsJson: String by stringPreference("whatsapp_groups", "[]")
     var monitoredWhatsAppJson: String by stringPreference("monitored_whatsapp", "[]")
@@ -115,15 +164,6 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
         set(value) { prefs.edit().putBoolean("vision_consent", value).apply() }
 
     /**
-     * Live screen sharing with the Cards admin console. Default OFF: streaming a
-     * phone screen is more sensitive than health facts, so it carries its own
-     * consent independent of visionConsent, telemetryOptIn and config sync.
-     */
-    var consoleOptIn: Boolean
-        get() = prefs.getBoolean("console_opt_in", false)
-        set(value) { prefs.edit().putBoolean("console_opt_in", value).apply() }
-
-    /**
      * TikTok test mode: when enabled, posts TikTok ads every 10 minutes from Soko Terminal listings.
      * Default OFF: only enabled during testing windows.
      */
@@ -168,8 +208,8 @@ class SecureConfig(context: Context, useEncryptedPrefs: Boolean = true) {
         set(value) { prefs.edit().putBoolean("tiktok_comments_enabled", value).apply() }
 
     /**
-     * WhatsApp automation enabled.
-     * Default OFF. The owner explicitly grants standing autopilot authority.
+     * Chat autopilot covers customer replies and follow-ups. Status and group
+     * ads have independent opt-ins. All default to inactive without consent.
      */
     var whatsAppAutomationEnabled: Boolean
         get() = prefs.getBoolean("whatsapp_automation_enabled", false)

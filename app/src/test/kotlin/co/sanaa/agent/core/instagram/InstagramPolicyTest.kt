@@ -35,4 +35,11 @@ class InstagramPolicyTest {
         assertNotEquals(InstagramCrossPostPolicy.key("first","328:41","content"),InstagramCrossPostPolicy.key("second","328:41","content"))
     }
 
+    @Test fun delayedPublicSourceUsesVerifiedPublicationTimeRatherThanQueueCreation() {
+        assertTrue(InstagramCrossPostPolicy.newVerifiedSource(SideEffectState.VERIFIED,CapabilityIds.POST_TIKTOK,2000,1500))
+        assertFalse(InstagramCrossPostPolicy.newVerifiedSource(SideEffectState.VERIFIED,CapabilityIds.POST_TIKTOK,1000,1500))
+        assertFalse(InstagramCrossPostPolicy.newVerifiedSource(SideEffectState.UNCERTAIN,CapabilityIds.POST_TIKTOK,2000,1500))
+        assertFalse(InstagramCrossPostPolicy.newVerifiedSource(SideEffectState.VERIFIED,CapabilityIds.BROADCAST_GROUP_WHATSAPP,2000,1500))
+    }
+
 }

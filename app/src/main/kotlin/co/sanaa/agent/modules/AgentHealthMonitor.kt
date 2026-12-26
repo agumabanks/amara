@@ -31,7 +31,6 @@ class AgentHealthMonitor(
     private val reconcile: () -> Unit = {},
     private val governorDashboard: () -> Map<String, Any> = { emptyMap() },
     private val pendingWorkCount: () -> Int? = { null },
-    private val queueSummary: () -> Map<String, Any> = { emptyMap() },
     private val businessProgress: (Long) -> List<Map<String, Any>> = { emptyList() },
     private val backgroundReport: (Map<String, Any>) -> Unit = {},
 ) {
@@ -70,7 +69,24 @@ class AgentHealthMonitor(
         val screenLimit = ((governor["screenLimitMinutes"] as? Number)?.toInt() ?: 90) * 60
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
         val backendStatus = backendReadiness.snapshot()
+        val groqRateLimit = groq.rateLimitStatus()
+        val publishingPaused = co.sanaa.agent.core.CreativeQualityHold(context).active
+        val youtube = co.sanaa.agent.core.shorts.ShortsSettings(context)
+        val youtubeConfigured = isInstalled("com.google.android.youtube") &&
+            co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(youtube.channel)
+        val youtubePolicyState = when {
+            !youtube.enabled -> "DISABLED"
+            !youtubeConfigured -> "NOT_CONFIGURED"
+            else -> co.sanaa.agent.core.shorts.YouTubePolicyStore(context).state().name
+        }
+        val youtubeReceiptHeld = youtube.enabled && youtubeConfigured && memory?.let {
+            co.sanaa.agent.core.shorts.ShortsManagement.hasBlockingReceipt(context, it, youtube.channel)
+        } == true
+        co.sanaa.agent.core.work.WorkBlockers(context).reconcileYouTubeAlerts(
+            youtube.enabled, youtubePolicyState in setOf("OWNER_REVIEWED", "NOT_CONFIGURED"), youtubeReceiptHeld || memory == null,
+        )
         val blockers = buildList {
+            if (co.sanaa.agent.actions.WhatsAppSessionGuard.held(context)) add(co.sanaa.agent.actions.WhatsAppSessionGuard.REASON)
             progress.filter { it["status"] in setOf("STALLED", "NEEDS_OWNER", "CLOCK_CHANGED") }.forEach {
                 add("${it["channel"]}${it["destination"]?.toString()?.takeIf(String::isNotBlank)?.let { name -> " ($name)" }.orEmpty()}: ${if (it["status"] == "CLOCK_CHANGED") "device clock changed; progress timing needs review" else
                     "expected work has no verified result for ${it["eligibleMinutesWithoutResult"]} eligible minutes. " +
@@ -80,23 +96,34 @@ class AgentHealthMonitor(
                 add(backendStatus["detail"].toString())
             if (!co.sanaa.agent.core.OwnerPower(context).isOn()) add("Amara is off by owner request; work is held until turned on")
             if (!groq.hasConfiguredKey()) add("No Groq credential is configured; model work is unavailable")
+            if (publishingPaused) add(co.sanaa.agent.core.CreativeQualityHold.REASON)
+            if (youtubePolicyState in setOf("UNKNOWN", "DETECTED"))
+                add("YouTube: owner review of the configured channel's upload restrictions is required in Settings; old parked uploads remain held")
+            if (groqRateLimit["allRateLimited"] == true)
+                add("All configured Groq keys are rate-limited; work that needs AI is waiting for a retry")
             addAll(scheduleBlockers())
             val config = co.sanaa.agent.core.SecureConfig(context)
             val instagram=co.sanaa.agent.core.instagram.InstagramSettings(context)
             if(instagram.enabled && !co.sanaa.agent.core.instagram.InstagramSettings.validAccount(instagram.account)) add("Instagram: choose the exact account in Settings")
             memory?.let { ledger ->
-                if(instagram.enabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_INSTAGRAM).isNotEmpty())
+                if(instagram.enabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_INSTAGRAM).any { !co.sanaa.agent.core.OwnerBacklogArchive(context).contains(it) })
                     add("Instagram: earlier publication is unconfirmed; inspect the configured account before retrying")
-                if (config.whatsAppStatusEnabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).isNotEmpty())
+                if (config.whatsAppStatusEnabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_WHATSAPP_MEDIA_STATUS).any { !co.sanaa.agent.core.OwnerBacklogArchive(context).contains(it) })
                     add("WhatsApp Status: an earlier publication is uncertain. Inspect My Status and match the saved caption; keep its receipt held until resolved.")
-                if (config.tikTokStoriesEnabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_TIKTOK_STORY).isNotEmpty())
+                if (config.tikTokStoriesEnabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_TIKTOK_STORY).any { !co.sanaa.agent.core.OwnerBacklogArchive(context).contains(it) })
                     add("TikTok Stories: an earlier Story was tapped but not confirmed. Inspect the selected account's Story or archive and match the content before another attempt.")
-                if (co.sanaa.agent.core.shorts.ShortsSettings(context).enabled && ledger.unresolvedSideEffectTransactions(co.sanaa.agent.core.CapabilityIds.POST_YOUTUBE_SHORT).isNotEmpty())
-                    add("YouTube: earlier uploads remain uncertain. Inspect the configured channel's content list and match each saved upload; do not reupload them.")
             }
+            if (youtubeReceiptHeld)
+                add("YouTube: an earlier upload on ${youtube.channel} still needs verification. Check the channel's content list before another upload.")
             (loop["blockers"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.forEach { issue ->
                 val reason = issue["reason"]?.toString().orEmpty()
-                if (reason.isNotBlank() && issue["managerReport"] != true) add("${issue["task"] ?: "Work"}: $reason")
+                val id = issue["id"]?.toString().orEmpty()
+                val duplicatedYouTubeAlert = id == "youtube-policy" ||
+                    id.startsWith("failure:YOUTUBE_SHORT_PUBLISH:") &&
+                    (reason in setOf("POLICY_STATE_UNKNOWN", "POLICY_STATE_DETECTED") ||
+                        reason.startsWith("A previous YouTube upload on this channel is unconfirmed."))
+                if (!InquiryHealth.historical(issue,now) && !duplicatedYouTubeAlert && reason.isNotBlank() && issue["managerReport"] != true)
+                    add("${issue["task"] ?: "Work"}: $reason")
             }
             val permissions = co.sanaa.agent.permissions.SelfHealingPermissionManager(context)
             for (check in listOf(permissions.diagnoseOverlay(), permissions.diagnoseBattery(),
@@ -125,15 +152,18 @@ class AgentHealthMonitor(
         return mapOf(
             "nightlyDoctor" to co.sanaa.agent.core.work.NightlyDoctorCleanup.diagnostics(context),
             "backend" to backendStatus, "issueHistory" to issueHistory.rows(), "lastCheckAt" to healthPrefs.getLong("last_at",0L), "checkIntervalMinutes" to 30,
+            "historicalInquiryNotices" to InquiryHealth.retained(loop,now).size,
             "healthy" to blockers.isEmpty(), "blockers" to blockers, "network" to network.state.name,
             "transport" to network.transportType, "batteryPercent" to batteryPercent, "batteryPaused" to batteryPaused,
             "charging" to charging,
+            "groqRateLimit" to groqRateLimit,
+            "adPublishingPaused" to publishingPaused,
+            "youtubePolicyState" to youtubePolicyState,
             "accessibilityBound" to accessibility.isAvailable(), "serviceRunning" to isServiceRunning(),
             "ownerAlert" to mapOf("attemptedAt" to healthPrefs.getLong("last_owner_alert_at", 0L),
                 "status" to (healthPrefs.getString("last_owner_alert_key", null)?.let { memory?.findSideEffectTransaction(it)?.state?.name }
                     ?: healthPrefs.getString("last_owner_alert_status", "NOT_REQUESTED").orEmpty())),
             "businessProgress" to progress, "loop" to loop, "governor" to governor, "pendingWorkCount" to (runCatching { pendingWorkCount() }.getOrNull() ?: "unknown"), "updatedAt" to now,
-            "queueSummary" to runCatching { queueSummary() }.getOrDefault(emptyMap()),
             "remoteCommandRevision" to remote.remoteCommandRevision, "remoteWorkPaused" to remote.remoteWorkPaused,
             "systemLockout" to remote.systemLockout,
         )
@@ -179,11 +209,11 @@ class AgentHealthMonitor(
             recoveryRequested = runCatching { selfHeal() }.isSuccess
             co.sanaa.agent.core.EvaluationJournal(context).record("health_recovery_requested")
         }
-        issueHistory.observe(blockers, now, recoveryRequested)
+        issueHistory.observe(blockers + InquiryHealth.retained(snapshot["loop"] as? Map<*,*> ?: emptyMap<String,Any>(),now), now, recoveryRequested)
         // Cloud configuration and telemetry are requested after the local sweep.
         val after=snapshot()
         val currentBlockers=(after["blockers"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-        issueHistory.observe(currentBlockers, System.currentTimeMillis())
+        issueHistory.observe(currentBlockers + InquiryHealth.retained(after["loop"] as? Map<*,*> ?: emptyMap<String,Any>(),after["updatedAt"] as Long), System.currentTimeMillis())
         checks["Groq intelligence configured"]=groq.hasConfiguredKey()
         checks["foreground service"]=isServiceRunning()
         val failed = (checks.filterValues { !it }.keys + currentBlockers).distinct()
@@ -192,21 +222,32 @@ class AgentHealthMonitor(
         } else ""
         val summary = (if (failed.isEmpty()) "All agent health checks are green" else "Needs attention: ${failed.joinToString()}") + failureNote
         if (failed.isEmpty()) state.success(NAME) else state.failure(NAME, summary)
+        val distribution = co.sanaa.agent.core.SecureConfig(context)
         co.sanaa.agent.core.EvaluationJournal(context).record("operational_health",
             fields = org.json.JSONObject().put("healthy", failed.isEmpty())
-                .put("blocker_count", currentBlockers.size).put("network", after["network"])
+                .put("historical_inquiry_notices",after["historicalInquiryNotices"]).put("blocker_count", currentBlockers.size).put("network", after["network"])
                 .put("battery_percent", after["batteryPercent"])
+                .put("whatsapp_automation_enabled", distribution.whatsAppAutomationEnabled)
+                .put("whatsapp_inbound_enabled", distribution.whatsAppInboundEnabled)
+                .put("whatsapp_status_enabled", distribution.whatsAppStatusEnabled)
+                .put("whatsapp_groups_enabled", distribution.whatsAppGroupsEnabled)
+                .put("tiktok_posting_enabled", distribution.tikTokTestMode)
+                .put("tiktok_social_enabled", distribution.tikTokSocialEnabled)
+                .put("tiktok_stories_enabled", distribution.tikTokStoriesEnabled)
                 .put("loop_stale", currentBlockers.any { it.contains("loop", true) }))
         val operationalSummary = currentBlockers.joinToString("; ").ifBlank { "No operational blockers" }
         healthPrefs.edit().putString("last_summary", operationalSummary).putLong("last_at", System.currentTimeMillis()).apply()
         alertDelivery.reconcile(currentBlockers)
-        val newAlerts = alertDelivery.due(currentBlockers, now, ALERT_INTERVAL_MS)
+        // The account hold has its own one-per-episode local notification. Never
+        // ask the unavailable WhatsApp account to deliver its own recovery alert.
+        val newAlerts = alertDelivery.due(currentBlockers.filterNot { it == co.sanaa.agent.actions.WhatsAppSessionGuard.REASON }, now, ALERT_INTERVAL_MS)
         if (newAlerts.isNotEmpty() && shouldAlert(now = System.currentTimeMillis(), signature = alertSignature(newAlerts))) {
             reporter.report("Amara needs attention", operationalSummary, NotificationReporter.Priority.ACTION_NEEDED)
             val source = "operational:${now / ALERT_INTERVAL_MS}:${co.sanaa.agent.core.ContentHashing.hash(alertSignature(currentBlockers))}"
             val body = co.sanaa.agent.core.work.ManagerReportWork.blockerMessage(newAlerts, recoveryRequested)
             val key = co.sanaa.agent.core.work.ManagerReportWork.from(co.sanaa.agent.core.SecureConfig(context).managerWhatsApp, source, body)?.dedupeKey
-            val admitted = runCatching { managerReport(source, body) }.getOrDefault(false)
+            val admitted = !co.sanaa.agent.actions.WhatsAppSessionGuard.held(context) &&
+                runCatching { managerReport(source, body) }.getOrDefault(false)
             healthPrefs.edit().putLong("last_owner_alert_at", now).putString("last_owner_alert_key", key)
                 .putString("last_owner_alert_status", if (admitted) "QUEUED_NOT_VERIFIED" else if(co.sanaa.agent.core.SecureConfig(context).managerWhatsApp.isBlank()) "DISABLED_BY_OWNER" else "NOT_ADMITTED_CHECK_CONFIGURATION").commit()
             if(admitted) alertDelivery.recordAdmitted(newAlerts)

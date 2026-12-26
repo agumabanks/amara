@@ -20,5 +20,7 @@ internal object WhatsAppOriginRouteRecovery {
         }
         return false
     }
+    fun failureReason(origin:String, fallback:String):String =
+        fallback.takeIf { it.isNotBlank() } ?: origin.takeIf { it.isNotBlank() } ?: "Exact origin evidence unavailable"
     fun recoverableFailure(reason: String): Boolean = reason != UNAVAILABLE
 }

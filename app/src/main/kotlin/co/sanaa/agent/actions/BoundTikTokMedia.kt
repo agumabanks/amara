@@ -12,8 +12,13 @@ object BoundTikTokMedia {
     /** Store is at capacity even after automatic reclaim offered everything provably terminal. */
     class MediaStoreFullException(message: String) : IllegalStateException(message)
 
-    fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
-        .digest(bytes).joinToString("") { "%02x".format(it) }
+    private fun hex(bytes: ByteArray): String {
+        val digits="0123456789abcdef"
+        return CharArray(bytes.size*2).also { out -> bytes.forEachIndexed { i,b ->
+            val value=b.toInt() and 255;out[i*2]=digits[value ushr 4];out[i*2+1]=digits[value and 15]
+        } }.concatToString()
+    }
+    fun sha256(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
     /** Hash retained videos in bounded memory, preserving their exact byte identity. */
     fun sha256(file: File): String {
@@ -26,13 +31,13 @@ object BoundTikTokMedia {
                 if (count > 0) digest.update(buffer, 0, count)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return hex(digest.digest())
     }
 
     @Synchronized
     fun prepare(directory: File, bindingKey: String, extension: String = "jpg", maxBytes: Int = 15 * 1024 * 1024, storeLimitBytes: Long = -1L, reclaimSpace: (store: File, neededBytes: Long) -> Long = { _, _ -> 0L }, download: () -> ByteArray): File {
         require(bindingKey.isNotBlank())
-        require(extension in setOf("jpg", "mp4") && maxBytes in 1..40 * 1024 * 1024)
+        require((extension in setOf("jpg", "mp4") || (directory.name == "whatsapp-bound-media" && extension in setOf("png", "webp"))) && maxBytes in 1..40 * 1024 * 1024)
         require(storeLimitBytes == -1L || storeLimitBytes in 1..LIMIT_BYTES) { "Invalid explicit media store capacity" }
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create TikTok media store" }
         val bindingHash = sha256(bindingKey.toByteArray())

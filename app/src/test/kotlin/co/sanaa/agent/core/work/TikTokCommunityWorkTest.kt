@@ -37,4 +37,39 @@ class TikTokCommunityWorkTest {
             assertFalse(keys.contains("scan-1"));assertTrue(keys.contains("scan-2"))
         } finally { queue.close() }
     }
+    @Test fun archivedVerifiedSourceRestoresContextWithoutReactivatingItsShortsQueue() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.deleteDatabase("amara_work_queue.db")
+        context.deleteDatabase("shorts_queue.db")
+        val source = org.json.JSONObject().put("listing_id", "polo").put("shop_scope", "12:34")
+            .put("posting_account", "@fixture_shop").put("caption", "Original published caption")
+        val receipt = co.sanaa.agent.core.SideEffectTransaction("source-post", co.sanaa.agent.core.CapabilityIds.POST_TIKTOK,
+            "@fixture_shop", "hash", null, co.sanaa.agent.core.SideEffectState.VERIFIED, 1000, 2000, "Synthetic proof")
+        WorkQueue(context).use { work ->
+            co.sanaa.agent.core.shorts.ShortsQueue(context).use { archive ->
+                archive.offer(receipt.idempotencyKey, source)
+                archive.update(receipt.idempotencyKey, "VERIFIED", "Retained source already processed")
+                assertNull(work.boundPayload(receipt.idempotencyKey))
+                val restored = co.sanaa.agent.modules.TikTokCommunityContext.publication(receipt, "12:34", "@fixture_shop", sequence {
+                    yield(work.boundPayload(receipt.idempotencyKey))
+                    yield(archive.sourcePayload(receipt.idempotencyKey))
+                })
+                assertEquals(source.toString(), restored!!.toString())
+                assertNull(archive.next())
+            }
+        }
+    }
+
+
+    @Test fun priorityYieldPreservesBudgetAndNonrecoverableModelErrorsStopImmediately() {
+        var item=TikTokCommunityWork.from("post")!!
+        for(event in listOf("BUDGET_DEFERRED","DISCOVERY_STALLED","YIELDED_TO_PRIORITY_WORK","MODEL_DEFERRED"))
+            item=TikTokCommunityWork.next(item,event)!!
+        assertNull(TikTokCommunityWork.next(item,"BUDGET_DEFERRED"))
+        assertEquals(0,TikTokCommunityWork.next(item,"VERIFIED")!!.payload.optInt("community_failures"))
+        for(code in listOf("PERMANENT_CLIENT","KEY_NOT_CONFIGURED","POLICY_REJECTED"))
+            assertFalse(TikTokCommunityWork.canContinue("MODEL_DEFERRED","",code))
+        assertTrue(TikTokCommunityWork.canContinue("MODEL_DEFERRED","","TIMEOUT"))
+        assertFalse(TikTokCommunityWork.canContinue("UNCERTAIN",""))
+    }
 }

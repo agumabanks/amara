@@ -14,22 +14,21 @@ import java.io.File
 
 /** Stage recognition uses live semantics and local OCR, never screen-specific coordinates. */
 internal class ShortsDeviceSurface(private val context: Context, private val actions: AccessibilityActions) {
+    private var ownsPreparation=false
     var lastStage="import"
         private set
-    private var activeChannel=""
-    private suspend fun policyBlocked(): Boolean {
-        val policy=co.sanaa.agent.core.shorts.YouTubePolicyState(context)
-        return policy.observe(activeChannel,actions) || policy.blocked(activeChannel)
-    }
     private fun stage(value: String) {
         lastStage=value
         co.sanaa.agent.core.EvaluationJournal(context).record("youtube_preparation_stage",fields=org.json.JSONObject().put("stage",value))
     }
+    private suspend fun policyReady(): Boolean = co.sanaa.agent.core.shorts.YouTubePolicyGuard(context).observe(actions) ==
+        co.sanaa.agent.core.shorts.YouTubePolicyStore.State.OWNER_REVIEWED
     private val ocr = LocalScreenText(actions)
     private suspend fun labels(): List<String> = (actions.snapshot().visibleText + ocr.read(PACKAGE).map { it.text })
         .flatMap { it.lines() }.map(String::trim).filter(String::isNotBlank).distinct()
     private suspend fun tap(label: String): Boolean {
-        if(co.sanaa.agent.core.shorts.YouTubePolicyState.ownerOnlyControl(label) || policyBlocked() || actions.snapshot().packageName != PACKAGE || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
+        if(co.sanaa.agent.core.shorts.YouTubePolicyGuard.ownerOnly(label) || !policyReady()) return false
+        if(actions.snapshot().packageName != PACKAGE || !co.sanaa.agent.core.OwnerPower(context).isOn() ||
             co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) return false
         val before=actions.snapshot().signature
         val accepted=actions.clickExactLabel(label) || ocr.tap(PACKAGE,label)
@@ -49,7 +48,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         return collect(root)
     }
     private suspend fun fill(value: String): Boolean {
-        if(policyBlocked()) return false
+        if (!policyReady()) return false
         val input = fields().singleOrNull() ?: return false
         if(!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
@@ -62,8 +61,13 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
     }
     suspend fun prepare(file: File, title: String, description: String, channel: String,
                         visibility: String = "Public", madeForKids: Boolean = false, allowSilentOriginal: Boolean = false): Boolean {
-        activeChannel=channel
-        if(policyBlocked()) return false
+        ownsPreparation=false
+        if (!policyReady()) { stage("POLICY_STATE_DETECTED_OR_UNKNOWN"); return false }
+        if (!co.sanaa.agent.core.shorts.YouTubeLinkPolicy.allowed(title, description,
+                co.sanaa.agent.core.shorts.ShortsSettings(context).linksEnabled)) {
+            stage("LINK_BLOCKED")
+            return false
+        }
         stage("import")
         val tracks = ShortsMediaInspector.inspect(file)
         check(tracks.readyForImport(allowSilentOriginal)) { "Export needs audio duration normalization before YouTube import" }
@@ -77,7 +81,13 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
             actions.captureScreenshot("youtube_app_start_not_ready")
             return false
         }
-        if(policyBlocked()) return false
+        stage("idle_surface")
+        if(!ShortsPreparationStartPolicy.safe(labels(),fields().size)) {
+            stage("existing_upload_or_editor")
+            actions.captureScreenshot("youtube_existing_upload_or_editor")
+            return false
+        }
+        val importSignature=actions.snapshot().signature
         stage("import")
         val uri = FileProvider.getUriForFile(context,"${context.packageName}.files",file)
         context.startActivity(Intent(Intent.ACTION_SEND).apply {
@@ -90,7 +100,9 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
             actions.captureScreenshot("youtube_import_app_not_ready")
             return false
         }
-        if(policyBlocked()) return false
+        if(!actions.waitForScreenChange(importSignature,15_000)) {
+            stage("import_transition_unconfirmed");return false
+        }
         val budget=UiProgressBudget(30_000,180_000)
         var stage="import"
         while(!budget.expired()) {
@@ -98,6 +110,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
                 stage("import_left_youtube"); actions.captureScreenshot("youtube_import_left_app"); return false
             }
             val text=labels()
+            if(text.any { it in setOf("Add details","Add sound","Next") })ownsPreparation=true
             when {
                 "Add details" in text -> break
                 "Next" in text -> {
@@ -202,10 +215,11 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
     }
     /** Only invoked inside AccessibilityActions.TransactionScope. */
     suspend fun dispatch(channel: String, title: String, description: String, canDispatch: () -> Boolean = { true }): Boolean {
-        activeChannel=channel
-        if(policyBlocked()) return false
         val settings=co.sanaa.agent.core.shorts.ShortsSettings(context)
         stage("dispatch")
+        if (!policyReady()) return reject("POLICY_STATE_DETECTED_OR_UNKNOWN")
+        if (!co.sanaa.agent.core.shorts.YouTubeLinkPolicy.allowed(title, description, settings.linksEnabled))
+            return reject("LINK_BLOCKED")
         if(actions.snapshot().packageName!=PACKAGE) return reject(ShortsDispatchGuards.WINDOW_NOT_READY)
         var text=labels()
         if(!ShortsDispatchGuards.onDetailsScreen(text)) return reject(ShortsDispatchGuards.DETAILS_NOT_VISIBLE)
@@ -245,7 +259,6 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         co.sanaa.agent.core.PublicationDeviceGate(context).blocker()?.let { return reject(it) }
         var accepted=false
         repeat(12) {
-            if(policyBlocked()) return reject("POLICY_STATE_DETECTED")
             if (!accepted) co.sanaa.agent.core.PublicationDeviceGate(context).blocker()?.let { return reject(it) }
             if (accepted || actions.snapshot().packageName != PACKAGE || !co.sanaa.agent.core.OwnerPower(context).isOn()) return@repeat
             // Current YouTube exposes a stable button ID even when its semantic label
@@ -269,9 +282,12 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         return false
     }
     suspend fun discardPreparation(): Boolean {
-        if(policyBlocked()) return false
+        if(!ownsPreparation)return actions.snapshot().packageName==PACKAGE &&
+            ShortsPreparationStartPolicy.safe(labels(),fields().size)
         repeat(6) {
-            if(actions.snapshot().packageName!=PACKAGE) return true
+            if(!co.sanaa.agent.core.OwnerPower(context).isOn() ||
+                co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive())return false
+            if(actions.snapshot().packageName!=PACKAGE) return false
             val text=labels()
             if ("Delete edits?" in text && "Continue" in text) {
                 if(!tap("Continue")) return false
@@ -281,17 +297,26 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
                 if(!actions.clickExactLabel("Exit editor","Navigate up","Back")) {
                     if(!actions.globalBack()) return false
                 }
-            } else return text.any { it in setOf("You","Subscriptions","Home") }
+            } else {
+                val idle=ShortsPreparationStartPolicy.safe(text,fields().size)
+                if(idle)ownsPreparation=false
+                return idle
+            }
             delay(700)
         }
         return false
     }
     suspend fun verify(title: String, channel: String): VerificationEvidence {
+        if(!policyReady()) return VerificationEvidence(false,0.0,PACKAGE,null,System.currentTimeMillis(),"POLICY_STATE_DETECTED_OR_UNKNOWN")
         val visibility=co.sanaa.agent.core.shorts.ShortsSettings(context).visibility
-        val budget=UiProgressBudget(45_000,180_000)
+        val budget=UiProgressBudget(if(actions.extraObservation("shorts_upload")) 60_000 else 45_000,180_000)
         var openedYou=false
         var openedLatest=false
+        var ownUploadsAttempts=0
         var returnedOwnGallery=false
+        var openedOwnChannel=false
+        var observedChannel=""
+        var observedChannelAt=0L
         val publicationProof=ShortsPublicationProof(title,channel,visibility)
         val rowProof=ShortsUploadRowProof(title,channel,visibility)
         var ownVideos=false
@@ -299,7 +324,7 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
         stage("receipt")
         var lastForegroundAt=android.os.SystemClock.elapsedRealtime()
         while(!budget.expired()) {
-            if(policyBlocked()) break
+            if(!policyReady()) return VerificationEvidence(false,0.0,PACKAGE,null,System.currentTimeMillis(),"POLICY_STATE_DETECTED_OR_UNKNOWN")
             if (!co.sanaa.agent.core.OwnerPower(context).isOn() ||
                 co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive()) break
             if(actions.snapshot().packageName!=PACKAGE) {
@@ -331,7 +356,6 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
                 // trigger repeated navigation. Re-read the native control only;
                 // OCR alone cannot authorize this gallery escape.
                 returnedOwnGallery=true
-                if(policyBlocked()) break
                 val root=actions.foregroundRoot()
                 if(root?.packageName?.toString()==PACKAGE &&
                     ShortsReceiptNavigationPolicy.canLeaveOwnGallery(actions.snapshot().visibleText
@@ -339,7 +363,9 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
                     !co.sanaa.agent.core.DeviceActivityMonitor.isUserLikelyActive() &&
                     co.sanaa.agent.core.OwnerPower(context).isOn() && actions.clickExactLabel("Navigate up")) {
                     ownVideos=false
-                    rowProof.anchorOwnChannel("")
+                    observedChannel=channel
+                    observedChannelAt=System.currentTimeMillis()
+                    rowProof.anchorOwnChannel(channel)
                     openedYou=false
                     openedLatest=false
                     budget.progress("own_gallery_to_library")
@@ -347,8 +373,31 @@ internal class ShortsDeviceSurface(private val context: Context, private val act
                     continue
                 }
             }
-            if (!openedLatest && text.any { it.equals(channel,true) } && "Your videos" in text) {
-                if (actions.clickExactLabel("Your videos")) { openedLatest=true; ownVideos=true;rowProof.anchorOwnChannel(channel);budget.progress("your_videos");delay(500);continue }
+            val nativeLabels=actions.snapshot().visibleText.flatMap { it.lines() }
+                .map(String::trim).filter(String::isNotBlank)
+            val currentOwnLibrary=ShortsReceiptNavigationPolicy.currentOwnLibrary(nativeLabels,channel)
+            if (!openedLatest && (currentOwnLibrary ||
+                ShortsReceiptNavigationPolicy.canOpenOwnUploads(text,channel,observedChannel,observedChannelAt,System.currentTimeMillis()))) {
+                val before=actions.snapshot().signature
+                ownUploadsAttempts++
+                val clicked=actions.clickExactLabel("Your videos")
+                val transitioned=clicked && actions.waitForScreenChange(before,4_000)
+                co.sanaa.agent.core.EvaluationJournal(context).record("youtube_own_uploads_navigation",
+                    fields=org.json.JSONObject().put("current_native_channel",currentOwnLibrary)
+                        .put("click_acknowledged",clicked).put("transition_observed",transitioned)
+                        .put("attempt",ownUploadsAttempts).put("publication_attempted",false))
+                if (transitioned) {
+                    openedLatest=true;ownVideos=true;rowProof.anchorOwnChannel(channel)
+                    budget.progress("your_videos");delay(500);continue
+                }
+                // An accepted click alone is not arrival. Retry this read-only
+                // navigation at most once; never repeat an upload or edit a draft.
+                if(ownUploadsAttempts>=2)break
+                delay(500);continue
+            }
+            if(!openedOwnChannel && ShortsReceiptNavigationPolicy.ownLibrary(text)) {
+                openedOwnChannel=true
+                if(actions.clickExactLabel("View channel")) { budget.progress("own_channel_identity");delay(700);continue }
             }
             if (!openedYou && "You" in text) {
                 if (actions.clickExactLabel("You")) { openedYou=true;budget.progress("you");delay(1000);continue }

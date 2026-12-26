@@ -34,8 +34,7 @@ data class AmaraMotionPlan(val direction: String, val hook: String, val detail: 
             return AmaraMotionPlan(text("direction", 30).also { require(it in DIRECTIONS) },
                 text("hook", 80), text("detail", 90), text("question", 90),
                 text("detail_source", 20).also { require(it in setOf("description", "price")) }, json.getString("version"),
-                if(json.getString("version") in CAMPAIGN_VERSIONS) text("design",30).also{require(it in AmaraDesignSelection.DESIGNS ||
-                    json.getString("version")==CONVERSION_VERSION && it in setOf("liquid-glass","depth-3d","kinetic-focus"))} else "orbit",
+                if(json.getString("version") in CAMPAIGN_VERSIONS) text("design",30).also{require(it in AmaraDesignSelection.DESIGNS)} else "orbit",
                 if(json.getString("version") in CAMPAIGN_VERSIONS) text("placement",30).also{require(it in AmaraDesignSelection.PLACEMENTS)} else "tiktok",
                 if(json.getString("version") in CAMPAIGN_VERSIONS) json.optString("selection_reason").also{require(it.length<=160 && it.none(Char::isISOControl))} else "")
         }
@@ -48,15 +47,10 @@ object AmaraCreativeDirector {
     enum class Channel { WHATSAPP_GROUP, X_POST, TIKTOK, STATUS, REEL, TIKTOK_STORY }
     fun forChannel(ad: AmaraAdSpec, listing: SokoListing, channel: Channel, variant: Int,
         motionVersion: String = AmaraMotionPlan.CONVERSION_VERSION): AmaraAdSpec {
-        if (channel == Channel.WHATSAPP_GROUP) {
-            val current = motionVersion == AmaraMotionPlan.CONVERSION_VERSION
-            val index = if (current) Math.floorDiv(variant, 2) else variant
-            val design = if (current && variant.mod(2) == 1) ProductAdTemplate.pick(listing, "groups", index)
-                else SquareAdRotation.DESIGNS[Math.floorMod(index, SquareAdRotation.DESIGNS.size)]
+        if (channel == Channel.WHATSAPP_GROUP)
             return ad.copy(format="photo",aspect="square",motion=null,
-                template=design,
-                background=Math.floorMod(Math.floorDiv(index,SquareAdRotation.DESIGNS.size),2))
-        }
+                template=SquareAdRotation.DESIGNS[Math.floorMod(variant,SquareAdRotation.DESIGNS.size)],
+                background=Math.floorMod(Math.floorDiv(variant,SquareAdRotation.DESIGNS.size),2))
         if (channel == Channel.X_POST)
             return ad.copy(format = "photo", aspect = "square", motion = null)
         require(motionVersion in setOf(AmaraMotionPlan.CONVERSION_VERSION, AmaraMotionPlan.REFERENCE_VERSION, AmaraMotionPlan.SEPTEMBER_CONVERSION_VERSION, AmaraMotionPlan.PREVIOUS_CONVERSION_VERSION, AmaraMotionPlan.VERSION, AmaraMotionPlan.OFFERING_VERSION, AmaraMotionPlan.CAMPAIGN_VERSION, AmaraMotionPlan.BRANDED_VERSION, AmaraMotionPlan.POLISHED_VERSION, AmaraMotionPlan.EDITORIAL_VERSION, AmaraMotionPlan.PREVIOUS_VERSION, AmaraMotionPlan.LEGACY_VERSION))
@@ -76,19 +70,15 @@ object AmaraCreativeDirector {
         val choices = if (fixedStamp == null) (if(offeringAware && OfferingVisualEvidence.isGarment(listing.title,motionVersion)) listOf("Make your team recognisable.", "Your team. Your identity.") else if (legacy) hooks(listing.title) else if(editorial) editorialHooks(listing.title) else relevantHooks(listing.title))
             else if(editorial) listOf("Mark it $fixedStamp.", "$fixedStamp. On the record.")
             else listOf("Mark it $fixedStamp.", "When the paperwork says $fixedStamp.")
-        val hook = choices[Math.floorMod(variant, choices.size)]
+        val hook = if(motionVersion==AmaraMotionPlan.CONVERSION_VERSION && fixedStamp==null)
+            AttentionAdCopy.hook(listing,variant) else choices[Math.floorMod(variant, choices.size)]
         val fact = (if (legacy) AudienceAdCopy.fact(listing, 90) else OfferingEvidence.fact(listing, 90))
             .takeIf { it.isNotBlank() && it.split(Regex("\\s+")).size <= 13 }
         val question = if (fixedStamp != null) "Confirm ink and availability." else
             if(offeringAware && OfferingVisualEvidence.isGarment(listing.title,motionVersion)) (if(Regex("(?i)branded|embroider|\\blogo\\b|print").containsMatchIn(listing.title)) "Share sizes, quantity and your logo." else "Share sizes and quantity.") else if (!legacy && Regex("(?i)backdrop|exhibition|booth").containsMatchIn(listing.title))
                 "Share the booth size, venue and date." else questions(listing.title, service)
-        // Interleave both rotations without skipping every other original design.
-        val current = motionVersion == AmaraMotionPlan.CONVERSION_VERSION
-        val index = if (current) Math.floorDiv(variant, 2) else variant
-        val choice = AmaraDesignSelection.choose(ad,direction,channel,index)
-        val artwork = if (current && variant.mod(2)==1)
-            ProductAdTemplate.pick(listing,choice.placement,index) else ad.template
-        return ad.copy(format = "video", aspect = "portrait", template = artwork, motion = AmaraMotionPlan(direction, hook,
+        val choice=AmaraDesignSelection.choose(ad,direction,channel,variant)
+        return ad.copy(format = "video", aspect = "portrait", motion = AmaraMotionPlan(direction, hook,
             fact ?: ad.price, question, if (fact == null) "price" else "description", motionVersion,
             if(motionVersion in AmaraMotionPlan.CAMPAIGN_VERSIONS)choice.design else "orbit",
             if(motionVersion in AmaraMotionPlan.CAMPAIGN_VERSIONS)choice.placement else "tiktok",

@@ -19,13 +19,20 @@ class MarketAnalyzer(
         offerings: List<co.sanaa.agent.api.SokoListing>,
         since: Long = System.currentTimeMillis() - 7L * 86_400_000L,
     ): Set<String> {
-        val observed = db.readableDatabase.rawQuery(
-            "SELECT listing_key,title FROM jiji_listings WHERE last_seen>=? AND last_seen<=? AND source IN ('JIJI','JUMIA')",
-            arrayOf(since.toString(), System.currentTimeMillis().toString()),
-        ).use { c -> buildList { while(c.moveToNext()) add(c.getString(0) to c.getString(1)) } }.distinctBy { it.first }
-        return offerings.filter { offering -> observed.count { MarketEvidence.comparable(offering.title, it.second) } >= 3 }
+        val observed = recentOffers().filter { it.observedAt >= since }
+        return offerings.filter { compare(it.title,it.priceUgx.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),observed).position != "UNKNOWN" }
             .mapTo(mutableSetOf()) { it.id }
     }
+
+    private data class Offer(val key:String,val title:String,val price:Int,val seller:String,val source:String,val observedAt:Long) {
+        val parsedTitle = MarketEvidence.Title(title)
+        fun evidence() = mapOf<String,Any>("reference" to key,"title" to title,"askingPriceUgx" to price,"seller" to seller,"source" to source,"observedAt" to observedAt)
+    }
+    private fun recentOffers(now:Long=System.currentTimeMillis()):List<Offer> = db.readableDatabase.rawQuery(
+        "SELECT listing_key,title,price_ugx,COALESCE(seller_name,''),source,last_seen FROM jiji_listings WHERE last_seen BETWEEN ? AND ? AND price_ugx>0 AND source IN ('JIJI','JUMIA') ORDER BY last_seen DESC LIMIT 5000",
+        arrayOf((now-7*86_400_000L).toString(),now.toString())).use { c -> buildList {
+            while(c.moveToNext()) add(Offer(c.getString(0),c.getString(1),c.getInt(2),c.getString(3),c.getString(4),c.getLong(5)))
+        } }
 
     private fun titleTokens(value: String): Set<String> = value.lowercase()
         .split(Regex("[^a-z0-9]+"))
@@ -35,6 +42,7 @@ class MarketAnalyzer(
     /** Persist dated observations and catalogue-specific comparisons for later review. */
     fun recordReview(offerings: List<co.sanaa.agent.api.SokoListing>, now: Long = System.currentTimeMillis()) {
         val writable=db.writableDatabase
+        val positions = positions(offerings)
         writable.beginTransaction()
         try {
             for(category in getTrackedCategories()) {
@@ -45,7 +53,7 @@ class MarketAnalyzer(
             }
             for(item in offerings) {
                 if(item.priceUgx<=0 || item.priceUgx>Int.MAX_VALUE) continue
-                val position=compareOurProduct(item.title,item.priceUgx.toInt())
+                val position=positions.getValue(item.id)
                 writable.delete("soko_vs_market","soko_product_id=?",arrayOf(item.id))
                 writable.execSQL("INSERT INTO soko_vs_market(soko_product_id,soko_title,soko_price_ugx,market_avg_ugx,market_min_ugx,market_max_ugx,price_position,competitors_count,analyzed_at,recommendation) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     arrayOf<Any>(item.id,item.title,item.priceUgx,position.marketAvgUgx,position.marketMinUgx,position.marketMaxUgx,position.position,position.competitorCount,now,position.recommendation))
@@ -100,21 +108,30 @@ class MarketAnalyzer(
             )
         }
         val parsedProducts = sokoProducts.mapNotNull(::parseSokoProduct).distinct().take(200)
+        val observedOffers = recentOffers()
         val comparisons = parsedProducts.map { (title, price) ->
-            val position = compareOurProduct(title, price)
+            val position = compare(title, price, observedOffers)
             mapOf(
                 "product" to title, "ourPriceUgx" to price, "marketAverageUgx" to position.marketAvgUgx,
                 "marketMinimumUgx" to position.marketMinUgx, "competitors" to position.competitorCount,
                 "position" to position.position, "recommendation" to position.recommendation,
+                "marketMedianUgx" to position.marketMedianUgx, "independentSellers" to position.independentSellers,
+                "evidence" to position.evidence,
             )
         }
         return mapOf(
             "generatedAt" to System.currentTimeMillis(),
             "evidenceStatus" to if(sources.sumOf { (it["recentListings"] as? Number)?.toInt() ?: 0 } == 0) "NO_RECENT_EVIDENCE" else "RECENT_SAMPLE",
             "coverage" to mapOf("catalogueOfferings" to sokoProducts.size,"comparedOfferings" to comparisons.size,
-                "sufficientComparisons" to comparisons.count { (it["competitors"] as Number).toInt() >= 3 },
-                "insufficientComparisons" to comparisons.count { (it["competitors"] as Number).toInt() < 3 }),
-            "researchNextSteps" to comparisons.filter { (it["competitors"] as Number).toInt() < 3 }.take(12).map {
+                "sufficientComparisons" to comparisons.count { it["position"] != "UNKNOWN" },
+                "insufficientComparisons" to comparisons.count { it["position"] == "UNKNOWN" }),
+            "researchHistory" to db.researchHistory(),
+            "decisionCards" to comparisons.filter { it["position"] != "UNKNOWN" }.sortedBy { if(it["position"] == "ABOVE_MARKET") 0 else 1 }.take(6),
+            "ownerSummary" to mapOf("headline" to if(comparisons.none { it["position"] != "UNKNOWN" }) "Fresh research needed for your products" else "Price comparisons ready to review",
+                "nextAction" to if(comparisons.none { it["position"] != "UNKNOWN" }) "Choose a product below and collect current offers. Your prices stay unchanged." else "Review matching offers, your costs and margin before deciding on price or promotion.",
+                "usefulComparisons" to comparisons.count { it["position"] != "UNKNOWN" },
+                "freshOffers" to observedOffers.size),
+            "researchNextSteps" to comparisons.filter { it["position"] == "UNKNOWN" }.take(12).map {
                 mapOf("offering" to it["product"],"query" to it["product"].toString().take(120),
                     "recentComparableOffers" to it["competitors"],
                     "action" to "Research this exact offering; confirm matching model, condition or service scope and unit. At least three recent comparable asking prices are needed.")
@@ -165,7 +182,10 @@ class MarketAnalyzer(
         val marketMaxUgx: Int,
         val position: String,  // "BELOW_MARKET", "AT_MARKET", "ABOVE_MARKET"
         val competitorCount: Int,
-        val recommendation: String
+        val recommendation: String,
+        val marketMedianUgx: Int = 0,
+        val independentSellers: Int = 0,
+        val evidence: List<Map<String,Any>> = emptyList(),
     )
 
     /**
@@ -225,41 +245,32 @@ class MarketAnalyzer(
     /**
      * Compare our Soko product against market.
      */
-    fun compareOurProduct(productTitle: String, ourPriceUgx: Int): CompetitivePosition {
-        val listings = getTrackedCategories().flatMap(::getListings)
-            .filter { MarketEvidence.comparable(productTitle, it.title) }
-        val prices = listings.mapNotNull { it.priceUgx?.takeIf { p -> p > 0 } }
+    fun positions(offerings: List<co.sanaa.agent.api.SokoListing>): Map<String,CompetitivePosition> {
+        val observed = recentOffers()
+        return offerings.associate { it.id to compare(it.title,it.priceUgx.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),observed) }
+    }
 
-        if (prices.size < 3) {
-            return CompetitivePosition(productTitle, ourPriceUgx, 0, 0, 0, "UNKNOWN", prices.size, "Need at least 3 recent comparable offers with matching model and condition; do not change price from category averages")
+    fun compareOurProduct(productTitle: String, ourPriceUgx: Int): CompetitivePosition = compare(productTitle,ourPriceUgx,recentOffers())
+
+    private fun compare(productTitle:String, ourPriceUgx:Int, offers:List<Offer>):CompetitivePosition {
+        val parsed = MarketEvidence.Title(productTitle)
+        val matching = offers.filter { MarketEvidence.comparable(parsed,it.parsedTitle) }
+            .distinctBy { listOf(it.source.lowercase(),it.seller.trim().lowercase(),it.title.trim().lowercase(),it.price.toString()) }
+        val prices = matching.map { it.price }.sorted()
+        val sellers = matching.map { it.seller.trim().lowercase() }.filter { it.isNotBlank() && it !in setOf("unknown","n/a") }.distinct().size
+        val evidence = matching.take(8).map { it.evidence() }
+        if (prices.size < 3 || sellers < 2) return CompetitivePosition(productTitle,ourPriceUgx,0,0,0,"UNKNOWN",prices.size,
+            "Need 3 recent matching offers from at least 2 identified sellers. Check model, condition and selling unit; keep the current price until evidence is sufficient.", independentSellers=sellers,evidence=evidence)
+        val average = prices.average().toInt()
+        val middle = prices.size/2
+        val median = if(prices.size%2==0) ((prices[middle-1].toLong()+prices[middle])/2).toInt() else prices[middle]
+        val position = when { ourPriceUgx < median*0.85 -> "BELOW_MARKET"; ourPriceUgx > median*1.15 -> "ABOVE_MARKET"; else -> "AT_MARKET" }
+        val action = when(position) {
+            "ABOVE_MARKET" -> "Your price is above the middle of this asking-price sample. Check whether warranty, quality or delivery explains the difference. Review costs and margin before changing it."
+            "BELOW_MARKET" -> "Your price is below the middle of this asking-price sample. Check matching specifications and your margin before considering a change."
+            else -> "Your price is near the middle of this asking-price sample. Consider clearer photos, specifications and delivery terms before discounting."
         }
-
-        val avg = prices.average().toInt()
-        val min = prices.min()
-        val max = prices.max()
-
-        val position = when {
-            ourPriceUgx < avg * 0.85 -> "BELOW_MARKET"
-            ourPriceUgx > avg * 1.15 -> "ABOVE_MARKET"
-            else -> "AT_MARKET"
-        }
-
-        val recommendation = when (position) {
-            "BELOW_MARKET" -> "Below this sample of comparable asking prices. Confirm specifications, condition, costs and margin before considering a price change."
-            "ABOVE_MARKET" -> "Above this sample of comparable asking prices. Check specifications, condition and your margin before considering a price change."
-            else -> "Your price is competitive. Focus on better photos and descriptions to stand out."
-        }
-
-        return CompetitivePosition(
-            ourProduct = productTitle,
-            ourPriceUgx = ourPriceUgx,
-            marketAvgUgx = avg,
-            marketMinUgx = min,
-            marketMaxUgx = max,
-            position = position,
-            competitorCount = prices.size,
-            recommendation = recommendation
-        )
+        return CompetitivePosition(productTitle,ourPriceUgx,average,prices.first(),prices.last(),position,prices.size,action,median,sellers,evidence)
     }
 
     /**

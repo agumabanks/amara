@@ -11,8 +11,8 @@ android {
         applicationId "co.sanaa.agent"
         minSdk 24
         targetSdk 36
-        versionCode 250
-        versionName "0.10.232"
+        versionCode 554
+        versionName "0.10.533"
 
         // Include only ABIs with a Flutter engine; x86 has native code but no
         // libflutter.so in the current Flutter dependency.
@@ -107,6 +107,11 @@ android {
     testOptions {
         unitTests {
             includeAndroidResources = true
+            all {
+                // Isolated JVMs shorten the complete release suites; no tests are filtered.
+                maxParallelForks = Math.max(1, Math.min(2,
+                    providers.gradleProperty("amaraTestForks").getOrElse("1").toInteger()))
+            }
         }
     }
 }

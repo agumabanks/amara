@@ -1,10 +1,10 @@
-import 'insight_sheet.dart';
 import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../doctor/doctor_screen.dart';
 import '../../bridge/agent_channel.dart';
+import '../doctor/doctor_screen.dart';
+import '../settings/settings_screen.dart';
+import 'insight_sheet.dart';
 
 class MarketScreen extends StatefulWidget {
   const MarketScreen({super.key, this.active = true});
@@ -15,24 +15,24 @@ class MarketScreen extends StatefulWidget {
 
 class _MarketScreenState extends State<MarketScreen>
     with WidgetsBindingObserver {
-  Map<String, dynamic> _data = AgentChannel.cachedSnapshot('marketDashboard');
-  bool _loading = AgentChannel.cachedSnapshot('marketDashboard').isEmpty;
-  String? _error;
-  String? _researchResult;
-  bool _requesting = false;
-  String _query = "";
-  final _queryController = TextEditingController();
-  bool _refreshing = false;
-  Timer? _refreshTimer;
+  Map<String, dynamic> _data = {};
+  bool _loading = true, _refreshing = false, _requesting = false;
+  String? _error, _receipt;
+  final _query = TextEditingController();
+  Timer? _timer;
+  static const _mint = Color(0xFF50E3C2);
+  List<Map<String, dynamic>> _rows(dynamic value) => (value as List? ?? [])
+      .whereType<Map>()
+      .map((row) => row.cast<String, dynamic>())
+      .toList();
+  Map<String, dynamic> _map(dynamic value) =>
+      (value as Map? ?? {}).cast<String, dynamic>();
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _refresh();
-    _refreshTimer = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => _refresh(),
-    );
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
   }
 
   @override
@@ -43,75 +43,160 @@ class _MarketScreenState extends State<MarketScreen>
   @override
   void didUpdateWidget(covariant MarketScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) {
-      _data = AgentChannel.cachedSnapshot('marketDashboard');
-      if (_data.isNotEmpty) _loading = false;
-      _refresh();
-    }
+    if (widget.active && !oldWidget.active) _refresh();
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
+    _query.dispose();
     WidgetsBinding.instance.removeObserver(this);
-    _refreshTimer?.cancel();
-    _queryController.dispose();
     super.dispose();
   }
 
-  List<Map<String, dynamic>> _maps(dynamic value) =>
-      (value as List? ?? const [])
-          .whereType<Map>()
-          .map((e) => e.cast<String, dynamic>())
-          .toList();
   Future<void> _refresh() async {
-    if (!widget.active ||
-        !mounted ||
+    if (!mounted ||
+        !widget.active ||
         _refreshing ||
         (WidgetsBinding.instance.lifecycleState != null &&
             WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed)) {
+                AppLifecycleState.resumed))
       return;
-    }
     _refreshing = true;
     try {
       final value = await AgentChannel.marketDashboard();
-      if (mounted) {
+      if (mounted)
         setState(() {
           _data = value;
           _error = null;
           _loading = false;
         });
-      }
-    } catch (e) {
-      if (mounted) {
+    } catch (_) {
+      if (mounted)
         setState(() {
           _loading = false;
-          _error = "Market data could not refresh. Pull down to retry.";
+          _error =
+              'I couldn’t refresh the market check. Pull down to try again.';
         });
-      }
     } finally {
       _refreshing = false;
     }
   }
 
+  Future<void> _research([String? query]) async {
+    if (_requesting) return;
+    if (query != null) _query.text = query;
+    setState(() {
+      _requesting = true;
+      _receipt = null;
+    });
+    try {
+      final result =
+          await const MethodChannel(
+            'com.sanaa.agent/core',
+          ).invokeMapMethod<String, dynamic>('requestMarketResearch', {
+            'query': _query.text.trim(),
+          }) ??
+          {};
+      if (!mounted) return;
+      final queued = result['queued'] as List? ?? [];
+      final blockers = result['blockers'] as List? ?? [];
+      setState(
+        () => _receipt = [
+          if (queued.isNotEmpty)
+            'Research queued. I’ll collect offers when phone time is available; results are not ready yet.',
+          ...blockers.map((e) => e.toString()),
+          if (queued.isEmpty && blockers.isEmpty)
+            'No research was queued. Check the source settings.',
+        ].join('\n'),
+      );
+      await _refresh();
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => _receipt =
+              'I couldn’t confirm this request. Check Work before trying again.',
+        );
+    } finally {
+      if (mounted) setState(() => _requesting = false);
+    }
+  }
+
+  String _money(dynamic value) {
+    if (value is! num || value <= 0) return 'Not enough evidence';
+    final digits = value.round().toString().replaceAllMapped(
+      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]},',
+    );
+    return 'UGX $digits';
+  }
+
+  String _date(dynamic value) => value is num && value > 0
+      ? DateTime.fromMillisecondsSinceEpoch(
+          value.toInt(),
+        ).toLocal().toString().substring(0, 16)
+      : 'Not recorded';
+  Widget _panel(Widget child, {bool accent = false}) => Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: accent ? const Color(0xFF112824) : const Color(0xFF121A18),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(
+        color: accent ? _mint.withValues(alpha: .35) : Colors.white10,
+      ),
+    ),
+    child: child,
+  );
+  Widget _heading(String text) => Padding(
+    padding: const EdgeInsets.only(top: 14, bottom: 10),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+    ),
+  );
+  void _details(Map<String, dynamic> row, String kind) =>
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => InsightSheet(item: row, kind: kind),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final growth = (_data['growth'] as Map? ?? const {})
-        .cast<String, dynamic>();
-    final outcomes = (growth['promotionOutcomes'] as Map? ?? const {});
-    final sources = _maps(_data['sources']);
-    final opportunities = _maps(_data['opportunities']);
-    final comparisons = _maps(_data['sokoComparisons']);
-    final listings = _maps(_data['recentListings']);
-    final total = (_data['totalListings'] as num?)?.toInt() ?? 0;
+    final summary = _map(_data['ownerSummary']);
+    final coverage = _map(_data['coverage']);
+    final comparisons = _rows(_data['sokoComparisons']);
+    final gaps = _rows(_data['researchNextSteps']);
+    final sources = _rows(_data['sources']);
+    final availability = _rows(_data['researchAvailability']);
+    final history = _rows(_data['researchHistory']);
+    final growth = _map(_data['growth']);
+    final catalogueUnavailable =
+        (_data['catalogueBlocker']?.toString() ?? '').isNotEmpty;
+    final useful =
+        summary['usefulComparisons'] ?? coverage['sufficientComparisons'] ?? 0;
+    final fresh =
+        summary['freshOffers'] ??
+        sources.fold<int>(
+          0,
+          (sum, row) => sum + ((row['recentListings'] as num?)?.toInt() ?? 0),
+        );
+    final paused = availability
+        .where((s) => s['enabled'] != true)
+        .map((s) => s['source'])
+        .join(' and ');
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Market Intelligence',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
+        title: const Text('Market Intel'),
         actions: [
-          IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh)),
+          IconButton(
+            tooltip: 'Refresh market check',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
         ],
       ),
       body: _loading
@@ -119,439 +204,398 @@ class _MarketScreenState extends State<MarketScreen>
           : RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 32),
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
                 children: [
-                  if (_error != null) _empty(_error!),
+                  if (_error != null) _panel(Text(_error!)),
                   if (_data['evidenceStatus'] == 'NO_RECENT_EVIDENCE')
-                    _empty(
-                      'No competitor offers observed in the last seven days. Saved observations are historical; current price recommendations need fresh research.',
+                    _panel(
+                      const Text(
+                        'No competitor offers observed in the last seven days. Saved observations are historical; current comparisons need fresh research.',
+                      ),
                     ),
-                  ..._maps(_data['researchAvailability'])
-                      .where(
-                        (row) =>
-                            row['enabled'] != true || row['installed'] != true,
-                      )
-                      .map(
-                        (row) => _empty(
-                          '${row['source']} research is ${row['installed'] != true ? 'unavailable because its app is missing' : 'turned off'}. Turn automatic research on in Settings, or run a one-off research below.',
+                  _panel(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'A clearer view of your market',
+                          style: TextStyle(
+                            color: _mint,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                  if ((_data['coverage'] as Map?) != null)
-                    _empty(
-                      '${(_data['coverage'] as Map)['comparedOfferings']} catalogue offerings reviewed; ${(_data['coverage'] as Map)['sufficientComparisons']} have enough recent comparable offers. Asking prices do not prove sales or demand.',
+                        const SizedBox(height: 10),
+                        Text(
+                          catalogueUnavailable
+                              ? 'Reconnect your shop for comparisons'
+                              : summary['headline']?.toString() ??
+                                    (fresh == 0
+                                        ? 'Let’s refresh your market picture'
+                                        : 'Your latest market check'),
+                          style: const TextStyle(
+                            fontSize: 25,
+                            fontWeight: FontWeight.w800,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          catalogueUnavailable
+                              ? 'Catalogue unavailable · $fresh recent market offers'
+                              : '$useful of ${coverage['comparedOfferings'] ?? comparisons.length} offerings have usable price comparisons · $fresh recent offers',
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          catalogueUnavailable
+                              ? 'You can still research a product by name below. Restore shop access before comparing it with your own prices.'
+                              : summary['nextAction']?.toString() ??
+                                    'Choose a product and collect current matching offers. Your prices stay unchanged.',
+                          style: const TextStyle(height: 1.4),
+                        ),
+                      ],
                     ),
-                  if (_maps(_data['researchNextSteps']).isNotEmpty) ...[
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12, bottom: 8),
-                      child: Text(
-                        'Research gaps',
-                        style: TextStyle(fontWeight: FontWeight.w800),
+                    accent: true,
+                  ),
+                  _panel(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'What should I research?',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _query,
+                          maxLength: 120,
+                          decoration: const InputDecoration(
+                            hintText: 'Product name, model or service',
+                            helperMaxLines: 3,
+                            helperText:
+                                'Blank: use your catalogue. Jumia currently reads featured offers.',
+                          ),
+                          onSubmitted: (_) {
+                            _research();
+                          },
+                        ),
+                        FilledButton.icon(
+                          onPressed: _requesting ? null : () => _research(),
+                          icon: const Icon(Icons.search),
+                          label: Text(
+                            _requesting ? 'Requesting…' : 'Research now',
+                          ),
+                        ),
+                        if (_receipt != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(
+                              _receipt!,
+                              style: const TextStyle(color: _mint),
+                            ),
+                          ),
+                        if (paused.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            '$paused automatic research is off. A one-off request does not change that setting.',
+                            style: const TextStyle(
+                              color: Colors.white60,
+                              fontSize: 12,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => const SettingsScreen(),
+                              ),
+                            ),
+                            child: const Text('Manage automatic research'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if ((_data['catalogueBlocker']?.toString() ?? '').isNotEmpty)
+                    _panel(
+                      const Text(
+                        'Your shop catalogue could not be refreshed. Restore shop access to compare your actual products.',
                       ),
                     ),
-                    ..._maps(_data['researchNextSteps'])
-                        .take(6)
+                  if (gaps.isNotEmpty) ...[
+                    _heading('Start with a product we know less about'),
+                    ...gaps
+                        .take(3)
                         .map(
-                          (row) => Card(
-                            child: ListTile(
-                              title: Text(row['offering']?.toString() ?? ''),
-                              subtitle: Text(
-                                '${row['recentComparableOffers']} recent comparable offers. ${row['action']}',
-                              ),
-                              trailing: TextButton(
-                                onPressed: () => setState(() {
-                                  _query = row['query']?.toString() ?? '';
-                                  _queryController.text = _query;
-                                }),
-                                child: const Text('Use query'),
-                              ),
+                          (row) => _panel(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${row['offering'] ?? ''}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '${row['recentComparableOffers'] ?? 0} recent matching offers · more evidence needed',
+                                  style: const TextStyle(color: Colors.white60),
+                                ),
+                                TextButton(
+                                  onPressed: () => setState(
+                                    () => _query.text =
+                                        row['query']?.toString() ?? '',
+                                  ),
+                                  child: const Text('Use query'),
+                                ),
+                                TextButton.icon(
+                                  onPressed: _requesting
+                                      ? null
+                                      : () =>
+                                            _research(row['query']?.toString()),
+                                  icon: const Icon(Icons.travel_explore),
+                                  label: const Text('Research this offering'),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                   ],
-                  if ((_data['catalogueBlocker']?.toString() ?? '').isNotEmpty)
-                    _empty(
-                      'Shop comparison unavailable: ${_data['catalogueBlocker']}',
+                  if (history.isNotEmpty) ...[
+                    _heading('Recent research'),
+                    ...history.take(4).map((row) {
+                      final status = row['status'];
+                      final label = switch (status) {
+                        'OBSERVED' => '${row['offers']} offers collected',
+                        'RUNNING' => 'Research in progress',
+                        'INTERRUPTED' => 'Did not finish; needs another check',
+                        _ => 'No verified offers collected',
+                      };
+                      return _panel(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${row['source']} · ${row['query']}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              '$label · ${_date(row['completedAt'] is num && (row['completedAt'] as num) > 0 ? row['completedAt'] : row['startedAt'])}',
+                              style: TextStyle(
+                                color: status == 'OBSERVED'
+                                    ? _mint
+                                    : Colors.white60,
+                              ),
+                            ),
+                            if (status != 'OBSERVED' && status != 'RUNNING')
+                              const Text(
+                                'Open Doctor if the source app or phone access needs attention.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white54,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                  _heading('Your prices, with evidence'),
+                  const Text(
+                    'Recent asking prices help you compare offers. They do not prove demand, sales or your profit.',
+                    style: TextStyle(color: Colors.white60, height: 1.4),
+                  ),
+                  const SizedBox(height: 10),
+                  if (comparisons.isEmpty)
+                    _panel(
+                      const Text(
+                        'Connect your shop catalogue to compare your own prices.',
+                      ),
                     ),
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: _box(accent: true),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  ...comparisons.take(12).map((row) {
+                    final known = row['position'] != 'UNKNOWN';
+                    return InkWell(
+                      onTap: () => _details(row, 'comparison'),
+                      child: _panel(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${row['product'] ?? ''}',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text('Your price: ${_money(row['ourPriceUgx'])}'),
+                            Text(
+                              known
+                                  ? 'Middle asking price: ${_money(row['marketMedianUgx'] ?? row['marketAverageUgx'])}'
+                                  : 'Price comparison needs more evidence',
+                              style: TextStyle(
+                                color: known ? _mint : Colors.amber,
+                              ),
+                            ),
+                            Text(
+                              '${row['competitors'] ?? 0} matching offers · ${row['independentSellers'] ?? 'unverified'} identified sellers',
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '${row['recommendation'] ?? ''}',
+                              style: const TextStyle(height: 1.4),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.only(top: 8),
+                              child: Text(
+                                'Review offers & next steps →',
+                                style: TextStyle(color: _mint),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  if (comparisons.length > 12)
+                    _panel(
+                      Text(
+                        '${comparisons.length - 12} more offerings can be researched by name above.',
+                      ),
+                    ),
+                  if (growth.isNotEmpty)
+                    ExpansionTile(
+                      title: const Text('Growth & campaign results'),
                       children: [
-                        const Text(
-                          'MARKET RADAR',
-                          style: TextStyle(
-                            color: Color(0xFF50E3C2),
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.6,
+                        ListTile(
+                          title: Text(
+                            growth['review']?.toString() ??
+                                'Catalogue review not recorded',
+                          ),
+                          subtitle: Text(
+                            '${growth['revenueStatus'] ?? 'Revenue needs confirmed orders and payments.'}',
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '$total saved observations',
-                          style: const TextStyle(
-                            fontSize: 27,
-                            fontWeight: FontWeight.w800,
+                        if (_map(growth['promotionOutcomes']).isNotEmpty)
+                          ListTile(
+                            title: const Text('Recorded promotion outcomes'),
+                            subtitle: Text(
+                              _map(growth['promotionOutcomes']).entries
+                                  .map((e) => '${e.key}: ${e.value}')
+                                  .join(' · '),
+                            ),
+                          ),
+                        ..._rows(growth['replyOutcomes']).map(
+                          (row) => ListTile(
+                            title: Text(
+                              'Replies: ${row['count']} ${row['outcome']}',
+                            ),
+                            subtitle: Text(
+                              row['averageLatencySeconds'] is num
+                                  ? 'Average ${((row['averageLatencySeconds'] as num).toDouble()).round()} seconds from notification'
+                                  : 'Reply latency not recorded',
+                            ),
                           ),
                         ),
-                        Text(
-                          _data['researchScope']?.toString() ??
-                              'Jiji and Jumia market evidence',
-                          style: TextStyle(color: Colors.white54),
-                        ),
-                        const SizedBox(height: 14),
-                        TextField(
-                          controller: _queryController,
-                          maxLength: 120,
-                          onChanged: (value) => _query = value,
-                          decoration: const InputDecoration(
-                            labelText: 'Research a product on Jiji',
-                            hintText: 'e.g. receipt printer',
-                            helperText:
-                                'Leave blank to research your products and services. Jumia checks featured offers.',
-                          ),
-                        ),
-                        FilledButton.icon(
-                          onPressed: _requesting
-                              ? null
-                              : () async {
-                                  setState(() => _requesting = true);
-                                  try {
-                                    final result =
-                                        await const MethodChannel(
-                                          'com.sanaa.agent/core',
-                                        ).invokeMapMethod<String, dynamic>(
-                                          'requestMarketResearch',
-                                          {'query': _query.trim()},
-                                        ) ??
-                                        {};
-                                    if (!mounted) return;
-                                    setState(
-                                      () => _researchResult = [
-                                        if ((result['queued'] as List? ?? [])
-                                            .isNotEmpty)
-                                          'Queued: ${(result['queued'] as List).join(', ')}. Runs when phone time is available.',
-                                        ...(result['blockers'] as List? ?? [])
-                                            .map((e) => e.toString()),
-                                      ].join('\n'),
-                                    );
-                                  } catch (_) {
-                                    if (mounted) {
-                                      setState(
-                                        () => _researchResult =
-                                            'Research could not be queued. Try again.',
-                                      );
-                                    }
-                                  } finally {
-                                    if (mounted) {
-                                      setState(() => _requesting = false);
-                                    }
-                                  }
-                                },
-                          icon: const Icon(Icons.radar),
-                          label: Text(
-                            _requesting ? 'Queueing…' : 'Research now',
+                        ..._rows(growth['sourcingBriefs']).map(
+                          (row) => ListTile(
+                            title: Text(
+                              '${row['category'] ?? 'Sourcing brief'}',
+                            ),
+                            subtitle: Text(
+                              '${row['evidence'] ?? ''}\n${row['action'] ?? ''}',
+                            ),
                           ),
                         ),
                       ],
                     ),
+                  if (_rows(_data['opportunities']).isNotEmpty)
+                    ExpansionTile(
+                      title: const Text('Market opportunities'),
+                      subtitle: const Text(
+                        'Research suggestions; not proof of demand or sales',
+                      ),
+                      children: _rows(_data['opportunities'])
+                          .map(
+                            (row) => ListTile(
+                              title: Text(
+                                '${row['type'] ?? 'Opportunity'}'.replaceAll(
+                                  '_',
+                                  ' ',
+                                ),
+                              ),
+                              subtitle: Text('${row['description'] ?? ''}'),
+                              onTap: () => _details(row, 'opportunity'),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  if (_rows(growth['listingPlans']).isNotEmpty)
+                    ExpansionTile(
+                      title: const Text('Improve your listings'),
+                      children: _rows(growth['listingPlans'])
+                          .take(5)
+                          .map(
+                            (row) => ListTile(
+                              title: Text('${row['title']}'),
+                              subtitle: Text('${row['action']}'),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ExpansionTile(
+                    title: const Text('Sources & saved observations'),
+                    subtitle: Text(
+                      '${_data['totalListings'] ?? 0} saved observations; freshness matters',
+                    ),
+                    children: [
+                      ...sources.map(
+                        (row) => ListTile(
+                          title: Text(
+                            '${row['source']} · ${row['recentListings'] ?? 0} recent / ${row['listings'] ?? 0} saved',
+                          ),
+                          subtitle: Text(
+                            'Last observed: ${_date(row['lastObservedAt'])}',
+                          ),
+                        ),
+                      ),
+                      ..._rows(_data['recentListings'])
+                          .take(8)
+                          .map(
+                            (row) => ListTile(
+                              title: Text('${row['title']}'),
+                              subtitle: Text(
+                                '${row['source']} · ${_date(row['observedAt'])}',
+                              ),
+                              trailing: Text(_money(row['priceUgx'])),
+                              onTap: () => _details(row, 'listing'),
+                            ),
+                          ),
+                    ],
                   ),
-                  if (_researchResult != null) _empty(_researchResult!),
                   TextButton.icon(
                     onPressed: () => Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (_) => const DoctorScreen()),
+                      MaterialPageRoute<void>(
+                        builder: (_) => const DoctorScreen(),
+                      ),
                     ),
-                    icon: const Icon(Icons.health_and_safety),
-                    label: const Text('Research blocked? Open Doctor'),
+                    icon: const Icon(Icons.health_and_safety_outlined),
+                    label: const Text('Research blocked? Check Doctor'),
                   ),
-                  const SizedBox(height: 18),
-                  ExpansionTile(
-                    title: const Text('Growth & campaign results'),
-                    children: [
-                      _empty(
-                        '${growth['review'] ?? 'Waiting for catalogue review'}\n\n'
-                        'Group promotions this week: ${outcomes['VERIFIED'] ?? 0} verified, '
-                        '${outcomes['UNCERTAIN'] ?? 0} awaiting verification.\n'
-                        '${growth['revenueStatus'] ?? 'Revenue needs confirmed orders and payments.'}',
-                      ),
-                      ..._maps(growth['listingPlans'])
-                          .take(5)
-                          .map((p) => _empty('${p['title']}\n${p['action']}')),
-                      ..._maps(growth['sourcingBriefs'])
-                          .take(3)
-                          .map(
-                            (p) => _empty(
-                              '${p['category']}\n${p['evidence']}\n${p['action']}',
-                            ),
-                          ),
-                      ..._maps(growth['replyOutcomes']).map(
-                        (r) => _empty(
-                          'Replies: ${r['count']} ${r['outcome']} · average '
-                          '${((r['averageLatencySeconds'] as num?) ?? 0).round()} seconds from notification',
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                    ],
-                  ),
-                  _heading('DATA SOURCES'),
-                  Row(
-                    children: sources
-                        .map(
-                          (s) => Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: _source(s),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                  const SizedBox(height: 22),
-                  _heading('OPPORTUNITIES'),
-                  if (opportunities.isEmpty)
-                    _empty(
-                      'Amara needs market observations before she can rank opportunities.',
-                    )
-                  else
-                    ...opportunities.map(_opportunity),
-                  const SizedBox(height: 22),
-                  _heading('SOKO VS MARKET'),
-                  if (comparisons.isEmpty)
-                    _empty(
-                      'Sync the Soko catalogue to unlock price positioning.',
-                    )
-                  else
-                    ...comparisons.map(_comparison),
-                  const SizedBox(height: 22),
-                  _heading('RECENT EVIDENCE'),
-                  if (listings.isEmpty)
-                    _empty('No market evidence collected yet.')
-                  else
-                    ...listings.map(_listing),
                 ],
               ),
             ),
     );
   }
-
-  Widget _source(Map<String, dynamic> s) {
-    final count = (s['listings'] as num?)?.toInt() ?? 0;
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: _box(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                count > 0 ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: count > 0 ? const Color(0xFF50E3C2) : Colors.white30,
-                size: 17,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                s['source']?.toString() ?? '',
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '$count',
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-          ),
-          Text(
-            (s['lastObservedAt'] as num? ?? 0) > 0
-                ? 'Updated ${DateTime.fromMillisecondsSinceEpoch((s['lastObservedAt'] as num).toInt()).toLocal().toString().substring(0, 16)}'
-                : 'No evidence yet',
-            style: TextStyle(color: Colors.white38, fontSize: 11),
-          ),
-          if ((s['averagePriceUgx'] as num? ?? 0).toInt() > 0)
-            Text(
-              _money(s['averagePriceUgx']),
-              style: const TextStyle(color: Colors.white54, fontSize: 11),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _opportunity(Map<String, dynamic> o) => _card(
-    Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.lightbulb, color: Color(0xFFF97316)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _pretty(o['type']),
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              Text(
-                o['description']?.toString() ?? '',
-                style: const TextStyle(color: Colors.white60, fontSize: 12),
-              ),
-              Text(
-                '${((o['confidence'] as num?)?.toDouble() ?? 0) * 100 ~/ 1}% confidence',
-                style: const TextStyle(color: Color(0xFF50E3C2), fontSize: 11),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-    item: o,
-    kind: 'opportunity',
-  );
-  Widget _comparison(Map<String, dynamic> c) => _card(
-    Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                c['product']?.toString() ?? '',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-            _tag(_pretty(c['position'])),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Ours ${_money(c['ourPriceUgx'])} • Market ${_money(c['marketAverageUgx'])}',
-          style: const TextStyle(color: Colors.white60),
-        ),
-        Text(
-          c['recommendation']?.toString() ?? '',
-          style: const TextStyle(color: Color(0xFF50E3C2), fontSize: 12),
-        ),
-      ],
-    ),
-    item: c,
-    kind: 'comparison',
-  );
-  Widget _listing(Map<String, dynamic> l) => _card(
-    Row(
-      children: [
-        _tag(l['source']?.toString() ?? ''),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l['title']?.toString() ?? '',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              Text(
-                '${l['seller'] ?? ''} • ${l['category'] ?? ''}',
-                style: const TextStyle(color: Colors.white38, fontSize: 11),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          _money(l['priceUgx']),
-          style: const TextStyle(
-            color: Color(0xFF50E3C2),
-            fontWeight: FontWeight.w700,
-            fontSize: 12,
-          ),
-        ),
-      ],
-    ),
-    item: l,
-    kind: 'listing',
-  );
-  Widget _heading(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Text(
-      text,
-      style: const TextStyle(
-        color: Colors.white54,
-        fontSize: 11,
-        letterSpacing: 1.7,
-        fontWeight: FontWeight.w800,
-      ),
-    ),
-  );
-  Widget _empty(String text) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: _box(),
-    child: Text(
-      text,
-      style: TextStyle(color: Colors.white.withValues(alpha: .45)),
-    ),
-  );
-  Widget _card(
-    Widget child, {
-    required Map<String, dynamic> item,
-    required String kind,
-  }) => InkWell(
-    borderRadius: BorderRadius.circular(17),
-    onTap: () => showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => InsightSheet(item: item, kind: kind),
-    ),
-    child: Container(
-      margin: const EdgeInsets.only(bottom: 9),
-      padding: const EdgeInsets.all(14),
-      decoration: _box(),
-      child: Row(
-        children: [
-          Expanded(child: child),
-          const SizedBox(width: 8),
-          const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
-        ],
-      ),
-    ),
-  );
-  Widget _tag(String text) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-    decoration: BoxDecoration(
-      color: const Color(0xFF50E3C2).withValues(alpha: .12),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-      text,
-      style: const TextStyle(
-        color: Color(0xFF50E3C2),
-        fontSize: 10,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-  );
-  BoxDecoration _box({bool accent = false}) => BoxDecoration(
-    color: const Color(0xFF121616),
-    borderRadius: BorderRadius.circular(17),
-    border: accent
-        ? Border.all(color: const Color(0xFF50E3C2).withValues(alpha: .25))
-        : null,
-  );
-  String _money(dynamic value) {
-    final n = (value as num?)?.toInt() ?? 0;
-    return 'UGX ${n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',')}';
-  }
-
-  String _pretty(dynamic value) => (value?.toString() ?? '')
-      .replaceAll('_', ' ')
-      .toLowerCase()
-      .split(' ')
-      .where((e) => e.isNotEmpty)
-      .map((e) => '${e[0].toUpperCase()}${e.substring(1)}')
-      .join(' ');
 }

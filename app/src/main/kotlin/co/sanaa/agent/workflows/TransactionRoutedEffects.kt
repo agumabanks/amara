@@ -25,20 +25,14 @@ class SurfaceVerifiers(private val surface: WorkflowDeviceSurface) {
         val snapshot = surface.snapshot()
         val nodeFacts = surface.observeMessageNodes(content)
         val (inBubble, draftOnlyByRoles) = co.sanaa.agent.actions.SendVerificationLogic.evaluateNodeRoles(content, nodeFacts)
-        val lineFallback = !inBubble && !draftOnlyByRoles &&
-            co.sanaa.agent.actions.SendVerificationLogic.contentMatches(
-                snapshot.visibleText.filterNot { co.sanaa.agent.actions.SendVerificationLogic.detectDraftOnly(listOf(it), content) },
-                content,
-            )
         val observation = co.sanaa.agent.actions.SendObservation(
             observedPackage = snapshot.packageName,
             expectedPackage = PublicationSurfaces.WHATSAPP_PACKAGE,
-            targetVisible = snapshot.contains(target),
-            contentVisibleOutsideDraft = inBubble || lineFallback,
+            targetVisible = surface.isExactWhatsAppTarget(target),
+            contentVisibleOutsideDraft = inBubble,
             contentStillInDraftField = draftOnlyByRoles ||
                 (!inBubble && co.sanaa.agent.actions.SendVerificationLogic.detectDraftOnly(snapshot.visibleText, content)),
-            deliveryState = surface.messageDeliveryState(content.take(40)) ?: nodeFacts.deliveryState
-                ?: snapshot.visibleText.lastOrNull { it.equals("Sent", true) || it.equals("Delivered", true) || it.equals("Read", true) },
+            deliveryState = nodeFacts.deliveryState,
             observedAtMs = System.currentTimeMillis(),
         )
         return co.sanaa.agent.actions.SendVerificationLogic.evaluate(content, observation)
@@ -282,7 +276,7 @@ class TransactionRoutedEffects(
                 surface.transacted {
                     when (kind) {
                         ChatSendKind.CONTACT -> sendToWhatsAppContact(resolvedTarget, content)
-                        ChatSendKind.CURRENT_CHAT -> sendInCurrentChat(content)
+                        ChatSendKind.CURRENT_CHAT -> sendToWhatsAppContact(resolvedTarget, content)
                         ChatSendKind.PHONE -> sendToWhatsAppPhone(resolvedTarget, content)
                     }
                 }

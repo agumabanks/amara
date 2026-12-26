@@ -6,24 +6,14 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * LearningLoop — Amara's self-improvement engine.
- * 
- * She tracks every action, learns from successes/failures, and updates
- * her own skills/behaviors. The loop is:
- * 
- * 1. OBSERVE: Record what happened
- * 2. ANALYZE: Compare against expectations
- * 3. LEARN: Extract patterns
- * 4. UPDATE: Modify skills/behaviors
- * 5. REPEAT
- * 
- * Stored in amara_learning.db
+/** Historical reported outcomes and patterns plus additive scoped receipt observations.
+ * Historical observations are not verified training labels or approved executable rules.
  */
-class LearningDatabase(context: Context) : SQLiteOpenHelper(context, "amara_learning.db", null, 2), java.io.Closeable {
+class LearningDatabase(context: Context) : SQLiteOpenHelper(context, "amara_learning.db", null, 4), java.io.Closeable {
 
     override fun onCreate(db: SQLiteDatabase) {
         createDecisions(db)
+        createObservations(db)
         // Every action Amara takes
         db.execSQL("""
             CREATE TABLE IF NOT EXISTS action_log (
@@ -105,8 +95,26 @@ class LearningDatabase(context: Context) : SQLiteOpenHelper(context, "amara_lear
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_skill_name ON skill_performance(skill_name)")
     }
 
+    private fun createObservations(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS scoped_learning_observations(
+            id TEXT PRIMARY KEY, scope_id TEXT NOT NULL, work_id TEXT NOT NULL,
+            kind TEXT NOT NULL, outcome TEXT NOT NULL, source TEXT NOT NULL,
+            receipt_id TEXT NOT NULL, proof_hash TEXT NOT NULL, at INTEGER NOT NULL, build INTEGER NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}')""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS learning_scope_work ON scoped_learning_observations(scope_id,work_id,at)")
+    }
     private fun createDecisions(db: SQLiteDatabase) { db.execSQL("CREATE TABLE IF NOT EXISTS adaptation_decisions(work_key TEXT PRIMARY KEY,action_type TEXT,hour INTEGER,factor REAL,evidence_count INTEGER,applied_at INTEGER,outcome TEXT,outcome_at INTEGER)") }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { if(oldVersion<2) createDecisions(db) }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if(oldVersion<2) createDecisions(db)
+        if(oldVersion<3) createObservations(db)
+        if(oldVersion<4) {
+            val present=db.rawQuery("PRAGMA table_info(scoped_learning_observations)",null).use { c ->
+                val name=c.getColumnIndexOrThrow("name");var found=false
+                while(c.moveToNext())if(c.getString(name)=="metadata_json")found=true
+                found
+            }
+            if(!present)db.execSQL("ALTER TABLE scoped_learning_observations ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'")
+        }
+    }
 }
 
 /**
@@ -116,7 +124,7 @@ class LearningLoop(
     private val context: Context,
     private val db: LearningDatabase
 ) {
-    /** Extracts an evidence-backed timing/reliability pattern after every outcome. */
+    /** Proposes a heuristic from reported outcomes; never certifies receipt verification. */
     fun observeOutcome(actionType: String, success: Boolean, atMs: Long = System.currentTimeMillis()) {
         val hour = java.time.Instant.ofEpochMilli(atMs).atZone(java.time.ZoneId.systemDefault()).hour
         // Only samples in this local-hour bucket support a timing claim.
@@ -132,7 +140,7 @@ class LearningLoop(
         val rate = samples.count { it }.toDouble() / evidence
         recordPattern(
             type = "TIMING_V2", key = "${actionType}@${hour}",
-            value = "${(rate * 100).toInt()}% verified execution success around ${hour}:00 ($evidence samples; not conversion)",
+            value = "${(rate * 100).toInt()}% reported action success around ${hour}:00 ($evidence samples; not conversion)",
             confidence = (evidence / 12.0).coerceAtMost(1.0) * rate,
         )
         db.writableDatabase.execSQL(
@@ -140,24 +148,14 @@ class LearningLoop(
             arrayOf(evidence, "${actionType}@${hour}"))
     }
 
-    /** Conservative multiplier only after repeated evidence; never changes authority. */
-    fun scoreFactor(actionType: String, hour: Int): Double {
-        val pattern = getPatterns("TIMING_V2", 0.35).firstOrNull { it.key == "${actionType}@${hour}" }
-            ?: return 1.0
-        if (pattern.evidenceCount < 3) return 1.0
-        return (0.75 + pattern.confidence * 0.5).coerceIn(0.75, 1.25)
-    }
+    /** Historical unscoped patterns are proposals, never approved scheduling rules. */
+    @Suppress("UNUSED_PARAMETER")
+    fun scoreFactor(actionType: String, hour: Int): Double = 1.0
 
-    fun appliedDecision(workKey: String, actionType: String, hour: Int) {
-        val pattern=getPatterns("TIMING_V2",0.35).firstOrNull { it.key=="${actionType}@${hour}" && it.evidenceCount>=3 } ?: return
-        val factor=scoreFactor(actionType,hour)
-        val values=android.content.ContentValues().apply {
-            put("work_key",workKey);put("action_type",actionType);put("hour",hour);put("factor",factor)
-            put("evidence_count",pattern.evidenceCount);put("applied_at",System.currentTimeMillis())
-        }
-        if(db.writableDatabase.insertWithOnConflict("adaptation_decisions",null,values,SQLiteDatabase.CONFLICT_IGNORE)!=-1L)
-            db.writableDatabase.execSQL("UPDATE learned_patterns SET applied_count=applied_count+1 WHERE pattern_type='TIMING_V2' AND pattern_key=?",arrayOf(pattern.key))
-    }
+    /** No applied decision exists until scoped evaluation and promotion are implemented. */
+    @Suppress("UNUSED_PARAMETER")
+    fun appliedDecision(workKey: String, actionType: String, hour: Int) = Unit
+
     fun decisionOutcome(workKey: String, outcome: String) {
         db.writableDatabase.execSQL("UPDATE adaptation_decisions SET outcome=?,outcome_at=? WHERE work_key=?",
             arrayOf(outcome,System.currentTimeMillis(),workKey))
@@ -272,50 +270,12 @@ class LearningLoop(
         ))
     } }
 
-    /**
-     * Suggests recurring read-only work only after verified successes occurred on
-     * at least three distinct days in the same three-hour window. Suggestions are
-     * owner-visible evidence, never executable authority and never auto-enabled.
+    /** Historical action_log has no tenant, receipt verification or independent quality review.
+     * Repetition cannot turn its reported success flags into a certified routine proposal.
+     * Preserve the API/history while scoped evaluation and owner authority are unfinished.
      */
-    fun routineSuggestions(days: Int = 30): List<RoutineSuggestion> {
-        val allowed = setOf(
-            "SOKO_AUDIT", "SOKO_INVENTORY_CHECK", "TIKTOK_ANALYTICS_CHECK",
-            "JIJI_SCRAPE", "JUMIA_CAPTURE", "MARKET_ANALYSIS",
-            "INTERNAL_BRIEFING_PREP", "INTERNAL_COMMERCIAL_CYCLE",
-        )
-        val cutoff = System.currentTimeMillis() - days.coerceIn(7, 90) * 86_400_000L
-        data class Sample(val action: String, val at: Long, val seconds: Int)
-        val samples = mutableListOf<Sample>()
-        db.readableDatabase.rawQuery(
-            "SELECT action_type,started_at,screen_seconds_used FROM action_log WHERE success=1 AND started_at>=? ORDER BY started_at",
-            arrayOf(cutoff.toString()),
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                val action = cursor.getString(0)
-                if (action in allowed) samples += Sample(action, cursor.getLong(1), cursor.getInt(2))
-            }
-        }
-        val zone = java.time.ZoneId.systemDefault()
-        return samples.groupBy { sample ->
-            val hour = java.time.Instant.ofEpochMilli(sample.at).atZone(zone).hour
-            sample.action to (hour / 3) * 3
-        }.mapNotNull { (key, grouped) ->
-            val distinctDays = grouped.map {
-                java.time.Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate()
-            }.distinct()
-            if (distinctDays.size < 3) return@mapNotNull null
-            val (action, bucketHour) = key
-            RoutineSuggestion(
-                id = "learned:${action.lowercase()}:$bucketHour",
-                actionType = action,
-                label = action.lowercase().split('_').joinToString(" ") { it.replaceFirstChar(Char::uppercase) },
-                rule = "Observed on ${distinctDays.size} days around ${"%02d:00".format(bucketHour)}–${"%02d:00".format((bucketHour + 3).coerceAtMost(24))}",
-                evidenceCount = grouped.size,
-                confidence = (0.55 + distinctDays.size * 0.08).coerceAtMost(0.95),
-                averageScreenSeconds = grouped.map { it.seconds }.average(),
-            )
-        }.sortedWith(compareByDescending<RoutineSuggestion> { it.confidence }.thenByDescending { it.evidenceCount })
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun routineSuggestions(days: Int = 30): List<RoutineSuggestion> = emptyList()
 
     /**
      * Record an action Amara took.
@@ -536,15 +496,16 @@ class LearningLoop(
      */
     fun generateSummary(): String {
         val sb = StringBuilder()
-        sb.appendLine("📊 Amara's Learning Summary")
+        sb.appendLine("📊 Amara's Historical Observation Summary")
+        sb.appendLine("Reported outcomes are not verified delivery or evaluated learning. No production improvement score is available.")
         sb.appendLine()
 
         // Top patterns
         val patterns = getTopPatterns(5)
         if (patterns.isNotEmpty()) {
-            sb.appendLine("## Top Learned Patterns")
+            sb.appendLine("## Unreviewed historical hypotheses")
             for (p in patterns) {
-                sb.appendLine("- ${p.key}: ${p.value} (${(p.confidence * 100).toInt()}% confidence)")
+                sb.appendLine("- ${p.key}: ${p.value} (${p.evidenceCount} reported observations; historical confidence is uncalibrated)")
             }
             sb.appendLine()
         }
@@ -552,10 +513,10 @@ class LearningLoop(
         // Skills needing improvement
         val weakSkills = getSkillsNeedingImprovement()
         if (weakSkills.isNotEmpty()) {
-            sb.appendLine("## Skills Needing Improvement")
+            sb.appendLine("## Reported skill failures — independent quality not reviewed")
             for (s in weakSkills) {
                 val failRate = (s.failures.toDouble() / s.totalAttempts * 100).toInt()
-                sb.appendLine("- ${s.name}: ${failRate}% failure rate (${s.totalAttempts} attempts)")
+                sb.appendLine("- ${s.name}: ${failRate}% reported failure rate (${s.totalAttempts} attempts)")
             }
             sb.appendLine()
         }
@@ -564,7 +525,7 @@ class LearningLoop(
         val cursor = db.readableDatabase.rawQuery(
             "SELECT component, change_type, reason FROM improvement_log ORDER BY improved_at DESC LIMIT 5", null
         )
-        sb.appendLine("## Recent Self-Improvements")
+        sb.appendLine("## Historical change records — benefit not evaluated")
         while (cursor.moveToNext()) {
             sb.appendLine("- ${cursor.getString(0)}: ${cursor.getString(1)} — ${cursor.getString(2)}")
         }

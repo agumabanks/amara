@@ -9,7 +9,8 @@ internal object WhatsAppReplyFallback {
         val clean = incoming.trim()
         val greeting = Regex("(?i)^(?:hi|hello|hey|good (?:morning|afternoon|evening))[.! ]*$")
         val thanks = Regex("(?i)^(?:thanks|thank you|okay|ok)[.! ]*$")
-        val grounded = catalogueReply(clean, catalogue)
+        val grounded = if(SalesConversationPolicy.intent(clean)==SalesConversationPolicy.Intent.CORRECTION)
+            "Which existing order or design should I apply this correction to?" else catalogueReply(clean, catalogue)
         val (reply, escalate, reason) = when {
             grounded != null -> Triple(grounded, false, "")
             greeting.matches(clean) -> Triple("Hi. How can I help you today?", false, "")
@@ -18,13 +19,14 @@ internal object WhatsAppReplyFallback {
                 when {
                     Regex("(?i)\\b(deliver|delivery|pickup|collect)\\b").containsMatchIn(clean) -> "I can’t confirm those delivery or pickup details from the current shop information. They need the manager’s confirmation."
                     Regex("(?i)\\b(pay|payment|refund|deposit)\\b").containsMatchIn(clean) -> "Those payment details need the manager’s confirmation. I don’t have a verified answer to share yet."
-                    else -> "I don’t have a verified answer to that detail yet. It needs the manager’s confirmation."
+                    else -> "Which product, order or service does this refer to?"
                 },
                 true,
                 "The reply service was unavailable, so the requested detail needs manager confirmation.",
             )
         }
         return JSONObject()
+            .put("requires_context_review", true)
             .put("messages", JSONArray().put(reply))
             .put("stage", stage.name)
             .put("summary", "Customer message received; any requested business detail still needs confirmation.")

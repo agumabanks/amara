@@ -33,6 +33,7 @@ internal object TikTokSoundSelection {
         val checked: Boolean = false,
         val selected: Boolean = false,
         val editable: Boolean = false,
+        val clickLabel: String = "",
     )
 
     data class Frame(val packageName: String, val windowId: Int, val bounds: Bounds, val nodes: List<Node>) {
@@ -239,6 +240,9 @@ internal object TikTokSoundSelection {
         report("PICKER_OPENING", null)
         budget.progress("picker_opened")
         var baseline: Row? = null
+        var observedPicker: Frame? = null
+        var interruptions = 0
+        var returning = false
         var pickerObserved = false
         var candidatesObserved = false
         var frameObserved = false
@@ -253,10 +257,25 @@ internal object TikTokSoundSelection {
             pause()
             val frame = observe() ?: continue
             if (frame.packageName.isBlank()) continue
-            if (!valid(frame)) return failed("FOREIGN_WINDOW")
+            // A notification can briefly cover the picker. Never interact with
+            // that window. Only resume on the same mounted picker before any tap.
+            if (!valid(frame)) {
+                if (observedPicker != null && frame.packageName == "com.android.systemui" &&
+                    interruptions++ < 4) {
+                    returning = true
+                    continue
+                }
+                return failed("FOREIGN_WINDOW")
+            }
+            if (returning) {
+                if (observedPicker?.sameWindow(frame) != true || sheet(frame) == null)
+                    return failed("PICKER_CHANGED")
+                returning = false
+            }
             frameObserved = true
             if (sheet(frame) != null && !pickerObserved) {
                 pickerObserved = true
+                observedPicker = frame
                 budget.progress("picker_visible")
                 report("PICKER_VISIBLE", null)
             }

@@ -4,6 +4,7 @@ import android.graphics.*
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import co.sanaa.agent.modules.AdStudioPolicy
 import co.sanaa.agent.modules.AmaraAdSpec
 import co.sanaa.agent.modules.CatalogueVisualReview
 import java.util.Locale
@@ -14,12 +15,22 @@ import kotlin.math.sin
 /** September art direction: restrained supporting type, a framed photograph and a clear sales panel.
  * Drawn in the same 720×1280 coordinate system as the production video encoder. */
 internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val photos:List<Bitmap>) {
-    private val ink=Color.rgb(12,28,31)
-    private val paper=Color.rgb(246,248,243)
-    private val green=Color.rgb(65,185,153)
+    private val palette=AdTemplatePalette.forTemplate(ad.template)
+    private val ink=palette.ink
+    private val paper=palette.paper
+    private val green=palette.accent
     private val dark=ad.background.mod(3)==1
     private val fg=if(dark)paper else ink
-    private val bg=if(dark)ink else paper
+    private val framedPhoto = ad.studio?.optBoolean(AdStudioPolicy.PHOTO_STAGE) == true
+    private val stageColors = if (framedPhoto) photos.map { CataloguePhotoBounds.lightStageColor(it) ?: paper }
+        else emptyList()
+    private val stageRadius = when (ad.template) {
+        "showcase" -> 34f
+        "poster" -> 14f
+        else -> 22f
+    }
+    private val whiteGallery=photos.isNotEmpty() && photos.all(CataloguePhotoBounds::whiteBackdrop)
+    private val bg=if(dark)ink else if(whiteGallery)Color.WHITE else paper
     private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val left=54f
     private val right=598f
@@ -34,24 +45,30 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     }
     private val imageAllowed=photos.isNotEmpty() && ad.motion?.direction!="kinetic" &&
         !CatalogueVisualReview.conflict(ad.catalogueTitle.ifBlank { ad.headline },ad.gallery)
-    private val crops=photos.map(CataloguePhotoBounds::content)
+    private val crops=photos.map { if(framedPhoto) CataloguePhotoBounds.whatsAppContent(it) else CataloguePhotoBounds.content(it) }
     private val parts=ad.headline.split(Regex("\\s+-\\s+"))
     private val separated=parts.size>1 && parts.first().length<=32 && parts.drop(1).joinToString(" · ").length<=70
     private val headline=if(separated)parts.first() else ad.headline
     private val variant=if(separated)parts.drop(1).joinToString(" · ") else null
-    private val title=type(headline,64f,32f,190,fg,heavy=true,
-        maxLines=if(headline.split(Regex("\\s+")).size in 2..3)2 else Int.MAX_VALUE)
+    private val title=CommercialTitle.fit(headline,width,190,64f,32f,fg)
+    private val attention=ad.attentionHook.takeIf { it.isNotBlank() }?.let {
+        type(if(video)ad.motion?.hook ?: it else it,if(video)54f else 28f,if(video)30f else 22f,if(video)150 else 72,fg,heavy=video)
+    }
     private val variantType=variant?.let{type(it,24f,20f,62,fg)}
     private val brand=type(ad.brand.uppercase(Locale.ROOT),21f,18f,50,if(dark)green else fg,light=true)
-    private val price=type(ad.price,45f,28f,62,fg,heavy=true)
-    private val panelColor=if(dark && ad.whatsapp!=null)green else if(dark)paper else ink
+    private val price=type(co.sanaa.agent.modules.AdPriceDisplay.format(ad.price),45f,28f,62,fg,heavy=true)
+    private val panelColor=if(dark && ad.whatsapp!=null)green else if(dark)paper else Color.rgb(12,28,31)
     private val panelInk=if(dark)ink else paper
-    private val contact=type(ad.whatsapp ?: "soko24.co →",39f,26f,56,panelInk,heavy=true,available=500)
-    private val destination=type(if(ad.whatsapp!=null) "Explore ${ad.brand} on soko24.co" else ad.brand,
+    private val contact=type(ad.whatsapp ?: if(ad.youtubeLinkFree) "Search Soko 24" else "soko24.co →",39f,26f,56,panelInk,heavy=true,available=500)
+    private val destination=type(if(!co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink")) ad.brand else if(ad.youtubeLinkFree) ad.brand else if(ad.whatsapp!=null) "Explore ${ad.brand} on soko24.co" else ad.brand,
         21f,18f,60,fg,light=true)
     private val question=type(ad.motion?.takeIf{it.detailSource=="description"}?.detail
         ?: ad.motion?.question ?: if(ad.offeringType=="SERVICE")"Tell us what you need." else "Let’s talk about your order.",
         48f,28f,210,fg,light=true)
+    private val galleryDetail = ad.motion?.takeIf {
+        video && imageAllowed && it.design=="gallery" && it.detailSource=="description" &&
+            co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showDescription")
+    }?.let { type(it.detail,27f,18f,95,fg) }
     private fun type(value:String,max:Float,min:Float,height:Int,color:Int,heavy:Boolean=false,
         light:Boolean=false,available:Int=width,maxLines:Int=Int.MAX_VALUE):StaticLayout {
         val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -75,11 +92,21 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     private fun mix(a:Float,b:Float,t:Float)=a+(b-a)*t
     private fun background(c:Canvas,t:Float) {
         c.drawColor(bg)
-        fill(if(dark)Color.rgb(20,52,49) else Color.rgb(221,240,231))
+        fill(if(dark) Color.argb(36,255,255,255) else palette.tint, if(dark) 28 else 255)
         val drift=if(video)22f*sin(t*.55f)*(1f-ease((t-9f)/1f)) else 0f
         when(treatment) {
             "showcase"->{c.drawCircle(656f,146f+drift,245f,p);c.drawRoundRect(RectF(-235f,250f,322f,982f),270f,270f,p)}
-            "poster"->{c.drawCircle(637f,72f+drift,190f,p);c.drawCircle(36f,570f,323f,p)}
+            "poster"->{
+                val sash=Path().apply {
+                    moveTo(510f+drift,0f); lineTo(720f,0f); lineTo(720f,1280f)
+                    lineTo(100f+drift,1280f); close()
+                }
+                c.drawPath(sash,p)
+            }
+            "editorial"->{
+                c.drawRect(0f,0f,18f,1280f,p)
+                c.drawRect(left,105f,right,108f,p)
+            }
             else->c.drawCircle(655f,143f+drift,235f,p)
         }
         if(design=="orbit") {
@@ -94,26 +121,31 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
     }
     private fun picture(c:Canvas,box:RectF,t:Float,closing:Float) {
         val entrance=if(video)ease(t/.85f) else 1f
-        val float=if(video)sin(t*.9f)*(1f-closing) else 0f
-        val angle=(when(treatment){"editorial"->-1.3f;"poster"->-1.6f;else->0f}+
-            (if(video) 3f*(1f-entrance)+1.1f*float else 0f))*(1f-closing)
         c.save()
-        c.translate(if(design=="split")18f*(1f-entrance) else 0f,22f*(1f-entrance)+7f*float)
-        val stageScale=.92f+.08f*entrance
-        c.scale(stageScale,stageScale,box.centerX(),box.centerY())
-        c.rotate(angle,box.centerX(),box.centerY())
-        fill(ink,if(dark)45 else 22)
-        c.drawRoundRect(RectF(box).apply{offset(0f,9f)},25f,25f,p)
-        if(design=="split") {
-            fill(green,100);c.drawRoundRect(RectF(box).apply{offset(7f,4f)},25f,25f,p)
+        if (video) {
+            c.translate(0f,10f*(1f-entrance))
+            if(framedPhoto) c.rotate(-1.4f*(1f-ease(t/.62f)),box.centerX(),box.centerY())
         }
-        fill(Color.WHITE);c.drawRoundRect(box,25f,25f,p)
-        val area=RectF(box).apply{inset(if(treatment=="showcase")20f else 28f,24f)}
+        val area=RectF(box).apply { inset(if (framedPhoto) 16f else 4f, if (framedPhoto) 16f else 4f) }
+        if (whiteGallery && !framedPhoto) {
+            fill(Color.WHITE)
+            c.drawRoundRect(box,16f,16f,p)
+        }
         val index=if(!video || photos.size==1)0 else (t.coerceIn(0f,8.99f)/(9f/photos.size)).toInt().coerceAtMost(photos.lastIndex)
         fun photo(i:Int,alpha:Int) {
+            stageColors.getOrNull(i)?.let { surface ->
+                fill(ink, 20 * alpha / 255)
+                c.drawRoundRect(RectF(box).apply { offset(0f, 6f) }, stageRadius, stageRadius, p)
+                fill(surface, alpha)
+                c.drawRoundRect(box, stageRadius, stageRadius, p)
+                fill(ink, 100 * alpha / 255)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 2f
+                c.drawRoundRect(box, stageRadius, stageRadius, p)
+            }
             val crop=crops[i]
             val scale=min(area.width()/crop.width(),area.height()/crop.height())*
-                if(video) (.92f+.065f*(.5f+.5f*sin(t*.8f))*(1f-closing)+.065f*closing) else 1f
+                if(video) .97f+.03f*maxOf(closing,ease(t/8f)) else 1f
             val w=crop.width()*scale;val h=crop.height()*scale
             fill(Color.WHITE,alpha)
             c.drawBitmap(photos[i],crop,RectF(area.centerX()-w/2,area.centerY()-h/2,
@@ -122,28 +154,41 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         // Crossfade genuine gallery images in place; the frame, headline and CTA remain stable.
         val local=if(photos.size>1)t-index*(9f/photos.size) else 1f
         if(video && index>0 && local<.35f) {
-            photo(index-1,255)
-            fill(Color.WHITE,(255*ease(local/.35f)).toInt());c.drawRect(area,p)
-            photo(index,(255*ease(local/.35f)).toInt())
+            val blend=(255*ease(local/.35f)).toInt()
+            photo(index-1,255-blend)
+            photo(index,blend)
         } else photo(index,255)
         p.alpha=255;c.restore()
     }
     fun draw(c:Canvas,seconds:Float) {
         if (video && ad.motion?.version == co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION && seconds >= 12f) {
-            SokoSignatureMotion.draw(c, seconds - 12f)
+            SokoSignatureMotion.draw(c, seconds - 12f,
+                showLink = !ad.youtubeLinkFree && co.sanaa.agent.modules.AdStudioPolicy.visible(ad, "showLink"))
             return
         }
         val t=seconds.coerceIn(0f,12f)
         val closing=if(video)ease((t-9f)/1f) else 0f
         background(c,t)
         draw(c,brand,134f)
-        draw(c,title,182f)
-        val titleEnd=182f+title.height
+        // The opening beat earns attention before the offer is explained. Product
+        // photography, price and enquiry route stay present throughout the video.
+        val openingBeat=video && attention!=null && t<1.8f
+        if(attention!=null && openingBeat)draw(c,attention,182f)
+        val titleTop=182f
+        if(!openingBeat)draw(c,title,titleTop)
+        val titleEnd=if(openingBeat)182f+attention!!.height else titleTop+title.height
         variantType?.let{draw(c,it,titleEnd+13f)}
-        val copyEnd=titleEnd+(variantType?.let{it.height+13f} ?: 0f)
+        var copyEnd=titleEnd+(variantType?.let{it.height+13f} ?: 0f)
+        if(!video && attention!=null) {
+            draw(c,attention,copyEnd+14f)
+            copyEnd+=attention.height+14f
+        }
         val normalTop=maxOf(if(treatment=="showcase")290f else 322f,copyEnd+34f)
-        val box=RectF(mix(left,left+110f,closing),normalTop,
-            mix(right,right-110f,closing),mix(805f,maxOf(normalTop+245f,625f),closing))
+        val closingInset = if (framedPhoto) 0f else 110f
+        val closingBottom = if (framedPhoto) 805f
+            else maxOf(normalTop + 245f, 625f)
+        val box=RectF(mix(left,left+closingInset,closing),normalTop,
+            mix(right,right-closingInset,closing),mix(805f,closingBottom,closing))
         if(imageAllowed) picture(c,box,t,closing)
         else {
             draw(c,question,maxOf(copyEnd+85f,460f))
@@ -151,7 +196,7 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         }
         val closingPriceTop=maxOf(680f,box.bottom+32f)
         val priceTop=mix(864f,closingPriceTop,closing)
-        draw(c,price,priceTop)
+        if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showPrice")) draw(c,price,priceTop)
         val ctaTop=mix(944f,closingPriceTop+84f,closing)
         fill(panelColor);c.drawRoundRect(RectF(left,ctaTop,right,ctaTop+120f),25f,25f,p)
         val label=type(if(ad.whatsapp!=null) "LET’S TALK ON WHATSAPP" else "SHOP / EXPLORE THE DETAILS",
@@ -167,8 +212,12 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
         }
         if(closing<.99f) {
             c.saveLayerAlpha(null,(255*(1-closing)).toInt())
-            draw(c,destination,1100f)
-            fill(green);c.drawRoundRect(RectF(left,1165f,left+55f,1169f),2f,2f,p)
+            if (galleryDetail!=null && t in 2.5f..8.5f) {
+                draw(c,galleryDetail,1090f)
+            } else {
+                draw(c,destination,1100f)
+                fill(green);c.drawRoundRect(RectF(left,1165f,left+55f,1169f),2f,2f,p)
+            }
             c.restore()
         }
         if(closing>0f) {
@@ -179,12 +228,12 @@ internal class AmaraReferencePortrait(private val ad:AmaraAdSpec,private val pho
             c.translate(0f,30f*(1f-reveal))
             c.rotate(-10f*(1f-reveal),left+80f,signatureTop+30f)
             c.scale(.65f+.35f*reveal,.65f+.35f*reveal,left+80f,signatureTop+30f)
-            fill(green);c.drawRoundRect(RectF(left,signatureTop,left+159f,signatureTop+59f),14f,14f,p)
+            fill(Color.rgb(65,185,153));c.drawRoundRect(RectF(left,signatureTop,left+159f,signatureTop+59f),14f,14f,p)
             draw(c,type("soko24",36f,36f,48,ink,heavy=true),signatureTop+9f,left+17f)
             c.restore()
             c.save();c.translate(32f*(1f-reveal),0f)
             draw(c,type("Find it. Make it yours.",21f,18f,54,fg,light=true,available=340),signatureTop+8f,left+181f)
-            draw(c,type("soko24.co",19f,19f,26,if(dark)green else ink,available=340),signatureTop+34f,left+181f)
+            if(co.sanaa.agent.modules.AdStudioPolicy.visible(ad,"showLink")) draw(c,type(if(ad.youtubeLinkFree) "Search Soko 24" else "soko24.co",19f,19f,26,if(dark)green else ink,available=340),signatureTop+34f,left+181f)
             c.restore()
             c.restore()
         }

@@ -8,7 +8,10 @@ internal object TikTokFeedReadiness {
         uniqueCaptionPresent:Boolean,uniqueCreatorPresent:Boolean):Boolean {
         if(!homeTabPresent || ownerHeaderPresent) return false
         if(homeSelected && avatarPresent) return true
-        return feedHeadingPresent && globalSearchPresent && uniqueCaptionPresent && uniqueCreatorPresent
+        // A coherent captionless feed may navigate to Search or seek once.
+        // readPost still requires a complete caption before any model/send work.
+        return feedHeadingPresent && globalSearchPresent && uniqueCreatorPresent &&
+            (uniqueCaptionPresent || avatarPresent)
     }
     /** Read-only seek admission; does not make an unreadable item valid comment context. */
     fun canSkipUnreadable(feedReady:Boolean,avatarPresent:Boolean,ownerHeaderPresent:Boolean,

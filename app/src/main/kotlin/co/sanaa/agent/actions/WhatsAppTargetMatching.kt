@@ -29,15 +29,36 @@ internal object WhatsAppTargetMatching {
     /** A thumbnail is only a search locator, never evidence that a contact is a group. */
     fun searchThumbnailMatches(description: String, requested: String): Boolean =
         groupIconMatches(description, requested) ||
-            (description.endsWith(" picture") && matches(description.removeSuffix(" picture"), requested))
+            (description.endsWith(" picture") && matches(description.removeSuffix(" picture"), requested)) ||
+            statusThumbnailMatches(description, requested)
+
+    fun statusThumbnailMatches(description:String,requested:String):Boolean {
+        val label=Regex("(.+)'s status[.] ([1-9][0-9]*) new (update|updates)").matchEntire(description) ?: return false
+        val singular=label.groupValues[2]=="1"
+        return singular==(label.groupValues[3]=="update") && matches(label.groupValues[1],requested)
+    }
+
+    /** After its updates were viewed the tablet changed a full photo label
+     * to zero unread. Only use this for locating the adjacent truncated title
+     * in an already query-bound result panel. It is not proof of an update. */
+    fun seenStatusRow(description:String,title:String,requested:String):Boolean {
+        if(requested.isBlank() || isTruncated(requested) || !title.endsWith("…"))return false
+        val prefix=title.dropLast(1)
+        return prefix.length>=4 && prefix.length<requested.length && requested.startsWith(prefix) &&
+            description=="$requested's status. 0 new updates"
+    }
 
     /** Search text is only a locator. Never use this prefix as delivery identity. */
     fun searchQuery(value: String): String = value.trim().replace(Regex("(?:\\.\\.\\.|…)\\s*$"), "").trimEnd()
 
     fun searchQueries(value: String): List<String> {
         val full = searchQuery(value)
-        val words = Regex("[\\p{L}\\p{N}]+").findAll(full).map { it.value }.filter { it.length >= 2 }.take(3).toList()
-        return listOf(full, words.joinToString(" ")).filter { it.isNotBlank() }.distinct()
+        val words = Regex("[\\p{L}\\p{N}]+").findAll(full).map { it.value }.filter { it.length >= 2 }.toList()
+        // Punctuation and long prefixes often yield no chat rows. Use one
+        // contiguous token for discovery only. Never pass it to the verifier.
+        val locator=words.filter { it.length>=4 && it.any(Char::isLetter) }
+            .maxByOrNull { it.length }
+        return listOfNotNull(full,locator).filter { it.isNotBlank() }.distinct()
     }
 
     fun matches(observed: String, requested: String): Boolean {
@@ -56,13 +77,33 @@ internal object WhatsAppTargetMatching {
 internal object WhatsAppOriginText {
     private fun clean(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
         .replace(Regex("[\\p{Cf}]"), "")
-        .replace(Regex("\\s+"), " ")
+        .replace(Regex("[\\s\\p{Z}]+"), " ")
         .trim()
 
     fun matches(observed: String, requested: String): Boolean {
         val actual = clean(observed)
         val wanted = clean(requested)
         return actual.isNotBlank() && actual == wanted
+    }
+
+    /** A WhatsApp photo/video notification prefixes its caption with a media icon.
+     * Remove only that transport prefix, and only for a proven media message row. */
+    fun matchesMediaCaption(observed: String, requested: String, mediaRow: Boolean): Boolean {
+        if(matches(observed,requested))return true
+        if(!mediaRow)return false
+        val full=clean(requested)
+        val caption=sequenceOf("📷 ","📹 ").firstOrNull(full::startsWith)?.let { full.removePrefix(it) } ?: return false
+        return caption.isNotBlank() && matches(observed,caption)
+    }
+
+    /** Locate a collapsed caption only when its own row contains media. */
+    fun expandableMediaPrefix(observed: String, requested: String, mediaRow: Boolean): Boolean {
+        if (expandablePrefix(observed, requested)) return true
+        if (!mediaRow) return false
+        val full = clean(requested)
+        val caption = sequenceOf("📷 ", "📹 ").firstOrNull(full::startsWith)
+            ?.let(full::removePrefix) ?: return false
+        return expandablePrefix(observed, caption)
     }
 
     /** A collapsed prefix locates the row to expand, but never proves the full incoming message. */

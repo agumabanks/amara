@@ -88,4 +88,18 @@ class DeterministicRecoveryTest {
         assertTrue(plan.isNotEmpty())
         assertEquals("wait", plan.first().action)
     }
+    @Test fun staffLockDoesNotInferRejectionOrRequestCredentialReplacement() {
+        val plan = AutonomyController.DeterministicRecovery.plan(
+            PlannedStep("scan_soko_inventory", "", "", "Soko Terminal", "Read products"),
+            WhatsAppScreenSnapshot("com.soko24.soko_seller_terminal", listOf("Staff Login", "Enter PIN"), "sig"))
+        assertTrue(plan.none { it.action == "remember_soko_pin" || it.reason.contains("not accepted") })
+        assertEquals("read_screen", plan.last().action)
+    }
+    @Test fun expiredSessionTakesPrecedenceOverStaffLockLabel() {
+        val plan = AutonomyController.DeterministicRecovery.plan(
+            PlannedStep("read_screen", "", "", "Soko Terminal", "Read"),
+            WhatsAppScreenSnapshot("com.soko24.soko_seller_terminal", listOf("Staff Login", "Session expired"), "sig"))
+        assertEquals("unsupported", plan.single().action)
+    }
+
 }

@@ -326,17 +326,31 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: WorkScreen()));
     await tester.pumpAndSettle();
     expect(find.text('I’m keeping track of work'), findsOneWidget);
+    await tester.tap(find.text('Schedules'));
+    await tester.pumpAndSettle();
     expect(find.text('SCHEDULED & RECURRING'), findsOneWidget);
+    await tester.tap(find.text('Tools'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('WORKFLOW TEMPLATES'),
+      find.text('Create verified listing'),
       250,
-      scrollable: find.byType(Scrollable),
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     expect(find.text('Create verified listing'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('LEARNED ROUTINE SUGGESTIONS'),
       250,
-      scrollable: find.byType(Scrollable),
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     expect(find.text('Jiji Scrape'), findsOneWidget);
     expect(find.textContaining('4 verified observations'), findsOneWidget);

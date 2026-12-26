@@ -43,16 +43,22 @@ class JumiaScraper(
         // Browse first, extract second. A provider outage must not freeze navigation.
         val captured = mutableListOf<Pair<String, String>>()
         var sections = 1
+        var pagesBrowsed = 0
         val directOffers = linkedMapOf<String, JumiaOfferParser.Offer>()
         suspend fun capture(section: String) {
+            pagesBrowsed++
             // Network-backed categories often render chrome before product cards.
             if (section != "categories") for (attempt in 0 until 24) {
                 if (actions.visibleJumiaOffers().isNotEmpty()) break
                 kotlinx.coroutines.delay(500)
             }
             actions.visibleJumiaOffers().forEach { directOffers[it.title] = it }
-            val evidence = actions.captureScreenshot("jumia-${section}-${System.currentTimeMillis()}")
-            evidence.path?.let { captured += section to it }
+            // Text offers need no vision upload/evidence image. A missing consent,
+            // credential or configured model must not accumulate unusable screenshots.
+            if (directOffers.isEmpty() && groq.visionConfigurationBlocker() == null) {
+                val evidence = actions.captureScreenshot("jumia-${section}-${System.currentTimeMillis()}")
+                evidence.path?.let { captured += section to it }
+            }
         }
         capture("home")
         if (actions.scrollPublicMarketPage(PACKAGE_JUMIA)) capture("home-scrolled")
@@ -70,13 +76,13 @@ class JumiaScraper(
             capture(if (entered) "category-products" else "categories")
             if (actions.scrollPublicMarketPage(PACKAGE_JUMIA)) capture("category-scrolled")
         }
-        android.util.Log.i("JumiaScraper", "Browse completed: pages=${captured.size} sections=$sections")
+        android.util.Log.i("JumiaScraper", "Browse completed: pages=$pagesBrowsed sections=$sections")
         if (directOffers.isNotEmpty()) {
             for (offer in directOffers.values) upsert("jumia:${offer.title.lowercase().replace(Regex("\\s+"), " ").hashCode().toUInt().toString(16)}",
                 offer.title, offer.price, "", System.currentTimeMillis())
-            return CaptureResult(directOffers.size, captured.lastOrNull()?.second.orEmpty(), "accessibility", captured.size, sections)
+            return CaptureResult(directOffers.size, captured.lastOrNull()?.second.orEmpty(), "accessibility", pagesBrowsed, sections)
         }
-        groq.visionConfigurationBlocker()?.let { return CaptureResult(0, captured.lastOrNull()?.second.orEmpty(), "configuration_required: $it", captured.size, sections) }
+        groq.visionConfigurationBlocker()?.let { return CaptureResult(0, captured.lastOrNull()?.second.orEmpty(), "configuration_required: $it", pagesBrowsed, sections) }
         val seen = mutableSetOf<String>()
         var stored = 0
         var lastPath = ""
@@ -97,7 +103,7 @@ class JumiaScraper(
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (error: Exception) {
             android.util.Log.w("JumiaScraper", "Extraction deferred after browsing: ${error.javaClass.simpleName}")
-            return CaptureResult(stored, lastPath, "extraction_deferred: ${error.message.orEmpty().take(160)}", captured.size, sections)
+            return CaptureResult(stored, lastPath, "extraction_deferred: ${error.message.orEmpty().take(160)}", pagesBrowsed, sections)
         }
         val now = System.currentTimeMillis()
         val products = json.optJSONArray("products")
@@ -119,7 +125,7 @@ class JumiaScraper(
             stored++
         }
         }
-        return CaptureResult(stored, lastPath, surface, captured.size, sections)
+        return CaptureResult(stored, lastPath, surface, pagesBrowsed, sections)
     }
 
     private fun upsert(key: String, title: String, price: Int, badge: String, now: Long) {

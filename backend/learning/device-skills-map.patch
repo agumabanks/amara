@@ -1,0 +1,97 @@
+--- a/app/Services/AmaraControlCenter.php
++++ b/app/Services/AmaraControlCenter.php
+@@ -110,9 +110,13 @@
+             'page'=>$page->currentPage(),'last_page'=>$page->lastPage(),'total'=>$page->total(),
+             'coverage'=>'Received device evidence. Missing telemetry is unknown; heartbeat freshness does not prove phone access.'];
+     }
++    private function deviceSkills($query) {
++        return $query->where('event_type', 'brain.trace')->where('operation', 'search_typing')
++            ->where('recipe_version', 'search_typing_1');
++    }
+     private function eventNode(object $e):array {
+         $facts=json_decode($e->facts?:'{}',true)?:[];
+-        $safe=array_intersect_key($facts,array_flip(['trace_kind','trace_step','trace_parent','decision','confidence','outcome','duration_bucket','message_count','channel','item_count','retry_count','queue_depth','elapsed_ms','verification_method','failure_stage','failure_category',
++        $safe=array_intersect_key($facts,array_flip(['trace_kind','trace_step','trace_parent','package_version','decision','confidence','outcome','duration_bucket','message_count','channel','item_count','retry_count','queue_depth','elapsed_ms','verification_method','failure_stage','failure_category',
+             'campaign_id','slot_index','campaign_status','delivery_outcome','planned_count','verified_count','uncertain_count','failed_count','held_count','missed_count','pending_count','starts_at_ms','ends_at_ms','next_ad_at_ms']));
+         return ['id'=>'event:'.$e->id,'kind'=>str_starts_with($e->event_type,'effect.')?'effect':(str_starts_with($e->event_type,'brain.')?'trace':'event'),
+             'device_id'=>(int)$e->agent_device_id,'event_type'=>$e->event_type,'label'=>str_starts_with($e->event_type,'brain.') && isset($safe['trace_step']) ? str_replace('_',' ',(string)$safe['trace_step']) : str_replace(['.','_'],' ',$e->event_type),
+@@ -135,7 +139,7 @@
+         $anchor=$anchor??(int)DB::table('agent_events')->where('agent_device_id',$device->id)->max('id');
+         $events=fn()=>$this->events($device->id,$range)->where('id','<=',$anchor);
+         if($branch==='root') {
+-            foreach(['jobs'=>'Work threads','events'=>'All recorded events','controls'=>'Remote controls','fleet_commands'=>'Fleet commands','reports'=>'Device reports','recovery'=>'Self-healing','copilot'=>'Copilot inputs','promote'=>'Promote campaigns','community'=>'TikTok comments','youtube'=>'YouTube activity'] as $key=>$label) {
++            foreach(['jobs'=>'Work threads','device_skills'=>'Device skills','events'=>'All recorded events','controls'=>'Remote controls','fleet_commands'=>'Fleet commands','reports'=>'Device reports','recovery'=>'Self-healing','copilot'=>'Copilot inputs','promote'=>'Promote campaigns','community'=>'TikTok comments','youtube'=>'YouTube activity'] as $key=>$label) {
+                 // Show evidence counts before expansion; a live heartbeat does not
+                 // imply there are records for every feature in the chosen range.
+                 $counts = in_array($key, ['community', 'youtube'], true)
+@@ -145,6 +149,7 @@
+                 $count=match($key) {
+                     'jobs'=>$events()->whereNotNull('job_id')->distinct()->count('job_id'),
+                     'events'=>$events()->count(),
++                    'device_skills'=>$this->deviceSkills($events())->count(),
+                     'reports'=>DB::table('agent_logs')->where('agent_device_id',$device->id)->when($this->since($range),fn($q,$since)=>$q->where('created_at','>=',$since))->count(),
+                     'promote'=>$events()->whereNotNull('facts->campaign_id')->distinct()->count('facts->campaign_id'),
+                     'community','youtube'=>$metrics['records'],
+@@ -220,8 +225,9 @@
+                 $edges[] = ['from' => $parent, 'to' => $id];
+             }
+             $more = false;
+-        } elseif(in_array($branch,['events','attempt','growth_records'],true)) {
++        } elseif(in_array($branch,['events','attempt','growth_records','device_skills'],true)) {
+             $query=$events();
++            if ($branch === 'device_skills') $query = $this->deviceSkills($query);
+             if ($branch === 'growth_records') {
+                 $parent = 'branch:'.$device->id.':'.$path.':'.$stage;
+                 $query = $this->growthEvents($query, $path)->whereRaw('('.self::GROWTH_STAGE.') = ?', [$stage]);
+--- a/app/Http/Controllers/AmaraControlCenterController.php
++++ b/app/Http/Controllers/AmaraControlCenterController.php
+@@ -21,7 +21,7 @@
+         return $this->response($service->device($device,$v['range']??'24h'));
+     }
+     public function children(Request $r,AgentDevice $device,AmaraControlCenter $service) {
+-        $this->admin($r);$v=$r->validate(['branch'=>['required','in:root,jobs,events,thread,attempt,controls,fleet_commands,reports,recovery,copilot,promote,campaign,community,youtube,growth_records'],
++        $this->admin($r);$v=$r->validate(['branch'=>['required','in:root,jobs,device_skills,events,thread,attempt,controls,fleet_commands,reports,recovery,copilot,promote,campaign,community,youtube,growth_records'],
+             'range'=>['sometimes','in:1h,24h,7d,30d,all'],'page'=>['sometimes','integer','min:1','max:10000'],
+             'job'=>['required_if:branch,thread,attempt','nullable','uuid'],'installation'=>['required_if:branch,thread,attempt,campaign','nullable','uuid'],
+             'campaign'=>['required_if:branch,campaign','nullable','uuid'],
+--- a/tests/Feature/AmaraControlCenterTest.php
++++ b/tests/Feature/AmaraControlCenterTest.php
+@@ -56,9 +56,25 @@
+         $device = $this->device();
+         $response = $this->getJson('/admin/amara-control-center/device/'.$device->id.'/children?branch=root&range=24h');
+         $response->assertOk()->assertJsonPath('parent', 'device:'.$device->id)->assertJsonPath('has_more', false);
+-        $this->assertCount(10, $response->json('nodes'));
++        $this->assertCount(11, $response->json('nodes'));
+         foreach ($response->json('edges') as $edge) $this->assertSame('device:'.$device->id, $edge['from']);
+         foreach ($response->json('nodes') as $node) $this->assertSame($device->id, $node['device_id']);
++    }
++
++    public function test_device_skills_shows_search_outcomes_in_the_selected_window(): void
++    {
++        $device = $this->device();
++        $row = ['agent_device_id'=>$device->id,'installation_id'=>(string)Str::uuid(),'event_id'=>(string)Str::uuid(),
++            'binding_revision'=>1,'sequence'=>1,'seller_id'=>1,'shop_id'=>1,'event_type'=>'brain.trace','status'=>'failed',
++            'platform'=>'whatsapp','operation'=>'search_typing','recipe_version'=>'search_typing_1','app_build'=>440,
++            'occurred_at'=>now(),'facts'=>json_encode(['trace_step'=>'search_typing','package_version'=>'2.1','outcome'=>'unconfirmed']),
++            'canonical_digest'=>str_repeat('a',64)];
++        DB::table('agent_events')->insert($row);
++        $url = '/admin/amara-control-center/device/'.$device->id.'/children?range=1h&branch=';
++        $this->getJson($url.'device_skills')->assertOk()->assertJsonCount(1,'nodes')
++            ->assertJsonPath('nodes.0.facts.package_version','2.1')->assertJsonPath('nodes.0.facts.outcome','unconfirmed');
++        DB::table('agent_events')->update(['occurred_at'=>now()->subDay()]);
++        $this->getJson($url.'device_skills')->assertOk()->assertJsonCount(0,'nodes');
+     }
+ 
+     public function test_growth_paths_keep_device_window_and_stage_boundaries(): void
+--- a/public/js/amara-control-center.js
++++ b/public/js/amara-control-center.js
+@@ -229,7 +229,8 @@
+     async function selectDevice(id, openPanel=true) {
+       $('acc-inspector-body').scrollTop=0;
+       if(openPanel){if(root.clientWidth<=760)setPane('map');else{state.inspectorOpen=true;applyPanels();}}
+-      state.selectionGeneration++;state.selected=id;state.detail=null;state.selectedNode=state.nodes.get('device:'+id)||{id:'device:'+id,kind:'device',device_id:id,expandable:true,level:2};
++      if (state.selected !== id) state.selectionGeneration++;
++      state.selected=id;state.detail=null;state.selectedNode=state.nodes.get('device:'+id)||{id:'device:'+id,kind:'device',device_id:id,expandable:true,level:2};
+       renderDevices();renderInspector();$('acc-breadcrumb').textContent='Fleet / '+(state.selectedNode.label||'Device');
+       renderGraph();$('acc-announcer').textContent='Selected '+(state.selectedNode.label||'device');
+       await refreshSelected();if(state.selected!==id)return;

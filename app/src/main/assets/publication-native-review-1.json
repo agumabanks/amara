@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "requires_explicit_owner_approval_before_apply": true,
+  "reviews": [
+    {
+      "review_id": "cdea62da69a9caeda8339bb94d2b07fc2b8ec09b70f352e7333373e5f0bf294a",
+      "transaction_fingerprint": "95aa26337e4916ad2561c261acd1b7cb0b6d73151e64e5d200fa44b8d4647bc1",
+      "source_binding_sha256": "c92b78943861b15adfc46a025efd87ad1b69b262174e16e570fad40085315310",
+      "proof_sha256": "12d60ea9915b4af3b5204dad1d667368cf535c4a968fc990587d3868561ed310"
+    }
+  ]
+}

@@ -44,6 +44,7 @@ class AgentService : Service() {
             // blocked the process main thread, delaying Flutter's first frame
             // and causing Android to mark the accessibility service crashed.
             val runtime = AgentRuntime.get(applicationContext).awaitReady()
+            if (co.sanaa.agent.BuildConfig.DEBUG && scope.isActive) inspectionScope = scope
             RuntimeStatusBus.clear(STARTUP_WORKER_ID)
             restoreDurableRuntimeStatus(runtime)
             AgentWorkScheduler.scheduleAll(applicationContext, runtime.config.broadcastTime)
@@ -127,15 +128,20 @@ class AgentService : Service() {
                     identityUnavailable = true
                 }
             } else {
-                if (identityUnavailable) blockers.clear("device:terminal_shop", "Current signed Terminal shop verified")
+                // The alert is durable; this process-local flag resets after an
+                // app crash. A fresh signed proof also clears a prior process's alert.
+                blockers.clear("device:terminal_shop", "Current signed Terminal shop verified")
                 identityUnavailable = false
                 if (identity.scope != seenScope) {
                     seenScope = identity.scope
                     reportedScope = null
                     runtime.workLoop.wake(WakeReason.ExternalEvent("terminal_shop_changed", ""))
                 }
-                if (identity.scope != reportedScope && runtime.config.configSyncEnabled &&
-                    runtime.config.ownerAllowsWork() && runtime.config.agentToken.isNotBlank()) {
+                if (runtime.config.configSyncEnabled && runtime.config.ownerAllowsWork() &&
+                    runtime.config.agentToken.isNotBlank() && (identity.scope != reportedScope ||
+                        runtime.config.telemetryOptIn && runCatching {
+                            runtime.backend.eventOutbox.needsShopObservation(identity.scope)
+                        }.getOrDefault(false))) {
                     try {
                         if (runtime.backend.observeTerminalShop(identity) &&
                             TerminalShopIdentity.readFresh(applicationContext).scope == identity.scope) {
@@ -251,7 +257,7 @@ class AgentService : Service() {
                         if (row["paused"] == true && co.sanaa.agent.modules.GroupRecoveryPolicy.canRetry(
                                 row["lastWorkKey"].toString(), row["lastDispatchState"].toString(), unresolved) ||
                             (row["paused"] == true && row["lastDispatchState"] == "VERIFIED" && row["lastWorkKey"].toString().isNotBlank()))
-                            runtime.groupSettings.requestRecovery(entry)
+                            runtime.groupSettings.requestRecovery(entry, automatic = true)
                     }
                     runtime.workLoop.wake(WakeReason.ExternalEvent("phone_control_connected", ""))
                 }
@@ -260,7 +266,12 @@ class AgentService : Service() {
                 lastHealthCheckAt = System.currentTimeMillis()
                 // Independent of work admission; periodic worker is the backup.
                 healthJob = scope.launch {
-                    runCatching { kotlinx.coroutines.withTimeout(120_000L) { runtime.health.run() } }
+                    runCatching {
+                        kotlinx.coroutines.withTimeout(120_000L) {
+                            co.sanaa.agent.core.GroupPromotionHealth.observe(runtime)
+                            runtime.health.run()
+                        }
+                    }
                 }
             }
             previouslyReady = ready
@@ -293,9 +304,23 @@ class AgentService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    override fun onDestroy() {
+        if (inspectionScope === scope) inspectionScope = null
+        scope.cancel()
+        super.onDestroy()
+    }
 
     companion object {
+        // A shell inspection may outlive the broadcast timeout. Never start a
+        // stopped service for a diagnostic or retain a pending broadcast result.
+        @Volatile private var inspectionScope: CoroutineScope? = null
+        internal fun inspectWhileRunning(block: suspend () -> Unit): Boolean {
+            if (!co.sanaa.agent.BuildConfig.DEBUG) return false
+            val running = inspectionScope?.takeIf { it.isActive } ?: return false
+            running.launch { block() }
+            return true
+        }
+
         internal fun foregroundType(sdk: Int): Int = if (sdk >= 34)
             android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         else 0

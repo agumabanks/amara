@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,8 +24,14 @@ void main() {
           });
       await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Instagram'), 250);
+      await tester.scrollUntilVisible(
+        find.text('Instagram'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Instagram'));
+      await tester.ensureVisible(find.text('Instagram'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Instagram'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Enable Instagram'));
@@ -34,7 +41,14 @@ void main() {
             matching: find.byType(Row),
           )
           .first;
-      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.tap(
+        find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (w) => w is Switch || w is CupertinoSwitch,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(writes.single.arguments, {
         'key': 'instagramEnabled',

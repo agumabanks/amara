@@ -103,11 +103,18 @@ class MeetingReminderWakeWorker(context: Context, params: WorkerParameters) : Ag
 }
 class HealthWorker(context: Context, params: WorkerParameters) : AgentWorker(context, params) {
     override suspend fun doWork(): Result {
+        if(co.sanaa.agent.core.UiStartupWindow.active()) return Result.retry()
         // Inspect independently of the queue we are monitoring, including offline.
-        runtime.awaitReady().health.run()
-        val cleanup = co.sanaa.agent.actions.BoundMediaCleanupPolicy(
-            applicationContext.filesDir, runtime.memory, runtime.workQueue).reclaimOldVerified()
-        runtime.evaluation.record("verified_media_cleanup", fields = org.json.JSONObject(cleanup))
+        runtime.awaitReady()
+        co.sanaa.agent.core.GroupPromotionHealth.observe(runtime)
+        runtime.health.run()
+        // Background health must not compete with an admitted screen action.
+        // A busy device is a normal deferral until the next health window.
+        val cleanup = runtime.queue.withExclusiveDeviceAction {
+            if(!runtime.workLoop.idleForQuietMaintenance()) null else
+                co.sanaa.agent.actions.BoundMediaCleanupPolicy(applicationContext.filesDir,runtime.memory,runtime.workQueue).reclaimOldVerified()
+        }
+        if(cleanup!=null) runtime.evaluation.record("verified_media_cleanup", fields = org.json.JSONObject(cleanup))
         runtime.awaitReady().workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("health_check_due", ""))
         return Result.success()
     }
@@ -229,5 +236,56 @@ object AgentWorkScheduler {
         val now = LocalDateTime.now(); var target = now.toLocalDate().atTime(targetTime)
         if (!target.isAfter(now)) target = target.plusDays(1)
         return NativeBridge.nextScheduledDelay(System.currentTimeMillis(), System.currentTimeMillis() + Duration.between(now, target).toMillis())
+    }
+}
+
+/** Administrative cleanup can outlive a broadcast and survives process restart. */
+class OwnerBacklogCleanupWorker(context: Context, params: WorkerParameters) : AgentWorker(context, params) {
+    override suspend fun doWork(): Result {
+        // Old durable jobs did not retain the owner's acknowledgment. Do not
+        // turn a legacy retry into new retirement/restart authorization.
+        if (!inputData.getBoolean("explicit_owner_retirement_v1", false))
+            return Result.failure(androidx.work.workDataOf("reason" to "owner_acknowledgment_required"))
+        if(co.sanaa.agent.core.UiStartupWindow.active()) return Result.retry()
+        val runtime=AgentRuntime.get(applicationContext).awaitReady()
+        val prefs=applicationContext.getSharedPreferences("owner_backlog_archive",Context.MODE_PRIVATE)
+        try {
+            val now=System.currentTimeMillis()
+            val cutoff=inputData.getLong("cutoff_at",now).coerceIn(1L,now)
+            if(!inputData.getBoolean("whatsapp_only",false) && inputData.getBoolean("enable_nightly",false)) {
+                val zone=java.time.ZoneId.of(inputData.getString("owner_timezone") ?: "Africa/Kampala")
+                check(applicationContext.getSharedPreferences("nightly_doctor",Context.MODE_PRIVATE).edit()
+                    .putString("owner_timezone",zone.id).putBoolean("all_channel_backlog_cleanup",true)
+                    .putBoolean("customer_backlog_cleanup",true).commit())
+                runtime.config.nightlyDoctorEnabled=true
+            }
+            val whatsappOnly=inputData.getBoolean("whatsapp_only",false)
+            co.sanaa.agent.core.work.OwnerBacklogCleanup(applicationContext).run(runtime,cutoff,now,whatsAppOnly=whatsappOnly)
+            var reclaimed=0L
+            // Small independent batches release database locks between passes.
+            // Ordinary health maintenance continues trimming after this catch-up.
+            for(batch in 0 until if(whatsappOnly) 0 else 8) {
+                kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.let { if(!it.isActive) throw kotlinx.coroutines.CancellationException("Maintenance cancelled") }
+                val bytes=runtime.queue.withExclusiveDeviceAction {
+                    if(!runtime.workLoop.idleForQuietMaintenance()) throw co.sanaa.agent.core.work.MaintenanceDeferred("waiting_for_current_work")
+                    val result=co.sanaa.agent.actions.BoundMediaCleanupPolicy(applicationContext.filesDir,runtime.memory,runtime.workQueue).reclaimOldVerified()
+                    (result["reclaimedBytes"] as? Number)?.toLong() ?: 0L
+                }
+                reclaimed+=bytes
+                if(bytes==0L) break
+                kotlinx.coroutines.delay(100)
+            }
+            check(prefs.edit().putLong("last_worker_completed_at",System.currentTimeMillis()).putLong("worker_reclaimed_bytes",reclaimed)
+                .remove("last_worker_error").commit())
+            runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_backlog_retired",""))
+            return Result.success()
+        } catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch(deferred:co.sanaa.agent.core.work.MaintenanceDeferred) {
+            prefs.edit().putString("last_worker_error",deferred.reason).commit()
+            return Result.retry()
+        } catch(error:Exception) {
+            prefs.edit().putString("last_worker_error",error.javaClass.simpleName).commit()
+            return if(runAttemptCount<3) Result.retry() else Result.failure()
+        }
     }
 }

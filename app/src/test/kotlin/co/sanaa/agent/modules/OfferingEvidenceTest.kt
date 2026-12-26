@@ -14,7 +14,7 @@ class OfferingEvidenceTest {
         val item=listing("Weak documents cost businesses time, approvals, and opportunities.")
         val content=TikTokProductContent.from(item,headline=if(item.title.startsWith("Brand")) "Brand Identity Development" else "Booth Backdrop Printing",creativeVariant=418058755)!!
         assertEquals("price", content.ad.motion!!.detailSource)
-        assertEquals("From UGX 400,000", content.ad.motion.detail)
+        assertEquals("From 400,000/=", content.ad.motion.detail)
         assertTrue(content.ad.motion.hook.contains("booth"))
         assertTrue(content.ad.motion.question.contains("venue"))
         assertFalse(content.caption.contains("Weak documents"))
@@ -64,7 +64,8 @@ class OfferingEvidenceTest {
         assertEquals(old.caption,replay.caption)
         val fresh=TikTokProductContent.from(item,headline=if(item.title.startsWith("Brand")) "Brand Identity Development" else "Booth Backdrop Printing",creativeVariant=1)!!
         assertNotEquals(old.caption,fresh.caption)
-        assertEquals(old.ad.motion!!.detail,fresh.ad.motion!!.detail)
+        assertEquals("From UGX 400,000",old.ad.motion!!.detail)
+        assertEquals("From 400,000/=",fresh.ad.motion!!.detail)
         assertNotEquals(old.fingerprint,fresh.fingerprint)
     }
 }

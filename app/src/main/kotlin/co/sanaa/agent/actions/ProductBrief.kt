@@ -1,20 +1,19 @@
 package co.sanaa.agent.actions
 
 import android.graphics.Typeface
+import co.sanaa.agent.modules.AdStudioPolicy
 import co.sanaa.agent.modules.AmaraAdSpec
 
 internal class ProductBrief(ad: AmaraAdSpec) {
-    val title = ad.catalogueTitle.ifBlank { ad.headline }.let {
-        if (ad.youtubeSafeCta) co.sanaa.agent.core.shorts.YouTubeLinkPolicy.cleanTitle(it) else it
-    }
-    val theme = "automatic"
-    val price = true
-    val phone = true
-    val link = true
-    val details = true
-    val hooks = true
-    val shorts = ad.youtubeSafeCta
-    val fact = ""
+    val title = ad.headline
+    val theme = ad.studio?.optString("theme").orEmpty()
+    val price = AdStudioPolicy.visible(ad, "showPrice")
+    val phone = AdStudioPolicy.visible(ad, "showPhone")
+    val link = AdStudioPolicy.visible(ad, "showLink")
+    val details = AdStudioPolicy.visible(ad, "showDescription")
+    val hooks = AdStudioPolicy.visible(ad, "showHook")
+    val shorts = ad.youtubeLinkFree
+    val fact = if (shorts) "" else ad.studio?.optString("product_fact").orEmpty()
     fun font(weight: String, condensed: Boolean=false): Typeface =
         SanaaFonts.productFace(weight,condensed)
 }

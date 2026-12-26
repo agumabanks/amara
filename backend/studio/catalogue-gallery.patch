@@ -1,0 +1,71 @@
+--- a/app/Services/SokoReadRepository.php
++++ b/app/Services/SokoReadRepository.php
+@@ -76 +76 @@
+-        return $this->db()->table('products as p')
++        $listings = $this->db()->table('products as p')
+@@ -95,9 +94,0 @@
+-                // Product photos are upload IDs, never URLs. Resolve only IDs on this scoped row.
+-                $ids = array_slice(array_values(array_filter(explode(',', (string) ($listing->photos ?? '')),
+-                    static fn ($id) => ctype_digit(trim($id)))), 0, 8);
+-                $paths = $ids === [] ? collect() : $this->db()->table('uploads')->whereIn('id', $ids)->pluck('file_name', 'id');
+-                $listing->gallery_urls = array_values(array_unique(array_filter(array_merge(
+-                    [$listing->image_url],
+-                    array_map(fn ($id) => $this->publicImageUrl($paths->get(trim($id))), $ids),
+-                ))));
+-
+@@ -105,0 +97,46 @@
++
++        return $this->withStudioGallery($listings, false);
++    }
++
++    /** Resolve photos only for the already scoped, published page. Batch both
++     * media sources, preserve seller order and keep old product bindings stable. */
++    private function withStudioGallery(Collection $rows, bool $services): Collection
++    {
++        if ($rows->isEmpty()) {
++            return $rows;
++        }
++        $media = $services ? $this->db()->table('service_offering_media')
++            ->whereIn('service_offering_id', $rows->pluck('id'))->where('type', 'image')
++            ->orderBy('position')->orderBy('id')->get(['service_offering_id', 'upload_id'])
++            ->groupBy('service_offering_id') : collect();
++        $galleries = $rows->mapWithKeys(static function ($row) use ($services, $media) {
++            if ($services) {
++                $saved = json_decode((string) ($row->gallery_media ?? ''), true);
++                unset($row->gallery_media);
++                $values = is_array($saved) && array_is_list($saved) ? $saved : [];
++                foreach ($media->get($row->id, []) as $photo) {
++                    $values[] = $photo->upload_id;
++                }
++            } else {
++                $values = explode(',', (string) ($row->photos ?? ''));
++            }
++            $ids = [];
++            foreach ($values as $id) {
++                if ((is_int($id) || is_string($id)) && ctype_digit(trim((string) $id))) {
++                    $ids[] = trim((string) $id);
++                }
++            }
++            return [$row->id => $ids];
++        });
++        $paths = $this->db()->table('uploads')->whereIn('id', $galleries->flatten()->unique())
++            ->pluck('file_name', 'id');
++        return $rows->map(function ($row) use ($galleries, $paths, $services) {
++            $urls = array_map(fn ($id) => $this->publicImageUrl($paths->get($id)), $galleries->get($row->id));
++            $ordered = static fn ($entries) => array_values(array_unique(array_filter([$row->image_url, ...$entries])));
++            $row->studio_gallery_urls = $ordered($urls);
++            if (! $services) {
++                // Older product artwork binds the first eight upload slots plus cover.
++                $row->gallery_urls = $ordered(array_slice($urls, 0, 8));
++            }
++            return $row;
++        });
+@@ -184 +221 @@
+-        return $this->db()->table('service_offerings as so')
++        $services = $this->db()->table('service_offerings as so')
+@@ -197 +234 @@
+-                'so.delivery_timeframe', 'so.booking_count', 'so.view_count',
++                'so.delivery_timeframe', 'so.booking_count', 'so.view_count', 'so.gallery_media',
+@@ -206,0 +244,2 @@
++
++        return $this->withStudioGallery($services, true);

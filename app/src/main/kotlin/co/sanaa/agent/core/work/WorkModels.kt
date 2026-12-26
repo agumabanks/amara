@@ -25,6 +25,10 @@ enum class WorkKind {
     INTERNAL_LEDGER_COMPACTION, INTERNAL_HEALTH_CHECK, INTERNAL_CONFIG_SYNC
 }
 
+internal val regularWhatsAppKinds = setOf(
+    WorkKind.WA_REPLY_INBOUND, WorkKind.WA_FOLLOWUP, WorkKind.WA_BROADCAST, WorkKind.WA_MEETING_REMINDER,
+)
+
 /**
  * Risk tier for a work item.
  */
@@ -65,7 +69,25 @@ data class WorkResult(
     val outcomeFacts: List<String> = emptyList(),
     val screenSecondsUsed: Int = 0,
     val failure: FailureInfo? = null,
-)
+    /** Cooperative preparation handoff only; not a failed attempt or publication. */
+    val yieldedBeforeDispatch: Boolean = false,
+    /** Proven observation-only outcome; checking an owner reply sends nothing. */
+    val noExternalAction: Boolean = false,
+    /** A new routine ad yielded to an owned boost before any transaction existed. */
+    val deferredForPromote: Boolean = false,
+    /** A regular group slot stopped at session admission or before initial media binding. */
+    val unstartedGroupPeriod: Boolean = false,
+) {
+    internal val isPromotePreparationWait: Boolean
+        get() = deferredForPromote && noExternalAction && status == WorkStatus.SKIPPED &&
+            (item.kind == WorkKind.TIKTOK_POST_PUBLISH || (item.kind==WorkKind.WA_BROADCAST &&
+                item.payload.optString("group_id").isNotBlank() && item.payload.optString("group_target").isNotBlank())) &&
+            item.payload.optString("promote_campaign_id").isBlank() &&
+            failure?.klass == FailureClass.POLICY_BLOCKED && failure.recoverable && (failure.retryAfterMs ?: 0) > 0
+
+    val consumesExternalAction: Boolean
+        get() = status == WorkStatus.DONE && !noExternalAction && Capability.CONSENT_TIER_2 in item.requires
+}
 
 /**
  * Status of a work item after execution.
@@ -114,6 +136,8 @@ data class WorldSnapshot(
     val messagesSentToday: Int,
     val screenMinutesUsedToday: Int,
     val groqCallsToday: Int,
+    // Failed or superseded selection must not consume a new daily slot.
+    val shopPlanningAvailable: Boolean = true,
 ) {
     val canSendExternal: Boolean get() = networkAvailable && !ownerActive && !quietHours
 }

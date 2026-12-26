@@ -43,6 +43,8 @@ void main() {
           });
       await tester.pumpWidget(const MaterialApp(home: WorkScreen()));
       await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Attention').first);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Resolve listed holds (2)'));
       await tester.pumpAndSettle();
       expect(calls, isEmpty);

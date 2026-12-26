@@ -5,8 +5,8 @@ class FootwearHeadlineFallbackTest {
     @Test fun capturedRejectedFootwearRetainsActualOfferingNouns() {
         val samples=mapOf(
             "All Star Classic Unisex Low-Top Sneakers" to "Low-top Sneakers",
-            "NIKE CALM MULE LT SMOKE GREY/LT SMOKE GREY" to "Calm Mule",
-            "PUMA Speedcat OG Leather Sneakers Youth -All Time Red-PUMA White" to "Leather Sneakers",
+            "NIKE CALM MULE LT SMOKE GREY/LT SMOKE GREY" to "Nike Calm Mule",
+            "PUMA Speedcat OG Leather Sneakers Youth -All Time Red-PUMA White" to "Puma Leather Sneakers",
             "Crestar Unisex Suede Comfort Clogs" to "Suede Comfort Clogs",
             "Men's New Fashion Work Formal Leather Shoes-Black Formal Shoes" to "Formal Shoes",
             "Men's large outdoor non-slip hiking shoes - Grey" to "Hiking Shoes",

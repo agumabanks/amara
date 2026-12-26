@@ -31,13 +31,6 @@ internal class ProductCampaign(
     private val condensed = brief.font("ExtraBold",true)
     private val energetic = style == SPORT || style == KINETIC
     private val centred = style in listOf(FROSTED,MIDNIGHT,PRISM,ORBIT)
-    private val headlineFace = when (style) {
-        SPORT, KINETIC -> condensed
-        MIDNIGHT -> Typeface.create("serif",Typeface.NORMAL)
-        PRISM -> Typeface.create("serif",Typeface.ITALIC)
-        DEPTH -> Typeface.create("serif",Typeface.BOLD)
-        else -> bold
-    }
     private val left = if (square) 36f else 52f
     private val right = if (square) 684f else if (ad.motion?.placement == "status") 661f else 602f
     private val width = right-left
@@ -108,9 +101,9 @@ internal class ProductCampaign(
         fit(it,width-10,if(square) 47f else 64f,if(square) 26f else 31f,if(square) 19f else 22f,medium,ink,2,centred)
     }
     private val titleArea = heroTop - headingTop - (identity?.height ?: 0) - if(square) 12f else 18f
-    private val headline = fit(if(!extended && (energetic || style==FROSTED)) copy.headline.uppercase(Locale.ROOT) else copy.headline,
-        width-10,titleArea,if (style==SPORT) 164f else if(energetic) 149f else 95f,if (extended) { if (square) 20f else 22f } else if(square) 26f else 35f,headlineFace,
-        if(style == SPORT || style == BRIGHT) punch else ink,if (extended) 9 else 2,centred,if(energetic) -.012f else -.032f)
+    private val headline = CommercialTitle.fit(if(!extended && (energetic || style==FROSTED)) copy.headline.uppercase(Locale.ROOT) else copy.headline,
+        (width-10).toInt(),titleArea.toInt(),if (style==SPORT) 164f else if(energetic) 149f else 95f,if (extended) { if (square) 20f else 22f } else if(square) 26f else 35f,
+        if(style == SPORT || style == BRIGHT) punch else ink,if(centred) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
     private val fact = copy.detail.takeIf { it.isNotBlank() && brief.details && it!=copy.identity && it!=copy.headline }?.let {
         fit(it,width,111f,38f,22f,medium,ink,4,centred)
     }

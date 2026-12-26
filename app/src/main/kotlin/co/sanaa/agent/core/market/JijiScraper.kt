@@ -84,7 +84,15 @@ class JijiScraper(
         while (scrollCount < maxScrolls && listings.size < maxItems) {
             val screen = actions.snapshot()
             if(screen.packageName != PACKAGE_JIJI) { failed("results_foreground_lost"); break }
-            val visibleItems = parseListingsFromScreen(screen, category)
+            val cards=actions.visibleJijiCards()
+            val visibleItems = if(cards.isNotEmpty()) cards.mapNotNull { card ->
+                val title=card["title"].orEmpty().trim();val price=parsePrice(card["price"].orEmpty())
+                if(title.length<4 || price==null || price<=0) null else {
+                    val seller=card["seller"].orEmpty().ifBlank { "Unknown" };val location=card["location"].orEmpty()
+                    ScrapedListing("jiji:"+co.sanaa.agent.core.ContentHashing.hash("$title|$seller|$location|$category"),
+                        title,price,"",seller,null,location,category,1,false)
+                }
+            } else parseListingsFromScreen(screen,category).map { it.copy(sellerName="Unknown") }
             visibleItems.forEach { listings[it.listingKey] = it }
 
             if (!actions.scrollDown()) break
@@ -109,11 +117,22 @@ class JijiScraper(
         lastFailure=""
         val term=query.trim()
         if(term.isBlank() || term.length>120) { failed("search_query_invalid");return 0 }
-        if (!openJiji() || actions.waitForForegroundPackage(PACKAGE_JIJI)==null) { failed("search_foreground");return 0 }
+        if (!openJiji() || actions.waitForForegroundPackage(PACKAGE_JIJI,25_000)==null) { failed("search_foreground");return 0 }
+        // An observed optional sign-in sheet is dismissed, never accepted. Do not
+        // navigate back through the app while its initial catalogue is loading.
+        for(attempt in 0 until 24) {
+            val screen=actions.snapshot()
+            if(screen.contains("Use your account for Jiji.ug") && screen.contains("Sign-in options")) {
+                actions.globalBack();actions.pause(InteractionKind.TAP_SETTLE)
+            } else if(screen.packageName==PACKAGE_JIJI && (isHome(screen) || actions.hasEditableField() || screen.visibleText.any(::isPriceLine))) break
+            kotlinx.coroutines.delay(500)
+        }
         repeat(6) {
             if(actions.snapshot().packageName!=PACKAGE_JIJI) { failed("search_foreground_lost");return 0 }
-            if(actions.clickExactLabel("Search", "Search Jiji", "What are you looking for?") || actions.hasEditableField()) {
+            if(actions.hasEditableField() || actions.clickViewId("com.olx.ssa.ug:id/cvSearch") ||
+                actions.clickExactLabel("Search", "Search Jiji", "What are you looking for?", "I am looking for…")) {
                 actions.pause(InteractionKind.TYPE_SETTLE)
+                for(wait in 0 until 12) { if(actions.hasEditableField()) break;kotlinx.coroutines.delay(250) }
                 if(!actions.submitJijiSearch(term)) { failed("search_submit_unavailable");return 0 }
                 repeat(24) {
                     val result=actions.snapshot()

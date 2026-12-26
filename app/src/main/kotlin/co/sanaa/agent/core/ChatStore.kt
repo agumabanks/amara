@@ -211,6 +211,15 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
      * Recent turns of any age — the two-day window does not apply here. This is the
      * recent-turn layer of bounded long-term recall.
      */
+    internal fun learningTurns(chatKey: String, now: Long): List<co.sanaa.agent.modules.ConversationLearningProfile.Turn> =
+        readableDatabase.rawQuery("SELECT event_id,message_text,original_at,provenance,direction FROM chat_events " +
+            "WHERE chat_key=? AND platform='whatsapp' AND direction='received' AND provenance=? " +
+            "AND original_at>=? AND original_at<=? ORDER BY original_at DESC,event_id DESC LIMIT 160",
+            arrayOf(chatKey, PROVENANCE_NOTIFICATION, (now-90L*86_400_000).toString(), now.toString())).use { c ->
+            buildList { while(c.moveToNext()) add(co.sanaa.agent.modules.ConversationLearningProfile.Turn(
+                c.getString(0),c.getString(1),c.getLong(2),c.getString(3),c.getString(4))) }
+        }
+
     fun getRecentTurns(chatKey: String, limit: Int = 12): List<ChatMessage> {
         val cursor = readableDatabase.rawQuery(
             "SELECT speaker, direction, message_text, original_at FROM chat_events WHERE chat_key = ? ORDER BY original_at DESC LIMIT ?",
@@ -252,31 +261,51 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
     fun recallOlderEvidence(chatKey: String, summary: String?, recent: List<ChatMessage>,
                             budgetChars: Int = 1_500): String {
         if (budgetChars <= 200 || recent.isEmpty()) return ""
-        val keywords = (keywordSet(summary) + keywordSet(recent.joinToString(" ") { it.text })).take(8)
-        if (keywords.isEmpty()) return ""
-        val likeClause = keywords.joinToString(" OR ") { "message_text LIKE ?" }
+        // Current questions must not disappear behind an old, wordy summary.
+        val keywords = (keywordSet(recent.takeLast(4).asReversed().joinToString(" ") { it.text }).take(8) +
+            keywordSet(summary).take(4) + keywordSet(recent.joinToString(" ") { it.text }).take(4)).distinct()
+        // Pronouns and short acknowledgements may have no searchable topic. Keep a
+        // small adjoining historical window rather than losing the antecedent.
+        val likeClause = if(keywords.isEmpty()) "1=1" else keywords.joinToString(" OR ") { "message_text LIKE ?" }
         val args = buildList {
             add(chatKey); add(recent.first().timestamp.toString())
             keywords.forEach { add("%$it%") }
         }
-        readableDatabase.rawQuery(
-            "SELECT speaker, direction, message_text, original_at FROM chat_events " +
-                "WHERE chat_key = ? AND original_at < ? AND ($likeClause) " +
-                "ORDER BY original_at ASC LIMIT 12",
-            args.toTypedArray(),
-        ).use { cursor ->
-            val older = mutableListOf<String>()
-            while (cursor.moveToNext() && older.sumOf { it.length } < budgetChars) {
-                older.add("${cursor.getString(0)} (${cursor.getString(1)}, ${cursor.getLong(3)}): ${cursor.getString(2)}")
-            }
-            if (older.isEmpty()) return ""
-            return "EARLIER EVIDENCE (with original message times):\n" + older.joinToString("\n")
+        data class Evidence(val id:String,val at:Long,val line:String)
+        val base="SELECT event_id,speaker,direction,message_text,original_at FROM chat_events " +
+            "WHERE chat_key = ? AND original_at < ? "
+        fun read(extra:String,order:String,limit:Int=4,matchKeywords:Boolean=true):List<Evidence> = readableDatabase.rawQuery(
+            base+(if(matchKeywords)"AND ($likeClause) " else "")+extra+" ORDER BY original_at $order,event_id $order LIMIT $limit",
+            (if(matchKeywords)args else args.take(2)).toTypedArray()).use { cursor ->
+            buildList { while(cursor.moveToNext()) add(Evidence(cursor.getString(0),cursor.getLong(4),
+                "${cursor.getString(1)} (${cursor.getString(2)}, ${cursor.getLong(4)}): ${cursor.getString(3)}")) }
         }
+        // Keep original anchors, recent context and explicit corrections. An
+        // oldest-only LIMIT loses corrections in the middle of a long thread.
+        val correction=" AND (lower(message_text) LIKE '%correct%' OR lower(message_text) LIKE '%instead%' " +
+            "OR lower(message_text) LIKE '%actually%' OR lower(message_text) LIKE '%change%' " +
+            "OR lower(message_text) LIKE '%cancel%' OR lower(message_text) LIKE '%no longer%')"
+        val prioritized=(if(keywords.isEmpty()) read("","DESC",8)
+            else read(correction,"DESC")+read(correction,"DESC",2,matchKeywords=false)+read("","DESC")+read("","ASC",12)).distinctBy {it.id}
+            .ifEmpty {read("","DESC",8,matchKeywords=false)}
+        val heading="EARLIER EVIDENCE (with original message times):\n"
+        var remaining=budgetChars-heading.length
+        val selected=mutableListOf<Evidence>()
+        for(item in prioritized) {
+            val cost=item.line.length+(if(selected.isEmpty())0 else 1)
+            if(cost<=remaining) { selected.add(item);remaining-=cost }
+            else if(selected.isEmpty() && remaining>32) {
+                val suffix=" [truncated]"
+                selected.add(item.copy(line=item.line.take(remaining-suffix.length)+suffix));remaining=0
+            }
+        }
+        if(selected.isEmpty())return ""
+        return heading+selected.sortedWith(compareBy<Evidence> {it.at}.thenBy {it.id}).joinToString("\n") {it.line}
     }
 
     private fun keywordSet(text: String?): Set<String> {
         val value = text ?: return emptySet()
-        return Regex("[\\p{L}\\p{Nd}]{4,}").findAll(value)
+        return Regex("[\\p{L}\\p{Nd}]{3,}").findAll(value)
             .map { it.value.lowercase() }
             .filter { it !in STOPWORDS }
             .toSet()
@@ -541,6 +570,7 @@ class ChatStore(context: Context) : SQLiteOpenHelper(context, "amara_chats.db", 
             "this", "that", "with", "have", "have", "will", "your", "from", "they", "been",
             "were", "what", "when", "would", "could", "should", "there", "their", "about",
             "which", "please", "thanks", "hello", "okay", "want", "need", "know", "like",
+            "yes", "yeah", "yep", "sure", "one", "the", "how", "much", "you", "and", "for", "can", "not",
         )
 
         /** Stable event identity: the same logical message always hashes to the same key. */

@@ -16,6 +16,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SokoRateLimitedTest {
+    @Test fun cancelledReplyCatalogueReadDoesNotWaitForTheGeneralHttpTimeout() = runBlocking {
+        val config=SecureConfig(ApplicationProvider.getApplicationContext<Context>(),useEncryptedPrefs=false)
+        config.agentToken="test-token";config.deviceId="deadline-test"
+        MockWebServer().use {server ->
+            server.start();config.backendUrl=server.url("/api/agent").toString().trimEnd('/')
+            server.enqueue(MockResponse().setBody("{}").setBodyDelay(2,java.util.concurrent.TimeUnit.SECONDS))
+            val client=SokoApiClient(config) {TerminalShopIdentity(254,24,"Shop",Long.MAX_VALUE,"signed")}
+            val start=System.nanoTime()
+            assertNull(kotlinx.coroutines.withTimeoutOrNull(150) {client.activeListings()})
+            assertTrue(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start)<1500)
+            assertTrue(server.requestCount<=1)
+        }
+    }
     @Test fun retryAfterSupportsSecondsDatesAndMalformedHeaders() {
         assertEquals(120_000L, SokoRateLimited.delayMs("120"))
         assertEquals(120_000L, SokoRateLimited.delayMs("Thu, 01 Jan 1970 00:02:00 GMT", 0))

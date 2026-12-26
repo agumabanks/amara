@@ -18,6 +18,18 @@ class WorkBlockersTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private fun item(kind: WorkKind = WorkKind.TIKTOK_POST_PUBLISH) = WorkItem("task", Domain.TIKTOK, kind,
         baseValueKes = 1.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 1)
+    @Test fun laterInstagramSuccessDoesNotResolveAnotherPostsUncertainReceipt() {
+        val store=WorkBlockers(context)
+        val first=item(WorkKind.INSTAGRAM_PUBLISH).copy(domain=Domain.INSTAGRAM)
+        val other=first.copy(dedupeKey="other")
+        store.outcome(WorkResult(first, WorkStatus.ESCALATED, failure=FailureInfo(
+            FailureClass.UNKNOWN,"Instagram: Uncertain(reason=Missing receipt)",false)))
+        store.outcome(WorkResult(other,WorkStatus.DONE))
+        assertTrue(store.rows().single()["ownerAction"]==true)
+        store.outcome(WorkResult(first,WorkStatus.DONE))
+        assertTrue(store.rows().isEmpty())
+    }
+
     @Before fun reset() {
         context.getSharedPreferences("work_blockers", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("resolved_work_blockers", Context.MODE_PRIVATE).edit().clear().commit()
@@ -36,6 +48,32 @@ class WorkBlockersTest {
         assertEquals(2, store.rows().single()["alertCount"])
         store.flag("group-a", "Group", "Group send permission is unavailable", now = start + 6 * 60 * 60_000L + 1)
         assertEquals(3, store.rows().single()["alertCount"])
+    }
+
+    @Test fun youtubePolicyAlertsOnlyRepeatWhenTheRequiredActionChanges() {
+        val store = WorkBlockers(context)
+        val key = "youtube-policy"
+        store.flag(key, "YouTube", "Review @shop", ownerAction = true, now = 1L, repeatAlert = false)
+        store.flag(key, "YouTube", "Review @shop", ownerAction = true, now = 86_400_001L, repeatAlert = false)
+        assertEquals(1, store.rows().single()["alertCount"])
+        store.flag(key, "YouTube", "Review @other", ownerAction = true, now = 86_400_002L, repeatAlert = false)
+        assertEquals(2, store.rows().single()["alertCount"])
+        store.reconcileYouTubeAlerts(enabled = true, reviewed = true, priorUploadHeld = true)
+        assertTrue(store.rows().isEmpty())
+    }
+
+    @Test fun reconciledYouTubeReceiptClearsOnlyTheWarningItProvesResolved() {
+        val store = WorkBlockers(context)
+        val short = item(WorkKind.YOUTUBE_SHORT_PUBLISH)
+        val key = "failure:" + WorkBlockers.scope(short)
+        store.flag(key, "YouTube", "A previous YouTube upload on this channel is unconfirmed.", ownerAction = true)
+        store.flag("youtube-policy", "YouTube", "Upload eligibility needs a review.", ownerAction = true)
+        store.reconcileYouTubeAlerts(enabled = true, reviewed = false, priorUploadHeld = true)
+        assertEquals(2, store.rows().size)
+        store.reconcileYouTubeAlerts(enabled = true, reviewed = false, priorUploadHeld = false)
+        assertEquals("youtube-policy", store.rows().single()["id"])
+        store.reconcileYouTubeAlerts(enabled = false, reviewed = false, priorUploadHeld = false)
+        assertTrue(store.rows().isEmpty())
     }
 
     @Test fun failureSurvivesRestartAndUnrelatedSuccessUntilItsOwnSuccess() {

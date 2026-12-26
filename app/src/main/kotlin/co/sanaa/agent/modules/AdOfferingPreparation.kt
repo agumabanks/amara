@@ -6,6 +6,16 @@ import co.sanaa.agent.api.SokoListing
 object AdOfferingPreparation {
     data class Prepared(val listing: SokoListing, val headline: String)
 
+    /** Probe only a reversible image download/decode; cancellation must stop preparation. */
+    suspend fun photoReady(load: suspend () -> Unit): Boolean = try {
+        load()
+        true
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
     suspend fun choose(
         listings: List<SokoListing>,
         pinnedId: String = "",
@@ -16,15 +26,24 @@ object AdOfferingPreparation {
         mediaRejected: (SokoListing) -> Unit = {},
     ): Prepared? {
         val remaining = listings.distinctBy { it.id }.toMutableList()
-        repeat(if (pinnedId.isBlank()) 3 else 1) {
+        var headlineAttempts = 0
+        var mediaChecks = 0
+        // Missing media must not spend a model attempt. If these checks are
+        // exhausted, keep two photo checks for candidates with validated local copy.
+        val initialMediaChecks = if (pinnedId.isBlank()) 6 else 1
+        val maxHeadlineAttempts = if (pinnedId.isBlank()) 3 else 1
+        while (remaining.isNotEmpty() && headlineAttempts < maxHeadlineAttempts && mediaChecks < initialMediaChecks) {
             val listing = if (pinnedId.isNotBlank()) remaining.singleOrNull { it.id == pinnedId }
                 else select(remaining)
             if (listing == null) return null
+            if (remaining.none { it.id == listing.id }) return null
+            mediaChecks++
             if (!mediaReady(listing)) {
                 mediaRejected(listing)
                 remaining.removeAll { it.id == listing.id }
-                return@repeat
+                continue
             }
+            headlineAttempts++
             try { return Prepared(listing, headline(listing)) }
             catch (_: AdHeadlineUnavailable) { rejected(listing) }
             remaining.removeAll { it.id == listing.id }
@@ -39,9 +58,11 @@ object AdOfferingPreparation {
         }
         if (grounded.isEmpty()) return null
         val candidates = grounded.toMutableList()
-        repeat(3) {
+        val totalMediaChecks = initialMediaChecks + 2
+        while (candidates.isNotEmpty() && mediaChecks < totalMediaChecks) {
             val selected = select(candidates.map { it.listing }) ?: return null
             val prepared = candidates.singleOrNull { it.listing.id == selected.id } ?: return null
+            mediaChecks++
             if (mediaReady(selected)) return prepared
             mediaRejected(selected)
             candidates.removeAll { it.listing.id == selected.id }

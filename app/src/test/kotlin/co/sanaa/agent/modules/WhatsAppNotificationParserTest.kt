@@ -28,14 +28,21 @@ class WhatsAppNotificationParserTest {
         listOf(
             "Liked your status",
             "Reacted 👍 to \"hello\"",
-            "🎤 Voice message (0:22)",
-            "Video (1:30)",
-            "Sticker",
         ).forEach { assertTrue(it, WhatsAppNotificationParser.isNonConversationalEvent(it)) }
     }
 
     @Test fun realCustomerWordsRemainActionable() {
         listOf("Is it available?", "It’s back", "I sent a voice message yesterday")
             .forEach { assertFalse(it, WhatsAppNotificationParser.isNonConversationalEvent(it)) }
+    }
+    @Test fun mediaOnlyClientInputIsRetainedForReviewRatherThanIgnoredOrInvented() {
+        for(text in listOf("Voice message","Photo","📷 Sent a photo","📷 Sent 2 photos","Sent 12 photos","📹 Sent 2 videos","Audio","🎤 Voice message (0:22)","Video (1:30)","Sticker")) {
+            assertFalse(WhatsAppNotificationParser.isNonConversationalEvent(text))
+            assertTrue(WhatsAppNotificationParser.isUnreadableMedia(text))
+        }
+        assertFalse(WhatsAppNotificationParser.isUnreadableMedia("Photo: I need this in blue"))
+        assertFalse(WhatsAppNotificationParser.isUnreadableMedia("I sent 2 photos yesterday"))
+        assertFalse(WhatsAppNotificationParser.isUnreadableMedia("📷 Sent 2 photos for the blue design"))
+        assertTrue(WhatsAppNotificationParser.isNonConversationalEvent("Liked your status"))
     }
 }

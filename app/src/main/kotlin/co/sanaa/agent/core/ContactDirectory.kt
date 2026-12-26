@@ -36,14 +36,14 @@ data class DirectoryEntry(
     /** Commercial outreach eligibility: owner/test contacts and suppressed consent never qualify. */
     fun isRevenueEligible(): Boolean = revocationEvidence == null &&
         commercialConsent != CommercialConsent.SUPPRESSED &&
-        classification !in setOf(Classification.OWNER, Classification.TEST)
+        classification !in setOf(Classification.OWNER, Classification.TEST, Classification.EMPLOYEE, Classification.SUPPLIER, Classification.PERSONAL)
 }
 
 enum class Operation { MONITOR, REPLY, SEND, WRITE }
 enum class Permission { NONE, ALLOW, DENY }
 enum class EntrySource { ANDROID_CONTACTS, WHATSAPP, OWNER_CREATED, OBSERVED }
 enum class Ambiguity { UNIQUE, AMBIGUOUS_NAME, AMBIGUOUS_NUMBER }
-enum class Classification { OWNER, TEST, EMPLOYEE, CUSTOMER, UNKNOWN }
+enum class Classification { OWNER, TEST, EMPLOYEE, CUSTOMER, UNKNOWN, SUPPLIER, PERSONAL }
 enum class CommercialConsent { UNKNOWN, GRANTED, SUPPRESSED }
 
 /** Uganda/E.164 phone normalization. Two numbers are the same identity iff equal E.164. */
@@ -158,9 +158,14 @@ class ContactDirectory(private val store: ContactDirectoryStore) {
 
     fun setPermission(id: String, operation: Operation, allow: Boolean) = store.setPermission(id, operation, allow)
 
+    fun classifyByOwner(id: String, classification: Classification): Boolean = store.classifyByOwner(id, classification)
+
     fun authorizeLevel(id: String, level: ContactPermission): Boolean = store.authorizeLevel(id, level)
 
     fun upsert(entry: DirectoryEntry): DirectoryEntry = store.upsert(entry)
+
+    fun confirmSameGroup(canonicalId:String,duplicateId:String,expectedName:String):DirectoryEntry =
+        store.confirmSameGroup(canonicalId,duplicateId,expectedName)
 
     fun byId(id: String): DirectoryEntry? = store.byId(id)
 

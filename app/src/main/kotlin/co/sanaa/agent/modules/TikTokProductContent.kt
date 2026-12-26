@@ -5,7 +5,29 @@ import java.net.URI
 
 /** One catalogue row supplies all public content. Never reuse a free-standing caption. */
 data class TikTokProductContent(val imageUrl: String, val shoppingUrl: String, val caption: String, val fingerprint: String, val ad: AmaraAdSpec) {
+    /** Keep the original catalogue binding when studio artwork and copy are applied. */
+    fun withStudio(studioAd: AmaraAdSpec, studioCaption: String): TikTokProductContent =
+        if (studioAd.studio == null) this else copy(ad = studioAd, caption = studioCaption,
+            fingerprint = co.sanaa.agent.core.ContentHashing.hash(fingerprint + studioAd.toJson().toString() + studioCaption))
+
+    /** Recompute the feed's binding before reusing its saved creative for a Story. */
+    fun matchingBound(payload: org.json.JSONObject): TikTokProductContent? {
+        val saved = payload.optJSONObject("ad")
+        val candidate = if (saved?.optJSONObject("studio") != null) {
+            val caption = payload.optString("caption")
+            if (caption.isBlank()) return null
+            withStudio(AmaraAdSpec.fromJson(saved), caption)
+        } else this
+        return candidate.takeIf { it.fingerprint == payload.optString("product_fingerprint") }
+    }
+
     companion object {
+        // Product artwork can display the full title instead of the short headline
+        // used to compute the catalogue fingerprint before Studio styling.
+        internal fun sourceHeadline(payload: org.json.JSONObject): String? =
+            payload.optString("catalogue_headline").takeIf(String::isNotBlank)
+                ?: payload.optJSONObject("ad")?.optString("headline")?.takeIf(String::isNotBlank)
+
         fun hashtags(ad: AmaraAdSpec,address:String):List<String> {
             fun tag(value:String)=value.split(Regex("[^\\p{L}\\p{N}]+"))
                 .filter { it.isNotBlank() }.joinToString("") { it.replaceFirstChar(Char::titlecase) }.take(40)
@@ -15,6 +37,10 @@ data class TikTokProductContent(val imageUrl: String, val shoppingUrl: String, v
         private data class EligibleContent(val title: String, val media: String, val slug: String)
         /** Catalogue eligibility must not generate copy or hash every candidate's description. */
         fun isEligible(listing: SokoListing): Boolean = eligibleContent(listing) != null
+
+        /** Unknown stock is normal for services. Never offer an explicitly exhausted item. */
+        fun isPromotable(listing: SokoListing): Boolean =
+            (listing.stock == null || listing.stock > 0) && isEligible(listing)
 
         /** Explain catalogue exclusions without logging seller/customer text or image URLs. */
         fun eligibilitySummary(listings: List<SokoListing>): org.json.JSONObject {
@@ -51,23 +77,27 @@ data class TikTokProductContent(val imageUrl: String, val shoppingUrl: String, v
         }
 
         fun from(listing: SokoListing, publicWhatsApp: String = "", businessName: String = "Sanaa Media", headline: String? = null, creativeVariant: Int? = null,
-            motionVersion: String = AmaraMotionPlan.CONVERSION_VERSION, youtubeSafeCta:Boolean=false): TikTokProductContent? {
+            motionVersion: String = AmaraMotionPlan.CONVERSION_VERSION): TikTokProductContent? {
             val (title, media) = eligibleContent(listing) ?: return null
             val isService = listing.raw.optString("offering_type") == "SERVICE"
             val shopping = shoppingUrl(listing) ?: return null
             // Factual copy avoids a generated description inventing a different product or offer.
             val basic = AmaraAdSpec.from(listing, publicWhatsApp, businessName, headline,
                 historicalReplay=motionVersion!=AmaraMotionPlan.CONVERSION_VERSION)
-            val ad = (if (creativeVariant == null) basic else AmaraCreativeDirector.forChannel(basic, listing, AmaraCreativeDirector.Channel.TIKTOK, creativeVariant, motionVersion)).copy(youtubeSafeCta=youtubeSafeCta)
+            val ad = if (creativeVariant == null) basic else AmaraCreativeDirector.forChannel(basic, listing, AmaraCreativeDirector.Channel.TIKTOK, creativeVariant, motionVersion)
             val freshMotion = ad.motion?.takeIf { it.version != AmaraMotionPlan.LEGACY_VERSION }
             val angle = if (freshMotion != null) AudienceAdCopy.Angle(freshMotion.hook, freshMotion.question)
                 else if (creativeVariant != null && ad.stampWording.isNotBlank())
                 AudienceAdCopy.Angle("Marking paperwork as ${ad.stampWording}?", "Would you like us to confirm availability?")
                 else AudienceAdCopy.angle(listing, listing.id.hashCode())
             val caption = buildString {
-                append(title)
-                append(" — ${ad.price}\n")
-                append("\n${angle.opening}")
+                if(motionVersion==AmaraMotionPlan.CONVERSION_VERSION) {
+                    append(angle.opening)
+                    append("\n\n$title — ${ad.price}")
+                } else {
+                    append(title)
+                    append(" — ${ad.price}\n\n${angle.opening}")
+                }
                 (if (freshMotion == null) AudienceAdCopy.fact(listing) else
                     freshMotion.detail.takeIf { freshMotion.detailSource == "description" }.orEmpty())
                     .takeIf { it.isNotBlank() }?.let { append("\n$it") }

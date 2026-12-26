@@ -202,7 +202,7 @@ class AutonomousWorkIntegrationTest {
         val message = ManagerReportWork.blockerMessage(List(8) { "Blocker $it " + "x".repeat(300) })
         assertTrue(message.length < 1600)
         assertTrue(message.contains("Plus 4 other issues"))
-        assertTrue(message.contains("not confirmed deliveries"))
+        assertTrue(message.contains("doesn’t confirm customer replies or deliveries"))
         assertEquals(1, Regex("• Battery").findAll(ManagerReportWork.blockerMessage(listOf("Battery", "Battery"))).count())
     }
 
@@ -466,6 +466,8 @@ class AutonomousWorkIntegrationTest {
             payload=payload,baseValueKes=1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=0)
         assertFalse(WorkExecutor.needsSharedShopRecovery(item(org.json.JSONObject().put("group_target","Sales team"))))
         assertTrue(WorkExecutor.needsSharedShopRecovery(item(org.json.JSONObject().put("run_module",true))))
+        val incoming = item(org.json.JSONObject().put("inbound",true)).copy(kind=WorkKind.WA_REPLY_INBOUND)
+        assertFalse(WorkExecutor.needsSharedShopRecovery(incoming))
     }
 
     @Test fun successfulRecoveryDoesNotReopenBreakerFromHistoricalFailureRate() {
@@ -535,6 +537,20 @@ class AutonomousWorkIntegrationTest {
             assertNull(queue.peekBest(now + 29_999L))
             assertEquals(10_000L, queue.nextWakeDelayMillis(now + 20_000L))
             assertNotNull(queue.peekBest(now + 30_000L))
+        }
+    }
+
+    @Test fun preparedInboundIsClaimableWhileOwnerRetainsTheThirtySecondSendWindow() {
+        WorkQueue(context).use { queue ->
+            val now=System.currentTimeMillis()
+            val sendAt=now+30_000L
+            queue.offer(WorkItem("prepare-takeover-test",Domain.WHATSAPP,WorkKind.WA_REPLY_INBOUND,
+                payload=org.json.JSONObject().put("inbound",true).put("inbound_observed_at",now)
+                    .put("owner_takeover_at",sendAt).put("prepare_during_owner_window",true),
+                baseValueKes=300.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=30))
+            val candidate=requireNotNull(queue.peekBest(now))
+            assertEquals(sendAt,candidate.payload.getLong("owner_takeover_at"))
+            assertEquals(30_000L,WhatsAppReplyTiming.remainingOwnerWindow(candidate.payload.getLong("owner_takeover_at"),now))
         }
     }
 
@@ -877,8 +893,9 @@ class AutonomousWorkIntegrationTest {
         assertEquals("selector drift", (terminal as RecoveryDecision.Escalate).reason)
     }
 
-    @Test fun routineSuggestionsRequireThreeDistinctDaysAndRemainReadOnly() {
+    @Test fun unscopedReportedSuccessesCannotCreateLearningAuthority() {
         val learning = LearningLoop(context, LearningDatabase(context))
+        assertTrue(learning.generateSummary().contains("No production improvement score is available"))
         val base = java.time.ZonedDateTime.now().withHour(10).withMinute(0).withSecond(0).withNano(0)
         repeat(3) { day ->
             learning.recordAction(
@@ -897,10 +914,18 @@ class AutonomousWorkIntegrationTest {
         }
 
         val suggestions = learning.routineSuggestions()
-        assertEquals(1, suggestions.size)
-        assertEquals("JIJI_SCRAPE", suggestions.single().actionType)
-        assertEquals(3, suggestions.single().evidenceCount)
-        assertTrue(suggestions.none { it.actionType == "TIKTOK_POST_PUBLISH" })
+        assertTrue(suggestions.isEmpty())
+        assertEquals(3, learning.getActionStats("JIJI_SCRAPE").total)
+        assertEquals(3, learning.getActionStats("TIKTOK_POST_PUBLISH").total)
+        learning.logImprovement("SYSTEM", "INIT", null, "Startup", "App startup", "system")
+        learning.recordPattern("TIMING_V2", "unscoped", "reported timing", 0.99)
+        val summary = learning.generateSummary()
+        assertTrue(summary.contains("Historical Observation Summary"))
+        assertTrue(summary.contains("not verified delivery"))
+        assertTrue(summary.contains("confidence is uncalibrated"))
+        assertTrue(summary.contains("benefit not evaluated"))
+        assertFalse(summary.contains("99% confidence"))
+        assertFalse(summary.contains("Recent Self-Improvements"))
     }
 
     @Test fun expiredLeaseCanBeRecoveredAndStaleWorkIsActuallyDeleted() {
@@ -929,10 +954,16 @@ class AutonomousWorkIntegrationTest {
         val disabled = WhatsAppFollowUpSource(chats, enabled = { false })
         assertTrue(disabled.propose(snapshot()).isEmpty())
 
-        val enabled = WhatsAppFollowUpSource(chats, enabled = { true }, dormantDays = { 7 })
-        val item = enabled.propose(snapshot()).single()
+        val coverage=co.sanaa.agent.core.ClientInquiryCoverage(context)
+        val chatKey="12:34:wa-origin:client"
+        chats.updateSummary(chatKey,"Asked about the verified blue item.","DISCOVERY")
+        val leadAt=System.currentTimeMillis()-5*3_600_000L
+        coverage.observed(chatKey,"12:34","fresh-business-inbound",leadAt,leadAt)
+        coverage.answered(chatKey,"The blue item is 20,000.",leadAt)
+        val enabled = WhatsAppFollowUpSource(chats, enabled = { true }, coverage=coverage,shopScope={"12:34"})
+        val item = enabled.propose(snapshot()).single {it.kind==WorkKind.WA_FOLLOWUP}
         assertEquals(WorkKind.WA_FOLLOWUP, item.kind)
-        assertEquals("Customer One", item.payload.getString("target"))
+        assertEquals(chatKey, item.payload.getString("target"))
         assertTrue(item.payload.getString("summary").isNotBlank())
         assertTrue(Capability.GROQ in item.requires)
     }

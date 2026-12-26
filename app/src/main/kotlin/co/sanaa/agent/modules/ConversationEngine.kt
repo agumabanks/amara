@@ -215,7 +215,7 @@ class ConversationEngine(
             idempotencyKey = idempotencyKey,
             target = chatTarget,
             content = response,
-            act = { actions.transacted { sendInCurrentChat(response) } },
+            act = { actions.transacted { sendToWhatsAppContact(chatTarget, response) } },
             verify = { TargetBoundVerifiers(actions).evaluateCurrentChat(chatTarget, response) },
         )
         val sent = outcome.verified

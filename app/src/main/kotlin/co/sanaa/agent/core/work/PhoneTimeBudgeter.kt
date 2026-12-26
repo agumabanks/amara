@@ -35,6 +35,7 @@ class OwnerPresenceMonitor(
      * Check if the owner is currently active.
      */
     fun isOwnerActive(): Boolean {
+        if(co.sanaa.agent.core.UiStartupWindow.active()) return true
         val recentInteraction = DeviceActivityMonitor.isUserLikelyActive()
         if (recentInteraction) automationForeground = null
         val currentPackage = foregroundPackage()

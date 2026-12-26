@@ -1,0 +1,6 @@
+Outfit: SIL OFL 1.1; see Outfit-OFL.txt.
+Outfit.ttf: https://fonts.gstatic.com/s/outfit/v15/QGYyz_MVcBeNP4NjuGObqx1XmO1I4TC1O4a0FQ.woff (official static face; WOFF wrapper removed losslessly)
+Outfit-600.ttf: https://fonts.gstatic.com/s/outfit/v15/QGYyz_MVcBeNP4NjuGObqx1XmO1I4e6yO4a0FQ.woff (official static face; WOFF wrapper removed losslessly)
+Outfit-700.ttf: https://fonts.gstatic.com/s/outfit/v15/QGYyz_MVcBeNP4NjuGObqx1XmO1I4deyO4a0FQ.woff (official static face; WOFF wrapper removed losslessly)
+Material Icons: Flutter SDK bundled face; see MaterialIcons_LICENSE.txt.
+Test fixtures only; runtime UI family remains unchanged.

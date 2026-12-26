@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdHeadlineTest {
+    @Test fun swimmingGogglesKeepTheirCompleteOfferingNoun() {
+        val title="Black Green Swimming Goggles"
+        assertEquals("Swimming Goggles",AdHeadline.fallback(title))
+        assertNull(AdHeadline.validated(title,"Black Green Goggles"))
+        assertEquals("Green Swimming Goggles",AdHeadline.validated(title,"Green Swimming Goggles"))
+    }
     @Test fun selfInkingCatalogueStampDoesNotRequireModelAvailability() {
         val title = "Self-Inking Stamp - CONFIDENTIAL - Red Ink"
         val headline = AdHeadline.fallback(title)
@@ -45,6 +51,15 @@ class AdHeadlineTest {
         assertNull(AdHeadline.validated(labels,"Best Product Labels"))
         try { AdHeadline.fallback("Beans"); fail("Do not invent an adjective to satisfy a word count") }
         catch (_:AdHeadlineUnavailable) { }
+    }
+
+    @Test fun footwearHeadlinesKeepGroundedBrandsAndSchoolIdentity() {
+        assertEquals("Nike Leather Sneakers", AdHeadline.fallback("Nike Leather Sneakers - White 42"))
+        assertEquals("School Shoes", AdHeadline.fallback("Black School Shoes for boys"))
+        assertEquals("Nike Leather Sneakers", AdHeadline.validated("Nike Leather Sneakers - White 42", "Nike Leather Sneakers"))
+        assertNull(AdHeadline.validated("Leather Sneakers - White 42", "Nike Leather Sneakers"))
+        assertNull(AdHeadline.validated("Nike Leather Sneakers", "Best Leather Sneakers"))
+        assertNull(AdHeadline.validated("Black School Shoes", "Black Shoes"))
     }
 
 }

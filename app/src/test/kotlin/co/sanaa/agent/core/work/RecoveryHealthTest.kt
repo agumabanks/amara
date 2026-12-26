@@ -68,6 +68,21 @@ class RecoveryHealthTest {
         assertEquals("resolved",health.operationalAlerts(4000).getJSONObject(0).getString("status"))
     }
 
+    @Test fun heldWorkAlertDoesNotClaimExternalDispatch() {
+        val c=ApplicationProvider.getApplicationContext<Context>()
+        c.getSharedPreferences("recovery_health",Context.MODE_PRIVATE).edit().clear().commit()
+        val item=WorkItem("held",Domain.WHATSAPP,WorkKind.WA_BROADCAST,baseValueKes=1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=1)
+        val result=WorkResult(item,WorkStatus.SKIPPED,failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Prior effect uncertain; no send attempted"))
+        val health=RecoveryHealth(c)
+        assertNull(health.observe(result,1000));assertNull(health.observe(result,2000))
+        val alert=health.observe(result,3000)!!
+        assertTrue(alert.contains("3 consecutive unsuccessful work results"))
+        assertTrue(alert.contains("no send attempted"))
+        assertFalse(alert.contains("unsuccessful attempts"))
+        assertEquals(3,health.operationalAlerts(3000).getJSONObject(0).getInt("count"))
+        health.observe(WorkResult(item,WorkStatus.DONE),4000)
+        assertEquals("resolved",health.operationalAlerts(4000).getJSONObject(0).getString("status"))
+    }
     @Test fun failuresSurviveRestartAlertsAreBoundedAndSuccessResets() {
         val c=ApplicationProvider.getApplicationContext<Context>()
         c.getSharedPreferences("recovery_health",Context.MODE_PRIVATE).edit().clear().commit()

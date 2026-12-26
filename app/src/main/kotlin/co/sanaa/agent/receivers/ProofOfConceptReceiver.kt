@@ -19,8 +19,33 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** Shell-only calibration hook. Android's DUMP permission prevents third-party apps from invoking it. */
-class ProofOfConceptReceiver : BroadcastReceiver() {
+class ProofOfConceptReceiver internal constructor(
+    private val submitDiagnostic: (Context, co.sanaa.agent.workers.DiagnosticExportKind, Boolean,String?) -> Unit,
+) : BroadcastReceiver() {
+    constructor() : this({ context, kind, surface,contactHash ->
+        co.sanaa.agent.workers.OwnerDiagnosticExportWorker.enqueue(context, kind, surface,contactHash)
+    })
+
+    private fun queueDiagnostic(context: Context, kind: co.sanaa.agent.workers.DiagnosticExportKind, surface: Boolean,contactHash:String?=null) {
+        try { submitDiagnostic(context, kind, surface,contactHash) }
+        catch (error: Exception) {
+            Log.w(TAG, "Read-only diagnostic could not be queued: ${error.javaClass.simpleName}")
+        }
+    }
     override fun onReceive(context: Context, intent: Intent) {
+        // Explicit ADB owner maintenance. Uses the same guarded archive as owner housekeeping;
+        // no send hook, receipt rewriting, nightly scheduling or other-channel cleanup.
+        if (intent.action == "co.sanaa.agent.action.OWNER_ARCHIVE_WHATSAPP") {
+            val cutoff=intent.getLongExtra("cutoff_at",0L)
+            if(!intent.getBooleanExtra("acknowledge_unknown",false) ||
+                cutoff !in 1L..(System.currentTimeMillis()-86_400_000L)) return
+            val request=androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.OwnerBacklogCleanupWorker>()
+                .setInputData(androidx.work.workDataOf("explicit_owner_retirement_v1" to true,
+                    "whatsapp_only" to true,"cutoff_at" to cutoff)).build()
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("owner-whatsapp-cleanup",
+                androidx.work.ExistingWorkPolicy.KEEP,request)
+            return
+        }
         // This owner-requested hold only blocks promotional publication. It cannot send or resume ads.
         if (intent.action == "co.sanaa.agent.action.OWNER_HOLD_AD_PUBLISHING") {
             co.sanaa.agent.core.CreativeQualityHold(context).holdForReview()
@@ -35,167 +60,113 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
             AgentRuntime.get(context).workLoop.pauseForInspection(intent.getLongExtra("duration_ms", 180_000))
             return
         }
+        // DUMP-protected fixed read-only probe; long model work belongs in WorkManager.
+        if (intent.action == "co.sanaa.agent.action.TEST_REPLY_PREPARATION") {
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("reply-preparation-probe",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.ReplyPreparationProbeWorker>().build())
+            return
+        }
+        if (intent.action == "co.sanaa.agent.action.TEST_WHATSAPP_QUALITY_CASE") {
+            val id = intent.getStringExtra("case_id").orEmpty()
+            if (!id.matches(Regex("R8-(FOLLOWUP|CORRECTION|PRODUCT|SERVICE|PERSONAL|TOPIC)-(0[1-9]|10)"))) return
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("reply-quality-$id",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.WhatsAppQualityWorker>()
+                    .setInputData(androidx.work.workDataOf("case_id" to id)).build())
+            return
+        }
+        if (intent.action == "co.sanaa.agent.action.INSPECT_WHATSAPP_GROUP") {
+            val hash = intent.getStringExtra("group_hash").orEmpty()
+            if (!hash.matches(Regex("[a-f0-9]{64}"))) return
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("group-read-$hash",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.WhatsAppGroupReadWorker>()
+                    .setInputData(androidx.work.workDataOf("group_hash" to hash)).build())
+            return
+        }
+        if (intent.action == "co.sanaa.agent.action.TEST_TERMINAL_SESSION_READ") {
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("terminal-session-read",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.TerminalSessionReadWorker>().build())
+            return
+        }
+        if(intent.action=="co.sanaa.agent.action.RELIABILITY_READ_PROBE") {
+            val mode=intent.getStringExtra("mode").orEmpty()
+            if(mode=="kinetic" && !co.sanaa.agent.BuildConfig.DEBUG)return
+            if(mode !in setOf("social","catalogue","coordination","youtube_public","kinetic"))return
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("reliability-read-$mode",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.ReliabilityReadWorker>()
+                    .setInputData(androidx.work.workDataOf("mode" to mode)).build())
+            return
+        }
+        // DUMP-protected, individually reviewed public evidence. Cannot publish, retry,
+        // cancel an effect, mutate its original transaction or alter owner settings.
+        if(intent.action=="co.sanaa.agent.action.APPLY_REVIEWED_NATIVE_YOUTUBE_RECEIPT") {
+            co.sanaa.agent.core.shorts.ReviewedNativeYouTubeReceiptWorker.enqueueApproved(context,
+                intent.getStringExtra("review_id").orEmpty(),intent.getBooleanExtra("owner_approved",false),
+                intent.getStringExtra("approval_reference").orEmpty())
+            return
+        }
+        if(intent.action=="co.sanaa.agent.action.RECONCILE_YOUTUBE_RECEIPTS") {
+            val pending=goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val runtime=AgentRuntime.get(context).awaitReady()
+                    val file=File(context.filesDir,"youtube-reconciliation.json")
+                    require(file.length() in 2..2_000_000) { "Bounded reviewed manifest required" }
+                    val manifest=org.json.JSONArray(file.readText())
+                    require(manifest.length()<=300)
+                    var verified=0;var rejected=0
+                    co.sanaa.agent.core.shorts.YouTubeReceiptReconciliation(context).use { proof ->
+                        co.sanaa.agent.core.shorts.ShortsQueue(context).use { queue ->
+                            for(i in 0 until manifest.length()) {
+                                val row=manifest.getJSONObject(i)
+                                val tx=runtime.memory.findSideEffectTransaction(row.optString("effect_key"))
+                                val key=tx?.idempotencyKey.orEmpty().let { if(it.startsWith("youtube:"))it.removePrefix("youtube:").substringBefore(":@") else it }
+                                val payload=queue.sourcePayload(key) ?: runtime.workQueue.boundPayload(tx?.idempotencyKey.orEmpty())
+                                if(tx==null || payload==null) { rejected++;continue }
+                                val source=co.sanaa.agent.core.shorts.ShortsHistoricalProof.Source(key,payload.optString("shop_scope"),
+                                    payload.optJSONObject("ad")?.optString("headline").orEmpty(),payload.optString("caption"))
+                                val video=co.sanaa.agent.core.shorts.ShortsHistoricalProof.PublicVideo(row.optString("video_id"),
+                                    row.optString("channel_id"),row.optString("channel_handle"),row.optString("inventory_channel_id"),
+                                    row.optString("inventory_channel_handle"),row.optString("title"),row.optString("description"),
+                                    row.optLong("published_at"),row.optBoolean("public"),row.optInt("matching_candidates"))
+                                if(proof.record(tx,row.optString("expected_content_hash"),source,video)) {
+                                    verified++;queue.update(key,"VERIFIED","Original upload independently verified: https://www.youtube.com/watch?v=${video.id}; original transaction retained")
+                                    runtime.evaluation.record("youtube_original_reconciled",tx.idempotencyKey,org.json.JSONObject()
+                                        .put("video_id",video.id).put("verification_method","exact_public_channel_content_and_original_upload_window")
+                                        .put("original_transaction_retained",true).put("publication_attempted",false))
+                                } else rejected++
+                            }
+                        }
+                    }
+                    File(context.filesDir,"youtube-reconciliation-result.json").writeText(org.json.JSONObject()
+                        .put("verified",verified).put("rejected",rejected).put("publication_attempted",false).toString())
+                } catch(e:Exception) {
+                    File(context.filesDir,"youtube-reconciliation-result.json").writeText(org.json.JSONObject()
+                        .put("error",e.javaClass.simpleName).put("publication_attempted",false).toString())
+                } finally { pending.finish() }
+            }
+            return
+        }
         // Shell-only calibration hook. Compile-isolated from release builds so no POC
         // path can bypass the universal side-effect boundary in production.
         // Read-only export remains available to ADB shell (receiver requires DUMP).
         if (intent.action == "co.sanaa.agent.action.EXPORT_OBSERVATION") {
-            val pending = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    val runtime = AgentRuntime.get(context).awaitReady()
-                    runtime.evaluation.record("queue_inspection", fields = org.json.JSONObject()
-                        .put("queue", runtime.workQueue.evaluationSnapshot())
-                        .put("ad_publishing_hold", co.sanaa.agent.core.CreativeQualityHold(context).active)
-                        .put("ad_publishing_hold_reason", if(co.sanaa.agent.core.CreativeQualityHold(context).active) co.sanaa.agent.core.CreativeQualityHold.REASON else "")
-                        .put("nightly_doctor", org.json.JSONObject(co.sanaa.agent.core.work.NightlyDoctorCleanup.diagnostics(context)))
-                        .put("business_cycle",org.json.JSONObject().put("enabled",runtime.activityCycle.enabled).put("interval_minutes",runtime.config.tikTokPostIntervalMinutes))
-                        .put("loop", org.json.JSONObject(runtime.workLoop.diagnostics())))
-                    runtime.evaluation.record("model_failure_summary", fields = org.json.JSONObject()
-                        .put("failures", org.json.JSONArray().apply {
-                            runtime.memory.recentBrainFailures(20).forEach { row ->
-                                put(org.json.JSONObject().put("at", row.createdAt).put("stage", row.stage)
-                                    .put("disposition", row.disposition).put("terminal_outcome", row.terminalOutcome)
-                                    .put("retryable", row.retryable).put("attempts", row.attemptCount))
-                            }
-                        }))
-                    runtime.evaluation.record("tiktok_sound_surface", fields = runtime.actions.tikTokSoundDiagnostics())
-                    // Optional native read: no UiAutomation registration or service suppression.
-                    if (intent.getBooleanExtra("include_surface", false)) {
-                        val root = runtime.actions.foregroundRoot()
-                        if (root?.packageName?.toString() in setOf("co.sanaa.agent", "com.whatsapp", "com.zhiliaoapp.musically", "com.google.android.youtube", "com.instagram.android") &&
-                            co.sanaa.agent.core.ProtectedScreenClassifier.classify(runtime.actions.snapshot().visibleText) == null) {
-                            root?.let(runtime.actions::tikTokSoundFrame)?.let { frame ->
-                                runtime.evaluation.record("native_surface_read", fields = org.json.JSONObject()
-                                    .put("package", frame.packageName).put("window_id", frame.windowId)
-                                    .put("nodes", org.json.JSONArray(frame.nodes.filter(frame::usable).map { node ->
-                                        org.json.JSONObject().put("id", node.id).put("text", node.text).put("description", node.description)
-                                            .put("class",node.className).put("package",node.packageName).put("path",node.path).put("parent",node.parent)
-                                            .put("left",node.bounds.left).put("top",node.bounds.top).put("right",node.bounds.right).put("bottom",node.bounds.bottom)
-                                            .put("clickable",node.clickable).put("editable",node.editable).put("selected",node.selected)
-                                    })))
-                            }
-                        }
-                    }
-                    val settings = co.sanaa.agent.core.AmaraSettings(context).getAll()
-                        .filterKeys { it !in setOf("managerWhatsApp", "publicAdWhatsApp") }
-                    val verifiedCounts = org.json.JSONObject()
-                    val uncertainCounts = org.json.JSONObject()
-                    runtime.memory.allSideEffectTransactions().groupBy { it.capability }.forEach { (capability, rows) ->
-                        verifiedCounts.put(capability, rows.count { it.state == co.sanaa.agent.core.SideEffectState.VERIFIED })
-                        uncertainCounts.put(capability, rows.count { it.state == co.sanaa.agent.core.SideEffectState.UNCERTAIN })
-                    }
-                    runtime.evaluation.record("module_readiness", fields = org.json.JSONObject()
-                        .put("settings", org.json.JSONObject(settings))
-                        .put("health", org.json.JSONObject(runtime.health.snapshot()))
-                        .put("verified_by_capability", verifiedCounts).put("uncertain_by_capability", uncertainCounts)
-                        .put("community", runtime.tikTokSocialStore.summary()))
-                    co.sanaa.agent.core.shorts.ShortsQueue(context).use { queue ->
-                        val sources = org.json.JSONArray()
-                        runtime.memory.allSideEffectTransactions().filter {
-                            it.capability == co.sanaa.agent.core.CapabilityIds.POST_TIKTOK
-                        }.takeLast(30).forEach { receipt ->
-                            sources.put(org.json.JSONObject()
-                                .put("source", co.sanaa.agent.core.ContentHashing.hash(receipt.idempotencyKey))
-                                .put("state", receipt.state.name)
-                                .put("retained", queue.sourcePayload(receipt.idempotencyKey) != null))
-                        }
-                        runtime.evaluation.record("shorts_source_diagnostics", fields = org.json.JSONObject()
-                            .put("sources", sources).put("queue", queue.summary())
-                            .put("next_source", queue.next()?.first?.let { co.sanaa.agent.core.ContentHashing.hash(it) }))
-                    }
-                    val file = runtime.evaluation.exportObservation()
-                    Log.i(TAG, "Observation export=${file?.absolutePath ?: "unavailable"}")
-                } finally { pending.finish() }
-            }
+            val contactHash=intent.getStringExtra("reply_contact_hash")
+            if(contactHash!=null && !contactHash.matches(Regex("[a-f0-9]{64}")))return
+            queueDiagnostic(context, co.sanaa.agent.workers.DiagnosticExportKind.OBSERVATION,
+                intent.getBooleanExtra("include_surface", false),contactHash)
             return
         }
         // WG-01: DUMP-protected group diagnostic export — allowlisted metadata only.
         // No names, group text, captions, images, credentials, URLs, or raw UI trees.
         // No wake/send/toggle or receipt mutation.
         if (intent.action == "co.sanaa.agent.action.EXPORT_GROUP_DIAGNOSTICS") {
-            val pending = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    val runtime = AgentRuntime.get(context).awaitReady()
-                    val export = co.sanaa.agent.core.GroupDiagnosticExport()
-                    val groups = runtime.contacts.listAll().filter { it.isGroup }
-                    val accessibilityReady = co.sanaa.agent.services.AccessibilityAgentService.isBound()
-                    val whatsappVersion = runCatching { context.packageManager.getPackageInfo("com.whatsapp", 0).versionName }.getOrNull()
-                    val readiness = when {
-                        !runtime.config.whatsAppAutomationEnabled -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.AUTOPILOT_OFF
-                        !runtime.config.whatsAppGroupsEnabled -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.FEATURE_OFF
-                        !accessibilityReady -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.ACCESSIBILITY_UNBOUND
-                        whatsappVersion == null -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.WHATSAPP_MISSING
-                        // Account and current UI readiness have not been observed by this export.
-                        else -> co.sanaa.agent.core.GroupDiagnosticExport.ReadinessState.UNKNOWN
-                    }
-                    val groupRecords = groups.take(co.sanaa.agent.core.GroupDiagnosticExport.MAX_GROUPS).map { entry ->
-                        val settings = runtime.groupSettings.row(entry)
-                        val reconciliation = co.sanaa.agent.core.GroupEffectReconciliation(context)
-                        val groupIdHash = co.sanaa.agent.core.ContentHashing.hash(entry.id)
-                        val lastTx = settings["lastWorkKey"]?.toString()?.takeIf { it.isNotBlank() }
-                            ?.let(runtime.memory::findSideEffectTransaction)?.takeIf {
-                                it.target == entry.displayName && it.capability == co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP
-                            }
-                        val unresolvedCount = (entry.aliases + entry.displayName)
-                            .sumOf { runtime.memory.unresolvedGroupEffectCount(it) }
-                        val directoryMatches = when (val resolved = runtime.contacts.resolve(
-                            co.sanaa.agent.core.ContactQuery(name = entry.displayName, isGroup = true))) {
-                            is co.sanaa.agent.core.Resolution.Unique -> 1
-                            is co.sanaa.agent.core.Resolution.Ambiguous -> resolved.entries.size
-                            co.sanaa.agent.core.Resolution.NotFound -> 0
-                        }
-                        val reconCount = if (lastTx != null) reconciliation.recordsForEffect(lastTx.idempotencyKey).size else 0
-                        co.sanaa.agent.core.GroupDiagnosticExport.GroupDiagnosticRecord(
-                            groupIdHash = groupIdHash,
-                            shopScopeHash = null, // Legacy settings do not establish a shop binding.
-                            targetPackage = "com.whatsapp",
-                            whatsappVersion = whatsappVersion ?: "unknown",
-                            enabled = runtime.config.whatsAppGroupsEnabled,
-                            listen = settings["listen"] as? Boolean ?: false,
-                            reply = settings["reply"] as? Boolean ?: false,
-                            promote = settings["promote"] as? Boolean ?: false,
-                            paused = settings["paused"] as? Boolean ?: false,
-                            reasonCode = settings["reasonCode"].toString(),
-                            lastAttempt = settings["lastAttempt"] as? Long,
-                            lastSuccess = settings["lastPromotionAt"] as? Long,
-                            nextDue = settings["nextPromotionAt"] as? Long,
-                            nextRecovery = settings["nextRecoveryAt"] as? Long,
-                            lastWorkKeyHash = settings["lastWorkKey"]?.toString()?.let { co.sanaa.agent.core.ContentHashing.hash(it) },
-                            lastEffectIdHash = lastTx?.idempotencyKey?.let { co.sanaa.agent.core.ContentHashing.hash(it) },
-                            persistedState = settings["paused"]?.let { if (it as Boolean) "PAUSED" else "ACTIVE" } ?: "UNKNOWN",
-                            dispatchState = settings["lastDispatchState"]?.toString() ?: "UNKNOWN",
-                            dispatchProven = lastTx?.state == co.sanaa.agent.core.SideEffectState.VERIFIED,
-                            reconciliationStatus = if (unresolvedCount == 0) "NO_UNCERTAIN_EFFECT" else "UNRESOLVED_EFFECTS",
-                            reconciliationCount = reconCount,
-                            candidateCount = null,
-                            selectorStage = "export",
-                            accessibilityReady = accessibilityReady,
-                            readinessState = readiness.name,
-                            unresolvedEffectCount = unresolvedCount,
-                            directoryMatchCount = directoryMatches,
-                            directoryAmbiguity = entry.ambiguity.name,
-                            lastCheckPassed = settings["lastCheckPassed"] as? Boolean,
-                            lastCheckAt = settings["lastCheckAt"] as? Long,
-                            savedNameTruncated = co.sanaa.agent.actions.WhatsAppTargetMatching.isTruncated(entry.displayName)
-                        )
-                    }
-                    val metadata = co.sanaa.agent.core.GroupDiagnosticExport.ExportMetadata(
-                        packageVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown",
-                        buildSegment = "export",
-                        observationStart = System.currentTimeMillis(), // Point-in-time snapshot; not seven-day coverage.
-                        observationEnd = System.currentTimeMillis(),
-                        deviceModel = android.os.Build.MODEL,
-                        androidVersion = android.os.Build.VERSION.RELEASE
-                    )
-                    val exportJson = export.buildExport(groupRecords, metadata, mapOf("local" to readiness))
-                        .put("totalGroupCount", groups.size)
-                        .put("truncated", groups.size > groupRecords.size)
-                    runtime.evaluation.record("group_diagnostics_export", fields = exportJson)
-                    val file = runtime.evaluation.exportObservation()
-                    Log.i(TAG, "Group diagnostic export=${file?.absolutePath ?: "unavailable"}")
-                } finally { pending.finish() }
-            }
+            queueDiagnostic(context, co.sanaa.agent.workers.DiagnosticExportKind.GROUPS,
+                false)
             return
         }
         if (intent.action == "co.sanaa.agent.action.CLEAR_PREUPDATE_TIKTOK_BREAKERS") {
@@ -224,55 +195,13 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
         // keep this available in release certification so profile parsing can be
         // proven without publishing a comment or changing account state.
         if(intent.action == "co.sanaa.agent.action.TEST_SOCIAL_SURFACE_READ") {
-            val pending=goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    // A diagnostic waiting behind real work must finish before
-                    // Android's broadcast ANR deadline; never cancel real work.
-                    val completed=kotlinx.coroutines.withTimeoutOrNull(45_000) {
-                    val runtime=AgentRuntime.get(context).awaitReady()
-                    runtime.workLoop.pauseForInspection(120_000)
-                    var profile: org.json.JSONObject? = null
-                    var home = false
-                    var post: co.sanaa.agent.actions.TikTokSocialSurface.Post? = null
-                    var advanceAttempted = false
-                    var postAdvanced = false
-                    var initiallyReadable = false
-                    var unreadableSeekCompleted = false
-                    var readableAfterSeek = false
-                    runtime.queue.withExclusiveDeviceAction {
-                        val surface=co.sanaa.agent.actions.TikTokSocialSurface(runtime.actions)
-                        profile=surface.profile()
-                        home=if(profile!=null) surface.home() else false
-                        post=if(home) surface.readPost() else null
-                        initiallyReadable=post!=null
-                        if(home && post==null && intent.getBooleanExtra("inspect_advance",false)) {
-                            unreadableSeekCompleted=surface.skipUnreadableFeedPost()
-                            if(unreadableSeekCompleted) post=surface.readPost()
-                            readableAfterSeek=post!=null
-                        }
-                        if(post!=null && intent.getBooleanExtra("inspect_advance",false)) {
-                            advanceAttempted=true
-                            val before=post!!.key
-                            postAdvanced=surface.next() && surface.readPost()?.key?.let { it!=before } == true
-                        }
-                    }
-                    Log.i(TAG,"Social surface read: profile=${profile?.optString("handle")} home=$home postReadable=${post!=null}")
-                    runtime.evaluation.record("social_surface_read",fields=org.json.JSONObject()
-                        .put("profile_readable",profile!=null).put("home_readable",home).put("post_readable",post!=null)
-                        .put("advance_attempted",advanceAttempted).put("post_advanced",postAdvanced)
-                        .put("initial_post_readable",initiallyReadable)
-                        .put("unreadable_seek_completed",unreadableSeekCompleted)
-                        .put("readable_after_seek",readableAfterSeek))
-                    true
-                    }
-                    if(completed!=true) {
-                        co.sanaa.agent.core.EvaluationJournal(context).record("social_surface_read_deferred",
-                            fields=org.json.JSONObject().put("reason", "bounded_diagnostic_timeout").put("publication_attempted", false))
-                        Log.i(TAG,"Social surface read deferred: bounded diagnostic time budget; no publication attempted")
-                    }
-                } finally { pending.finish() }
-            }
+            val query=intent.getStringExtra("inspect_query").orEmpty()
+            if(query.length>80)return
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("social-surface-read-probe",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.SocialSurfaceReadWorker>()
+                    .setInputData(androidx.work.workDataOf("query" to query,
+                        "advance" to intent.getBooleanExtra("inspect_advance",false))).build())
             return
         }
         if(intent.action=="co.sanaa.agent.action.TEST_INSTAGRAM_ACCOUNT_READ") {
@@ -342,6 +271,7 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                     require(photoFile.isFile && photoFile.length() in 1..10_000_000L)
                     val spec = co.sanaa.agent.modules.AmaraAdSpec.fromJson(org.json.JSONObject(specFile.readText()))
                     require(spec.motion != null && spec.format == "video" && spec.aspect == "portrait")
+                    co.sanaa.agent.actions.SanaaFonts.initialize(context)
                     val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
                     val photos=listOf(photoFile)+listOf(2,3,4).map { File(context.cacheDir,"readiness-motion-photo-$it.jpg") }.filter { it.isFile }
                     require(photos.all { it.length() in 1..10_000_000L })
@@ -787,16 +717,17 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
         }
         if(intent.action == "co.sanaa.agent.action.TEST_BOUND_GROUP_READ") {
             if(!co.sanaa.agent.BuildConfig.DEBUG) return
-            val pending=goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
+            val app = context.applicationContext
+            val submitted = co.sanaa.agent.services.AgentService.inspectWhileRunning {
                 try {
-                    kotlinx.coroutines.withTimeout(45_000) {
-                        val runtime=AgentRuntime.get(context).awaitReady()
-                        runtime.workLoop.pauseForInspection(120_000)
-                        runtime.queue.withExclusiveDeviceAction {
-                            check(runtime.workQueue.activeClaimCount()==0)
+                    kotlinx.coroutines.withTimeout(95_000) {
+                        val runtime=AgentRuntime.get(app).awaitReady()
+                        check(runtime.workLoop.idleForQuietMaintenance() && !runtime.workLoop.inspectionPauseActive())
+                        checkNotNull(runtime.queue.tryWithExclusiveDeviceAction {
+                            check(runtime.workQueue.activeClaimCount()==0 && co.sanaa.agent.core.OwnerPower(app).isOn() &&
+                                !runtime.workLoop.inspectionPauseActive() && !runtime.config.remoteWorkPaused && !runtime.config.systemLockout)
                             val entry=requireNotNull(runtime.contacts.byId(intent.getStringExtra("group_id").orEmpty()))
-                            check(entry.isGroup)
+                            check(entry.isGroup && entry.canMonitor && runtime.groupSettings.allows(entry,"listen"))
                             val key=runtime.groupSettings.row(entry)["lastWorkKey"].toString()
                             val effect=requireNotNull(runtime.memory.findSideEffectTransaction(key))
                             check(effect.capability==co.sanaa.agent.core.CapabilityIds.BROADCAST_GROUP_WHATSAPP && effect.target==entry.displayName)
@@ -805,7 +736,8 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                             check(payload.optString("group_id")==entry.id && payload.optString("shop_scope")==runtime.currentShopScope())
                             val caption=payload.getString("message")
                             val opened=runtime.actions.openWhatsAppGroup(entry.id,entry.displayName)
-                            val proof=if(opened) runtime.actions.verifyCaptionedPhoto(entry.displayName,caption) else
+                            val proof=if(opened) runtime.actions.verifyCaptionedPhoto(entry.displayName,caption,
+                                priorAttempt=effect.createdAt..effect.updatedAt) else
                                 co.sanaa.agent.core.VerificationEvidence.impossible("Exact group unavailable")
                             runtime.actions.captureScreenshot("bound_group_read")
                             runtime.evaluation.record("bound_group_read",key,org.json.JSONObject()
@@ -813,38 +745,55 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                                 .put("caption_hash",co.sanaa.agent.core.ContentHashing.hash(caption))
                                 .put("captioned_photo_row_observed",proof.verified).put("reason",proof.blocker.orEmpty())
                                 .put("original_attempt_at",effect.createdAt).put("receipt_changed",false).put("dispatch_started",false))
-                        }
+                        })
                     }
                 } catch(error: Exception) {
                     Log.i(TAG,"Bound group read held: ${error.javaClass.simpleName}; no dispatch or receipt change")
-                } finally { pending.finish() }
+                }
             }
+            if (!submitted) Log.i(TAG,"Inspection held until the owner service is ready")
             return
         }
         if(intent.action == "co.sanaa.agent.action.TEST_OWN_STORY_PROFILE_READ") {
             if(!co.sanaa.agent.BuildConfig.DEBUG) return
-            val pending=goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
+            val app = context.applicationContext
+            val submitted = co.sanaa.agent.services.AgentService.inspectWhileRunning {
                 try {
                     kotlinx.coroutines.withTimeout(45_000) {
-                        val runtime=AgentRuntime.get(context).awaitReady()
-                        runtime.workLoop.pauseForInspection(120_000)
-                        runtime.queue.withExclusiveDeviceAction {
-                            check(runtime.workQueue.activeClaimCount()==0)
+                        val runtime=AgentRuntime.get(app).awaitReady()
+                        check(runtime.workLoop.idleForQuietMaintenance() && !runtime.workLoop.inspectionPauseActive())
+                        checkNotNull(runtime.queue.tryWithExclusiveDeviceAction {
+                            check(runtime.workQueue.activeClaimCount()==0 && co.sanaa.agent.core.OwnerPower(app).isOn() &&
+                                !runtime.workLoop.inspectionPauseActive() && !runtime.config.remoteWorkPaused && !runtime.config.systemLockout)
                             val profile=requireNotNull(co.sanaa.agent.actions.TikTokSocialSurface(runtime.actions).profile())
                             val handle=profile.optString("handle")
                             check(handle.equals(runtime.dailyPosting.tikTokHandle(),true))
                             val frame=co.sanaa.agent.services.AccessibilityAgentService.instance?.rootInActiveWindow?.let(runtime.actions::tikTokSoundFrame)
                             runtime.evaluation.record("own_story_profile_read",fields=org.json.JSONObject()
                                 .put("account_matches",true).put("story_open_control_bound",
-                                    co.sanaa.agent.actions.TikTokOwnStorySurface.openPoint(frame,handle)!=null)
+                                    co.sanaa.agent.actions.TikTokOwnStorySurface.inspectRing(frame,handle).ready)
                                 .put("dispatch_started",false))
                             runtime.actions.captureScreenshot("own_story_profile_read")
-                        }
+                            if (intent.getBooleanExtra("open_viewer", false) && frame != null) {
+                                val clicked = runtime.actions.openExistingOwnStory(frame, handle)
+                                val viewer = clicked && kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+                                    repeat(12) {
+                                        kotlinx.coroutines.delay(350)
+                                        val live = runtime.actions.foregroundRoot()?.let(runtime.actions::tikTokSoundFrame)
+                                        if (co.sanaa.agent.actions.TikTokOwnStorySurface.isOwnViewer(live))
+                                            return@withTimeoutOrNull true
+                                    }
+                                    false
+                                } == true
+                                runtime.evaluation.record("own_story_viewer_read", fields = org.json.JSONObject()
+                                    .put("open_accepted", clicked).put("own_viewer_observed", viewer)
+                                    .put("dispatch_started", false))
+                            }
+                        })
                     }
                 } catch(error:Exception) { Log.i(TAG,"Own Story profile inspection held: ${error.javaClass.simpleName}; no dispatch") }
-                finally { pending.finish() }
             }
+            if (!submitted) Log.i(TAG,"Inspection held until the owner service is ready")
             return
         }
         if (intent.action == "co.sanaa.agent.action.TEST_VERIFIED_MEDIA_CLEANUP") {
@@ -862,25 +811,16 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
         }
         if (intent.action == "co.sanaa.agent.action.TEST_RETIRE_OWNER_BACKLOG") {
             if (!co.sanaa.agent.BuildConfig.DEBUG || !intent.getBooleanExtra("acknowledge_unknown", false)) return
-            val pending = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    val runtime = AgentRuntime.get(context).awaitReady()
-                    val now = System.currentTimeMillis()
-                    val cutoff = intent.getLongExtra("cutoff_at", now).coerceIn(1L, now)
-                    val result = co.sanaa.agent.core.work.OwnerBacklogCleanup(context).run(runtime, cutoff, now)
-                    val zone = java.time.ZoneId.of(intent.getStringExtra("owner_timezone") ?: "Africa/Kampala")
-                    if(intent.getBooleanExtra("enable_nightly",false)) {
-                        check(context.getSharedPreferences("nightly_doctor", Context.MODE_PRIVATE).edit()
-                            .putString("owner_timezone", zone.id).putBoolean("all_channel_backlog_cleanup", true).commit())
-                        runtime.config.nightlyDoctorEnabled = true
-                    }
-                    runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("owner_backlog_retired", ""))
-                    Log.i(TAG, "Owner backlog retired: $result")
-                } catch (error: Exception) {
-                    Log.w(TAG, "Owner backlog cleanup failed: ${error.javaClass.simpleName}")
-                } finally { pending.finish() }
-            }
+            val now=System.currentTimeMillis()
+            val input=androidx.work.workDataOf("explicit_owner_retirement_v1" to true,
+                "cutoff_at" to intent.getLongExtra("cutoff_at",now).coerceIn(1L,now),
+                "enable_nightly" to intent.getBooleanExtra("enable_nightly",false),
+                "owner_timezone" to (intent.getStringExtra("owner_timezone") ?: "Africa/Kampala"))
+            val request=androidx.work.OneTimeWorkRequestBuilder<co.sanaa.agent.workers.OwnerBacklogCleanupWorker>()
+                .setInputData(input).build()
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("owner-backlog-cleanup",
+                androidx.work.ExistingWorkPolicy.KEEP,request)
+            Log.i(TAG,"Owner backlog cleanup queued as durable background work")
             return
         }
         if(intent.action == "co.sanaa.agent.action.ENABLE_BUSINESS_ACTIVITY_CYCLE") {
@@ -924,6 +864,22 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
             }
             return
         }
+        // DUMP-protected owner command, using the same admission and executor as the app UI.
+        if (intent.action == "co.sanaa.agent.action.OWNER_GROUP_PROMOTIONS") {
+            val requestId = intent.getStringExtra("request_id").orEmpty()
+            if (!requestId.matches(Regex("[A-Za-z0-9_-]{1,100}"))) return
+            val pending=goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val runtime=AgentRuntime.get(context).awaitReady()
+                    val admission=co.sanaa.agent.core.OwnerGroupPromotions.queue(runtime,
+                        co.sanaa.agent.core.GroupPromotionCommand.Request(intent.getBooleanExtra("reset",false)),requestId)
+                    Log.i(TAG, admission.message())
+                } catch(error: Exception) { Log.w(TAG,"Group batch refused: ${error.javaClass.simpleName}") }
+                finally { pending.finish() }
+            }
+            return
+        }
         if (intent.action == "co.sanaa.agent.action.TEST_START_FRESH_GROUP_CAMPAIGN") {
             val target = intent.getStringExtra(EXTRA_TARGET)?.trim().orEmpty()
             if (target.isBlank() || !intent.getBooleanExtra("acknowledge_unknown", false)) return
@@ -961,9 +917,9 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                     val runtime = AgentRuntime.get(context).awaitReady()
                     val entry = runtime.contacts.listAll().singleOrNull { it.isGroup && it.displayName == target && it.canSend }
                     if(entry==null) { Log.w(TAG,"Group check held: exact permitted destination not found");return@launch }
-                    if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppGroupsEnabled ||
+                    if (!runtime.config.whatsAppGroupsEnabled ||
                         !runtime.groupSettings.allows(entry, "promote")) {
-                        Log.w(TAG,"Group check held: owner autopilot or destination promotion permission is off");return@launch
+                        Log.w(TAG,"Group check held: group automation or destination promotion permission is off");return@launch
                     }
                     val offered=runtime.workQueue.offer(co.sanaa.agent.core.work.WorkItem(
                         dedupeKey = "owner-photo-group-check-v7:${co.sanaa.agent.BuildConfig.VERSION_CODE}:${java.time.LocalDate.now()}:${entry.id}",
@@ -986,7 +942,7 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     val runtime = AgentRuntime.get(context).awaitReady()
-                    if (!runtime.config.whatsAppAutomationEnabled || !runtime.config.whatsAppStatusEnabled ||
+                    if (!runtime.config.whatsAppStatusEnabled ||
                         !runtime.config.ownerAllowsWork()) return@launch
                     val key = "owner-media-status-check-v5:${java.time.LocalDate.now()}"
                     val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
@@ -1141,11 +1097,13 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     val runtime = AgentRuntime.get(context).awaitReady()
+                    if(intent.getBooleanExtra("enable_automatic",false)) runtime.config.jijiScrapingEnabled=true
+                    val query=intent.getStringExtra("query").orEmpty().trim().take(120)
                     runtime.workQueue.offer(co.sanaa.agent.core.work.WorkItem(
                         dedupeKey = "jiji-repair-check:${System.currentTimeMillis()}",
                         domain = co.sanaa.agent.core.work.Domain.INTERNAL,
                         kind = co.sanaa.agent.core.work.WorkKind.JIJI_SCRAPE,
-                        payload = org.json.JSONObject().put("category", "Printers & Scanners"),
+                        payload = org.json.JSONObject().put("catalogue_research",query.isBlank()).put("query",query),
                         baseValueKes = 10_000.0, urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 120,
                         requires = setOf(co.sanaa.agent.core.work.Capability.SCREEN, co.sanaa.agent.core.work.Capability.NETWORK),
                     ))
@@ -1274,8 +1232,22 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
             val pending = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 val groupsOnly = intent.getBooleanExtra(EXTRA_GROUPS_ONLY, false)
-                val chats = runCatching { AccessibilityActions(context).discoverWhatsAppChats(groupsOnly = groupsOnly) }.getOrDefault(emptyList())
-                Log.i(TAG, "WhatsApp read-only discovery groupsOnly=$groupsOnly count=${chats.size} labels=${chats.joinToString(" | ")}")
+                val actions = AccessibilityActions(context)
+                val names = runCatching {
+                    val runtime = AgentRuntime.get(context).awaitReady()
+                    runtime.queue.tryWithExclusiveDeviceAction {
+                        if (!runtime.config.ownerAllowsWork()) return@tryWithExclusiveDeviceAction emptyList<String>()
+                        val saved = if (groupsOnly) runtime.contacts.listAll().filter {
+                            it.isGroup && it.revocationEvidence == null && it.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE
+                        }.map { it.displayName } else emptyList()
+                        actions.discoverWhatsAppChats(groupsOnly = groupsOnly, knownGroupNames = saved)
+                    }
+                }.getOrNull()
+                val hints = actions.lastWhatsAppGroupDiscoveryKnownNames.count { hint ->
+                    names.orEmpty().none { co.sanaa.agent.actions.WhatsAppTargetMatching.matches(it, hint) }
+                }
+                Log.i(TAG, "WhatsApp read-only discovery groupsOnly=$groupsOnly count=${names?.size} " +
+                    "reviewRows=$hints complete=${actions.lastWhatsAppGroupDiscoveryComplete && hints == 0}")
                 pending.finish()
             }
             return
@@ -1405,6 +1377,7 @@ class ProofOfConceptReceiver : BroadcastReceiver() {
                     idempotencyKey = "poc-send:${target}:${message.hashCode()}",
                     target = target,
                     content = message,
+                    inputs = mapOf("target" to target, "content" to message, "shop_scope" to runtime.currentShopScope()),
                     initiator = co.sanaa.agent.core.Initiator.INTERNAL_RUNTIME,
                     act = { actions.transacted { sendToWhatsAppContact(target, message) } },
                     verify = { co.sanaa.agent.actions.TargetBoundVerifiers(actions).verifyWhatsAppSend(target, message) },

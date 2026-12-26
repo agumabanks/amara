@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TikTokProfileTabTest {
+    @Test fun reusedHomeIdCannotCompeteWithTheCurrentProfileLabel() {
+        val oldHome=tab("com.zhiliaoapp.musically:id/oph").copy(label="Home")
+        val oldProfile=tab("com.zhiliaoapp.musically:id/opj")
+        assertEquals(1,TikTokProfileTab.index(listOf(oldHome,oldProfile)))
+        assertEquals(0,TikTokProfileTab.index(listOf(tab("com.zhiliaoapp.musically:id/oph"))))
+    }
     private fun tab(id: String = "com.zhiliaoapp.musically:id/oms", clickable: Boolean = true,
         inWindow: Boolean = true) = TikTokProfileTab.Control(id, "Profile", true, true, clickable, inWindow)
     @Test fun nonClickableLabelDoesNotConsumeTheTabSelection() {

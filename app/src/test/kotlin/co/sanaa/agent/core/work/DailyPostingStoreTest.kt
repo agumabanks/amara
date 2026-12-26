@@ -430,4 +430,30 @@ class DailyPostingStoreTest {
         q.close()
     }
 
+
+    @Test fun generalShopDrivesBothChannelsWithoutRegeneratingAnExistingPlan() {
+        queue().use { q ->
+            val store=DailyPostingStore(context,q,midnight)
+            val identity=context.getSharedPreferences("terminal_shop_identity",0)
+            for (saved in listOf(account,PostingAccount("youtube","@owner","319:37"))) {
+                identity.edit().putString("scope",saved.shop).commit()
+                store.save(saved,DailyPostingConfig.defaults(saved.platform))
+                store.setMode(saved.platform,"daily")
+                val plan=store.ensurePlan(saved,midnight)
+                val before=slots(q,plan)
+                identity.edit().putString("scope","708:128").commit()
+                val current=store.boundProposalAccount(saved.platform,saved.handle)!!
+                assertEquals(saved.copy(shop="708:128"),current)
+                assertNull(store.claim(current,before.first()))
+                assertEquals(before,slots(q,plan))
+                assertEquals(before.size,remaining(q,plan))
+                assertEquals(saved.key,current.key)
+                store.setMode(saved.platform,"fixed")
+                assertEquals(current,store.storedSettingsAccount(saved.platform,saved.handle))
+                assertNull(store.storedSettingsAccount(saved.platform,"@wrong"))
+                identity.edit().putString("scope",saved.shop).commit()
+                assertEquals(saved,store.storedSettingsAccount(saved.platform,saved.handle))
+            }
+        }
+    }
 }

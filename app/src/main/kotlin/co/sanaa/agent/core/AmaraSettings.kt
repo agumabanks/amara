@@ -9,9 +9,8 @@ import android.content.Context
  * The Flutter UI reads/writes these via MethodChannel.
  * Settings are persisted in SecureConfig.
  */
-class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
-
-    private val config = SecureConfig(context, useEncryptedPrefs)
+class AmaraSettings(private val context: Context, useEncryptedPrefs: Boolean = true,
+    private val config: SecureConfig = SecureConfig(context, useEncryptedPrefs)) {
     private val power = OwnerPower(context)
     private val creativeQuality=CreativeQualityHold(context)
     private val cyclePrefs=context.getSharedPreferences("business_activity_cycle",Context.MODE_PRIVATE)
@@ -129,11 +128,6 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
         get() = config.visionConsent
         set(value) { config.visionConsent = value }
 
-    /** Explicit consent required before the admin console can stream the screen. */
-    var consoleOptIn: Boolean
-        get() = config.consoleOptIn
-        set(value) { config.consoleOptIn = value }
-
     // --- Broadcast Settings ---
 
     var morningBroadcastEnabled: Boolean
@@ -165,7 +159,26 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
     /**
      * Get all settings as a map for the Flutter UI.
      */
-    fun getAll(): Map<String, Any> = shorts.all() + instagram.all() + mapOf(
+    fun managerPendingUpdates(): List<String> =
+        (ManagerConsultations(context).pending(TerminalShopIdentity.observedScopeHint(context).orEmpty()) +
+            ManagerDigest(context).preview(TerminalShopIdentity.observedScopeHint(context).orEmpty(),config.managerWhatsApp)).distinct()
+
+    internal fun managerUpdatesSnapshot() = ScopedManagerUpdates.read(
+        scope = { TerminalShopIdentity.observedScopeHint(context) },
+        updates = { scope -> (ManagerConsultations(context).pending(scope) +
+            ManagerDigest(context).preview(scope, config.managerWhatsApp)).distinct() })
+
+    fun managerUpdatesScopeHash(): String = TerminalShopIdentity.observedScopeHint(context)
+        ?.let(ContentHashing::hash).orEmpty()
+
+    fun getAll(includeManagerUpdates: Boolean = true): Map<String, Any> = shorts.all(
+        // Read the same cadence without constructing the complete automation runtime.
+        intervalOverride = if (cyclePrefs.getBoolean("enabled", false))
+            co.sanaa.agent.core.work.TikTokCadence(context).effectiveIntervalMinutes(config.tikTokPostIntervalMinutes).toInt()
+            else null,
+    ) + instagram.all() +
+        (if (includeManagerUpdates) mapOf("managerPendingUpdates" to managerPendingUpdates()) else emptyMap()) + mapOf(
+            "managerUpdatesScope" to managerUpdatesScopeHash(),
         "amaraOn" to power.isOn(),
         "businessActivityCycleEnabled" to cyclePrefs.getBoolean("enabled",false),
         "publicAdWhatsApp" to config.publicAdWhatsApp,
@@ -179,6 +192,9 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
         "tikTokCommentsEnabled" to tikTokCommentsEnabled,
         "tikTokSocialEnabled" to tikTokSocialEnabled,
         "managerWhatsApp" to config.managerWhatsApp,
+        "managerReportCadence" to config.managerReportCadence,
+        "managerReportHour" to config.managerReportHour,
+        "managerReportDay" to config.managerReportDay,
         "whatsAppEnabled" to whatsAppEnabled,
         "whatsAppInboundEnabled" to whatsAppInboundEnabled,
         "whatsAppFollowUpsEnabled" to whatsAppFollowUpsEnabled,
@@ -198,7 +214,6 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
         "jijiScrapeIntervalHours" to jijiScrapeIntervalHours,
         "jumiaIntelligenceEnabled" to jumiaIntelligenceEnabled,
         "visionConsent" to visionConsent,
-        "consoleOptIn" to consoleOptIn,
         "groqVisionModel" to config.groqVisionModel,
         "morningBroadcastEnabled" to morningBroadcastEnabled,
         "broadcastTime" to broadcastTime,
@@ -225,6 +240,11 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
                     val raw=value as? String ?: return false
                     config.managerWhatsApp=if(raw.isBlank()) "" else co.sanaa.agent.modules.AmaraAdSpec.phone(raw) ?: return false
                 }
+                "managerReportCadence" -> { val cadence=value as? String ?: return false
+                    if(cadence !in setOf("daily","weekly","off"))return false
+                    config.managerReportCadence=cadence }
+                "managerReportHour" -> { val hour=(value as Number).toInt();if(hour !in 0..23)return false;config.managerReportHour=hour }
+                "managerReportDay" -> { val day=(value as Number).toInt();if(day !in 1..7)return false;config.managerReportDay=day }
                 "tikTokNotificationRepliesEnabled" -> config.tikTokNotificationRepliesEnabled = value as Boolean
                 "publicAdWhatsApp" -> {
                     val raw = value as? String ?: return false
@@ -256,7 +276,6 @@ class AmaraSettings(context: Context, useEncryptedPrefs: Boolean = true) {
                 "jijiScrapeIntervalHours" -> jijiScrapeIntervalHours = (value as Number).toInt()
                 "jumiaIntelligenceEnabled" -> jumiaIntelligenceEnabled = value as Boolean
                 "visionConsent" -> visionConsent = value as Boolean
-                "consoleOptIn" -> consoleOptIn = value as Boolean
                 "groqVisionModel" -> {
                     val model = (value as String).trim()
                     require(model.isEmpty() || model.matches(Regex("[A-Za-z0-9._/-]{1,160}")))

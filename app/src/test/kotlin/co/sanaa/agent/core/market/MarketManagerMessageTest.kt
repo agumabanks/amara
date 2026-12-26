@@ -20,6 +20,13 @@ class MarketManagerMessageTest {
         assertTrue(body.contains("insufficient price evidence"))
         assertTrue(body.contains("Prices stay unchanged"))
     }
+    @Test fun threeOffersWithUnverifiedSellerCoverageCannotBecomeAZeroPriceRecommendation() {
+        val rows=JSONArray().put(JSONObject().put("title","Printer").put("ownPriceUgx",100000)
+            .put("comparableOffers",3).put("marketAverageUgx",0))
+        val body=MarketGrowthReview.managerMessage(JSONObject().put("comparisons",rows))
+        assertTrue(body.contains("insufficient price evidence"))
+        assertFalse(body.contains("average 0"))
+    }
     @Test fun largeCataloguePreservesDecisionInstructionsAndDeliveryLimit() {
         val rows = JSONArray()
         repeat(100) { rows.put(JSONObject().put("title","Office printing service ".repeat(8))

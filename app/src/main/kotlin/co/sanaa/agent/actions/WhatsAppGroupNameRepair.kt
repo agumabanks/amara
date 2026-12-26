@@ -2,6 +2,13 @@ package co.sanaa.agent.actions
 
 /** A locator prefix is repaired only against one complete, explicitly observed group identity. */
 object WhatsAppGroupNameRepair {
+    /** Use the same equivalence as destination verification, including invisible marks. */
+    internal fun collisionsOnPage(names: List<String>): Set<String> =
+        names.filterTo(linkedSetOf()) { name -> names.count { WhatsAppTargetMatching.matches(it, name) } > 1 }
+
+    internal fun repairCandidates(names: List<String>, duplicates: Set<String>, complete: Boolean): List<String> =
+        if (complete && duplicates.isEmpty()) names else emptyList()
+
     private fun normalized(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
         .replace(Regex("[\\p{Cf}]"), "").replace(Regex("[\\s\\u00a0]+"), " ").trim().lowercase(java.util.Locale.ROOT)
 

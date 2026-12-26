@@ -13,6 +13,9 @@ import co.sanaa.agent.core.ContentHashing
  */
 class FakeDeviceSurface : WorkflowDeviceSurface {
 
+    var exactChat: String? = null
+    override fun isExactWhatsAppTarget(target: String) = foregroundPackage == "com.whatsapp" && exactChat == target
+
     var foregroundPackage: String = "com.whatsapp"
     val screenText = mutableListOf<String>()
     /** When false, every device primitive provably fails to dispatch (no effect). */
@@ -26,6 +29,7 @@ class FakeDeviceSurface : WorkflowDeviceSurface {
     private val sokoFieldValues = mutableMapOf<String, String>()
 
     fun seedChat(target: String) {
+        exactChat = target
         foregroundPackage = "com.whatsapp"
         if (screenText.none { it.contains(target, true) }) screenText += target
     }
@@ -49,7 +53,7 @@ class FakeDeviceSurface : WorkflowDeviceSurface {
     override suspend fun <T> transacted(block: suspend AccessibilityActions.TransactionScope.() -> T): T {
         val scope = object : AccessibilityActions.TransactionScope {
             override suspend fun sendToWhatsAppPhone(phone: String, message: String): Boolean = record(message)
-            override suspend fun sendToWhatsAppContact(contact: String, message: String): Boolean = record(message)
+            override suspend fun sendToWhatsAppContact(contact: String, message: String): Boolean { seedChat(contact); return record(message) }
             override suspend fun sendToWhatsAppGroup(group: String, message: String): Boolean = record(message)
             override suspend fun sendWhatsAppAttachment(target: String, uri: android.net.Uri, mimeType: String, caption: String, canSend: () -> Boolean): Boolean = canSend() && record(caption.ifBlank { "media:${uri.lastPathSegment}" })
             override suspend fun sendInCurrentChat(message: String): Boolean = record(message)

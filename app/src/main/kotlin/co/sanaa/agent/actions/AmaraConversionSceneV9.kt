@@ -20,7 +20,7 @@ internal class AmaraConversionSceneV9(
     // Portrait right edge avoids the native feed action rail.
     private val right = if (square) 674f else 604f
     private val width = (right-left).toInt()
-    private val title = AdTextLayout.headline(ad.headline, width, if(square) 150 else 200,
+    private val title = CommercialTitle.fit(ad.headline, width, if(square) 150 else 200,
         if(square) 58f else 70f, 32f, foreground)
     private val detail = ad.motion?.takeIf { !square && it.detailSource=="description" }?.detail?.let {
         AdTextLayout.headline(it,width,58,23f,19f,foreground)

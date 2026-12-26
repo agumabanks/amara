@@ -197,16 +197,23 @@ abstract class RateLimitedConnector(
     }
 
     private fun callWithDeadline(operation: String, requestJson: String): ConnectorResult {
-        // Run the provider call on the shared bounded service and wait at most
-        // spec.timeoutMs. The caller ALWAYS returns near the deadline whether or not the
-        // provider cooperates with interruption.
+        // A timed Future.get can return a late success when the waiting thread
+        // is descheduled. Enforce one budget from submission through completion.
+        val deadline = ConnectorDeadline(spec.timeoutMs, System.nanoTime())
         val future = try {
-            executionService.submit(java.util.concurrent.Callable { perform(operation, requestJson) })
+            executionService.submit(java.util.concurrent.Callable {
+                deadline.check(System.nanoTime())
+                try {
+                    perform(operation, requestJson)
+                } finally {
+                    deadline.check(System.nanoTime())
+                }
+            })
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             throw ExecutorSaturated("No queue slot for '${spec.id}' within ${ConnectorExecutionService.DEFAULT_QUEUED_CALLS} queued calls")
         }
         try {
-            val payload = future.get(spec.timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val payload = future.get(deadline.remaining(System.nanoTime()), java.util.concurrent.TimeUnit.NANOSECONDS)
             return ConnectorResult.Ok(payload)
         } catch (timeout: java.util.concurrent.TimeoutException) {
             future.cancel(true) // cooperative stop; uncooperative providers occupy their worker only
@@ -214,6 +221,7 @@ abstract class RateLimitedConnector(
         } catch (aborted: java.util.concurrent.ExecutionException) {
             throw aborted.cause ?: aborted
         } catch (interrupted: InterruptedException) {
+            future.cancel(true)
             Thread.currentThread().interrupt()
             throw ConnectorDeadlineExceeded(spec.timeoutMs)
         }
@@ -221,4 +229,13 @@ abstract class RateLimitedConnector(
 
     class ConnectorDeadlineExceeded(val timeoutMs: Long) : Exception("Connector deadline of ${timeoutMs}ms exceeded")
     class ExecutorSaturated(message: String) : Exception(message)
+}
+
+internal class ConnectorDeadline(private val timeoutMs: Long, private val startNanos: Long) {
+    private val budget = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+    fun remaining(nowNanos: Long): Long = (budget - (nowNanos - startNanos)).coerceAtLeast(0L)
+
+    fun check(nowNanos: Long) {
+        if (remaining(nowNanos) == 0L) throw RateLimitedConnector.ConnectorDeadlineExceeded(timeoutMs)
+    }
 }

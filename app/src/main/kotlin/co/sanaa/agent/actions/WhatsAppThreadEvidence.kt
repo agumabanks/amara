@@ -10,8 +10,7 @@ internal object WhatsAppThreadEvidence {
 
     fun read(root: AccessibilityNodeInfo?): String {
         if (root?.packageName?.toString() != "com.whatsapp") return ""
-        val list = root.findAccessibilityNodeInfosByViewId("android:id/list")
-            .filter { it.isVisibleToUser }.singleOrNull() ?: return ""
+        val list = WhatsAppConversationPane.list(root) ?: return ""
         fun copy(node: AccessibilityNodeInfo, depth: Int): Node? {
             if (!node.isVisibleToUser || depth > 40) return null
             return Node(node.viewIdResourceName.orEmpty(), node.text?.toString().orEmpty(),
@@ -24,15 +23,17 @@ internal object WhatsAppThreadEvidence {
     fun encode(list: Node): String {
         if (list.id != "android:id/list") return ""
         var messages = 0
-        fun value(node: Node): JSONArray? {
+        fun value(node: Node, ancestorIds: List<String?>): JSONArray? {
             // Only WhatsApp's delivery indicator is volatile. Never remove message
             // text just because it happens to say 'Read', 'typing' or a time.
             if (node.id == "com.whatsapp:id/status") return null
-            if (node.id == "com.whatsapp:id/message_text" && node.text.isNotBlank()) messages++
+            if (node.text.isNotBlank() && (node.id == "com.whatsapp:id/message_text" ||
+                    node.id == "com.whatsapp:id/bottom_message" && WhatsAppOriginRows.templateBody(ancestorIds) ||
+                    node.id == "com.whatsapp:id/caption" && WhatsAppOriginRows.captionAllowed(ancestorIds))) messages++
             return JSONArray().put(node.id).put(node.text).put(node.description)
-                .put(JSONArray(node.children.mapNotNull(::value)))
+                .put(JSONArray(node.children.mapNotNull { value(it, listOf(node.id) + ancestorIds.take(4)) }))
         }
-        val result = value(list).toString()
+        val result = value(list, emptyList()).toString()
         return if (messages > 0) result else ""
     }
 }

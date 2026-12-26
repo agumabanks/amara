@@ -18,7 +18,7 @@ import java.io.File
 class SideEffectBoundaryStructureTest {
 
     private val primitives = listOf(
-        "sendToWhatsAppPhone", "sendToWhatsAppContact", "sendToWhatsAppGroup",
+        "sendFinanceOtp", "sendToWhatsAppPhone", "sendToWhatsAppContact", "sendToWhatsAppGroup",
         "sendWhatsAppAttachment", "sendInCurrentChat", "postWhatsAppTextStatus",
         "postWhatsAppMediaStatus", "postTikTok", "saveEditForm", "updateSokoListing",
         "setFirstEditable",

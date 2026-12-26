@@ -15,6 +15,7 @@ class _PhoneAccessScreenState extends State<PhoneAccessScreen>
   Map<String, bool> _health = const {};
   bool _loading = true;
   bool _checking = false;
+  bool _resting = false;
   String? _error;
   Timer? _poll;
 
@@ -131,6 +132,31 @@ class _PhoneAccessScreenState extends State<PhoneAccessScreen>
     );
   }
 
+  Future<void> _restScreen() async {
+    if (_resting) return;
+    setState(() => _resting = true);
+    String outcome;
+    try {
+      outcome = await AgentChannel.restScreen().timeout(
+        const Duration(seconds: 5),
+      );
+    } catch (_) {
+      outcome = 'unconfirmed';
+    }
+    if (!mounted) return;
+    setState(() => _resting = false);
+    if (outcome != 'asleep') {
+      final message = switch (outcome) {
+        'busy' => 'Amara is using the screen. Try again after this task.',
+        'unavailable' => 'Check phone control and turn Amara on.',
+        _ => 'Android could not confirm the screen went to sleep.',
+      };
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
   Future<void> _openRecovery() async {
     try {
       await AgentChannel.openAccessibility();
@@ -159,11 +185,21 @@ class _PhoneAccessScreenState extends State<PhoneAccessScreen>
         : ListView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
             children: [
-              const Text(
-                'Amara checks the permission, the live connection, and the tools she needs separately. If something breaks, this page tells you what is actually wrong.',
-                style: TextStyle(color: Colors.white60, height: 1.5),
-              ),
-              const SizedBox(height: 18),
+              if (_health.containsKey('screenAwake'))
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.bedtime_outlined),
+                    title: const Text('Lock & sleep'),
+                    subtitle: Text(
+                      _health['screenAwake'] == true
+                          ? 'Screen awake · Scheduled work can wake it again.'
+                          : 'Screen asleep',
+                    ),
+                    onTap: _health['screenRestAvailable'] == true && !_resting
+                        ? _restScreen
+                        : null,
+                  ),
+                ),
               _recoveryCard(),
               const SizedBox(height: 12),
               _item(

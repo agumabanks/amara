@@ -15,6 +15,51 @@ import java.time.*
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class DeadlineWorkDiscoveryTest {
+    @Test fun incomingReplyAdmittedDuringProposalStopsNextSourceWithoutCancellingCurrentProposal() = runBlocking {
+        context.deleteDatabase("amara_work_queue.db")
+        WorkQueue(context).use { q ->
+            var completedFirst = false
+            val first = object : WorkSource {
+                override val domain = Domain.TIKTOK
+                override suspend fun propose(snapshot: WorldSnapshot) = emptyList<WorkItem>()
+                override suspend fun proposeDeadlineWork(snapshot: WorldSnapshot): List<WorkItem> {
+                    q.offer(WorkItem("synthetic-incoming", Domain.WHATSAPP, WorkKind.WA_REPLY_INBOUND,
+                        JSONObject().put("inbound", true), baseValueKes = 300.0,
+                        urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 45))
+                    completedFirst = true
+                    return emptyList()
+                }
+            }
+            val second = object : WorkSource {
+                override val domain = Domain.TIKTOK
+                override suspend fun propose(snapshot: WorldSnapshot) = emptyList<WorkItem>()
+                override suspend fun proposeDeadlineWork(snapshot: WorldSnapshot): List<WorkItem> = error("Reply must run before another discovery source")
+            }
+            DeadlineWorkDiscovery.refresh(q, listOf(first, second), snapshot())
+            assertTrue(completedFirst)
+            assertTrue(q.sourceHealthBlockers().isEmpty())
+            assertEquals("synthetic-incoming", q.peekBest(System.currentTimeMillis())?.dedupeKey)
+            assertEquals(0, q.activeClaimCount())
+        }
+    }
+
+    @Test fun futureReplyDoesNotSuppressDuePublicationDiscovery() = runBlocking {
+        context.deleteDatabase("amara_work_queue.db")
+        WorkQueue(context).use { q ->
+            q.offer(WorkItem("future-reply", Domain.WHATSAPP, WorkKind.WA_REPLY_INBOUND,
+                JSONObject().put("inbound", true), baseValueKes = 300.0,
+                urgencyHalfLifeHours = 1.0, estimatedScreenSeconds = 45))
+            q.deferPending("future-reply", System.currentTimeMillis() + 60_000)
+            var calls = 0
+            val source = object : WorkSource {
+                override val domain = Domain.TIKTOK
+                override suspend fun propose(snapshot: WorldSnapshot) = emptyList<WorkItem>()
+                override suspend fun proposeDeadlineWork(snapshot: WorldSnapshot): List<WorkItem> { calls++; return emptyList() }
+            }
+            DeadlineWorkDiscovery.refresh(q, listOf(source), snapshot())
+            assertEquals(1, calls)
+        }
+    }
     private val context get()=ApplicationProvider.getApplicationContext<Context>()
     private fun snapshot(owner: Boolean=false, quiet: Boolean=false)=WorldSnapshot(owner,true,80,ThermalState.NORMAL,true,8,quiet,0,0,0)
     @Test fun `slot becoming due during session is admitted once with original binding`()=runBlocking {

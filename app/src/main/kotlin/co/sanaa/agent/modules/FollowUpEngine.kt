@@ -111,7 +111,7 @@ class FollowUpEngine(
                     content = reply,
                     act = {
                         actions.openWhatsAppTarget(candidate.contact) &&
-                            actions.transacted { sendInCurrentChat(reply) }
+                            actions.transacted { sendInCurrentChat(reply, candidate.contact) }
                     },
                     verify = { TargetBoundVerifiers(actions).evaluateCurrentChat(candidate.contact, reply) },
                 )

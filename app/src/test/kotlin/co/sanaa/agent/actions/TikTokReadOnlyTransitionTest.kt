@@ -5,6 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TikTokReadOnlyTransitionTest {
+    @Test fun delayedProfileRequiresReadableResultAndContinuousOwnership() = runBlocking {
+        var calls=0
+        suspend fun read()=TikTokReadOnlyTransition.refreshed({true},{calls++},{if(calls==2)"ready" else null})
+        assertEquals("ready",read())
+        assertEquals(2,calls)
+        var owned=true
+        assertNull(TikTokReadOnlyTransition.refreshed({owned},{},{owned=false;"late"}))
+        calls=0
+        assertNull(TikTokReadOnlyTransition.refreshed<String>({true},{calls++},{null}))
+        assertEquals(3,calls)
+    }
+
     @Test fun acknowledgedNoOpUsesOneBoundGestureAndRequiresTheNewScreen() = runBlocking {
         var ready=false;var clicks=0;var gestures=0
         val result=TikTokReadOnlyTransition.await({true},{ready},{clicks++;true},{gestures++;ready=true;true},{})

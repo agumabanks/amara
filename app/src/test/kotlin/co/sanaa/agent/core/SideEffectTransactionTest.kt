@@ -19,6 +19,56 @@ import org.junit.Test
  * separately by AmaraMemoryTest (Robolectric).
  */
 class SideEffectTransactionTest {
+    @Test fun losingPreflightCannotReportCancellationOverVerifiedDelivery() = runBlocking {
+        val ledger = FakeLedger()
+        val receipts = mutableListOf<String>()
+        val runner = SideEffectRunner(ledger).apply {
+            receiptObserver = { state, _, _, _, _, _ -> receipts += state }
+        }
+        var sends = 0
+        val result = runner.execute(CapabilityIds.REPLY_WHATSAPP, "overlap", "Customer", "Hello",
+            preflight = {
+                val winner = runner.execute(CapabilityIds.REPLY_WHATSAPP, "overlap", "Customer", "Hello",
+                    act = { sends++; true }, verify = { evidence(true) })
+                assertTrue(winner is SideEffectOutcome.Verified)
+                "The second worker lost its foreground"
+            }, act = { sends++; true }, verify = { evidence(true) })
+        assertEquals(1, sends)
+        assertEquals(SideEffectState.VERIFIED, ledger.find("overlap")?.state)
+        assertEquals("VERIFIED", receipts.last())
+        assertFalse("CANCELLED" in receipts)
+        assertTrue(result is SideEffectOutcome.Uncertain)
+    }
+
+    @Test fun cancelledPreflightCannotSweepAnotherWorkersActingClaim() = runBlocking {
+        val ledger = FakeLedger()
+        val projected = mutableListOf<String>()
+        val runner = SideEffectRunner(ledger).apply {
+            evaluationObserver = { state, _, _ -> projected += state }
+        }
+        try {
+            runner.execute(CapabilityIds.REPLY_WHATSAPP, "shared", "Customer", "Hello",
+                preflight = {
+                    check(ledger.beginActing("shared", "Owned by another worker"))
+                    throw kotlinx.coroutines.CancellationException("Losing worker interrupted")
+                }, act = { error("No dispatch") }, verify = { error("No verification") })
+            throw AssertionError("Cancellation swallowed")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            assertEquals(SideEffectState.ACTING, ledger.find("shared")?.state)
+            assertEquals(listOf("CLAIMED"), projected)
+        }
+    }
+
+    @Test fun reusedKeyCannotClaimSuccessForAnotherRecipient() = runBlocking {
+        val runner = SideEffectRunner(FakeLedger())
+        var sends = 0
+        suspend fun send(target: String) = runner.execute(CapabilityIds.REPLY_WHATSAPP,
+            "recipient-bound", target, "Hello", act = { sends++; true }, verify = { evidence(true) })
+        assertTrue(send("Customer A") is SideEffectOutcome.Verified)
+        assertTrue(send("Customer B") is SideEffectOutcome.Rejected)
+        assertEquals(1, sends)
+    }
+
     @Test fun physicalConditionChangesDuringPreparationCancelBeforeActing() = runBlocking {
         for (change in listOf("battery", "internet")) {
             val ledger = FakeLedger()
@@ -180,6 +230,34 @@ class SideEffectTransactionTest {
             throw AssertionError("Cancellation was swallowed")
         } catch (_: kotlinx.coroutines.CancellationException) {
             assertEquals(SideEffectState.CANCELLED, ledger.find("preflight-cancel")?.state)
+        }
+    }
+
+    @Test fun groupVerificationCannotOverwriteAConcurrentOrphanHold(): Unit = runBlocking {
+        for (stage in listOf(SideEffectState.ACTING, SideEffectState.VERIFICATION_PENDING)) {
+            val ledger = FakeLedger()
+            val projected = mutableListOf<String>()
+            val runner = SideEffectRunner(ledger).apply {
+                receiptObserver = { state, _, _, _, _, _ -> projected.add(state); Unit }
+            }
+            val key = "interrupted-group"
+            var sends = 0
+            var checks = 0
+            fun interrupt(at: SideEffectState) {
+                if (stage == at) {
+                    assertEquals(stage, ledger.find(key)?.state)
+                    ledger.transition(key, SideEffectState.UNCERTAIN, "Interrupted dispatch")
+                }
+            }
+            suspend fun run() = runner.execute(CapabilityIds.BROADCAST_GROUP_WHATSAPP, key, "Group", "Offer",
+                act = { sends++; interrupt(SideEffectState.ACTING); true },
+                verify = { checks++; interrupt(SideEffectState.VERIFICATION_PENDING); evidence(true) })
+            assertTrue(run() is SideEffectOutcome.Uncertain)
+            assertFalse("A late verifier must not project delivery", "VERIFIED" in projected)
+            assertEquals("Interrupted dispatch", ledger.find(key)?.evidence)
+            assertEquals(if (stage == SideEffectState.ACTING) 0 else 1, checks)
+            assertTrue(run() is SideEffectOutcome.Uncertain)
+            assertEquals(1, sends)
         }
     }
 

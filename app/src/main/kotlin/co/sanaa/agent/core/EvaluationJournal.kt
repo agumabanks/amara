@@ -51,6 +51,9 @@ class EvaluationJournal(private val context: Context, private val segmentLimitBy
             .put("continuous_observation", prefs.getBoolean("continuous_observation", false))
             .put("rolling_release", prefs.getBoolean("rolling_release", false))
             .put("capacity_reached", prefs.getBoolean("capacity_reached", false)).toString())
+        context.filesDir.listFiles().orEmpty().filter {
+            it.name.matches(Regex("sales-pilot-\\d{4}-\\d{2}-\\d{2}\\.jsonl"))
+        }.forEach { it.copyTo(File(directory,it.name),overwrite=true) }
         // Export retained windows too; a fresh active file is not 24h coverage.
         context.filesDir.listFiles().orEmpty().filter {
             it.name.matches(Regex("evaluation-[0-9]+\\.jsonl")) && it != source

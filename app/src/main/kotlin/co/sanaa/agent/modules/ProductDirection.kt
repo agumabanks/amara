@@ -10,9 +10,30 @@ internal object ProductDirection {
     private val tech = Regex("""(?i)\b(phone|smartphone|iphone|android|laptop|tablet|headphones?)\b""")
     private val dining = Regex("""(?i)\b(food|restaurant|meal|lunch|dinner|pizza|burger|coffee|bakery)\b""")
 
+    data class PhotoProfile(val ratio:Float, val brightness:Int, val hue:Float,
+                            val saturation:Float, val texture:Float, val shortSide:Int) {
+        // Shape and light are tie-breakers. A busy seller composition benefits
+        // from quiet typography, even when there are several available angles.
+        fun score(style:ProductAdTemplate):Double {
+            val warm=saturation>.22f && (hue<62f || hue>310f)
+            val cool=saturation>.22f && hue in 165f..260f
+            val quiet=texture>.59f || shortSide<400
+            return when(style) {
+                BRIGHT -> if (quiet || ratio>1.45f) 2.0 else 0.0
+                FROSTED -> if (quiet && brightness>145) 2.0 else 0.0
+                ORBIT -> (if (cool || brightness<105) 2.0 else 0.0)+(if (ratio<.87f) 1 else 0)
+                PRISM -> (if (warm || brightness>165) 2.0 else 0.0)+(if (ratio in .85f..1.25f) 1 else 0)
+                MIDNIGHT -> if(brightness<90 && !quiet) 1.5 else 0.0
+                SPORT, KINETIC -> if (quiet) -1.5 else 0.0
+                PURE, HALO, DIAGONAL -> 0.0
+                DEPTH -> if(!quiet && ratio>1.25f) 1.0 else 0.0
+            }
+        }
+    }
+
     /** Only score enabled artwork before binding. Never substitute another shop's results. */
     fun ranked(listing: SokoListing, channel: String, choices: List<String>,
-               past: Map<String, Double> = emptyMap()): List<String> {
+               past: Map<String, Double> = emptyMap(), photo: PhotoProfile? = null): List<String> {
         val audience = listing.raw.optString("target_audience")
         val key = listing.title + " " + listing.category
         val favoured = when {
@@ -21,15 +42,16 @@ internal object ProductDirection {
             tech.containsMatchIn(key) -> listOf(ORBIT, DEPTH, MIDNIGHT)
             dining.containsMatchIn(key) -> listOf(BRIGHT, DEPTH, KINETIC)
             fitness.containsMatchIn(key) -> listOf(SPORT, KINETIC, MIDNIGHT)
-            listing.raw.optString("offering_type") == "SERVICE" -> listOf(KINETIC, BRIGHT, PRISM)
+            channel != "tiktok" && listing.raw.optString("offering_type") == "SERVICE" -> listOf(KINETIC, BRIGHT, PRISM)
             else -> emptyList()
         }
-        val multiple = listing.photoCount > 1 || (listing.raw.optJSONArray("gallery_urls")?.length() ?: 0) > 1
+        val multiple = (listing.raw.optJSONArray(StudioCatalogue.GALLERY)?.length() ?: 0)>1 || listing.photoCount > 1 || (listing.raw.optJSONArray("gallery_urls")?.length() ?: 0) > 1
         return choices.sortedByDescending { id ->
             val t = ProductAdTemplate.fromId(id) ?: return@sortedByDescending 0.0
             val affinity = favoured.indexOf(t).let { if (it < 0) 0 else 6 - it * 2 }
             val placement = when (channel) {
                 "groups", "status" -> if (t in listOf(BRIGHT, FROSTED, MIDNIGHT)) 1 else 0
+                "tiktok" -> if (t in listOf(SPORT, ORBIT)) 1 else 0
                 else -> if (t in listOf(KINETIC, SPORT, ORBIT)) 1 else 0
             }
             val target = when {
@@ -38,7 +60,7 @@ internal object ProductDirection {
                 Regex("(?i)business|professional").containsMatchIn(audience) && t in listOf(MIDNIGHT, BRIGHT) -> 2
                 else -> 0
             }
-            affinity + placement + target + (if (multiple && t == FROSTED) 1 else 0) +
+            affinity + placement + target + (photo?.score(t) ?: 0.0) + (if (multiple && t == FROSTED) 1 else 0) +
                 (past[id] ?: 0.0).coerceIn(-3.0, 3.0)
         }
     }
@@ -79,6 +101,20 @@ internal object ProductDirection {
                 else Copy(words.take(split).joinToString(" "), words.drop(split).joinToString(" "), fact)
             }
         }
+    }
+
+    /** Preserve catalogue phrases. Never strand a parenthesis, unit or final word. */
+    fun display(title: String, hooks: Boolean, service: Boolean): Copy {
+        val name = title.trim().replace(Regex("\\s+"), " ")
+        val parenthetical = Regex("""^(.{3,42})\s+\(([^()]{3,48})\)$""").matchEntire(name)
+        if (parenthetical != null) return Copy(parenthetical.groupValues[1],parenthetical.groupValues[2],"")
+        val split = name.split(Regex("""\s+(?:[—–]|\|)\s+"""),limit=2)
+        if (split.size==2 && split.first().length in 3..38 && split.last().length in 3..54)
+            return Copy(split.first(),split.last(),"")
+        val proposed = copy(name,"",hooks,service)
+        if (!service && proposed.identity.isNotBlank() && proposed.identity.length<=48 &&
+            !name.startsWith(proposed.headline,true) && proposed.headline.endsWith('.')) return proposed
+        return Copy(name,"","")
     }
 
     data class Price(val amount: String, val unit: String)

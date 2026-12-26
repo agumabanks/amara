@@ -1,8 +1,12 @@
+import '../doctor/doctor_screen.dart';
+import '../../widgets/inset_settings.dart';
+import 'task_labels.dart';
 import '../../widgets/task_swipe.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import '../../bridge/agent_channel.dart';
 import '../receipts/receipts_screen.dart';
 import 'meeting_commitments_screen.dart';
@@ -16,19 +20,49 @@ class WorkScreen extends StatefulWidget {
 }
 
 class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
-  Map<String, dynamic> _mission = AgentChannel.cachedSnapshot('missionControl');
-  Map<String, dynamic> _autonomy = AgentChannel.cachedSnapshot(
-    'autonomousDashboard',
-  );
-  bool _loading = AgentChannel.cachedSnapshot('autonomousDashboard').isEmpty;
+  Map<String, dynamic> _mission = const {};
+  Map<String, dynamic> _autonomy = const {};
+  bool _loading = true;
   bool _refreshing = false;
+  bool _reviewsExpanded = false;
+  String _view = 'Today';
+  final _workScroll = ScrollController();
+  void _selectView(String view) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _view = view;
+      _search = '';
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_workScroll.hasClients) _workScroll.jumpTo(0);
+    });
+  }
+
+  String _search = '';
+  bool _loadFailed = false;
+  bool _planningUnavailable = false;
+  DateTime? _lastUpdated;
+  bool _matches(Map<String, dynamic> item) {
+    final text =
+        '${taskLabel(item['kind'], payload: item['payload'], workKey: item['key']) ?? ''} ${item['conversation'] ?? ''} '
+                '${item['title'] ?? ''} ${item['task'] ?? ''} ${item['name'] ?? ''} ${item['rule'] ?? ''} '
+                '${item['reason'] ?? ''} ${item['domain'] ?? ''} ${item['status'] ?? ''} ${item['payload'] ?? ''}'
+            .toLowerCase();
+    return _search
+        .toLowerCase()
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .every(text.contains);
+  }
+
   Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 5),
       (_) => _refresh(),
@@ -44,10 +78,7 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
   void didUpdateWidget(covariant WorkScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active) {
-      _mission = AgentChannel.cachedSnapshot('missionControl');
-      _autonomy = AgentChannel.cachedSnapshot('autonomousDashboard');
-      if (_autonomy.isNotEmpty) _loading = false;
-      _refresh();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
     }
   }
 
@@ -55,6 +86,7 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
+    _workScroll.dispose();
     super.dispose();
   }
 
@@ -64,24 +96,49 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
         _refreshing ||
         (WidgetsBinding.instance.lifecycleState != null &&
             WidgetsBinding.instance.lifecycleState !=
-                AppLifecycleState.resumed)) {
+                AppLifecycleState.resumed))
       return;
-    }
     _refreshing = true;
     try {
-      final values = await Future.wait([
-        AgentChannel.missionControl(),
-        AgentChannel.autonomousDashboard(),
+      await Future.wait([
+        AgentChannel.autonomousDashboard(overviewOnly: true)
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (value.isEmpty) throw StateError('Overview unavailable');
+              if (mounted)
+                setState(() {
+                  _autonomy = value;
+                  _loading = false;
+                  _loadFailed = false;
+                  _lastUpdated = DateTime.now();
+                });
+            })
+            .catchError((_) {
+              if (mounted)
+                setState(() {
+                  _loading = false;
+                  _loadFailed = true;
+                });
+            }),
+        AgentChannel.missionControl()
+            .timeout(const Duration(seconds: 10))
+            .then((value) {
+              if (mounted)
+                setState(() {
+                  _mission = value;
+                  _planningUnavailable = false;
+                });
+            })
+            .catchError((_) {
+              if (mounted) setState(() => _planningUnavailable = true);
+            }),
       ]);
-      if (mounted) {
-        setState(() {
-          _mission = values[0];
-          _autonomy = values[1];
-          _loading = false;
-        });
-      }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted)
+        setState(() {
+          _loading = false;
+          _loadFailed = true;
+        });
     } finally {
       _refreshing = false;
     }
@@ -97,24 +154,6 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
           'This closes the currently listed holds and retains their history. It will not send messages, verify delivery, or stop pending and running tasks.',
         ),
         actions: [
-          IconButton(
-            tooltip: 'Jobs and analysis',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const JobsAnalysisScreen()),
-            ),
-            icon: const Icon(Icons.analytics_outlined),
-          ),
-          IconButton(
-            tooltip: 'Meetings and reminders',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const MeetingCommitmentsScreen(),
-              ),
-            ),
-            icon: const Icon(Icons.event_note_outlined),
-          ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
@@ -223,8 +262,17 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
         (_autonomy['loop'] as Map?)?.cast<String, dynamic>() ?? const {};
     final queue =
         (_autonomy['queue'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final queueItems = _maps(queue['items']);
-    final reviewItems = _maps(queue['needsReview']);
+    final allQueueItems = _maps(queue['items']);
+    final queueItems = allQueueItems.where(_matches).toList();
+    final allReviewItems = _maps(queue['needsReview']);
+    final allBlockers = _maps(loop['blockers'])
+      ..sort(
+        (a, b) => ((b['observedAt'] as num?) ?? 0).compareTo(
+          (a['observedAt'] as num?) ?? 0,
+        ),
+      );
+    final blockers = allBlockers.where(_matches).toList();
+    final reviewItems = allReviewItems.where(_matches).toList();
     final admission = (queue['inboundAdmission'] as Map?) ?? const {};
     final waitingInbound = (admission['waiting'] as num?)?.toInt() ?? 0;
     final admissionReviews = _maps(queue['inboundAdmissionReviews']);
@@ -239,204 +287,469 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
     final skills = _maps(_mission['skills']);
     final approvals = _maps(_mission['approvals']);
     final findings = _maps(_mission['findings']);
+    final hasAttention =
+        allBlockers.isNotEmpty ||
+        allReviewItems.isNotEmpty ||
+        waitingInbound > 0 ||
+        admissionReviews.isNotEmpty ||
+        approvals.isNotEmpty ||
+        findings.isNotEmpty;
     return Scaffold(
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF000000)
+          : const Color(0xFFF2F2F7),
       appBar: AppBar(
+        toolbarHeight: 72,
+        backgroundColor: Colors.transparent,
         title: const Text(
-          'My work',
-          style: TextStyle(fontWeight: FontWeight.w800),
+          'Work',
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 32,
+            letterSpacing: -.8,
+          ),
+        ),
+        bottom: PreferredSize(
+          preferredSize: Size.fromHeight(
+            56 * MediaQuery.textScalerOf(context).scale(1),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: (MediaQuery.sizeOf(context).width - 36).clamp(
+                  300 * MediaQuery.textScalerOf(context).scale(1),
+                  double.infinity,
+                ),
+                child: CupertinoSlidingSegmentedControl<String>(
+                  groupValue: _view,
+                  backgroundColor: const Color(0xFF1C1C1E),
+                  thumbColor: const Color(0xFF3A3A3C),
+                  onValueChanged: (value) {
+                    if (value != null) _selectView(value);
+                  },
+                  children: {
+                    for (final view in const [
+                      'Today',
+                      'Attention',
+                      'Schedules',
+                      'Tools',
+                    ])
+                      view: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Text(
+                          view,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  },
+                ),
+              ),
+            ),
+          ),
         ),
         actions: [
           IconButton(
-            tooltip: 'All post and send receipts',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ReceiptsScreen()),
-            ),
-            icon: const Icon(Icons.receipt_long_outlined),
+            onPressed: _refresh,
+            tooltip: 'Refresh work',
+            icon: const Icon(CupertinoIcons.arrow_clockwise),
           ),
-          IconButton(
-            tooltip: 'Check for work now',
-            onPressed: () async {
-              await AgentChannel.wakeAutonomousLoop();
-              await _refresh();
+          PopupMenuButton<String>(
+            tooltip: 'More work actions',
+            icon: const Icon(CupertinoIcons.ellipsis_circle),
+            onSelected: (value) async {
+              if (value == 'jobs') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const JobsAnalysisScreen()),
+                );
+              }
+              if (value == 'receipts') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ReceiptsScreen()),
+                );
+              }
+              if (value == 'wake') {
+                try {
+                  await AgentChannel.wakeAutonomousLoop();
+                  await _refresh();
+                } catch (_) {
+                  if (mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Couldn’t check work. Try again.'),
+                      ),
+                    );
+                }
+              }
             },
-            icon: const Icon(Icons.bolt, color: Color(0xFF50E3C2)),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'jobs', child: Text('Jobs and analysis')),
+              PopupMenuItem(
+                value: 'receipts',
+                child: Text('Post and send receipts'),
+              ),
+              PopupMenuItem(value: 'wake', child: Text('Check for work now')),
+            ],
           ),
-          IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh)),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _refresh,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
-                children: [
-                  _loopCard(loop, queueItems.length, queue),
-                  const SizedBox(height: 20),
-                  if (waitingInbound > 0)
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.hourglass_top),
-                        title: Text(
-                          '$waitingInbound incoming messages waiting',
-                        ),
-                        subtitle: const Text(
-                          'Saved for when queue space opens. No reply has been sent.',
-                        ),
-                      ),
-                    ),
-                  if (admissionReviews.isNotEmpty)
-                    ExpansionTile(
-                      title: Text(
-                        'Older incoming messages (${admissionReviews.length})',
-                      ),
-                      subtitle: const Text(
-                        'Check the conversation. No automatic reply is queued.',
-                      ),
-                      children: admissionReviews
-                          .map(
-                            (item) => ListTile(
-                              title: Text(
-                                '${item['conversation'] ?? 'WhatsApp message'}',
-                              ),
-                              subtitle: Text(
-                                '${item['message'] ?? ''}\n${item['reason'] ?? ''}',
-                              ),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                  if (reviewItems.isNotEmpty) ...[
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: () => _bulkClose(reviewItems),
-                        icon: const Icon(Icons.done_all),
-                        label: Text(
-                          'Resolve listed holds (${reviewItems.length})',
-                        ),
-                      ),
-                    ),
-                    ExpansionTile(
-                      title: Text('Needs review (${reviewItems.length})'),
-                      subtitle: const Text(
-                        'Swipe to resolve a hold. Check the conversation first.',
-                      ),
-                      children: reviewItems
-                          .map(
-                            (item) => TaskSwipe(
-                              id: 'review-${item['key']}',
-                              onLeft: () => _closeReview(item),
-                              onRight: () => _closeReview(item),
-                              rightLabel: 'Resolve',
-                              child: ExpansionTile(
-                                leading: const Icon(
-                                  Icons.info_outline,
-                                  color: Colors.orange,
-                                ),
-                                title: Text(
-                                  (item['conversation'] as String?)
-                                              ?.isNotEmpty ==
-                                          true
-                                      ? item['conversation'] as String
-                                      : _pretty(item['kind']),
-                                ),
-                                subtitle: Text(_dateTime(item['reviewAt'])),
-                                childrenPadding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  16,
-                                ),
-                                children: [
-                                  if ((item['message'] as String?)
-                                          ?.isNotEmpty ==
-                                      true)
-                                    Text(
-                                      'Customer message: ${item['message']}',
-                                    ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    '${item['reason'] ?? 'Check the conversation and delivery status.'}',
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextButton(
-                                    onPressed: () => _closeReview(item),
-                                    child: const Text('Resolve this hold'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                    const SizedBox(height: 20),
-                  ],
-                  _heading('TASK QUEUE', queueItems.length),
-                  if (queueItems.isEmpty)
-                    _empty(
-                      'Nothing is waiting. I’ll check for new work automatically.',
-                    )
-                  else
-                    ...queueItems.map(_queueCard),
-                  const SizedBox(height: 20),
-                  _heading('SCHEDULED & RECURRING', schedules.length),
-                  ...schedules.map(_scheduleCard),
-                  const SizedBox(height: 20),
-                  _heading('WORKFLOW TEMPLATES', templates.length),
-                  ...templates.map(_templateCard),
-                  const SizedBox(height: 20),
-                  _heading('SKILLS & COMMANDS', skills.length),
-                  if (skills.isEmpty)
-                    _empty('No reusable skills installed')
-                  else
-                    ...skills.map(_skillCard),
-                  const SizedBox(height: 20),
-                  _heading(
-                    'LEARNED ROUTINE SUGGESTIONS',
-                    learnedSuggestions.length,
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          controller: _workScroll,
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
+          children: [
+            if (_loading)
+              const LinearProgressIndicator()
+            else if (loop.isNotEmpty)
+              _loopCard(loop, allQueueItems.length, queue)
+            else
+              _empty('Work status is unavailable. Pull to refresh.'),
+            if (_loadFailed)
+              ListTile(
+                leading: const Icon(Icons.cloud_off_outlined),
+                title: const Text('Could not refresh work'),
+                subtitle: Text(
+                  _lastUpdated == null
+                      ? 'Check your connection and try again.'
+                      : 'Showing the last loaded information.',
+                ),
+                trailing: TextButton(
+                  onPressed: _refresh,
+                  child: const Text('Retry'),
+                ),
+              ),
+            const SizedBox(height: 16),
+            if (_planningUnavailable && _view != 'Today')
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Some planning details couldn’t refresh.',
+                  style: TextStyle(color: Colors.white54),
+                ),
+              ),
+            if (_view != 'Tools') ...[
+              const SizedBox(height: 12),
+              TextField(
+                key: ValueKey(_view),
+                onChanged: (v) => setState(() => _search = v),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: 'Search ${_view.toLowerCase()}',
+                  filled: true,
+                  fillColor: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF1C1C1E)
+                      : const Color(0xFFE5E5EA),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
                   ),
-                  if (learnedSuggestions.isEmpty)
-                    _empty(
-                      'Suggestions appear after the same safe work succeeds on at least 3 different days.',
-                    )
-                  else
-                    ...learnedSuggestions.map(_learnedSuggestionCard),
-                  const SizedBox(height: 20),
-                  _heading('APPROVALS', approvals.length),
-                  if (approvals.isEmpty)
-                    _empty('No pending approvals')
-                  else
-                    ...approvals.map(_approvalCard),
-                  const SizedBox(height: 20),
-                  _heading('FINDINGS', findings.length),
-                  if (findings.isEmpty)
-                    _empty('No open findings')
-                  else
-                    ...findings.map(_findingCard),
-                  ExpansionTile(
-                    title: Text('ERROR HISTORY (${errors.length})'),
-                    subtitle: const Text(
-                      'Persistent failures and repeat counts — not automatically fixed',
+                ),
+              ),
+            ],
+            if (_view == 'Today' && hasAttention)
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: InsetGroup(
+                  children: [
+                    SettingsDestinationRow(
+                      title: 'Work needs attention',
+                      subtitle:
+                          '${allBlockers.length} blockers · ${allReviewItems.length} holds · $waitingInbound messages waiting',
+                      icon: Icons.priority_high,
+                      color: const Color(0xFFFF9500),
+                      onTap: () => _selectView('Attention'),
                     ),
-                    children: errors
-                        .map(
-                          (error) => ListTile(
-                            title: Text(
-                              '${error['action']} · ${error['count']} occurrences',
-                            ),
-                            subtitle: Text(
-                              '${error['error']}\nLast seen: ${DateTime.fromMillisecondsSinceEpoch((error['lastSeen'] as num).toInt()).toLocal()}',
-                            ),
-                            isThreeLine: true,
+                  ],
+                ),
+              ),
+            const SizedBox(height: 20),
+            if (_view == 'Attention') ...[
+              if (blockers.isNotEmpty)
+                InsetGroup(
+                  title: 'CURRENT BLOCKERS',
+                  children: [
+                    for (final blocker in blockers.take(25))
+                      ExpansionTile(
+                        leading: const Icon(
+                          Icons.error_outline,
+                          color: Colors.orange,
+                        ),
+                        title: Text(
+                          '${blocker['task'] ?? 'Work needs attention'}',
+                        ),
+                        subtitle: Text(
+                          '${blocker['reason'] ?? 'Inspect the latest work receipt.'}',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          16,
+                          0,
+                          16,
+                          16,
+                        ),
+                        children: [
+                          Text(
+                            '${blocker['action'] ?? 'Check device health and the original conversation before retrying.'}',
                           ),
-                        )
-                        .toList(),
+                          TextButton(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const DoctorScreen(),
+                              ),
+                            ),
+                            child: const Text('Open device health'),
+                          ),
+                        ],
+                      ),
+                    if (blockers.length > 25)
+                      ListTile(
+                        title: Text(
+                          'Showing the latest 25 of ${blockers.length} blockers',
+                        ),
+                        subtitle: const Text('Search to narrow this list.'),
+                      ),
+                  ],
+                ),
+              if (waitingInbound > 0)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.hourglass_top),
+                    title: Text('$waitingInbound incoming messages waiting'),
+                    subtitle: const Text(
+                      'Saved for when queue space opens. No reply has been sent.',
+                    ),
+                  ),
+                ),
+              if (admissionReviews.isNotEmpty)
+                ExpansionTile(
+                  title: Text(
+                    'Older incoming messages (${admissionReviews.length})',
+                  ),
+                  subtitle: const Text(
+                    'Check the conversation. No automatic reply is queued.',
+                  ),
+                  children: admissionReviews
+                      .map(
+                        (item) => ListTile(
+                          title: Text(
+                            '${item['conversation'] ?? 'WhatsApp message'}',
+                          ),
+                          subtitle: Text(
+                            '${item['message'] ?? ''}\n${item['reason'] ?? ''}',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+              if (reviewItems.isNotEmpty) ...[
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () => _bulkClose(reviewItems),
+                    icon: const Icon(Icons.done_all),
+                    label: Text('Resolve listed holds (${reviewItems.length})'),
+                  ),
+                ),
+                ExpansionTile(
+                  title: Text('Needs review (${reviewItems.length})'),
+                  subtitle: const Text(
+                    'Swipe to resolve a hold. Check the conversation first.',
+                  ),
+                  onExpansionChanged: (value) =>
+                      setState(() => _reviewsExpanded = value),
+                  children: !_reviewsExpanded
+                      ? const []
+                      : reviewItems
+                            .map(
+                              (item) => TaskSwipe(
+                                id: 'review-${item['key']}',
+                                onLeft: () => _closeReview(item),
+                                onRight: () => _closeReview(item),
+                                rightLabel: 'Resolve',
+                                child: ExpansionTile(
+                                  leading: const Icon(
+                                    Icons.info_outline,
+                                    color: Colors.orange,
+                                  ),
+                                  title: Text(
+                                    (item['conversation'] as String?)
+                                                ?.isNotEmpty ==
+                                            true
+                                        ? item['conversation'] as String
+                                        : taskLabel(
+                                                item['kind'],
+                                                payload: item['payload'],
+                                                workKey: item['key'],
+                                              ) ??
+                                              _pretty(item['kind']),
+                                  ),
+                                  subtitle: Text(_dateTime(item['reviewAt'])),
+                                  childrenPadding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    0,
+                                    16,
+                                    16,
+                                  ),
+                                  children: [
+                                    if ((item['message'] as String?)
+                                            ?.isNotEmpty ==
+                                        true)
+                                      Text(
+                                        'Customer message: ${item['message']}',
+                                      ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      '${item['reason'] ?? 'Check the conversation and delivery status.'}',
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextButton(
+                                      onPressed: () => _closeReview(item),
+                                      child: const Text('Resolve this hold'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                            .toList(),
+                ),
+                const SizedBox(height: 20),
+              ],
+              if (reviewItems.isEmpty &&
+                  admissionReviews.isEmpty &&
+                  waitingInbound == 0 &&
+                  blockers.isEmpty)
+                _empty(
+                  _search.isEmpty
+                      ? 'No items currently need your review.'
+                      : 'No reviews match your search.',
+                ),
+            ],
+            if (_view == 'Today') ...[
+              _heading('TASK QUEUE', queueItems.length),
+              if (queueItems.isEmpty)
+                _empty(
+                  _search.isEmpty
+                      ? 'No tasks are queued. Amara will check for eligible work automatically.'
+                      : 'No tasks match your search.',
+                )
+              else
+                ...queueItems.map(_queueCard),
+              const SizedBox(height: 20),
+            ],
+            if (_view == 'Schedules') ...[
+              _heading('SCHEDULED & RECURRING', schedules.length),
+              if (schedules.where(_matches).isEmpty)
+                _empty('No schedules match this view.'),
+              ...schedules.where(_matches).map(_scheduleCard),
+              const SizedBox(height: 20),
+            ],
+            if (_view == 'Tools') ...[
+              InsetGroup(
+                title: 'HISTORY & INSIGHTS',
+                children: [
+                  SettingsDestinationRow(
+                    title: 'Publication receipts',
+                    subtitle: 'Verified, failed and unknown deliveries',
+                    icon: Icons.receipt_long,
+                    color: const Color(0xFF248A3D),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const ReceiptsScreen()),
+                    ),
+                  ),
+                  SettingsDestinationRow(
+                    title: 'Jobs and analysis',
+                    subtitle: 'Review work and recorded results',
+                    icon: Icons.analytics,
+                    color: const Color(0xFF007AFF),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const JobsAnalysisScreen(),
+                      ),
+                    ),
+                  ),
+                  SettingsDestinationRow(
+                    title: 'Meetings and reminders',
+                    subtitle: 'Manage commitments and follow-through',
+                    icon: Icons.event_note,
+                    color: const Color(0xFFAF52DE),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const MeetingCommitmentsScreen(),
+                      ),
+                    ),
                   ),
                 ],
               ),
-            ),
+              _heading('WORKFLOW TEMPLATES', templates.length),
+              ...templates.map(_templateCard),
+              const SizedBox(height: 20),
+              _heading('SKILLS & COMMANDS', skills.length),
+              if (skills.isEmpty)
+                _empty('No reusable skills installed')
+              else
+                ...skills.map(_skillCard),
+              const SizedBox(height: 20),
+              _heading(
+                'LEARNED ROUTINE SUGGESTIONS',
+                learnedSuggestions.length,
+              ),
+              if (learnedSuggestions.isEmpty)
+                _empty(
+                  'Learning suggestions are unavailable until business-scoped evidence and evaluation are verified. Historical success reports alone are insufficient.',
+                )
+              else
+                ...learnedSuggestions.map(_learnedSuggestionCard),
+              const SizedBox(height: 20),
+            ],
+            if (_view == 'Attention') ...[
+              _heading('APPROVALS', approvals.length),
+              if (approvals.isEmpty)
+                _empty('No pending approvals')
+              else
+                ...approvals.map(_approvalCard),
+              const SizedBox(height: 20),
+              _heading('FINDINGS', findings.length),
+              if (findings.isEmpty)
+                _empty('No open findings')
+              else
+                ...findings.map(_findingCard),
+            ],
+            if (_view == 'Tools') ...[
+              ExpansionTile(
+                title: Text('ERROR HISTORY (${errors.length})'),
+                subtitle: const Text(
+                  'Persistent failures and repeat counts — not automatically fixed',
+                ),
+                children: errors
+                    .map(
+                      (error) => ListTile(
+                        title: Text(
+                          '${error['action']} · ${error['count']} occurrences',
+                        ),
+                        subtitle: Text(
+                          '${error['error']}\nLast seen: ${DateTime.fromMillisecondsSinceEpoch((error['lastSeen'] as num).toInt()).toLocal()}',
+                        ),
+                        isThreeLine: true,
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -469,16 +782,29 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
-              _pill(loop['state']?.toString() ?? 'UNKNOWN'),
+              _pill(
+                loop['state'] == 'EXECUTING'
+                    ? 'Working'
+                    : loop['ownerOn'] == false
+                    ? 'Paused'
+                    : 'Ready',
+              ),
             ],
           ),
           const SizedBox(height: 14),
           Row(
             children: [
-              Expanded(child: _metric('${loop['cycleCount'] ?? 0}', 'Cycles')),
+              Expanded(child: _metric('${queue['dueCount'] ?? 0}', 'Due now')),
               Expanded(child: _metric('$queued', 'Queued')),
-              Expanded(child: _metric('${loop['itemsExecuted'] ?? 0}', 'Done')),
-              Expanded(child: _metric('${loop['itemsFailed'] ?? 0}', 'Failed')),
+              Expanded(
+                child: _metric('${queue['scheduledCount'] ?? 0}', 'Later'),
+              ),
+              Expanded(
+                child: _metric(
+                  '${_maps(queue['needsReview']).length}',
+                  'Review',
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -491,14 +817,22 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
               'Next scheduled work: ${_dateTime(queue['nextDueAt'])}',
               style: const TextStyle(color: Colors.white60, fontSize: 12),
             ),
-          Text(
-            'Last wake: ${_pretty(loop['lastWakeReason'])}',
-            style: const TextStyle(color: Colors.white60, fontSize: 12),
-          ),
-          Text(
-            loop['lastSummary']?.toString() ??
-                'I’ll show the latest update here.',
-            style: const TextStyle(color: Colors.white38, fontSize: 12),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text(
+              'Latest check',
+              style: TextStyle(fontSize: 13, color: Colors.white54),
+            ),
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  loop['lastSummary']?.toString() ?? 'No recent check yet.',
+                  style: const TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -559,31 +893,26 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
       onRight: () => _archivePending(item),
       rightLabel: 'Archive',
       child: Card(
-        color: const Color(0xFF121616),
+        color: const Color(0xFF1C1C1E),
         margin: const EdgeInsets.only(bottom: 9),
         child: ExpansionTile(
           leading: const Icon(Icons.pending_actions, color: Color(0xFF50E3C2)),
           title: Text(
-            _pretty(item['kind']),
+            taskLabel(
+                  item['kind'],
+                  payload: item['payload'],
+                  workKey: item['key'],
+                ) ??
+                _pretty(item['kind']),
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           subtitle: Text(
-            '${item['due'] == true ? 'Due now' : 'Scheduled: ${_dateTime(item['notBefore'])}'}\n${_pretty(item['domain'])} • ${_pretty(item['risk'])} risk • attempt ${item['attempt']}',
+            '${item['due'] == true ? 'Ready to start' : 'Scheduled: ${_dateTime(item['notBefore'])}'}',
             style: const TextStyle(color: Colors.white54, fontSize: 12),
           ),
-          trailing: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'VALUE ${(item['valueKes'] as num?)?.toStringAsFixed(0) ?? '0'}',
-                style: const TextStyle(color: Color(0xFF50E3C2), fontSize: 11),
-              ),
-              const Icon(Icons.expand_more, color: Colors.white38),
-            ],
-          ),
+          trailing: const Icon(Icons.expand_more),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           children: [
-            _detailRow('Queue key', item['key']),
             _detailRow('Created', _dateTime(item['createdAt'])),
             _detailRow(
               'Timing',
@@ -596,30 +925,31 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
               'Expected phone time',
               '${item['estimatedScreenSeconds'] ?? 0} seconds',
             ),
-            _detailRow(
-              'Urgency half-life',
-              '${item['urgencyHalfLifeHours'] ?? 0} hours',
-            ),
-            _detailRow(
-              'Needs',
-              requirements.isEmpty ? 'No special capability' : requirements,
-            ),
-            _detailRow(
-              'Task input',
-              payload == '{}' ? 'No additional input' : payload,
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Technical details'),
+              children: [
+                _detailRow('Queue key', item['key']),
+                _detailRow('Scheduling priority', item['valueKes']),
+                _detailRow(
+                  'Urgency half-life',
+                  '${item['urgencyHalfLifeHours'] ?? 0} hours',
+                ),
+                _detailRow(
+                  'Needs',
+                  requirements.isEmpty ? 'No special capability' : requirements,
+                ),
+                _detailRow(
+                  'Task input',
+                  payload == '{}' ? 'No additional input' : payload,
+                ),
+                const Text('Scheduling priority is used to order tasks.'),
+              ],
             ),
             TextButton.icon(
               onPressed: () => _archivePending(item),
               icon: const Icon(Icons.archive_outlined),
               label: const Text('Archive task'),
-            ),
-            const SizedBox(height: 6),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Value is a scheduling priority—not money earned.',
-                style: TextStyle(color: Colors.white30, fontSize: 11),
-              ),
             ),
           ],
         ),
@@ -756,7 +1086,7 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
   }
 
   Widget _templateCard(Map<String, dynamic> template) => Card(
-    color: const Color(0xFF121616),
+    color: const Color(0xFF1C1C1E),
     child: ExpansionTile(
       leading: const Icon(
         Icons.account_tree_outlined,
@@ -980,16 +1310,18 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
     padding: const EdgeInsets.only(bottom: 10),
     child: Row(
       children: [
-        Text(
-          text,
-          style: const TextStyle(
-            color: Colors.white54,
-            fontSize: 11,
-            letterSpacing: 1.7,
-            fontWeight: FontWeight.w800,
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white54,
+              fontSize: 11,
+              letterSpacing: 1.7,
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ),
-        const Spacer(),
+        const SizedBox(width: 8),
         Text('$count', style: const TextStyle(color: Color(0xFF50E3C2))),
       ],
     ),
@@ -1005,7 +1337,7 @@ class _WorkScreenState extends State<WorkScreen> with WidgetsBindingObserver {
     child: child,
   );
   BoxDecoration _box({bool accent = false}) => BoxDecoration(
-    color: const Color(0xFF121616),
+    color: const Color(0xFF1C1C1E),
     borderRadius: BorderRadius.circular(16),
     border: accent
         ? Border.all(color: const Color(0xFF50E3C2).withValues(alpha: .3))

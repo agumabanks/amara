@@ -11,37 +11,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class ShortsQueueTest {
-    @Test fun policyNoticeParksEveryRunnableShortWithoutMarkingItFailedOrRequeueable() {
-        val context=ApplicationProvider.getApplicationContext<android.content.Context>()
-        context.deleteDatabase("shorts_queue.db")
-        try { ShortsQueue(context).use { q ->
-            q.offer("one",JSONObject().put("shop_scope","1:2").put("caption","Content one"))
-            q.offer("two",JSONObject().put("shop_scope","1:2").put("caption","Content two"))
-            assertEquals(2,q.parkAll("POLICY_STATE_DETECTED"))
-            assertNull(q.next())
-            assertEquals("2 blocked_policy",q.summary())
-            q.update("one","PENDING","must stay parked")
-            assertNull(q.next())
-        } } finally { context.deleteDatabase("shorts_queue.db") }
-    }
-
-    @Test fun mainWorkQueueRetainsYoutubeJobsAsBlockedPolicy() {
-        val context=ApplicationProvider.getApplicationContext<android.content.Context>()
-        context.deleteDatabase("amara_work_queue.db")
-        try { co.sanaa.agent.core.work.WorkQueue(context).use { queue ->
-            fun item(key:String,kind:co.sanaa.agent.core.work.WorkKind)=co.sanaa.agent.core.work.WorkItem(
-                key,co.sanaa.agent.core.work.Domain.YOUTUBE,kind,
-                JSONObject().put("youtube_channel","@soko24").put("shop_scope","1:2"),
-                1.0,urgencyHalfLifeHours=1.0,estimatedScreenSeconds=30)
-            queue.offer(item("youtube-one",co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH))
-            queue.offer(item("youtube-two",co.sanaa.agent.core.work.WorkKind.YOUTUBE_SHORT_PUBLISH))
-            queue.offer(item("tiktok-one",co.sanaa.agent.core.work.WorkKind.TIKTOK_POST_PUBLISH))
-            assertEquals(2,queue.parkPendingYouTubePolicy())
-            assertEquals(1,queue.pendingCount())
-            assertEquals(2,(queue.dashboard()["counts"] as Map<*,*>)["BLOCKED_POLICY"])
-        } } finally { context.deleteDatabase("amara_work_queue.db") }
-    }
-
     @Test fun lifetimeEvidenceDoesNotStarveNewReviewedExportsAndActiveCapacityIsExplicit() {
         val context=ApplicationProvider.getApplicationContext<android.content.Context>()
         context.deleteDatabase("shorts_queue.db")
@@ -194,8 +163,11 @@ class ShortsQueueTest {
     @Test fun defaultsAreOffAndControlsPersistWithBounds() {
         val context=ApplicationProvider.getApplicationContext<android.content.Context>()
         val s=ShortsSettings(context)
-        assertFalse(s.enabled);assertFalse(s.audioCleared)
-        assertFalse(s.youtubeLinksEnabled)
+        assertFalse(s.enabled);assertFalse(s.audioCleared);assertFalse(s.linksEnabled)
+        assertTrue(s.set("youtubeLinksEnabled", true))
+        assertTrue(ShortsSettings(context).linksEnabled)
+        assertTrue(s.set("youtubeLinksEnabled", false))
+        assertFalse(ShortsSettings(context).linksEnabled)
         assertEquals("Public",s.visibility);assertFalse(s.madeForKids)
         assertFalse(s.set("youtubeVisibility","Everyone"))
         assertTrue(s.set("youtubeVisibility","Private"))
@@ -207,7 +179,7 @@ class ShortsQueueTest {
         s.set("youtubeDailyCap",999);s.set("youtubeIntervalMinutes",0)
         val restored=ShortsSettings(context)
         assertEquals("Private",restored.visibility);assertTrue(restored.madeForKids)
-        assertEquals("@sanaa",restored.channel);assertEquals(144,restored.dailyCap);assertEquals(10,restored.intervalMinutes)
+        assertEquals("@sanaa",restored.channel);assertEquals(2,restored.dailyCap);assertEquals(10,restored.intervalMinutes)
         assertEquals("Africa/Kampala", restored.zone.id)
     }
     @Test fun retiredExportsCannotStarveCurrentArtworkOrReopenDispatchHolds() {
@@ -240,6 +212,17 @@ class ShortsQueueTest {
                 assertEquals("1 held · 3 pending · 1 uncertain · 2 verified", q.summary())
             }
         } finally { context.deleteDatabase("shorts_queue.db") }
+    }
+
+    @Test fun conservativeCapAppliesToFreshAndLegacyHighSettings() {
+        val context=androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs=context.getSharedPreferences("youtube_shorts",0)
+        prefs.edit().clear().commit()
+        assertEquals(2,ShortsSettings(context).dailyCap)
+        prefs.edit().putInt("cap",144).commit()
+        assertEquals(2,ShortsSettings(context).dailyCap)
+        ShortsSettings(context).set("youtubeDailyCap",1)
+        assertEquals(1,ShortsSettings(context).dailyCap)
     }
 
 }

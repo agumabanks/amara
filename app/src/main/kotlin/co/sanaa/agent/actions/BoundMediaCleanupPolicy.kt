@@ -28,6 +28,17 @@ class BoundMediaCleanupPolicy(
 
     private val approvals = mutableMapOf<String, Candidate>()
     private val storeNames = listOf("tiktok-bound-media", "tiktok-bound-video", "youtube-bound-video", "whatsapp-bound-media")
+    /** Match the durable work destination, never whichever profile is active now. */
+    private fun tikTokReceiptTarget(target:String,kind:String,profile:String?,archived:Boolean=false):Boolean {
+        val legacy=when(kind) {
+            "TIKTOK_POST_PUBLISH" -> "tiktok"
+            "TIKTOK_STORY_PUBLISH" -> "tiktok-story"
+            else -> return false
+        }
+        if(target==legacy)return true
+        if(!target.matches(Regex("@[A-Za-z0-9._]{2,40}")))return false
+        return archived || profile?.let {target.equals(it,true)}==true
+    }
     private val hashPattern = Regex("[a-f0-9]{64}")
     private val safeStates = setOf(SideEffectState.VERIFIED, SideEffectState.FAILED, SideEffectState.CANCELLED, SideEffectState.EXPIRED)
     // Proven non-publication outcomes: the attempt never dispatched an external
@@ -82,9 +93,9 @@ class BoundMediaCleanupPolicy(
         require(directory.name in storeNames) { "Automatic reclaim only applies to TikTok media stores" }
         require(neededBytes in 1..8 * AdaptiveMediaStorage.GIB) { "Invalid reclaim request" }
         withReferences { transactions, rows ->
-            val candidates = snapshot(transactions, rows, archivedVerifiedCutoff = System.currentTimeMillis() - 86_400_000L).candidates
+            val candidates = snapshot(transactions, rows, archivedVerifiedCutoff = System.currentTimeMillis() - 86_400_000L, candidateLimit = 4).candidates
                 .sortedWith(compareBy<Candidate> { if(it.store == directory.name) 0 else 1 }.thenBy { it.file.lastModified() })
-            var freed = 0L
+            var freed = ObsoleteScreenCaptures.reclaim(root, System.currentTimeMillis(), neededBytes).bytes
             for(name in listOf("tiktok-bound-video", "youtube-bound-video")) {
                 if(freed < neededBytes) freed += reclaimClosedPreparations(File(root,name), neededBytes - freed)
             }
@@ -94,6 +105,7 @@ class BoundMediaCleanupPolicy(
                     freed += candidate.bytes
                 }
             }
+            if(freed < neededBytes && memory.maintenanceMediaRetentionEnabled()) freed += reclaimRetiredStorage(System.currentTimeMillis(),neededBytes-freed)
             val cache = File(root, "amara-creative-library")
             if(freed < neededBytes && cache.isDirectory) freed += ReusableCreativeCache.reclaim(cache, neededBytes - freed)
             freed
@@ -161,26 +173,66 @@ class BoundMediaCleanupPolicy(
     /** Retain a full day of review media; reclaim only proven terminal bindings, including shared failed/verified media. */
     fun reclaimOldVerified(now: Long = System.currentTimeMillis()): Map<String, Any> = synchronized(BoundTikTokMedia) {
         withReferences { transactions, rows ->
-            val byHash = transactions.associateBy { BoundTikTokMedia.sha256(it.idempotencyKey.toByteArray()) }
             val cutoff = now - 86_400_000L
             var bytes = 0L
             var count = 0
-            for (candidate in snapshot(transactions, rows, archivedVerifiedCutoff = cutoff).candidates) {
-                if (candidate.file.lastModified() > cutoff || candidate.bindings.any { hash ->
-                    val effect = byHash[hash]
-                    effect == null || effect.state !in safeStates || effect.updatedAt > cutoff
-                }) continue
+            for (candidate in snapshot(transactions, rows, archivedVerifiedCutoff = cutoff,
+                candidateLimit = 4, retentionCutoff = cutoff).candidates) {
                 if (BoundTikTokMedia.reclaim(candidate.file.parentFile!!, candidate.file, candidate.bindings, candidate.digest)) {
                     bytes += candidate.bytes
                     count++
                 }
             }
             for(name in listOf("tiktok-bound-video","youtube-bound-video")) bytes += reclaimClosedPreparations(File(root,name))
+            if(memory.maintenanceMediaRetentionEnabled()) bytes += reclaimRetiredStorage(now)
             val cache = File(root, "amara-creative-library")
             if(cache.isDirectory) bytes += ReusableCreativeCache.reclaim(cache, Long.MAX_VALUE, cutoff)
-            mapOf("reclaimedBytes" to bytes, "removedCount" to count,
+            val captures = ObsoleteScreenCaptures.reclaim(root, now)
+            val budget = AdaptiveMediaStorage.read(File(root, "tiktok-bound-media"))
+            mapOf("reclaimedBytes" to bytes + captures.bytes, "removedCount" to count,
+                "obsoleteCaptureBytes" to captures.bytes, "obsoleteCaptureCount" to captures.count,
                 "automaticCleanup" to true, "deviceFreeBytes" to root.usableSpace,
-                "mediaAllowanceBytes" to AdaptiveMediaStorage.read(File(root,"tiktok-bound-media")).totalAllowance)
+                "deviceReserveBytes" to budget.reserve, "mediaAllowanceBytes" to budget.totalAllowance)
+        }
+    }
+
+    /** Raw review media has a retention limit; its immutable manifest and tombstone do not.
+     * Old unreferenced preparations need not occupy the phone forever after queue pruning.
+     * Unknown publication outcomes require separate owner-authorized archival first. */
+    internal fun reclaimRetiredStorage(now: Long, neededBytes: Long = Long.MAX_VALUE): Long = synchronized(BoundTikTokMedia) {
+        if(!memory.maintenanceMediaRetentionEnabled()) return@synchronized 0L
+        withReferences { transactions, rows ->
+            val byHash=transactions.groupBy { BoundTikTokMedia.sha256(it.idempotencyKey.toByteArray()) }
+            val activeRows=rows.filter { it.status !in terminalQueueStates }
+            val activeStrings=activeRows.flatMap { listOf(it.key)+strings(JSONObject(it.payload)) }
+            val activeHashes=activeStrings.map { BoundTikTokMedia.sha256(it.toByteArray()) }.toSet()
+            var removed=0
+            var freed=0L
+            for(name in storeNames) {
+                val store=File(root.canonicalFile,name)
+                if(!store.isDirectory || store.canonicalFile!=store.absoluteFile) continue
+                val files=store.listFiles()?.toList().orEmpty()
+                val bindings=files.filter { it.extension=="binding" && it.isFile && it.canonicalFile==it.absoluteFile && it.length()==64L }
+                    .mapNotNull { file -> file.readText().takeIf(hashPattern::matches)?.let { file.nameWithoutExtension to it } }.toMap()
+                for(file in files.filter { it.extension in setOf("jpg","mp4","png","webp") }.sortedBy { it.lastModified() }) {
+                    if(freed>=neededBytes || removed>=4) break
+                    if(file.canonicalFile!=file.absoluteFile || !file.isFile || !hashPattern.matches(file.nameWithoutExtension) || file.length() !in 1..40L*1024*1024) continue
+                    val digest=file.nameWithoutExtension
+                    val hashes=bindings.filterValues { it==digest }.keys.toList()
+                    if(hashes.isEmpty() || hashes.any { !hashPattern.matches(it) }) continue
+                    val effects=hashes.flatMap { byHash[it].orEmpty() }
+                    if(effects.any { it.state !in safeStates && !memory.ownerArchived(it) }) continue
+                    val unknownBinding=hashes.any { byHash[it].isNullOrEmpty() }
+                    val cutoff=now-(if(unknownBinding) 7*86_400_000L else 86_400_000L)
+                    if(file.lastModified()>cutoff || effects.any { it.updatedAt>cutoff }) continue
+                    val references=hashes+digest+effects.map { it.idempotencyKey }
+                    if(hashes.any { it in activeHashes } || activeStrings.any { value -> references.any(value::contains) }) continue
+                    if(BoundTikTokMedia.sha256(file)!=digest) continue
+                    val bytes=file.length()
+                    if(BoundTikTokMedia.reclaim(store,file,hashes,digest)) { freed+=bytes;removed++ }
+                }
+            }
+            freed
         }
     }
 
@@ -202,8 +254,32 @@ class BoundMediaCleanupPolicy(
             }
         }
 
-    private fun snapshot(transactions: List<SideEffectTransaction>, rows: List<WorkQueue.MediaCleanupReference>, archivedVerifiedCutoff: Long? = null): Snapshot {
-        val transactionsByHash = transactions.groupBy { BoundTikTokMedia.sha256(it.idempotencyKey.toByteArray()) }
+    private fun snapshot(
+        transactions: List<SideEffectTransaction>,
+        rows: List<WorkQueue.MediaCleanupReference>,
+        archivedVerifiedCutoff: Long? = null,
+        candidateLimit: Int = Int.MAX_VALUE,
+        retentionCutoff: Long? = null,
+    ): Snapshot {
+        var validatedCandidates=0
+        val transactionsByHash = transactions.groupBy { BoundTikTokMedia.sha256(it.idempotencyKey.toByteArray()) }.toMutableMap()
+        // Instagram preparation keys differ from the permanent publication key.
+        // Resolve only the exact signed content binding, never a similar caption.
+        for(row in rows.filter { it.kind == "INSTAGRAM_PUBLISH" }) {
+            val payload = JSONObject(row.payload)
+            val account = payload.optString("instagram_account")
+            val scope = payload.optString("shop_scope")
+            if(account.isBlank() || scope.isBlank()) continue
+            val publication = co.sanaa.agent.core.instagram.InstagramCrossPostPolicy.key(account,scope,
+                co.sanaa.agent.core.instagram.InstagramCrossPostPolicy.contentIdentity(payload))
+            if(row.key != publication && !row.key.startsWith("$publication:preparation:")) continue
+            val receipt = transactions.singleOrNull { it.idempotencyKey == publication } ?: continue
+            transactionsByHash[BoundTikTokMedia.sha256(row.key.toByteArray())] = listOf(receipt)
+        }
+        val archivedKeys=if(archivedVerifiedCutoff==null) emptySet() else transactions.filter {
+            it.state==SideEffectState.UNCERTAIN && it.updatedAt<=archivedVerifiedCutoff && memory.ownerArchived(it)
+        }.map { it.idempotencyKey }.toSet()
+        fun retainedState(effect: SideEffectTransaction): Boolean = effect.state in safeStates || effect.idempotencyKey in archivedKeys
         val rowsByKey = rows.associateBy { it.key }
         val payloads = rows.associateWith { strings(JSONObject(it.payload)) }
         val candidates = mutableListOf<Candidate>()
@@ -216,7 +292,7 @@ class BoundMediaCleanupPolicy(
             val usedBytes = files.sumOf { it.length() }
             val storeCandidates = runCatching {
                 check(files.all { it.isFile && it.canonicalFile == it.absoluteFile })
-                check(files.all { Regex("[a-f0-9]{64}\\.(binding|reclaimed|jpg|mp4)").matches(it.name) })
+                check(files.all { Regex("[a-f0-9]{64}\\.(binding|reclaimed|jpg|mp4|png|webp)").matches(it.name) })
                 val bindings = files.filter { it.extension == "binding" }.associate { file ->
                     check(file.length() == 64L)
                     val digest = file.readText(Charsets.US_ASCII)
@@ -226,13 +302,16 @@ class BoundMediaCleanupPolicy(
                 files.filter { it.extension == "reclaimed" }.forEach { file ->
                     check(file.length() == 64L && file.readText(Charsets.US_ASCII) == bindings[file.nameWithoutExtension])
                 }
-                files.filter { it.extension in setOf("jpg", "mp4") }.mapNotNull { file ->
+                files.filter { it.extension in setOf("jpg", "mp4", "png", "webp") }.sortedBy { it.lastModified() }.mapNotNull { file ->
+                    if(validatedCandidates>=candidateLimit) return@mapNotNull null
                     val digest = file.nameWithoutExtension
                     val hashes = bindings.filterValues { it == digest }.keys.sorted()
                     val bytes = file.length()
                     if (hashes.isEmpty() || bytes !in 1..40L * 1024 * 1024) return@mapNotNull null
                     val relatedTransactions = hashes.flatMap { transactionsByHash[it].orEmpty() }
                     if (hashes.any { transactionsByHash[it]?.size != 1 }) return@mapNotNull null
+                    if (retentionCutoff != null && (file.lastModified() !in 1..retentionCutoff ||
+                            relatedTransactions.any { it.updatedAt > retentionCutoff })) return@mapNotNull null
                     // Every binding must map to a proven-safe TikTok transaction. A
                     // VERIFIED or UNCERTAIN transaction keeps the caption+digest proof
                     // requirement; FAILED/CANCELLED/EXPIRED attempts never dispatched,
@@ -241,31 +320,44 @@ class BoundMediaCleanupPolicy(
                         val expectedKind = when (transaction.capability) {
                             CapabilityIds.POST_TIKTOK -> "TIKTOK_POST_PUBLISH"
                             CapabilityIds.POST_TIKTOK_STORY -> "TIKTOK_STORY_PUBLISH"
+                            CapabilityIds.POST_INSTAGRAM -> "INSTAGRAM_PUBLISH"
                             CapabilityIds.POST_WHATSAPP_MEDIA_STATUS, CapabilityIds.BROADCAST_GROUP_WHATSAPP -> "WA_BROADCAST"
                             CapabilityIds.POST_YOUTUBE_SHORT -> if(name == "youtube-bound-video") "YOUTUBE_SHORT_PUBLISH" else return@mapNotNull null
                             else -> return@mapNotNull null
                         }
-                        val row = rowsByKey[transaction.idempotencyKey]
+                        val row = rowsByKey[transaction.idempotencyKey] ?: rows.singleOrNull { candidate ->
+                            candidate.kind == "INSTAGRAM_PUBLISH" && transactionsByHash[BoundTikTokMedia.sha256(candidate.key.toByteArray())]?.singleOrNull() == transaction
+                        }
                         if(expectedKind == "WA_BROADCAST") {
-                            if(transaction.state !in safeStates) return@mapNotNull null
+                            if(!retainedState(transaction)) return@mapNotNull null
                             val payload=row?.let { JSONObject(it.payload) }
                             val status=transaction.capability==CapabilityIds.POST_WHATSAPP_MEDIA_STATUS
                             val targetOk=if(status) transaction.target=="status" else transaction.target.isNotBlank()
-                            val archived=row==null && archivedVerifiedCutoff!=null && transaction.state==SideEffectState.VERIFIED && transaction.updatedAt<=archivedVerifiedCutoff && transaction.contentHash.matches(hashPattern) && targetOk
+                            val archived=row==null && archivedVerifiedCutoff!=null && retainedState(transaction) && transaction.updatedAt<=archivedVerifiedCutoff && transaction.contentHash.matches(hashPattern) && targetOk
                             val mediaType=if(status && payload?.optJSONObject("ad")?.optString("format")!="photo") "video" else "photo"
                             if(!archived && (row==null || row.status !in terminalQueueStates || row.kind!=expectedKind || !targetOk || payload==null || payload.optString("message").isBlank() || (if(status) !payload.optBoolean("status_media") else payload.optString("group_target")!=transaction.target) ||
                                 (transaction.state !in failureStates && transaction.contentHash!=co.sanaa.agent.core.ContentHashing.hash("${payload.optString("message")}\n$mediaType-sha256:$digest")))) return@mapNotNull null
                             return@any false
                         }
-                        if(expectedKind == "YOUTUBE_SHORT_PUBLISH") {
-                            if(transaction.state !in safeStates) return@mapNotNull null
+                        if(expectedKind == "INSTAGRAM_PUBLISH") {
+                            if(!retainedState(transaction)) return@mapNotNull null
                             val payload=row?.let { JSONObject(it.payload) }
-                            val archived=row==null && archivedVerifiedCutoff!=null && transaction.state==SideEffectState.VERIFIED && transaction.updatedAt<=archivedVerifiedCutoff && transaction.contentHash.matches(hashPattern) && co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(transaction.target)
+                            val archived=row==null && archivedVerifiedCutoff!=null && transaction.updatedAt<=archivedVerifiedCutoff &&
+                                transaction.contentHash.matches(hashPattern) && transaction.target.matches(Regex("@?[A-Za-z0-9._]{1,100}"))
+                            if(!archived && (row==null || row.status !in terminalQueueStates || row.kind!=expectedKind || payload==null ||
+                                payload.optString("instagram_account")!=transaction.target || payload.optString("caption").isBlank() ||
+                                (transaction.state !in failureStates && transaction.contentHash!=co.sanaa.agent.core.ContentHashing.hash("${payload.optString("caption")}\nmedia-sha256:$digest")))) return@mapNotNull null
+                            return@any false
+                        }
+                        if(expectedKind == "YOUTUBE_SHORT_PUBLISH") {
+                            if(!retainedState(transaction)) return@mapNotNull null
+                            val payload=row?.let { JSONObject(it.payload) }
+                            val archived=row==null && archivedVerifiedCutoff!=null && retainedState(transaction) && transaction.updatedAt<=archivedVerifiedCutoff && transaction.contentHash.matches(hashPattern) && co.sanaa.agent.core.shorts.ShortsMediaPolicy.validHandle(transaction.target)
                             if(!archived && (row==null || row.status !in terminalQueueStates || row.kind!=expectedKind || payload?.optString("bound_media_sha256")!=digest || payload.optString("youtube_channel")!=transaction.target ||
                                 (transaction.state !in failureStates && transaction.contentHash!=co.sanaa.agent.core.ContentHashing.hash("${payload.optJSONObject("ad")?.optString("headline").orEmpty().take(100)}\n${payload.optString("caption")}\n${payload.optString("upload_media_sha256")}")))) return@mapNotNull null
                             return@any false
                         }
-                        if (transaction.state !in safeStates) return@mapNotNull null
+                        if (!retainedState(transaction)) return@mapNotNull null
                         if (transaction.state !in failureStates) {
                             val caption = row?.let { JSONObject(it.payload).opt("caption") as? String }
                             // Queue history can be pruned before the permanent receipt.
@@ -273,16 +365,16 @@ class BoundMediaCleanupPolicy(
                             // remains sufficient for retention cleanup; active references
                             // below still veto reclamation. Unknown receipts never qualify.
                             val archived = row == null && archivedVerifiedCutoff != null &&
-                                transaction.state == SideEffectState.VERIFIED && transaction.updatedAt <= archivedVerifiedCutoff &&
-                                transaction.contentHash.matches(hashPattern) && transaction.target ==
-                                (if(expectedKind == "TIKTOK_POST_PUBLISH") "tiktok" else "tiktok-story")
+                                retainedState(transaction) && transaction.updatedAt <= archivedVerifiedCutoff &&
+                                transaction.contentHash.matches(hashPattern) &&
+                                tikTokReceiptTarget(transaction.target,expectedKind,null,archived=true)
                             if (!archived && (row == null || row.status !in terminalQueueStates ||
                                 row.kind != expectedKind || caption.isNullOrBlank() ||
                                 transaction.contentHash != co.sanaa.agent.core.ContentHashing.hash("$caption\nmedia-sha256:$digest") ||
-                                transaction.target != (if (expectedKind == "TIKTOK_POST_PUBLISH") "tiktok" else "tiktok-story"))) return@mapNotNull null
+                                !tikTokReceiptTarget(transaction.target,expectedKind,row?.let {JSONObject(it.payload).optString("posting_account")}))) return@mapNotNull null
                         } else if (row != null && (row.status !in terminalQueueStates ||
                                 row.kind != expectedKind ||
-                                transaction.target != (if (expectedKind == "TIKTOK_POST_PUBLISH") "tiktok" else "tiktok-story"))) return@mapNotNull null
+                                !tikTokReceiptTarget(transaction.target,expectedKind,row?.let {JSONObject(it.payload).optString("posting_account")}))) return@mapNotNull null
                         false
                     }) return@mapNotNull null
                     val keys = relatedTransactions.map { it.idempotencyKey }
@@ -292,12 +384,13 @@ class BoundMediaCleanupPolicy(
                     }
                     if (relatedRows.any { it.status !in terminalQueueStates }) return@mapNotNull null
                     val referencedTransactions = relatedRows.map { row ->
-                        transactions.singleOrNull { it.idempotencyKey == row.key } ?: return@mapNotNull null
+                        transactionsByHash[BoundTikTokMedia.sha256(row.key.toByteArray())]?.singleOrNull() ?: return@mapNotNull null
                     }
-                    if (referencedTransactions.any { it.state !in safeStates }) return@mapNotNull null
+                    if (referencedTransactions.any { !retainedState(it) }) return@mapNotNull null
                     if (BoundTikTokMedia.sha256(file) != digest) return@mapNotNull null
                     val fingerprint = BoundTikTokMedia.sha256(listOf(name, file.name, bytes, file.lastModified(), hashes,
                         relatedTransactions, relatedRows, referencedTransactions).joinToString("\n").toByteArray())
+                    validatedCandidates++
                     Candidate(name, file, digest, bytes, hashes, fingerprint)
                 }
             }.getOrDefault(emptyList())

@@ -6,7 +6,7 @@ import 'package:sanaa_agent_ui/screens/market/insight_sheet.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'price preview validates reduction and requests a proposal only',
+    'price preview validates owner price and requests a proposal only',
     (tester) async {
       const channel = MethodChannel('com.sanaa.agent/core');
       final commands = <String>[];
@@ -27,7 +27,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(TextField));
-      await tester.enterText(find.byType(TextField), '100');
+      await tester.enterText(find.byType(TextField), '0');
       await tester.pump();
       expect(
         tester
@@ -35,13 +35,16 @@ void main() {
             .onPressed,
         isNull,
       );
-      await tester.enterText(find.byType(TextField), '12');
+      await tester.enterText(find.byType(TextField), '88000');
       await tester.pump();
       expect(find.text('UGX 100000 → UGX 88000'), findsOneWidget);
       await tester.ensureVisible(find.text('Request price proposal'));
       await tester.tap(find.text('Request price proposal'));
       await tester.pumpAndSettle();
-      expect(commands.single, contains('to UGX 88000'));
+      expect(
+        commands.single,
+        contains('owner-requested selling price is UGX 88000'),
+      );
       expect(commands.single, contains('do not apply the edit'));
       expect(find.text('Shop verification required'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());

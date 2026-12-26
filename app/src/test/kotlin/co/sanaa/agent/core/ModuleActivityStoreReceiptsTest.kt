@@ -188,6 +188,22 @@ class ModuleActivityStoreReceiptsTest {
             assertTrue(exported.contains("verified"))
         }
     }
+    @Test fun groupRequestEvidenceUsesItsExactKeyRatherThanASharedPrefix() {
+        store().use { s ->
+            val key="owner-group-batch:shared-prefix:first"
+            val other="owner-group-batch:shared-prefix:second"
+            s.record(WorkResult(item(key,WorkKind.WA_BROADCAST),WorkStatus.SKIPPED,
+                failure=FailureInfo(FailureClass.POLICY_BLOCKED,"Only group admins can post; no send attempted",false)))
+            s.record(WorkResult(item(other,WorkKind.WA_BROADCAST),WorkStatus.FAILED,
+                failure=FailureInfo(FailureClass.APP_STATE,"Catalogue unavailable; no send attempted",false)))
+            assertEquals("Only group admins can post; no send attempted",s.receiptEvidence(key))
+            assertEquals("Catalogue unavailable; no send attempted",s.receiptEvidence(other))
+            assertEquals("",s.receiptEvidence("owner-group-batch:shared-prefix"))
+            assertEquals(ReceiptStateKeys.HELD,s.receiptOutcome(key))
+            assertEquals(ReceiptStateKeys.FAILED_BEFORE_DISPATCH,s.receiptOutcome(other))
+            assertEquals("",s.receiptOutcome("owner-group-batch:shared-prefix"))
+        }
+    }
 }
 
 private object ReceiptStateKeys {

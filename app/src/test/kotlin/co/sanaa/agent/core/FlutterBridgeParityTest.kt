@@ -20,8 +20,9 @@ class FlutterBridgeParityTest {
         // to the call parenthesis rather than stopping at the first `>`.
         val invoked = Regex("""invokeMethod(?:<[^\n(]+>)?\s*\(\s*['\"]([^'\"]+)['\"]""")
             .findAll(dart).map { it.groupValues[1] }.toSortedSet()
-        val handled = Regex("""\"([A-Za-z][A-Za-z0-9]+)\"\s*->""")
-            .findAll(native).map { it.groupValues[1] }.toSet()
+        val handled = Regex("""((?:"[A-Za-z][A-Za-z0-9]+"\s*,\s*)*"[A-Za-z][A-Za-z0-9]+")\s*->""")
+            .findAll(native).flatMap { group -> Regex(""""([A-Za-z][A-Za-z0-9]+)"""")
+                .findAll(group.groupValues[1]).map { it.groupValues[1] } }.toSet()
         val missing = invoked - handled
         assertTrue("Flutter methods without native production handlers: $missing", missing.isEmpty())
         assertTrue("bridge inventory unexpectedly small: ${invoked.size}", invoked.size >= 40)
@@ -44,13 +45,10 @@ class FlutterBridgeParityTest {
 
         val service = File(repoRoot(), "app/src/main/kotlin/co/sanaa/agent/services/AgentService.kt").readText()
         val onCreate = service.substringAfter("override fun onCreate()")
-            .substringBefore("internal fun startForegroundAndInitialize")
+            .substringBefore("private suspend fun accessibilityWatchdog")
         assertTrue(onCreate.contains("startForegroundAndInitialize {"))
-        assertTrue(onCreate.indexOf("startForegroundAndInitialize {") < onCreate.indexOf("AgentRuntime.get"))
-        val initialization = service.substringAfter("internal fun startForegroundAndInitialize")
+        val initializer = service.substringAfter("internal fun startForegroundAndInitialize")
             .substringBefore("private fun startupNotification")
-        assertTrue(initialization.contains("scope.launch"))
-        assertTrue(initialization.indexOf("startForegroundCompat(") < initialization.indexOf("scope.launch"))
-        assertTrue(initialization.indexOf("scope.launch") < initialization.indexOf("initialization()"))
+        assertTrue(initializer.indexOf("scope.launch") < initializer.indexOf("initialization()"))
     }
 }

@@ -18,4 +18,9 @@ class BusinessChannelPolicyTest {
         assertNotNull(BusinessChannelPolicy.managerBlocker("+256700123456",mapOf("target" to "+256700123456")))
         assertNotNull(BusinessChannelPolicy.managerBlocker("",mapOf("target" to "","manager_report" to true)))
     }
+    @org.junit.Test fun followUpChannelRequiresTheSameFreshShopBindingAsAReply() {
+        org.junit.Assert.assertNull(BusinessChannelPolicy.shopBlocker(CapabilityIds.FOLLOW_UP_WHATSAPP,mapOf("shop_scope" to "708:128"),"708:128"))
+        org.junit.Assert.assertNotNull(BusinessChannelPolicy.shopBlocker(CapabilityIds.FOLLOW_UP_WHATSAPP,emptyMap(),"708:128"))
+        org.junit.Assert.assertNotNull(BusinessChannelPolicy.shopBlocker(CapabilityIds.FOLLOW_UP_WHATSAPP,mapOf("shop_scope" to "999:999"),"708:128"))
+    }
 }

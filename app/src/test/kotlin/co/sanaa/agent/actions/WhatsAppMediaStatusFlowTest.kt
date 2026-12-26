@@ -7,6 +7,73 @@ import org.w3c.dom.Element
 import javax.xml.parsers.DocumentBuilderFactory
 
 class WhatsAppMediaStatusFlowTest {
+    @Test fun provenStatusPreviewWithoutFinalTapDoesNotCreateAnUncertainSend() = runBlocking {
+        var advanced = false
+        assertFalse(WhatsAppMediaStatusFlow.publish(
+            preview = { if (advanced) WhatsAppMediaStatusFlow.Preview.READY else WhatsAppMediaStatusFlow.Preview.WAITING },
+            advance = { advanced = true; true },
+            sendFinal = { false },
+            settle = {},
+            previewProvesNoDispatch = true,
+        ))
+        assertTrue(advanced)
+    }
+
+    @Test fun groupMissingRootWaitsAndOnlyTheExactMountedRecipientCanSend() = runBlocking {
+        var reads=0;var sends=0
+        val bound=captured().let {f ->f.copy(nodes=f.nodes.map {if(it.text.startsWith("Status ("))it.copy(text="Example Group") else it})}
+        assertTrue(WhatsAppMediaStatusFlow.publish(
+            {WhatsAppMediaStatusFlow.recipientPreview(if(reads<4)null else bound,"Example Group",true)},
+            {fail("No picker click without picker proof");false},{sends++;true},{reads++}))
+        assertEquals(4,reads);assertEquals(1,sends)
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(bound,"Other Group",true))
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(null,"Example Group",false))
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(bound.copy(packageName="other.app"),"Example Group",true))
+    }
+    @Test fun groupPreviewCanMountInStagesButCannotSendToAnotherAudience() = runBlocking {
+        val frame=captured().let { f -> f.copy(nodes=f.nodes.map {
+            if(it.text.startsWith("Status (")) it.copy(text="Group A") else it }) }
+        val pending=frame.copy(nodes=frame.nodes.filterNot { it.id.endsWith("/send") })
+        assertEquals(WhatsAppMediaStatusFlow.Preview.SETTLING,WhatsAppMediaStatusFlow.recipientPreview(pending,"Group A",true))
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.recipientPreview(pending,"Group B",true))
+        var reads=0
+        var sends=0
+        assertTrue(WhatsAppMediaStatusFlow.publish({
+            WhatsAppMediaStatusFlow.recipientPreview(if(reads<3)pending else frame,"Group A",true)
+        },{fail();false},{sends++;true},{reads++}))
+        assertEquals(1,sends)
+        assertEquals(3,reads)
+    }
+
+    @Test fun groupMissingRootCannotAdvanceOrSendAndTimesOutBoundedly() = runBlocking {
+        var reads=0
+        assertFalse(WhatsAppMediaStatusFlow.publish({WhatsAppMediaStatusFlow.recipientPreview(null,"Example Group",true)},
+            {fail("No picker");false},{fail("No send");false},{reads++}))
+        assertEquals(40,reads)
+    }
+    @Test fun missingWindowBetweenPickerAndPreviewWaitsThenSendsOnce() = runBlocking {
+        var samples = 0; var advances = 0; var sends = 0
+        val ready = captured()
+        assertTrue(WhatsAppMediaStatusFlow.publish(
+            { if (samples == 0) WhatsAppMediaStatusFlow.Preview.WAITING else
+                WhatsAppMediaStatusFlow.preview(if (samples < 5) null else ready, true) },
+            { advances++; true }, { sends++; true }, { samples++ }))
+        assertEquals(1, advances); assertEquals(1, sends); assertEquals(5, samples)
+    }
+
+    @Test fun absentWindowCannotSendAndForeignWindowOrOwnerStopEndsWaiting() = runBlocking {
+        var waits = 0
+        assertFalse(WhatsAppMediaStatusFlow.publish({ WhatsAppMediaStatusFlow.preview(null, true) },
+            { fail("No unbound picker tap"); false }, { fail("No unbound send"); false }, { waits++ }))
+        assertEquals(40, waits)
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED, WhatsAppMediaStatusFlow.preview(null, false))
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,
+            WhatsAppMediaStatusFlow.preview(captured().copy(packageName = "another.app"), true))
+        val wrongRecipient = captured().let { frame -> frame.copy(nodes = frame.nodes.map {
+            if (it.text.startsWith("Status (")) it.copy(text = "Private recipient") else it
+        }) }
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED, WhatsAppMediaStatusFlow.preview(wrongRecipient, true))
+    }
     private fun captured(): TikTokSoundSelection.Frame {
         val doc = javaClass.getResourceAsStream("/whatsapp/oppo/status-media-preview.xml")!!.use {
             DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(it)
@@ -23,6 +90,61 @@ class WhatsAppMediaStatusFlowTest {
                 clickable = e.getAttribute("clickable") == "true", editable = e.getAttribute("editable") == "true")
         }
         return TikTokSoundSelection.Frame("com.whatsapp", window, TikTokSoundSelection.Bounds(0, 0, 720, 1600), nodes)
+    }
+
+    @Test fun partiallyMountedStatusCannotSendUntilTheAudienceAndSendControlAreReady() = runBlocking {
+        val ready=captured()
+        val mounting=ready.copy(nodes=ready.nodes.filterNot { it.id=="com.whatsapp:id/send" })
+        val empty=mounting.copy(nodes=mounting.nodes.filterNot { it.text.startsWith("Status (") })
+        val other=mounting.copy(nodes=mounting.nodes.map { if(it.text.startsWith("Status (")) it.copy(text="Other") else it })
+        assertEquals(WhatsAppMediaStatusFlow.Preview.BLOCKED,WhatsAppMediaStatusFlow.preview(other,true))
+        val frames=listOf(empty,mounting,ready)
+        var reads=0; var sends=0
+        assertTrue(WhatsAppMediaStatusFlow.publish({WhatsAppMediaStatusFlow.preview(frames[reads++],true)},
+            {error("No picker action")},{sends++;true},{}))
+        assertEquals(3,reads)
+        assertEquals(1,sends)
+    }
+
+    @Test fun attachmentPreviewRequiresExactlyTheBoundRecipient() {
+        val f = captured().let { frame -> frame.copy(nodes = frame.nodes.map {
+            if (it.text.startsWith("Status (")) it.copy(text = "Alice") else it
+        }) }
+        assertNotNull(WhatsAppMediaStatusFlow.recipientComposer(f, "Alice"))
+        assertNull(WhatsAppMediaStatusFlow.recipientComposer(f, "Bob"))
+        assertNull(WhatsAppMediaStatusFlow.composer(f))
+        val chip = f.nodes.single { it.text == "Alice" }
+        assertNull(WhatsAppMediaStatusFlow.recipientComposer(f.copy(nodes = f.nodes + chip.copy(path = "other", text = "Bob")), "Alice"))
+    }
+
+    @Test fun failedPreparationAfterPickerAckNeverClaimsNoDispatch() = runBlocking {
+        var reads = 0
+        assertTrue(WhatsAppMediaStatusFlow.publish(
+            { if (reads++ == 0) WhatsAppMediaStatusFlow.Preview.WAITING else WhatsAppMediaStatusFlow.Preview.READY },
+            { true }, { false }, {}))
+    }
+
+    @Test fun recipientTransitionWaitsWithoutTouchingAnUnboundSendControl() = runBlocking {
+        var waits = 0; var advances = 0; var sends = 0
+        val result = WhatsAppMediaStatusFlow.publish(
+            { if (waits < 4) WhatsAppMediaStatusFlow.Preview.SETTLING else WhatsAppMediaStatusFlow.Preview.READY },
+            { advances++; true }, { sends++; true }, { waits++ })
+        assertTrue(result); assertEquals(4, waits); assertEquals(0, advances); assertEquals(1, sends)
+    }
+
+    @Test fun neverMountedPreviewTimesOutWithNoDispatchAndNoTap() = runBlocking {
+        var waits = 0
+        assertFalse(WhatsAppMediaStatusFlow.publish({ WhatsAppMediaStatusFlow.Preview.SETTLING },
+            { fail("No unbound picker tap"); false }, { fail("No unbound send"); false }, { waits++ }))
+        assertEquals(40, waits)
+    }
+
+    @Test fun permissionLossDuringTransitionStopsWithoutSend() = runBlocking {
+        var reads = 0; var waits = 0
+        assertFalse(WhatsAppMediaStatusFlow.publish(
+            { if (reads++ == 0) WhatsAppMediaStatusFlow.Preview.SETTLING else WhatsAppMediaStatusFlow.Preview.BLOCKED },
+            { fail("No picker tap"); false }, { fail("No send"); false }, { waits++ }))
+        assertEquals(1, waits)
     }
 
     @Test fun actualPreviewHasSeparateFinalSend() {

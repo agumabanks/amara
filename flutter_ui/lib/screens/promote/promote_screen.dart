@@ -1,11 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
+import 'uploaded_offer_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import '../../widgets/inset_settings.dart';
+import '../../widgets/friendly_error.dart';
 import '../../bridge/agent_channel.dart';
-import 'promote_preview.dart';
-import 'promote_delivery_report.dart';
-
-String _errorMessage(Object error) =>
-    error is PlatformException ? error.message ?? error.code : error.toString();
 
 class PromoteScreen extends StatefulWidget {
   const PromoteScreen({super.key, this.active = true});
@@ -17,12 +18,17 @@ class PromoteScreen extends StatefulWidget {
 }
 
 class _PromoteScreenState extends State<PromoteScreen> {
+  Timer? _timer;
+  final Set<String> _changing = {};
   bool _loading = true;
+  bool _refreshing = false;
+  bool _overviewLoaded = false;
+  bool _catalogueLoaded = false;
+  int _loadGeneration = 0;
+  DateTime? _lastOverviewLoadedAt;
   String? _error;
-  String? _catalogError;
-  bool _catalogLoading = false;
-  int _loadVersion = 0;
-  final _updating = <String>{};
+  String? _scope;
+  Future<List<Map<String, dynamic>>>? _catalogueFuture;
   List<Map<String, dynamic>> _campaigns = [];
   List<Map<String, dynamic>> _listings = [];
   List<Map<String, dynamic>> _targets = [];
@@ -31,100 +37,221 @@ class _PromoteScreenState extends State<PromoteScreen> {
   void initState() {
     super.initState();
     if (widget.active) _load();
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (mounted &&
+          widget.active &&
+          !_loading &&
+          !_refreshing &&
+          _changing.isEmpty &&
+          (lifecycle == null || lifecycle == AppLifecycleState.resumed))
+        _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant PromoteScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _load();
+    final lastLoaded = _lastOverviewLoadedAt;
+    if (widget.active &&
+        !oldWidget.active &&
+        (lastLoaded == null ||
+            DateTime.now().difference(lastLoaded) >
+                const Duration(seconds: 20))) {
+      _load();
+    }
+  }
+
+  Future<void> _loadTargets(int generation) async {
+    try {
+      final rows = await AgentChannel.promoteTargets(scope: _scope);
+      if (mounted && generation == _loadGeneration)
+        setState(() => _targets = rows);
+    } catch (_) {
+      // Campaign history is local. Fetch destinations again when creating a boost.
+    }
   }
 
   Future<void> _load() async {
-    if (!mounted) return;
-    final version = ++_loadVersion;
-    setState(() {
-      _loading = true;
-      _error = null;
-      _catalogError = null;
-      _catalogLoading = true;
-    });
-    await Future.wait([_loadLocal(version), _loadCatalog(version)]);
-  }
-
-  Future<void> _loadLocal(int version) async {
+    final generation = ++_loadGeneration;
+    if (mounted)
+      setState(() {
+        _loading = !_overviewLoaded;
+        _refreshing = _overviewLoaded;
+        if (!_overviewLoaded) _error = null;
+      });
     try {
-      final values = await Future.wait([
-        AgentChannel.promoteCampaigns(),
-        AgentChannel.promoteTargets(),
-      ]);
-      if (!mounted || version != _loadVersion) return;
+      final overview = await AgentChannel.promoteOverview();
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
-        _campaigns = values[0];
-        _targets = values[1];
-        _loading = false;
+        if (_scope != overview.scope) {
+          _resetShopData();
+          _scope = overview.scope;
+        }
+        _campaigns = overview.campaigns;
+        _overviewLoaded = true;
+        _lastOverviewLoadedAt = DateTime.now();
+        _error = null;
       });
+      unawaited(_loadTargets(generation));
+      unawaited(_ensureCatalogue().then<void>((_) {}, onError: (Object _) {}));
     } catch (error) {
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _error = _errorMessage(error);
-        _loading = false;
-      });
+      if (!mounted || generation != _loadGeneration) return;
+      if (error is PlatformException && error.code == 'PROMOTE_SCOPE') {
+        setState(_resetShopData);
+      }
+      if (!_overviewLoaded) {
+        setState(
+          () => _error = friendlyError(
+            error,
+            fallback: 'Couldn’t load your boosts. Try again.',
+          ),
+        );
+      } else {
+        _snack(friendlyError(error, fallback: 'Couldn’t refresh. Try again.'));
+      }
+    } finally {
+      if (mounted && generation == _loadGeneration) {
+        setState(() {
+          _loading = false;
+          _refreshing = false;
+        });
+      }
     }
   }
 
-  Future<void> _loadCatalog(int version) async {
+  void _resetShopData() {
+    _scope = null;
+    _campaigns = [];
+    _targets = [];
+    _listings = [];
+    _overviewLoaded = false;
+    _catalogueLoaded = false;
+    _catalogueFuture = null;
+    _lastOverviewLoadedAt = null;
+  }
+
+  Future<List<Map<String, dynamic>>> _ensureCatalogue() async {
+    if (_catalogueLoaded) return _listings;
+    final pending = _catalogueFuture;
+    if (pending != null) return pending;
+    final scope = _scope;
+    if (scope == null) throw StateError('Open your shop to choose a listing.');
+    final request = AgentChannel.promoteCatalog(scope: scope);
+    _catalogueFuture = request;
     try {
-      final listings = await AgentChannel.promoteCatalog();
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _listings = listings
-            .where((item) => item['imageAvailable'] == true)
-            .toList();
-        _catalogLoading = false;
-      });
-    } catch (error) {
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _listings = [];
-        _catalogError = _errorMessage(error);
-        _catalogLoading = false;
-      });
+      final rows = await request;
+      if (_scope != scope || !identical(_catalogueFuture, request)) {
+        throw StateError('Your shop changed. Reopen this boost.');
+      }
+      if (mounted)
+        setState(() {
+          _listings = rows;
+          _catalogueLoaded = true;
+        });
+      return rows;
+    } catch (_) {
+      if (identical(_catalogueFuture, request)) _catalogueFuture = null;
+      rethrow;
     }
   }
 
-  Future<void> _openForm({
-    Map<String, dynamic>? source,
-    bool editing = false,
-  }) async {
-    if (_listings.isEmpty) {
-      _snack('No active catalogue listings with usable photos were found.');
+  Future<void> _newCampaign() async {
+    final scope = _scope;
+    if (scope == null) return;
+    List<Map<String, dynamic>> targets;
+    try {
+      targets = await AgentChannel.promoteTargets(scope: scope);
+    } catch (error) {
+      if (mounted)
+        _snack(
+          friendlyError(
+            error,
+            fallback: 'Couldn’t load posting destinations. Try again.',
+          ),
+        );
       return;
     }
-    if (!_targets.any((t) => t['ready'] == true && t['allowed'] == true)) {
-      _snack(
-        'Enable promotions for at least one group in WhatsApp group settings.',
-      );
-      return;
-    }
+    if (!mounted || scope != _scope) return;
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => _CampaignForm(
-        listings: _listings,
-        targets: _targets,
-        source: source,
-        editing: editing,
+      builder: (_) => _CampaignCatalogGate(
+        scope: scope,
+        targets: targets,
+        initialListings: _catalogueLoaded ? _listings : null,
+        loadCatalogue: () async {
+          if (scope != _scope)
+            throw StateError('Your shop changed. Reopen this boost.');
+          return _ensureCatalogue();
+        },
       ),
     );
-    if (mounted && created == true) {
-      await _loadLocal(_loadVersion);
-      _snack(
-        editing
-            ? 'Draft updated.'
-            : 'Draft saved. Preview it before activating.',
+    if (created == true) _load();
+  }
+
+  Future<void> _openLibrary() async {
+    try {
+      final result =
+          jsonDecode(await AgentChannel.promoteAssetLibrary()) as Map;
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(
+                title: const Text('Saved offers'),
+                subtitle: Text(
+                  '${(result['used_bytes'] / 1000000).toStringAsFixed(1)} MB used of ${(result['limit_bytes'] / 1000000000).toStringAsFixed(2)} GB',
+                ),
+              ),
+              if ((result['offers'] as List).isEmpty)
+                const ListTile(title: Text('No saved offers yet')),
+              for (final offer in result['offers'])
+                ListTile(
+                  title: Text(offer['title']),
+                  subtitle: Text("Saved · ${offer['hours']}-hour brief"),
+                ),
+            ],
+          ),
+        ),
       );
+    } catch (error) {
+      if (mounted)
+        _snack(
+          friendlyError(error, fallback: 'Couldn’t open your saved offers.'),
+        );
+    }
+  }
+
+  Future<void> _syncProgress(Map<String, dynamic> campaign) async {
+    final id = campaign['id'].toString();
+    if (_changing.contains(id)) return;
+    setState(() => _changing.add(id));
+    try {
+      final saved = await AgentChannel.syncPromoteCampaignProgress(
+        id,
+      ).timeout(const Duration(seconds: 15));
+      if (!saved) throw PlatformException(code: 'PROMOTE_SYNC');
+      await _load();
+      _snack('Latest progress queued for sync.');
+    } catch (error) {
+      _snack(
+        friendlyError(error, fallback: 'Couldn’t sync progress. Try again.'),
+      );
+    } finally {
+      if (mounted) setState(() => _changing.remove(id));
     }
   }
 
@@ -133,59 +260,52 @@ class _PromoteScreenState extends State<PromoteScreen> {
     String status,
   ) async {
     final id = campaign['id'].toString();
-    if (_updating.contains(id)) return;
-    final cancel = status == 'CANCELLED';
-    final resume = campaign['status'] == 'PAUSED';
-    if (status == 'ACTIVE' || cancel) {
-      final action = cancel
-          ? 'Cancel campaign'
-          : resume
-          ? 'Resume'
-          : 'Activate';
-      final accepted = await showDialog<bool>(
+    if (_changing.contains(id)) return;
+    if (status == 'ACTIVE') {
+      final accepted = await showCupertinoDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          scrollable: true,
-          title: Text('$action “${campaign['name']}”?'),
+        builder: (dialogContext) => CupertinoAlertDialog(
+          title: const Text('Start this boost?'),
           content: Text(
-            cancel
-                ? 'This stops future ads permanently. Previous delivery records will be kept.'
-                : '${_listingName(campaign['primaryListingId'].toString())}\n${_groupNames(campaign)}\n\n'
-                      '${resume ? 'Only remaining slots on the original schedule will run.' : 'The ${_duration(campaign['durationMillis'] as int)} schedule starts on activation.'} '
-                      'Each of the ${campaign['targetAdCount']} scheduled ads goes to one group in rotation, subject to its posting interval. Only confirmed deliveries count as verified.',
+            '${campaign['targetAdCount']} ads over ${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)}.\n${_startForecast(campaign)}',
           ),
           actions: [
-            TextButton(
+            CupertinoDialogAction(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(cancel ? 'Keep campaign' : 'Review later'),
+              child: const Text('Not now'),
             ),
-            FilledButton(
+            CupertinoDialogAction(
+              isDefaultAction: true,
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(action),
+              child: const Text('Start boost'),
             ),
           ],
         ),
       );
-      if (!mounted || accepted != true) return;
+      if (accepted != true || !mounted) return;
     }
-    setState(() => _updating.add(id));
+    if (_changing.contains(id)) return;
+    setState(() => _changing.add(id));
     try {
       await AgentChannel.setPromoteCampaignStatus(
         id: id,
         status: status,
-        revision: campaign['revision'] as int? ?? 0,
-      );
-      if (!mounted) return;
-      await _loadLocal(_loadVersion);
-      _snack(
-        status == 'ACTIVE'
-            ? 'Campaign activated.'
-            : 'Campaign ${status.toLowerCase()}.',
-      );
+      ).timeout(const Duration(seconds: 45));
+      await _load();
+      _snack(switch (status) {
+        'ACTIVE' => 'Your boost is scheduled.',
+        'PAUSED' => 'Boost paused.',
+        _ => 'Boost stopped.',
+      });
     } catch (error) {
-      _snack(_errorMessage(error));
+      _snack(
+        friendlyError(
+          error,
+          fallback: 'Couldn’t update this boost. Try again.',
+        ),
+      );
     } finally {
-      if (mounted) setState(() => _updating.remove(id));
+      if (mounted) setState(() => _changing.remove(id));
     }
   }
 
@@ -194,254 +314,377 @@ class _PromoteScreenState extends State<PromoteScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
   }
 
+  Future<void> _openUpload([String? copyId]) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => UploadedOfferSheet(copyId: copyId),
+    );
+    if (saved != null && mounted) {
+      await _load();
+      if (mounted)
+        _snack(
+          saved
+              ? 'Boost started.'
+              : 'Offer saved. Check your boost for scheduling details.',
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Theme.of(context).brightness == Brightness.dark
+        ? Colors.black
+        : const Color(0xFFF2F2F7),
     appBar: AppBar(
-      title: const Text('Promote'),
+      backgroundColor: Colors.transparent,
+      toolbarHeight: 84,
+      centerTitle: false,
+      title: const Text(
+        'Promote',
+        style: TextStyle(
+          fontSize: 32,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -1,
+        ),
+      ),
       actions: [
         IconButton(
-          onPressed: _load,
-          icon: const Icon(Icons.refresh),
-          tooltip: 'Refresh campaigns',
+          icon: const Icon(CupertinoIcons.folder),
+          tooltip: 'Saved offers',
+          onPressed: _openLibrary,
         ),
-      ],
-    ),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed:
-          _loading || _error != null || _catalogLoading || _catalogError != null
-          ? null
-          : _openForm,
-      icon: const Icon(Icons.add),
-      label: const Text('New campaign'),
-    ),
-    body: !widget.active
-        ? const SizedBox.shrink()
-        : _loading
-        ? const Center(child: CircularProgressIndicator())
-        : _error != null
-        ? _stateMessage(
-            'Could not load Promote',
-            _error!,
-            Icons.error_outline,
-            onRetry: _load,
-          )
-        : RefreshIndicator(
-            onRefresh: _load,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 100),
-              children: [
-                _intro(),
-                if (_catalogLoading) const LinearProgressIndicator(),
-                if (_catalogError != null)
-                  _stateMessage(
-                    'Catalogue unavailable',
-                    _catalogError!,
-                    Icons.cloud_off,
-                    onRetry: _load,
-                  ),
-                const SizedBox(height: 20),
-                if (_campaigns.isEmpty)
-                  _stateMessage(
-                    'No campaigns yet',
-                    'Choose a catalogue item, set the posting window and select ready WhatsApp groups.',
-                    Icons.campaign_outlined,
-                  )
-                else
-                  ..._campaigns.map(_campaignCard),
-              ],
-            ),
+        if (_overviewLoaded && _campaigns.isNotEmpty)
+          IconButton(
+            onPressed: _newCampaign,
+            icon: const Icon(CupertinoIcons.add_circled_solid),
+            tooltip: 'New boost',
           ),
-  );
-
-  Widget _intro() => Container(
-    padding: const EdgeInsets.all(18),
-    decoration: BoxDecoration(
-      color: const Color(0xFF10201D),
-      borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: const Color(0xFF65E6C4).withValues(alpha: .2)),
-    ),
-    child: const Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(Icons.campaign_outlined, color: Color(0xFF65E6C4), size: 27),
-        SizedBox(height: 12),
-        Text(
-          'Promote a listing on a schedule',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        IconButton(
+          onPressed: _refreshing ? null : _load,
+          icon: _refreshing
+              ? const CupertinoActivityIndicator()
+              : const Icon(CupertinoIcons.arrow_clockwise),
+          tooltip: 'Refresh',
         ),
-        SizedBox(height: 7),
-        Text(
-          'Pick a main product or service, choose the number of ad variations and campaign length, then select approved WhatsApp groups on this device. Templates rotate automatically. Each group’s saved posting interval still applies.',
-          style: TextStyle(color: Colors.white60, height: 1.4),
-        ),
-        SizedBox(height: 8),
-        Text(
-          'This version schedules WhatsApp group ads on the paired device. Other channels and cross-device campaign syncing are not connected yet.',
-          style: TextStyle(color: Color(0xFFFFD18A), fontSize: 12, height: 1.4),
-        ),
+        const SizedBox(width: 8),
       ],
+    ),
+    body: RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        children: [
+          ListTile(
+            leading: const Icon(CupertinoIcons.photo_on_rectangle),
+            title: const Text('Create an ad'),
+            subtitle: const Text('Let AI create it, or use your finished ad'),
+            trailing: const Icon(CupertinoIcons.chevron_right),
+            onTap: _openUpload,
+          ),
+          if (_loading) const _LoadingCard(message: 'Getting your boosts…'),
+          if (_error != null && !_overviewLoaded)
+            _stateMessage(
+              'Couldn’t load Promote',
+              _error!,
+              CupertinoIcons.wifi_exclamationmark,
+              onRetry: _load,
+            ),
+          if (_overviewLoaded && _campaigns.isEmpty) ...[
+            const SizedBox(height: 52),
+            _stateMessage(
+              'Give a favourite a boost',
+              'Choose a product or service to get started.',
+              CupertinoIcons.sparkles,
+            ),
+            Center(
+              child: FilledButton(
+                onPressed: _newCampaign,
+                child: const Text('Choose an item'),
+              ),
+            ),
+          ] else if (_overviewLoaded) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'Verified posts on this phone · ${_campaigns.fold<int>(0, (total, campaign) => total + ((campaign['verified'] as num?)?.toInt() ?? 0))}',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            ..._campaigns.map(_campaignCard),
+          ],
+        ],
+      ),
     ),
   );
 
   Widget _campaignCard(Map<String, dynamic> campaign) {
     final state = campaign['status']?.toString() ?? 'DRAFT';
-    final deliveries = (campaign['deliveries'] as List? ?? const [])
-        .cast<Map>();
-    final primary = _listingName(
-      campaign['primaryListingId']?.toString() ?? '',
-    );
-    final busy = _updating.contains(campaign['id']);
-    final canReview = !_catalogLoading && _catalogError == null;
-    final held = (campaign['held'] as num?)?.toInt() ?? 0;
+    final id = campaign['id'].toString();
+    final busy = _changing.contains(id);
     final verified = (campaign['verified'] as num?)?.toInt() ?? 0;
-    final failed = (campaign['failed'] as num?)?.toInt() ?? 0;
+    final planned = (campaign['targetAdCount'] as num?)?.toInt() ?? 0;
     final uncertain = (campaign['uncertain'] as num?)?.toInt() ?? 0;
-    final pending = (campaign['pending'] as num?)?.toInt() ?? 0;
+    final failed = (campaign['failed'] as num?)?.toInt() ?? 0;
+    final held = (campaign['held'] as num?)?.toInt() ?? 0;
     final missed = (campaign['missed'] as num?)?.toInt() ?? 0;
+    final blocker = campaign['activationBlocker']?.toString().trim() ?? '';
+    final neededAccount = campaign['neededTikTokAccount']?.toString() ?? '';
+    final receipts = (campaign['receipts'] as List? ?? const []).cast<Map>();
+    final listing = _listings
+        .where(
+          (row) =>
+              row['id']?.toString() == campaign['primaryListingId']?.toString(),
+        )
+        .firstOrNull;
     final start = DateTime.fromMillisecondsSinceEpoch(
-      (campaign['startsAtMillis'] as num?)?.toInt() ?? 0,
+      ((state == 'DRAFT' && campaign['startOnActivation'] == true
+                      ? campaign['activationStartAt']
+                      : campaign['startsAtMillis'])
+                  as num?)
+              ?.toInt() ??
+          0,
+    ).toLocal();
+    final end = DateTime.fromMillisecondsSinceEpoch(
+      state == 'DRAFT' && campaign['startOnActivation'] == true
+          ? start.millisecondsSinceEpoch +
+                ((campaign['durationMillis'] as num?)?.toInt() ?? 0)
+          : (campaign['endsAtMillis'] as num?)?.toInt() ?? 0,
     ).toLocal();
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: const Color(0xFF111515),
-        borderRadius: BorderRadius.circular(19),
-        border: Border.all(color: Colors.white.withValues(alpha: .08)),
+        color: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF1C1C1E)
+            : Colors.white,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              _CataloguePhoto(
+                url:
+                    listing?['imageUrl']?.toString() ??
+                    campaign['primaryImageUrl']?.toString(),
+              ),
+              const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  campaign['name']?.toString() ?? 'Campaign',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      campaign['name']?.toString() ?? 'Boost',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 18,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      (campaign['uploadedDestinations'] is List &&
+                                  (campaign['uploadedDestinations'] as List)
+                                      .isNotEmpty
+                              ? (campaign['uploadedDestinations'] as List).join(
+                                  ' · ',
+                                )
+                              : null) ??
+                          listing?['title']?.toString() ??
+                          (campaign['primaryTitle']?.toString().isNotEmpty ==
+                                  true
+                              ? campaign['primaryTitle'].toString()
+                              : _listingName(
+                                  campaign['primaryListingId']?.toString() ??
+                                      '',
+                                )),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ),
               ),
-              _status(state),
+              const SizedBox(width: 8),
+              _status(
+                state == 'ACTIVE' && start.isAfter(DateTime.now())
+                    ? 'SCHEDULED'
+                    : state,
+              ),
             ],
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 20),
+          if (campaign['canCopyDesign'] == true)
+            TextButton(
+              onPressed: () => _openUpload(campaign['id'].toString()),
+              child: const Text('Create a copy'),
+            ),
           Text(
-            'Main item  $primary',
-            style: const TextStyle(color: Colors.white70),
+            '$verified of $planned verified',
+            style: const TextStyle(
+              fontSize: 23,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -.5,
+            ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            '${campaign['targetAdCount']} ads · ${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)} · ${state == 'DRAFT' ? 'starts on activation' : 'starts ${_date(start)}'}',
-            style: const TextStyle(color: Colors.white54, fontSize: 12),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            'Groups: ${_groupNames(campaign)}',
-            style: const TextStyle(color: Colors.white54, fontSize: 12),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: planned > 0 ? (verified / planned).clamp(0, 1) : 0,
+              minHeight: 5,
+              color: const Color(0xFF30D158),
+              backgroundColor: Theme.of(
+                context,
+              ).colorScheme.onSurface.withValues(alpha: .08),
+            ),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 7,
-            runSpacing: 6,
-            children: [
-              _metric('Verified', verified, const Color(0xFF65E6C4)),
-              _metric('Pending', pending, Colors.white70),
-              if (held > 0) _metric('Held', held, Colors.orangeAccent),
-              if (failed > 0) _metric('Failed', failed, Colors.orangeAccent),
-              if (uncertain > 0)
-                _metric('Needs review', uncertain, Colors.redAccent),
-              if (missed > 0) _metric('Missed', missed, Colors.white38),
-            ],
+          Text(
+            '${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)} · ${_date(start)} – ${_date(end)}',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              if (deliveries.isNotEmpty)
-                TextButton.icon(
-                  onPressed: () => showModalBottomSheet<void>(
-                    context: context,
-                    useSafeArea: true,
-                    showDragHandle: true,
-                    isScrollControlled: true,
-                    builder: (_) => PromoteDeliveryReport(
-                      name: campaign['name'].toString(),
-                      deliveries: deliveries,
-                      groups: _groupLabels,
+          if (state == 'DRAFT') ...[
+            const SizedBox(height: 8),
+            Text(
+              _startForecast(campaign),
+              style: const TextStyle(color: Colors.white60, fontSize: 13),
+            ),
+            if (campaign['remainingToday'] is num)
+              Text(
+                '${campaign['remainingToday']} TikTok ads available today',
+                style: const TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+          ],
+          if (state == 'ACTIVE' && neededAccount.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Switch TikTok to $neededAccount to continue this boost.',
+              style: const TextStyle(color: Colors.orangeAccent, fontSize: 13),
+            ),
+          ] else if (state == 'ACTIVE' && campaign['nextAdAt'] is num) ...[
+            const SizedBox(height: 8),
+            Text(
+              (campaign['nextAdAt'] as num) <=
+                      DateTime.now().millisecondsSinceEpoch
+                  ? 'Ad due now'
+                  : 'Next ad ${_date(DateTime.fromMillisecondsSinceEpoch((campaign['nextAdAt'] as num).toInt()).toLocal())}',
+              style: const TextStyle(color: Colors.white60, fontSize: 13),
+            ),
+          ],
+          if (failed + held + uncertain + missed > 0) ...[
+            const SizedBox(height: 10),
+            Text(
+              [
+                if (uncertain > 0) '$uncertain to check',
+                if (failed > 0) '$failed couldn’t post',
+                if (held > 0) '$held held',
+                if (missed > 0) '$missed missed',
+              ].join(' · '),
+              style: const TextStyle(color: Colors.orangeAccent, fontSize: 13),
+            ),
+          ],
+          if ((state == 'DRAFT' || state == 'PAUSED') &&
+              blocker.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              friendlyError(
+                PlatformException(code: 'PROMOTE_STATUS', message: blocker),
+                fallback: 'Check the plan before starting.',
+              ),
+              style: TextStyle(color: Colors.orangeAccent, fontSize: 13),
+            ),
+          ],
+          if (receipts.isNotEmpty)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text(
+                'Activity',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              ),
+              children: [
+                ...receipts.map((receipt) {
+                  final outcome = receipt['outcome']?.toString() ?? '';
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      outcome == 'VERIFIED'
+                          ? CupertinoIcons.check_mark_circled_solid
+                          : CupertinoIcons.clock,
+                      color: outcome == 'VERIFIED'
+                          ? const Color(0xFF30D158)
+                          : Colors.orangeAccent,
+                      size: 20,
                     ),
-                  ),
-                  icon: const Icon(Icons.bar_chart),
-                  label: const Text('Delivery report'),
-                ),
-              if (state == 'DRAFT') ...[
-                TextButton.icon(
-                  onPressed: busy || !canReview
-                      ? null
-                      : () => showModalBottomSheet<void>(
-                          context: context,
-                          isScrollControlled: true,
-                          useSafeArea: true,
-                          showDragHandle: true,
-                          builder: (_) => PromotePreview(
-                            id: campaign['id'].toString(),
-                            revision: campaign['revision'] as int? ?? 0,
-                            count: campaign['targetAdCount'] as int,
-                            groups: _groupLabels,
-                          ),
+                    title: Text(
+                      'Ad ${((receipt['index'] as num?)?.toInt() ?? 0) + 1}',
+                    ),
+                    subtitle: Text(
+                      [
+                        _targetName(
+                          receipt['destination']?.toString() ?? '',
+                          receipt['targetId']?.toString() ?? '',
                         ),
-                  icon: const Icon(Icons.visibility_outlined),
-                  label: const Text('Preview ads'),
-                ),
+                        if (_receiptMessage(receipt) case final String message)
+                          message,
+                      ].join('\n'),
+                    ),
+                    trailing: Text(switch (outcome) {
+                      'VERIFIED' => 'Live',
+                      'FAILED' => 'Couldn’t post',
+                      'HELD' => 'Held',
+                      'UNCERTAIN' => 'Check',
+                      'MISSED' => 'Missed',
+                      _ => 'Preparing',
+                    }, style: Theme.of(context).textTheme.bodySmall),
+                  );
+                }),
                 TextButton.icon(
-                  onPressed: busy || !canReview
+                  onPressed: _changing.contains(id)
                       ? null
-                      : () => _openForm(source: campaign, editing: true),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Edit draft'),
+                      : () => _syncProgress(campaign),
+                  icon: const Icon(CupertinoIcons.arrow_clockwise, size: 16),
+                  label: const Text('Sync progress'),
                 ),
               ],
-              TextButton.icon(
-                onPressed: busy || !canReview
-                    ? null
-                    : () => _openForm(source: campaign),
-                icon: const Icon(Icons.copy_outlined),
-                label: const Text('Duplicate'),
-              ),
-            ],
-          ),
+            ),
           if (state == 'DRAFT' || state == 'PAUSED' || state == 'ACTIVE') ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Row(
               children: [
-                if (state == 'DRAFT' || state == 'PAUSED')
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: busy || !canReview
-                          ? null
-                          : () => _changeStatus(campaign, 'ACTIVE'),
-                      icon: const Icon(Icons.play_arrow),
-                      label: Text(state == 'DRAFT' ? 'Activate' : 'Resume'),
-                    ),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: busy || (state != 'ACTIVE' && blocker.isNotEmpty)
+                        ? null
+                        : () => _changeStatus(
+                            campaign,
+                            state == 'ACTIVE' ? 'PAUSED' : 'ACTIVE',
+                          ),
+                    child: busy
+                        ? const CupertinoActivityIndicator()
+                        : Text(
+                            state == 'ACTIVE'
+                                ? 'Pause'
+                                : state == 'PAUSED'
+                                ? 'Resume'
+                                : 'Start boost',
+                          ),
                   ),
-                if (state == 'ACTIVE')
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: busy
-                          ? null
-                          : () => _changeStatus(campaign, 'PAUSED'),
-                      icon: const Icon(Icons.pause),
-                      label: const Text('Pause'),
-                    ),
-                  ),
+                ),
                 const SizedBox(width: 8),
                 IconButton(
                   onPressed: busy
                       ? null
                       : () => _changeStatus(campaign, 'CANCELLED'),
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  tooltip: 'Cancel campaign',
+                  icon: const Icon(CupertinoIcons.stop_circle),
+                  tooltip: 'Stop boost',
                 ),
               ],
             ),
@@ -451,25 +694,46 @@ class _PromoteScreenState extends State<PromoteScreen> {
     );
   }
 
-  Map<String, String> get _groupLabels => {
-    for (final target in _targets)
-      target['id'].toString(): target['name'].toString(),
-  };
-
-  String _groupNames(Map<String, dynamic> campaign) {
-    final names = _groupLabels;
-    return (campaign['targets'] as List? ?? const [])
-        .map(
-          (target) => names[(target as Map)['targetId']] ?? 'Unavailable group',
-        )
-        .join(', ');
+  String? _receiptMessage(Map receipt) {
+    final outcome = receipt['outcome']?.toString();
+    final detail = receipt['detail']?.toString() ?? '';
+    if (outcome == 'UNCERTAIN') return 'Check the original post.';
+    if (outcome == 'MISSED') return 'The posting window ended.';
+    if (outcome != 'HELD' && outcome != 'FAILED') return null;
+    if (detail.toLowerCase().contains('minimum account post interval'))
+      return 'Held by the account’s posting interval.';
+    return friendlyError(
+      PlatformException(code: 'PROMOTE_RECEIPT', message: detail),
+      fallback: outcome == 'HELD'
+          ? 'Held by account or owner controls.'
+          : 'This ad couldn’t be posted.',
+    );
   }
 
   String _listingName(String id) {
     for (final item in _listings) {
       if (item['id'] == id) return item['title'].toString();
     }
-    return id;
+    return 'Catalogue item';
+  }
+
+  String _targetName(String destination, String id) {
+    if (destination == 'TIKTOK') return 'TikTok $id';
+    return _targets
+        .firstWhere(
+          (target) => target['id'] == id,
+          orElse: () => {'name': id},
+        )['name']
+        .toString();
+  }
+
+  String _startForecast(Map<String, dynamic> campaign) {
+    final at = (campaign['activationStartAt'] as num?)?.toInt();
+    if (at == null) return 'Posting limits are checked before starting.';
+    if (at <=
+        DateTime.now().add(const Duration(minutes: 1)).millisecondsSinceEpoch)
+      return 'Ready to start.';
+    return 'Starts ${_date(DateTime.fromMillisecondsSinceEpoch(at).toLocal())}.';
   }
 
   Widget _status(String value) => Container(
@@ -479,7 +743,14 @@ class _PromoteScreenState extends State<PromoteScreen> {
       borderRadius: BorderRadius.circular(30),
     ),
     child: Text(
-      value.toLowerCase(),
+      switch (value) {
+        'ACTIVE' => 'Boosting',
+        'SCHEDULED' => 'Scheduled',
+        'DRAFT' => 'Draft',
+        'COMPLETED' => 'Finished',
+        'CANCELLED' => 'Stopped',
+        _ => 'Paused',
+      },
       style: TextStyle(
         color: _statusColor(value),
         fontSize: 11,
@@ -494,17 +765,6 @@ class _PromoteScreenState extends State<PromoteScreen> {
     'CANCELLED' => Colors.white38,
     _ => Colors.white70,
   };
-  Widget _metric(String label, int count, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .09),
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Text(
-      '$label  $count',
-      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
-    ),
-  );
   Widget _stateMessage(
     String title,
     String body,
@@ -522,7 +782,9 @@ class _PromoteScreenState extends State<PromoteScreen> {
           Text(
             body,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white54),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
           if (onRetry != null)
             TextButton(onPressed: onRetry, child: const Text('Try again')),
@@ -535,15 +797,229 @@ class _PromoteScreenState extends State<PromoteScreen> {
       '${date.day}/${date.month} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
 }
 
+class _CataloguePhoto extends StatelessWidget {
+  const _CataloguePhoto({this.url});
+  final String? url;
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(12),
+    child: SizedBox.square(
+      dimension: 56,
+      child: url == null || url!.isEmpty
+          ? const ColoredBox(
+              color: Color(0xFF303036),
+              child: Icon(CupertinoIcons.cube_box, color: Colors.white70),
+            )
+          : Image.network(
+              url!,
+              fit: BoxFit.cover,
+              cacheWidth: 160,
+              errorBuilder: (_, _, _) => const ColoredBox(
+                color: Color(0xFF303036),
+                child: Icon(CupertinoIcons.cube_box, color: Colors.white70),
+              ),
+            ),
+    ),
+  );
+}
+
+class _LoadingCard extends StatelessWidget {
+  const _LoadingCard({required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: const Color(0xFF111515),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Row(
+      children: [
+        const SizedBox.square(
+          dimension: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(message, style: const TextStyle(color: Colors.white70)),
+        ),
+      ],
+    ),
+  );
+}
+
+class _CampaignCatalogGate extends StatefulWidget {
+  final String scope;
+  const _CampaignCatalogGate({
+    required this.scope,
+    required this.targets,
+    required this.initialListings,
+    required this.loadCatalogue,
+  });
+
+  final List<Map<String, dynamic>> targets;
+  final List<Map<String, dynamic>>? initialListings;
+  final Future<List<Map<String, dynamic>>> Function() loadCatalogue;
+
+  @override
+  State<_CampaignCatalogGate> createState() => _CampaignCatalogGateState();
+}
+
+class _CampaignCatalogGateState extends State<_CampaignCatalogGate> {
+  List<Map<String, dynamic>>? _listings;
+  String? _error;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _listings = widget.initialListings;
+    if (_listings == null) _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      _listings = await widget.loadCatalogue();
+    } catch (error) {
+      _error = friendlyError(
+        error,
+        fallback: 'Couldn’t load your catalogue. Try again.',
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          36,
+          24,
+          MediaQuery.of(context).viewInsets.bottom + 36,
+        ),
+        child: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 16),
+            Text(
+              'Loading your catalogue',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+            ),
+            SizedBox(height: 6),
+            Text(
+              '',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white60),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_error != null) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          24,
+          24,
+          MediaQuery.of(context).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_off_outlined,
+              size: 32,
+              color: Colors.orangeAccent,
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Couldn’t load your catalogue',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white60),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
+          ],
+        ),
+      );
+    }
+    final listings = _listings ?? const <Map<String, dynamic>>[];
+    if (!listings.any((item) => item['imageAvailable'] == true)) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          24,
+          24,
+          24,
+          MediaQuery.of(context).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.image_not_supported_outlined,
+              size: 32,
+              color: Colors.white54,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              listings.isEmpty
+                  ? 'Your catalogue is empty'
+                  : 'Add a photo to get started',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              listings.isEmpty
+                  ? 'Refresh your catalogue and try again.'
+                  : 'Add a usable photo to at least one product or service before creating a campaign.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white60),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    }
+    return _CampaignForm(
+      scope: widget.scope,
+      listings: listings,
+      targets: widget.targets,
+    );
+  }
+}
+
 class _CampaignForm extends StatefulWidget {
+  final String scope;
   const _CampaignForm({
+    required this.scope,
     required this.listings,
     required this.targets,
-    this.source,
-    required this.editing,
   });
-  final Map<String, dynamic>? source;
-  final bool editing;
   final List<Map<String, dynamic>> listings;
   final List<Map<String, dynamic>> targets;
 
@@ -554,7 +1030,7 @@ class _CampaignForm extends StatefulWidget {
 class _CampaignFormState extends State<_CampaignForm> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
-  final _count = TextEditingController(text: '1');
+  final _count = TextEditingController(text: '6');
   final _discountLabel = TextEditingController();
   final _discountAmount = TextEditingController();
   final _cta = TextEditingController();
@@ -564,57 +1040,26 @@ class _CampaignFormState extends State<_CampaignForm> {
   String? _primaryId;
   final Set<String> _supportIds = {};
   final Set<String> _targetIds = {};
-  int _durationHours = 24;
+  int _durationHours = 3;
   bool _saving = false;
-  String? _saveError;
-  bool _missingSelections = false;
 
   @override
   void initState() {
     super.initState();
-    final source = widget.source;
-    if (source == null) {
-      _primaryId = widget.listings.first['id']?.toString();
-      return;
-    }
-    final name = source['name'].toString();
-    _name.text = widget.editing ? name : 'Copy of ${name.characters.take(92)}';
-    _count.text = source['targetAdCount'].toString();
-    _durationHours = (source['durationMillis'] as int) ~/ 3600000;
-    _discountLabel.text = source['discountLabel']?.toString() ?? '';
-    _discountAmount.text = source['discountAmount']?.toString() ?? '';
-    final listings = widget.listings.map((item) => item['id']).toSet();
-    if (listings.contains(source['primaryListingId'])) {
-      _primaryId = source['primaryListingId'].toString();
-    }
-    final support = (source['supportingListingIds'] as List? ?? const [])
-        .cast<String>();
-    _supportIds.addAll(support.where(listings.contains));
-    final ready = widget.targets
-        .where((t) => t['ready'] == true && t['allowed'] == true)
-        .map((t) => t['id'])
-        .toSet();
-    final selected = (source['targets'] as List).map(
-      (t) => (t as Map)['targetId'].toString(),
+    final eligible = widget.listings
+        .where((item) => item['imageAvailable'] == true)
+        .toList();
+    if (eligible.isNotEmpty) _primaryId = eligible.first['id']?.toString();
+    _targetIds.addAll(
+      widget.targets
+          .where(
+            (target) =>
+                target['ready'] == true &&
+                target['allowed'] == true &&
+                target['paused'] != true,
+          )
+          .map((target) => target['id'].toString()),
     );
-    _targetIds.addAll(selected.where(ready.contains));
-    _missingSelections =
-        _primaryId == null ||
-        _supportIds.length != support.length ||
-        _targetIds.length != selected.length;
-    for (final entry in (source['widgets'] as List? ?? const []).cast<Map>()) {
-      final value = entry['value'].toString();
-      switch (entry['type']) {
-        case 'CALL_TO_ACTION':
-          _cta.text = value;
-        case 'FEATURE':
-          _feature.text = value;
-        case 'LOCATION':
-          _location.text = value;
-        case 'WHATSAPP':
-          _contact.text = value.replaceFirst(RegExp(r'^WhatsApp: +'), '');
-      }
-    }
   }
 
   @override
@@ -630,61 +1075,35 @@ class _CampaignFormState extends State<_CampaignForm> {
     super.dispose();
   }
 
+  String get _campaignName {
+    if (_name.text.trim().isNotEmpty) return _name.text.trim();
+    final name = StringBuffer();
+    for (final character in '${_primaryListing['title']} boost'.characters) {
+      if (name.length + character.length > 90) break;
+      name.write(character);
+    }
+    return name.isEmpty ? 'My boost' : name.toString().trim();
+  }
+
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) {
-      _message('Check the campaign name and number of ads.');
+    if (_saving) return;
+    if (!_formKey.currentState!.validate()) return;
+    if (_primaryId == null) {
+      _message('Choose a primary listing.');
       return;
     }
-    if (_discountLabel.text.trim().isEmpty !=
-        _discountAmount.text.trim().isEmpty) {
-      _message(
-        'Enter both the discount label and amount, or leave both blank.',
-      );
-      return;
-    }
-    if (_primaryId == null || _targetIds.isEmpty) {
-      _message('Choose a primary listing and at least one ready group.');
-      return;
-    }
-    final count = int.parse(_count.text);
-    if (_targetIds.length > count) {
-      _message('Schedule at least one ad per selected group.');
-      return;
-    }
-    if (_supportIds.length > count ~/ 4) {
-      _message(
-        'Every fourth ad features one supporting listing. Increase the ad count or remove supporting listings.',
-      );
-      return;
-    }
-    final spacing = Duration(hours: _durationHours).inMilliseconds ~/ count;
-    final ids = _targetIds.toList();
-    for (var i = 0; i + ids.length < count && i < ids.length; i++) {
-      final target = widget.targets.firstWhere((t) => t['id'] == ids[i]);
-      final minutes = (target['intervalMinutes'] as num?)?.toInt() ?? 60;
-      if (spacing * ids.length < Duration(minutes: minutes).inMilliseconds) {
-        _message(
-          '${target['name']} requires $minutes minutes between ads. Extend the duration or reduce the ad count.',
-        );
-        return;
-      }
-    }
-    setState(() {
-      _saving = true;
-      _saveError = null;
-    });
+    setState(() => _saving = true);
     try {
-      final values = <String, dynamic>{
-        if (widget.editing) ...{
-          'id': widget.source!['id'],
-          'revision': widget.source!['revision'] ?? 0,
-        },
-        'name': _name.text.trim(),
+      await AgentChannel.createPromoteCampaign({
+        'scope': widget.scope,
+        'name': _campaignName,
         'primaryListingId': _primaryId,
         'supportingListingIds': _supportIds.toList(),
-        'targetIds': ids,
+        'targetIds': _targetIds.toList(),
+        'startsAtMillis': DateTime.now().millisecondsSinceEpoch,
+        'startOnActivation': true,
         'durationHours': _durationHours,
-        'targetAdCount': count,
+        'targetAdCount': int.parse(_count.text),
         'discountLabel': _discountLabel.text.trim(),
         'discountAmount': _discountAmount.text.trim(),
         'widgets': [
@@ -697,271 +1116,790 @@ class _CampaignFormState extends State<_CampaignForm> {
           if (_contact.text.trim().isNotEmpty)
             {'type': 'WHATSAPP', 'value': 'WhatsApp: ${_contact.text.trim()}'},
         ],
-      };
-      if (widget.editing) {
-        await AgentChannel.updatePromoteDraft(values);
-      } else {
-        await AgentChannel.createPromoteCampaign(values);
-      }
-      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.pop(context, true);
-      }
+      });
+      if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      _message(_errorMessage(error));
+      _message(
+        friendlyError(error, fallback: 'Couldn’t save your boost. Try again.'),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _message(String text) {
-    if (mounted) setState(() => _saveError = text);
+  void _message(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _pickPrimary() async {
+    final selected = await showDialog<List<Map<String, dynamic>>>(
+      context: context,
+      builder: (_) => _ListingPickerDialog(
+        title: 'Choose the main item',
+        listings: widget.listings,
+        selectedIds: _primaryId == null ? const <String>{} : {_primaryId!},
+      ),
+    );
+    if (selected == null || selected.isEmpty) return;
+    final id = selected.first['id'].toString();
+    setState(() {
+      _primaryId = id;
+      _supportIds.remove(id);
+    });
+  }
+
+  Future<void> _pickSupporting() async {
+    final selected = await showDialog<List<Map<String, dynamic>>>(
+      context: context,
+      builder: (_) => _ListingPickerDialog(
+        title: 'Add supporting items',
+        listings: widget.listings,
+        selectedIds: _supportIds,
+        excludedId: _primaryId,
+        multiSelect: true,
+      ),
+    );
+    if (selected == null) return;
+    setState(() {
+      _supportIds
+        ..clear()
+        ..addAll(selected.map((item) => item['id'].toString()));
+    });
+  }
+
+  Map<String, dynamic> get _primaryListing => widget.listings.firstWhere(
+    (item) => item['id']?.toString() == _primaryId,
+    orElse: () => widget.listings.first,
+  );
+
+  String _priceLabel(dynamic value) {
+    final amount = value is num ? value : num.tryParse(value?.toString() ?? '');
+    if (amount == null || amount <= 0) return 'Price not listed';
+    return 'UGX ${amount.round()}';
+  }
+
+  Future<void> _pickDuration() async {
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (sheetContext) => CupertinoActionSheet(
+        title: const Text('Duration'),
+        actions: [
+          for (final hours in [1, 3, 6, 12, 24, 72, 168])
+            CupertinoActionSheetAction(
+              onPressed: () {
+                setState(() => _durationHours = hours);
+                Navigator.pop(sheetContext);
+              },
+              child: Text(
+                hours < 24
+                    ? '$hours ${hours == 1 ? 'hour' : 'hours'}'
+                    : '${hours ~/ 24} ${hours == 24 ? 'day' : 'days'}',
+              ),
+            ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(sheetContext),
+          child: const Text('Cancel'),
+        ),
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      18,
-      8,
-      18,
-      MediaQuery.of(context).viewInsets.bottom + 24,
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Theme.of(context).brightness == Brightness.dark
+        ? Colors.black
+        : const Color(0xFFF2F2F7),
+    resizeToAvoidBottomInset: true,
+    appBar: AppBar(
+      backgroundColor: Colors.transparent,
+      title: const Text('New boost'),
+      centerTitle: true,
+      leading: IconButton(
+        onPressed: _saving ? null : () => Navigator.pop(context),
+        icon: const Icon(CupertinoIcons.xmark),
+        tooltip: 'Close',
+      ),
     ),
-    child: Form(
+    body: Form(
       key: _formKey,
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              widget.editing
-                  ? 'Edit draft'
-                  : widget.source != null
-                  ? 'Duplicate campaign'
-                  : 'New Promote campaign',
-              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 5),
-            const Text(
-              'Nothing posts until you activate this draft.',
-              style: TextStyle(color: Colors.white54),
-            ),
-            if (_missingSelections)
-              const Text(
-                'Some listings or groups are unavailable. Review the remaining selections before saving.',
-                style: TextStyle(color: Colors.orangeAccent),
-              ),
-            const SizedBox(height: 18),
-            TextFormField(
-              controller: _name,
-              maxLength: 100,
-              decoration: const InputDecoration(labelText: 'Campaign name'),
-              validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? 'Add a name' : null,
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _primaryId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Main product or service',
-              ),
-              items: widget.listings
-                  .map(
-                    (item) => DropdownMenuItem(
-                      value: item['id'].toString(),
-                      child: Text(
-                        item['title'].toString(),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          _selectedListingTile(_primaryListing, onTap: _pickPrimary),
+          InsetGroup(
+            title: 'Plan',
+            children: [
+              ListTile(
+                title: const Text('Duration'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _durationHours < 24
+                          ? '$_durationHours hours'
+                          : '${_durationHours ~/ 24} days',
                     ),
-                  )
-                  .toList(),
-              onChanged: (value) => setState(() {
-                _primaryId = value;
-                _supportIds.remove(value);
-              }),
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _count,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Number of ads',
-                helperText: '1–100 ads, subject to group posting intervals',
+                    const SizedBox(width: 6),
+                    const Icon(CupertinoIcons.chevron_right, size: 15),
+                  ],
+                ),
+                onTap: _pickDuration,
               ),
-              validator: (v) {
-                final n = int.tryParse(v ?? '');
-                return n == null || n < 1 || n > 100
-                    ? 'Enter a number from 1 to 100'
-                    : null;
-              },
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<int>(
-              initialValue: _durationHours,
-              decoration: const InputDecoration(labelText: 'Campaign duration'),
-              items:
-                  ({
-                        1,
-                        6,
-                        12,
-                        24,
-                        48,
-                        72,
-                        168,
-                        336,
-                        720,
-                        _durationHours,
-                      }.toList()..sort())
-                      .map(
-                        (h) => DropdownMenuItem(
-                          value: h,
-                          child: Text(
-                            h == 1
-                                ? '1 hour'
-                                : h >= 168 && h % 24 == 0
-                                ? '${h ~/ 24} days'
-                                : '$h hours',
-                          ),
-                        ),
-                      )
-                      .toList(),
-              onChanged: (v) => setState(() => _durationHours = v ?? 24),
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              'Ready WhatsApp groups on this device',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 5),
-            ...widget.targets.map(_targetTile),
-            const SizedBox(height: 16),
-            const Text(
-              'Optional supporting listings',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const Text('Every fourth ad can feature one supporting listing.'),
-            Wrap(
-              spacing: 7,
-              children: widget.listings
-                  .where((item) => item['id'] != _primaryId)
-                  .map((item) {
-                    final id = item['id'].toString();
-                    return FilterChip(
-                      label: Text(
-                        item['title'].toString(),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      selected: _supportIds.contains(id),
-                      onSelected: (yes) => setState(
-                        () =>
-                            yes ? _supportIds.add(id) : _supportIds.remove(id),
-                      ),
-                    );
-                  })
-                  .toList(),
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _discountLabel,
-              maxLength: 80,
-              decoration: const InputDecoration(
-                labelText: 'Optional discount label',
-                hintText: 'Weekend offer',
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: TextFormField(
+                  controller: _count,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Ads',
+                    hintText: '6',
+                    border: InputBorder.none,
+                  ),
+                  validator: (value) {
+                    final count = int.tryParse(value ?? '');
+                    return count == null || count < 1 || count > 100
+                        ? 'Choose 1–100 ads'
+                        : null;
+                  },
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _discountAmount,
-              maxLength: 40,
-              decoration: const InputDecoration(
-                labelText: 'Optional discount amount',
-                hintText: '10% off',
+            ],
+          ),
+          InsetGroup(
+            title: 'Share on',
+            children: [
+              if (widget.targets.isEmpty)
+                const ListTile(title: Text('Connect a channel in Settings')),
+              ...widget.targets.map(_targetTile),
+            ],
+          ),
+          const SizedBox(height: 20),
+          InsetGroup(
+            children: [
+              ExpansionTile(
+                title: const Text(
+                  'Make it yours',
+                  style: TextStyle(fontSize: 16),
+                ),
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                children: [
+                  TextFormField(
+                    controller: _name,
+                    decoration: const InputDecoration(
+                      labelText: 'Name (optional)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Supporting items'),
+                    subtitle: _supportIds.isEmpty
+                        ? null
+                        : Text('${_supportIds.length} selected'),
+                    trailing: const Icon(CupertinoIcons.add_circled),
+                    onTap: _pickSupporting,
+                  ),
+                  if (_supportIds.isNotEmpty)
+                    Wrap(
+                      spacing: 6,
+                      children: widget.listings
+                          .where(
+                            (item) =>
+                                _supportIds.contains(item['id']?.toString()),
+                          )
+                          .map(
+                            (item) => InputChip(
+                              label: Text(
+                                item['title'].toString(),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onDeleted: () => setState(
+                                () => _supportIds.remove(item['id'].toString()),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  TextFormField(
+                    controller: _discountLabel,
+                    decoration: const InputDecoration(
+                      labelText: 'Offer',
+                      hintText: 'Weekend offer',
+                    ),
+                  ),
+                  TextFormField(
+                    controller: _discountAmount,
+                    decoration: const InputDecoration(
+                      labelText: 'Amount',
+                      hintText: '10% off',
+                    ),
+                  ),
+                  TextFormField(
+                    controller: _cta,
+                    maxLength: 100,
+                    decoration: const InputDecoration(
+                      labelText: 'Call to action',
+                      hintText: 'Message us to order',
+                    ),
+                  ),
+                  TextFormField(
+                    controller: _feature,
+                    maxLength: 180,
+                    decoration: const InputDecoration(labelText: 'Highlight'),
+                  ),
+                  TextFormField(
+                    controller: _location,
+                    maxLength: 100,
+                    decoration: const InputDecoration(labelText: 'Location'),
+                  ),
+                  TextFormField(
+                    controller: _contact,
+                    maxLength: 32,
+                    decoration: const InputDecoration(labelText: 'WhatsApp'),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _cta,
-              maxLength: 100,
-              decoration: const InputDecoration(
-                labelText: 'Optional ad widget / call to action',
-                hintText: 'Message us to order',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _feature,
-              maxLength: 180,
-              decoration: const InputDecoration(
-                labelText: 'Optional product feature widget',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _location,
-              maxLength: 100,
-              decoration: const InputDecoration(
-                labelText: 'Optional location widget',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _contact,
-              maxLength: 32,
-              decoration: const InputDecoration(
-                labelText: 'Optional WhatsApp contact widget',
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (_saveError != null)
-              Text(
-                _saveError!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            FilledButton.icon(
-              onPressed: _saving ? null : _save,
-              icon: _saving
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.save_outlined),
-              label: Text(
-                _saving
-                    ? 'Saving draft…'
-                    : widget.editing
-                    ? 'Save changes'
-                    : 'Save draft',
-              ),
-            ),
-          ],
+            ],
+          ),
+        ],
+      ),
+    ),
+    bottomNavigationBar: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        child: FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: _saving
+                ? const CupertinoActivityIndicator()
+                : const Text('Create boost'),
+          ),
         ),
       ),
     ),
   );
 
   Widget _targetTile(Map<String, dynamic> target) {
-    final ready = target['ready'] == true && target['allowed'] == true;
+    final ready =
+        target['ready'] == true &&
+        target['allowed'] == true &&
+        target['paused'] != true;
     final id = target['id'].toString();
-    return CheckboxListTile(
-      contentPadding: EdgeInsets.zero,
-      value: ready && _targetIds.contains(id),
-      onChanged: ready
-          ? (checked) => setState(
-              () =>
-                  checked == true ? _targetIds.add(id) : _targetIds.remove(id),
-            )
-          : null,
-      title: Text(target['name']?.toString() ?? 'Group'),
+    return ListTile(
+      title: Text(target['name']?.toString() ?? 'Channel'),
       subtitle: Text(
         ready
-            ? 'Every ${target['intervalMinutes']} min · ready'
+            ? 'Every ${target['intervalMinutes']} min'
             : target['paused'] == true
-            ? 'Paused in group settings'
-            : 'Needs identity review or posting permission',
+            ? 'Paused'
+            : 'Check in Settings',
       ),
-      activeColor: const Color(0xFF65E6C4),
-      controlAffinity: ListTileControlAffinity.leading,
+      trailing: CupertinoSwitch(
+        value: ready && _targetIds.contains(id),
+        onChanged: ready
+            ? (selected) => setState(
+                () => selected ? _targetIds.add(id) : _targetIds.remove(id),
+              )
+            : null,
+      ),
     );
   }
+
+  Widget _selectedListingTile(
+    Map<String, dynamic> item, {
+    required VoidCallback onTap,
+  }) {
+    final type = item['type']?.toString().toUpperCase() == 'SERVICE'
+        ? 'Service'
+        : 'Product';
+    final description = _plainListingDescription(item['description']);
+    return Material(
+      color: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF1C1C1E)
+          : Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: Theme.of(
+                context,
+              ).colorScheme.onSurface.withValues(alpha: .08),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _CataloguePhoto(url: item['imageUrl']?.toString()),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item['title']?.toString() ?? 'Catalogue item',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '$type · ${_priceLabel(item['priceUgx'])}',
+                      style: const TextStyle(
+                        color: Color(0xFF65E6C4),
+                        fontSize: 12,
+                      ),
+                    ),
+                    if (description.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 7),
+              const Icon(Icons.search, color: Colors.white60),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ListingPickerDialog extends StatefulWidget {
+  const _ListingPickerDialog({
+    required this.title,
+    required this.listings,
+    required this.selectedIds,
+    this.excludedId,
+    this.multiSelect = false,
+  });
+
+  final String title;
+  final List<Map<String, dynamic>> listings;
+  final Set<String> selectedIds;
+  final String? excludedId;
+  final bool multiSelect;
+
+  @override
+  State<_ListingPickerDialog> createState() => _ListingPickerDialogState();
+}
+
+class _ListingPickerDialogState extends State<_ListingPickerDialog> {
+  final TextEditingController _search = TextEditingController();
+  late final Set<String> _selected = {...widget.selectedIds};
+  late final List<_PromoteListingEntry> _entries;
+  int _productCount = 0;
+  int _serviceCount = 0;
+  int _photoCount = 0;
+  Timer? _searchTimer;
+  String _kind = 'ALL';
+
+  @override
+  void initState() {
+    super.initState();
+    _entries = widget.listings
+        .map(_PromoteListingEntry.new)
+        .toList(growable: false);
+    _serviceCount = _entries.where((entry) => entry.isService).length;
+    _productCount = _entries.length - _serviceCount;
+    _photoCount = _entries.where((entry) => entry.hasPhoto).length;
+  }
+
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<_PromoteSearchResult> get _filtered {
+    final query = _normalizeListingQuery(_search.text);
+    final candidates = _entries.where((entry) {
+      final id = entry.listing['id']?.toString() ?? '';
+      if (id == widget.excludedId) return false;
+      final type = entry.isService ? 'SERVICE' : 'PRODUCT';
+      if (_kind != 'ALL' && type != _kind) return false;
+      return true;
+    });
+    if (query.isEmpty) {
+      final suggestions = candidates.toList()
+        ..sort((a, b) {
+          final aSelected = _selected.contains(a.listing['id']?.toString());
+          final bSelected = _selected.contains(b.listing['id']?.toString());
+          if (aSelected != bSelected) return aSelected ? -1 : 1;
+          final views = b.viewCount.compareTo(a.viewCount);
+          return views != 0 ? views : a.title.compareTo(b.title);
+        });
+      return suggestions
+          .take(30)
+          .map((entry) => _PromoteSearchResult(entry, 0))
+          .toList(growable: false);
+    }
+
+    final tokens = query
+        .split(' ')
+        .where((token) => token.isNotEmpty)
+        .toList(growable: false);
+    final matches = <_PromoteSearchResult>[];
+    for (final entry in candidates) {
+      final score = entry.score(query, tokens);
+      if (score >= 0) matches.add(_PromoteSearchResult(entry, score));
+    }
+    matches.sort((a, b) {
+      final score = b.score.compareTo(a.score);
+      if (score != 0) return score;
+      final views = b.entry.viewCount.compareTo(a.entry.viewCount);
+      return views != 0 ? views : a.entry.title.compareTo(b.entry.title);
+    });
+    return matches;
+  }
+
+  void _searchChanged(String _) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(const Duration(milliseconds: 120), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _finish() {
+    final selected = _entries
+        .where((entry) => _selected.contains(entry.listing['id']?.toString()))
+        .map((entry) => entry.listing)
+        .toList(growable: false);
+    Navigator.pop(context, selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final results = _filtered;
+    final query = _normalizeListingQuery(_search.text);
+    final height = MediaQuery.sizeOf(context).height;
+    final availableHeight = height - MediaQuery.of(context).viewInsets.bottom;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 560,
+        height: (availableHeight * .66).clamp(180.0, 620.0).toDouble(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _search,
+              autofocus: true,
+              onChanged: _searchChanged,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search a product, brand, model, or service',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          _searchTimer?.cancel();
+                          _search.clear();
+                          setState(() {});
+                        },
+                        icon: const Icon(Icons.close),
+                      ),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 7,
+              children: [
+                _filterChip('ALL', 'All ${widget.listings.length}'),
+                _filterChip('PRODUCT', 'Products $_productCount'),
+                _filterChip('SERVICE', 'Services $_serviceCount'),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Text(
+              query.isEmpty
+                  ? '${_entries.any((entry) => entry.viewCount > 0) ? 'Most viewed' : 'Suggested items'} · ${results.length} shown · $_photoCount with usable photos'
+                  : '${results.length} ranked matches · $_photoCount with usable photos in the catalogue',
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 4),
+            Expanded(
+              child: results.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'No matching catalogue items. Try another search.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white60),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: results.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final result = results[index];
+                        final entry = result.entry;
+                        final item = entry.listing;
+                        final id = item['id']?.toString() ?? '';
+                        final selected = _selected.contains(id);
+                        final hasPhoto = entry.hasPhoto;
+                        final type = entry.isService ? 'Service' : 'Product';
+                        final description = _plainListingDescription(
+                          item['description'],
+                        );
+                        final category = entry.category.isEmpty
+                            ? ''
+                            : ' · ${entry.category}';
+                        final views = entry.viewCount > 0
+                            ? ' · ${entry.viewCount} views'
+                            : '';
+                        final detail =
+                            '$type$category · ${_price(item['priceUgx'])}$views${hasPhoto ? '' : ' · Needs a usable photo'}${description.isEmpty ? '' : ' · $description'}';
+                        return ListTile(
+                          key: ValueKey('promote-listing-$id'),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 3,
+                            vertical: 3,
+                          ),
+                          leading: _CataloguePhoto(
+                            url: item['imageUrl']?.toString(),
+                          ),
+                          enabled: hasPhoto,
+                          title: Text(
+                            item['title']?.toString() ?? 'Catalogue item',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            detail,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white60,
+                              fontSize: 12,
+                            ),
+                          ),
+                          trailing: !hasPhoto
+                              ? const Icon(
+                                  Icons.image_not_supported_outlined,
+                                  color: Colors.white38,
+                                )
+                              : widget.multiSelect
+                              ? Checkbox(
+                                  value: selected,
+                                  onChanged: (_) => _toggle(id),
+                                )
+                              : selected
+                              ? const Icon(
+                                  Icons.check_circle,
+                                  color: Color(0xFF65E6C4),
+                                )
+                              : const Icon(Icons.chevron_right),
+                          onTap: !hasPhoto
+                              ? null
+                              : () {
+                                  if (widget.multiSelect) {
+                                    _toggle(id);
+                                  } else {
+                                    Navigator.pop(
+                                      context,
+                                      <Map<String, dynamic>>[item],
+                                    );
+                                  }
+                                },
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        if (widget.multiSelect)
+          FilledButton(
+            onPressed: _finish,
+            child: Text('Use selected (${_selected.length})'),
+          ),
+      ],
+    );
+  }
+
+  Widget _filterChip(String value, String label) => ChoiceChip(
+    label: Text(label),
+    selected: _kind == value,
+    onSelected: (_) => setState(() => _kind = value),
+  );
+
+  void _toggle(String id) => setState(
+    () => _selected.contains(id) ? _selected.remove(id) : _selected.add(id),
+  );
+
+  String _price(dynamic value) {
+    final amount = value is num ? value : num.tryParse(value?.toString() ?? '');
+    if (amount == null || amount <= 0) return 'Price not listed';
+    return 'UGX ${amount.round()}';
+  }
+}
+
+class _PromoteListingEntry {
+  _PromoteListingEntry(this.listing)
+    : isService = listing['type']?.toString().toUpperCase() == 'SERVICE',
+      hasPhoto = listing['imageAvailable'] == true,
+      title = listing['title']?.toString() ?? '',
+      category = listing['category']?.toString().trim() ?? '',
+      viewCount = listing['viewCount'] is num
+          ? (listing['viewCount'] as num).toInt()
+          : 0,
+      normalizedTitle = _normalizeListingQuery(
+        listing['title']?.toString() ?? '',
+      ),
+      normalizedCategory = _normalizeListingQuery(
+        listing['category']?.toString() ?? '',
+      ),
+      normalizedDescription = _normalizeListingQuery(
+        _plainListingDescription(listing['description']),
+      ),
+      normalizedId = _normalizeListingQuery(listing['id']?.toString() ?? '');
+
+  final Map<String, dynamic> listing;
+  final String title;
+  final String category;
+  final String normalizedTitle;
+  final String normalizedCategory;
+  final String normalizedDescription;
+  final String normalizedId;
+  final bool isService;
+  final bool hasPhoto;
+  final int viewCount;
+
+  late final List<String> _titleWords = _listingWords(normalizedTitle);
+  late final List<String> _categoryWords = _listingWords(normalizedCategory);
+  late final List<String> _descriptionWords = _listingWords(
+    normalizedDescription,
+  );
+
+  int score(String query, List<String> queryTokens) {
+    if (normalizedTitle == query || normalizedId == query) return 12000;
+    if (normalizedTitle.startsWith(query)) return 10000;
+    if (normalizedTitle.contains(query)) return 8500;
+
+    var matched = 0;
+    var score = 0;
+    for (final token in queryTokens) {
+      if (normalizedId.contains(token)) {
+        matched++;
+        score += 2600;
+      } else if (_titleWords.any((word) => word == token)) {
+        matched++;
+        score += 2200;
+      } else if (_titleWords.any((word) => word.startsWith(token))) {
+        matched++;
+        score += 1800;
+      } else if (_categoryWords.any(
+        (word) => word == token || word.startsWith(token),
+      )) {
+        matched++;
+        score += 1200;
+      } else if (_descriptionWords.any(
+        (word) => word == token || word.startsWith(token),
+      )) {
+        matched++;
+        score += 500;
+      } else if (token.length >= 4 &&
+          _titleWords.any((word) => _isCloseSpelling(token, word))) {
+        matched++;
+        score += 2400;
+        if (_titleWords.isNotEmpty &&
+            _isCloseSpelling(token, _titleWords.first)) {
+          score += 1200;
+        }
+      }
+    }
+    if (matched == 0) return -1;
+    if (matched == queryTokens.length) score += 1800;
+    return score + (hasPhoto ? 25 : 0);
+  }
+}
+
+class _PromoteSearchResult {
+  const _PromoteSearchResult(this.entry, this.score);
+  final _PromoteListingEntry entry;
+  final int score;
+}
+
+String _plainListingDescription(dynamic value) {
+  var text = value?.toString() ?? '';
+  text = text.replaceAll(RegExp(r'<[^>]*>'), ' ');
+  final entities = <String, String>{
+    '&nbsp;': ' ',
+    '&#160;': ' ',
+    '&amp;': '&',
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&#39;': String.fromCharCode(39),
+    '&#x27;': String.fromCharCode(39),
+  };
+  for (final entry in entities.entries) {
+    text = text.replaceAll(
+      RegExp(entry.key, caseSensitive: false),
+      entry.value,
+    );
+  }
+  return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+String _normalizeListingQuery(String value) => value
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+    .trim()
+    .replaceAll(RegExp(r'\s+'), ' ');
+
+List<String> _listingWords(String value) =>
+    value.split(' ').where((word) => word.isNotEmpty).toList(growable: false);
+
+bool _isCloseSpelling(String query, String candidate) {
+  final maxDistance = query.length >= 6 ? 2 : 1;
+  if ((query.length - candidate.length).abs() > maxDistance) return false;
+  var previous = List<int>.generate(candidate.length + 1, (index) => index);
+  for (var row = 1; row <= query.length; row++) {
+    final current = List<int>.filled(candidate.length + 1, row);
+    var rowMinimum = current[0];
+    for (var column = 1; column <= candidate.length; column++) {
+      final substitutionCost =
+          query.codeUnitAt(row - 1) == candidate.codeUnitAt(column - 1) ? 0 : 1;
+      var distance = current[column - 1] + 1;
+      final deletion = previous[column] + 1;
+      if (deletion < distance) distance = deletion;
+      final substitution = previous[column - 1] + substitutionCost;
+      if (substitution < distance) distance = substitution;
+      current[column] = distance;
+      if (current[column] < rowMinimum) rowMinimum = current[column];
+    }
+    if (rowMinimum > maxDistance) return false;
+    previous = current;
+  }
+  return previous.last <= maxDistance;
 }

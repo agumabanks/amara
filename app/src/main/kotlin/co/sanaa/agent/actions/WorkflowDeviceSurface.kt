@@ -11,6 +11,7 @@ interface WorkflowDeviceSurface {
     /** STRUCTURAL boundary: device-writing primitives only run inside [transacted]. */
     suspend fun <T> transacted(block: suspend AccessibilityActions.TransactionScope.() -> T): T
 
+    fun isExactWhatsAppTarget(target: String): Boolean = false
     fun snapshot(): WhatsAppScreenSnapshot
     fun observeMessageNodes(content: String): MessageNodeFacts
     fun messageDeliveryState(message: String): String?

@@ -10,9 +10,11 @@ object DeadlineWorkDiscovery {
         if(snapshot.ownerActive) refresh(queue,sources,snapshot.copy(ownerActive=false))
     }
 
-    suspend fun refresh(queue: WorkQueue, sources: List<WorkSource>, snapshot: WorldSnapshot) {
+    suspend fun refresh(queue: WorkQueue, sources: List<WorkSource>, snapshot: WorldSnapshot,
+        replyReady: () -> Boolean = { queue.hasReadyIncomingReply() }) {
         if (snapshot.ownerActive || snapshot.quietHours) return
         for (source in sources) {
+            if (replyReady()) return
             try {
                 (AmaraWorkLoop.boundedProposal { source.proposeDeadlineWork(snapshot) }
                     ?: throw IllegalStateException("Deadline source exceeded its proposal budget")).filter { it.kind in setOf(

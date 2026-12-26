@@ -34,4 +34,10 @@ class TikTokFeedReadinessTest {
         assertFalse(TikTokFeedReadiness.canSkipUnreadable(true,true,false,true,false))
     }
 
+    @Test fun capturedCaptionlessOppoFeedCanNavigateWithHeadingAvatarCreatorAndSearch() {
+        assertTrue(TikTokFeedReadiness.ready(true,false,false,true,true,true,false,true))
+        assertFalse(TikTokFeedReadiness.ready(true,false,false,true,true,false,false,true))
+        assertFalse(TikTokFeedReadiness.ready(true,false,false,true,true,true,false,false))
+    }
+
 }
