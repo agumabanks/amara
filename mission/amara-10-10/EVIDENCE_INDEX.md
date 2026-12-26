@@ -44,14 +44,16 @@ Use `GATE_YYYYMMDD_HHMM_KIND.ext`, where `KIND` is `before`, `action`, `result`,
 
 ## Existing baseline evidence
 
+The original captures and reports are stored locally under `artifacts/legacy-root/` and excluded from Git.
+
 | Capability | Evidence |
 |---|---|
-| Phone health | `../../PHONE_ACCESS_SCREEN.png`, `../../PHONE_ACCESS_SCREEN.xml` |
-| Terminal access blocker | `../../SOKO_INTELLIGENCE_BLOCKER_FINAL.png`, `../../SOKO_INTELLIGENCE_BLOCKER_FINAL.xml` |
-| Adaptive Soko crawl | `../../STEP_ADAPTIVE_SOKO_REPORT.md`, `../../V08_FINAL_CRAWL.png`, `../../V08_FINAL_RESULT.xml` |
-| Soko/WhatsApp Studio share | `../../SOKO_STUDIO_SHARE_REPORT.md`, `../../SOKO_STUDIO_WHATSAPP_RESULT.png` |
-| Command-screen WhatsApp | `../../STEP1_REPORT.md`, `../../COMMAND_STEP1_PROOF.png` |
-| WhatsApp attachment | `../../WHATSAPP_ATTACHMENT_PROOF.png`, `../../WA_ATTACHMENT_RESULT.xml` |
-| Observe–Analyze–Act receipt | `../../V07_OAAR_RECEIPT.png`, `../../V07_OAAR_RECEIPT.xml` |
+| Phone health | `../../artifacts/legacy-root/PHONE_ACCESS_SCREEN.png`, `../../artifacts/legacy-root/PHONE_ACCESS_SCREEN.xml` |
+| Terminal access blocker | `../../artifacts/legacy-root/SOKO_INTELLIGENCE_BLOCKER_FINAL.png`, `../../artifacts/legacy-root/SOKO_INTELLIGENCE_BLOCKER_FINAL.xml` |
+| Adaptive Soko crawl | `../../artifacts/legacy-root/STEP_ADAPTIVE_SOKO_REPORT.md`, `../../artifacts/legacy-root/V08_FINAL_CRAWL.png`, `../../artifacts/legacy-root/V08_FINAL_RESULT.xml` |
+| Soko/WhatsApp Studio share | `../../artifacts/legacy-root/SOKO_STUDIO_SHARE_REPORT.md`, `../../artifacts/legacy-root/SOKO_STUDIO_WHATSAPP_RESULT.png` |
+| Command-screen WhatsApp | `../../artifacts/legacy-root/STEP1_REPORT.md`, `../../artifacts/legacy-root/COMMAND_STEP1_PROOF.png` |
+| WhatsApp attachment | `../../artifacts/legacy-root/WHATSAPP_ATTACHMENT_PROOF.png`, `../../artifacts/legacy-root/WA_ATTACHMENT_RESULT.xml` |
+| Observe–Analyze–Act receipt | `../../artifacts/legacy-root/V07_OAAR_RECEIPT.png`, `../../artifacts/legacy-root/V07_OAAR_RECEIPT.xml` |
 
 Historical evidence proves only the named build and scenario; it does not automatically pass the final certification gates.

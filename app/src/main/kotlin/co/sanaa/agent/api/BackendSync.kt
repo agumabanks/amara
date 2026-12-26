@@ -91,6 +91,50 @@ class BackendSync(private val context: Context, private val config: SecureConfig
         return (0 until commands.length()).map { commands.getJSONObject(it) }
     }
 
+    /** Only the first successful claim can authorize execution. A lost response stays held. */
+    suspend fun claimFleetCommand(commandId: String): Boolean {
+        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return false
+        if (!commandId.matches(Regex("[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"))) return false
+        return try {
+            val result = post("fleet-commands/${config.deviceId}/$commandId/claim", JSONObject())
+            result.opt("claimed") == true && result.optString("command_id") == commandId
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** A claimed command never goes back into the execution queue on a lost receipt. */
+    suspend fun drainFleetCommands(fleetCommands: FleetCommandExecutor) {
+        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return
+        for (command in pendingFleetCommands()) {
+            val id = command.optString("id")
+            val name = command.optString("command")
+            if (command.optString("target_state") != "pending" || !claimFleetCommand(id)) continue
+            if (!config.ownerAllowsWork() || !config.configSyncEnabled) return
+            val outcome = when (name) {
+                "pause_work", "resume_work", "system_lockout", "system_unlock" -> {
+                    // Re-read the current revision. Never apply a stale command over a newer hold.
+                    val current = fetchConfig()
+                    val matches = when (name) {
+                        "pause_work" -> current.opt("remote_work_paused") == true
+                        "resume_work" -> current.opt("remote_work_paused") == false
+                        "system_lockout" -> current.opt("system_lockout") == true
+                        else -> current.opt("system_lockout") == false
+                    }
+                    if (matches) FleetCommandExecutor.Outcome("acked", reportState = "done")
+                    else FleetCommandExecutor.Outcome("acked", "CONTROL_UNAVAILABLE", "failed")
+                }
+                else -> if (name != "ask_status" && config.remoteWorkBlocker() != null) {
+                    FleetCommandExecutor.Outcome("acked", "POLICY_BLOCKED", "failed")
+                } else fleetCommands.execute(name, command.optJSONObject("payload") ?: org.json.JSONObject())
+            }
+            val recorded = reportFleetCommand(id, outcome.reportState ?: "failed", outcome.reasonCode, outcome.detail)
+            android.util.Log.i("AgentRuntime", "Fleet command $name/$id outcome recorded=$recorded")
+        }
+    }
+
     suspend fun acknowledgeFleetCommand(commandId: String, state: String, reasonCode: String? = null, detail: JSONObject? = null): Boolean {
         if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return false
         val body = JSONObject().put("state", state)

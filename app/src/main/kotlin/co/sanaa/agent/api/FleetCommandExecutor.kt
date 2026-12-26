@@ -58,8 +58,6 @@ class FleetCommandExecutor(
         }
         "resume_work" -> {
             config.remoteWorkPaused = false
-            config.systemLockout = false
-            config.systemLockoutReason = ""
             android.util.Log.i(TAG, "Fleet resume_work applied")
             Outcome("acked", reportState = "done")
         }

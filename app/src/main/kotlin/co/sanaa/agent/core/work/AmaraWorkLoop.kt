@@ -61,6 +61,7 @@ class AmaraWorkLoop(
     /** Privacy-safe brain trace sink; no-op in tests that do not provide one. */
     private val trace: (WorkKind, String, String, String) -> Unit = { _, _, _, _ -> },
     private val inspectionHold: InspectionHold? = null,
+    private val onTerminalOutcome: (WorkResult) -> Unit = {},
 ) {
     private val wakeSignal = Channel<WakeReason>(Channel.CONFLATED)
     @Volatile private var inspectionUntil = 0L
@@ -566,6 +567,7 @@ class AmaraWorkLoop(
                     .put("observed_at", item.payload.optLong("inbound_observed_at")))
 
             // Handle result
+            var requeued = false
             if (result.status == WorkStatus.DONE) {
                 queue.complete(item.dedupeKey)
                 safelyReport { blockers.outcome(result) }
@@ -573,6 +575,7 @@ class AmaraWorkLoop(
                 // Apply failure recovery
                 val recovery = if(activityCycle.retireFailedOccurrence(result)) RecoveryDecision.Drop
                     else executor.decideRecovery(item, result, item.attempt + 1)
+                requeued = recovery is RecoveryDecision.Requeue
                 when (recovery) {
                     is RecoveryDecision.Drop -> queue.complete(item.dedupeKey)
                     is RecoveryDecision.Requeue -> queue.requeue(
@@ -602,6 +605,7 @@ class AmaraWorkLoop(
             }
 
             // Durable disposition precedes fallible analytics; telemetry cannot strand work.
+            if (!requeued) safelyReport { onTerminalOutcome(result) }
             safelyReport { governor.recordExecution(result) }
             safelyReport { activityCycle.outcome(result) }
             safelyReport { onOutcome(result) }

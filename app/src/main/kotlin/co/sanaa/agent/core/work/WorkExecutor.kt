@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import co.sanaa.agent.actions.AccessibilityActions
+import co.sanaa.agent.core.promote.PromoteCreativeBuilder
+import co.sanaa.agent.core.promote.PromoteDelivery
+import co.sanaa.agent.core.promote.PromoteSchedule
 import co.sanaa.agent.core.SideEffectOutcome
 import co.sanaa.agent.core.SideEffectRunner
 import co.sanaa.agent.core.CapabilityIds
@@ -116,24 +119,6 @@ class WorkExecutor(
                 status = WorkStatus.FAILED,
                 failure = FailureInfo(classifyPreparationException(e), e.message ?: "Unknown error", recoverable = true),
                 screenSecondsUsed = 0,
-            )
-        }
-        val promoteId = item.payload.optString("promote_campaign_id")
-        val promoteIndex = item.payload.optInt("promote_slot_index", -1)
-        val terminalPromoteOutcome = result.status != WorkStatus.FAILED || result.failure?.recoverable == false
-        if (promoteId.isNotBlank() && promoteIndex >= 0 && terminalPromoteOutcome) runCatching {
-            val store = co.sanaa.agent.core.AgentRuntime.get(context).promoteCampaigns
-            val receipt = when (result.status) {
-                WorkStatus.DONE -> co.sanaa.agent.core.promote.SlotOutcome.VERIFIED
-                WorkStatus.ESCALATED -> co.sanaa.agent.core.promote.SlotOutcome.UNCERTAIN
-                WorkStatus.SKIPPED -> co.sanaa.agent.core.promote.SlotOutcome.HELD
-                WorkStatus.FAILED, WorkStatus.PARTIAL -> co.sanaa.agent.core.promote.SlotOutcome.FAILED
-            }
-            val campaign = store.campaign(promoteId)
-            val slot = campaign?.let { co.sanaa.agent.core.promote.PromoteSchedule.slots(it).getOrNull(promoteIndex) }
-            if (slot != null && store.slots(promoteId).none { it.index == promoteIndex }) store.claim(slot)
-            store.recordOutcome(promoteId, promoteIndex, receipt,
-                result.failure?.summary.orEmpty().take(500).ifBlank { if (receipt == co.sanaa.agent.core.promote.SlotOutcome.VERIFIED) "Delivery verified" else result.outcomeFacts.firstOrNull().orEmpty() },
             )
         }
         runCatching { co.sanaa.agent.core.ModuleActivityStore(context).use { it.record(result) } }
@@ -786,6 +771,21 @@ class WorkExecutor(
                 !co.sanaa.agent.actions.WhatsAppReservedGroupTarget.matches(target) }
             ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
                 FailureClass.POLICY_BLOCKED, "Group destination identity changed or is missing; no send attempted", false))
+        val promoteCampaignId = item.payload.optString("promote_campaign_id")
+        val promoteCampaign = if (promoteCampaignId.isBlank()) null else runtime.promoteCampaigns.campaign(promoteCampaignId)
+        val promoteSlot = promoteCampaign?.let { PromoteDelivery.slot(it, item) }
+        if (promoteCampaignId.isNotBlank() || item.dedupeKey.startsWith("promote:")) {
+            if (promoteCampaign == null || promoteSlot == null ||
+                promoteSlot.target.deviceId != runtime.backend.pairingDeviceId() ||
+                !PromoteSchedule.isOpen(promoteCampaign, promoteSlot, System.currentTimeMillis()))
+                return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                    "Promote slot is inactive, outside its window or no longer matches this device and group", false))
+        }
+        // A routine ad can already be in the queue when the owner activates Promote.
+        fun reservedForCampaign() = item.dedupeKey.startsWith("wa-group-period:") &&
+            groupId in runtime.promoteCampaigns.reservedGroups(runtime.backend.pairingDeviceId())
+        if (reservedForCampaign()) return WorkResult(item, WorkStatus.SKIPPED,
+            outcomeFacts = listOf("Group reserved for an active Promote campaign"))
         fun allowed() = runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled &&
             runtime.contacts.listAll().filter { it.isGroup }.let { groups ->
                 co.sanaa.agent.core.work.sources.GroupDestinationBinding.matches(groupId, target,
@@ -898,22 +898,10 @@ class WorkExecutor(
             return WorkResult(item, WorkStatus.FAILED, failure = FailureInfo(FailureClass.APP_STATE,
                 "Terminal shop verification unavailable after bounded recovery; no group send attempted", false))
         }
+        if (promoteCampaign != null && promoteCampaign.shopScope.isNotBlank() && promoteCampaign.shopScope != shop.scope)
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                "This campaign belongs to a different shop", false))
         val rotationAudience = co.sanaa.agent.core.growth.GrowthStore.groupAudience(shop.scope, groupId)
-        val promoteCampaignId = item.payload.optString("promote_campaign_id")
-        val promoteSlotIndex = item.payload.optInt("promote_slot_index", -1)
-        val promoteCampaign = if (promoteCampaignId.isBlank()) null else runtime.promoteCampaigns.campaign(promoteCampaignId)
-            ?: return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
-                FailureClass.POLICY_BLOCKED, "Promote campaign no longer exists; no group ad attempted", false))
-        val promoteSlot = if (promoteCampaign == null) null else
-            co.sanaa.agent.core.promote.PromoteSchedule.slots(promoteCampaign).getOrNull(promoteSlotIndex)
-                ?.takeIf { it.target.destination == co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS &&
-                    it.target.targetId == groupId && it.target.deviceId == runtime.backend.pairingDeviceId() &&
-                    co.sanaa.agent.core.promote.PromoteSchedule.workKey(it) == item.dedupeKey }
-                ?: return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(
-                    FailureClass.POLICY_BLOCKED, "Promote slot target or device changed; no group ad attempted", false))
-        if (promoteCampaign != null && promoteCampaign.status != co.sanaa.agent.core.promote.PromoteStatus.ACTIVE)
-            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
-                FailureClass.POLICY_BLOCKED, "Promote campaign is paused or inactive; no group ad attempted", false))
         if (item.payload.optString("message").isNotBlank() && item.payload.optString("shop_scope") != shop.scope) {
             if (runtime.memory.allSideEffectTransactions().any { it.idempotencyKey == item.dedupeKey })
                 return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
@@ -928,7 +916,8 @@ class WorkExecutor(
         var groupAd = item.payload.optJSONObject("ad")?.let(co.sanaa.agent.modules.AmaraAdSpec::fromJson)
         if (message.isBlank()) {
             val offerings = try { runtime.soko.promotableOfferings().filter {
-                runtime.groupSettings.acceptsOffer(groupEntry, it) &&
+                (promoteSlot == null || PromoteCreativeBuilder.eligible(it)) &&
+                    runtime.groupSettings.acceptsOffer(groupEntry, it) &&
                     (campaign == null || campaign.scope != shop.scope || it.id !in campaign.excludedListings)
             } }
                 catch (error: java.io.IOException) {
@@ -937,13 +926,16 @@ class WorkExecutor(
                 }
             runtime.evaluation.record("offering_selection_pool",item.dedupeKey,co.sanaa.agent.modules.TikTokProductContent.eligibilitySummary(offerings))
             val prepared = co.sanaa.agent.modules.AdOfferingPreparation.choose(offerings,
-                pinnedId = item.payload.optString("promote_primary_listing_id"),
+                pinnedId = promoteSlot?.primaryListingId.orEmpty(),
                 select = { candidates -> runtime.growthStore.selectForAudience(candidates,
                     rotationAudience,
                     inquiryCounts = runtime.revenueStore.inquiries(System.currentTimeMillis() - 30L * 86_400_000, System.currentTimeMillis())
                         .groupingBy { it.productRef }.eachCount(),
                     trendingListingIds = runtime.marketAnalyzer.groundedTrendListingIds(candidates)) },
-                headline = { candidate -> co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey) },
+                headline = { candidate ->
+                    promoteCampaign?.let { PromoteCreativeBuilder.reviewedHeadline(it, candidate) }
+                        ?: co.sanaa.agent.modules.AdHeadlinePlanner.choose(candidate, runtime.groq, item.dedupeKey)
+                },
                 rejected = { candidate -> recordHeadlineRejection(runtime, item, rotationAudience, candidate) },
                 mediaReady = { candidate ->
                     val photo = co.sanaa.agent.modules.GroupPromotionContent.from(candidate)
@@ -957,8 +949,8 @@ class WorkExecutor(
             val listing = prepared.listing
             val support = promoteSlot?.supportingListingId?.let { id -> offerings.singleOrNull { it.id == id } }
             val promoteCreative = if (promoteSlot == null) null else
-                co.sanaa.agent.core.promote.PromoteCreativeBuilder.build(promoteCampaign!!, promoteSlot, listing, support,
-                    shop.name, runtime.config.publicAdWhatsApp)
+                PromoteCreativeBuilder.build(promoteCampaign!!, promoteSlot, listing, support,
+                    shop.name, runtime.config.publicAdWhatsApp, headline = prepared.headline)
                     ?: return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(
                         FailureClass.PRECONDITION_GONE, "Promote creative is incomplete or exceeds the destination limit; no send attempted", false))
             val content = if (promoteCreative == null)
@@ -979,16 +971,20 @@ class WorkExecutor(
             if (!runtime.workQueue.bindGroupPayload(item.dedupeKey, bound)) return WorkResult(item, WorkStatus.FAILED,
                 failure = FailureInfo(FailureClass.PRECONDITION_GONE, "Could not bind group content", false))
         }
-        if (promoteSlot != null) {
-            val previousClaim = runtime.promoteCampaigns.slots(promoteCampaignId).singleOrNull { it.index == promoteSlotIndex }
-            if (previousClaim == null && !runtime.promoteCampaigns.claim(promoteSlot)) return WorkResult(item, WorkStatus.SKIPPED,
-                failure = FailureInfo(FailureClass.POLICY_BLOCKED, "Promote slot was already claimed or missed; no group ad attempted", false))
-            if (previousClaim != null && previousClaim.outcome != co.sanaa.agent.core.promote.SlotOutcome.CLAIMED)
-                return WorkResult(item, WorkStatus.ESCALATED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
-                    "Promote slot has a settled delivery result; it will not be replayed", false))
+        if (promoteSlot != null && item.payload.optString("message").isNotBlank()) {
+            // A retry must still match the approved listings, price, media and group topics.
+            val offers = runtime.soko.promotableOfferings().filter { runtime.groupSettings.acceptsOffer(groupEntry, it) }
+            val primary = offers.singleOrNull { it.id == promoteSlot.primaryListingId }
+            val support = offers.singleOrNull { it.id == promoteSlot.supportingListingId }
+            val expected = primary?.let { PromoteCreativeBuilder.build(promoteCampaign!!, promoteSlot, it, support,
+                shop.name, runtime.config.publicAdWhatsApp, headline = groupAd?.headline) }
+            if (expected == null || item.payload.optString("listing_id") != expected.primaryListingId ||
+                expected.caption != message || expected.imageUrl != imageUrl || expected.ad != groupAd)
+                return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.PRECONDITION_GONE,
+                    "Saved Promote ad no longer matches the current catalogue or group topics", false))
         }
         // Recheck already-bound queued ads when the owner narrows a group's topics.
-        if ((runtime.groupSettings.row(groupEntry)["offerKeywords"] as String).isNotBlank()) {
+        if (promoteSlot == null && (runtime.groupSettings.row(groupEntry)["offerKeywords"] as String).isNotBlank()) {
             val selectedId = item.payload.optString("listing_id")
             if (item.payload.optString("message").isNotBlank()) {
                 val selected = runtime.soko.promotableOfferings().singleOrNull { it.id == selectedId }
@@ -1005,6 +1001,20 @@ class WorkExecutor(
                 previousEffects.any { it.contentHash == co.sanaa.agent.core.ContentHashing.hash("$message\nphoto-sha256:${media.second}") }))
             return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
                 "Retired campaign creative cannot be replayed; choose a different ad", false))
+        if (promoteSlot != null && !runtime.promoteCampaigns.claim(promoteSlot) &&
+            !runtime.promoteCampaigns.canDispatch(promoteSlot))
+            return WorkResult(item, WorkStatus.SKIPPED, failure = FailureInfo(FailureClass.POLICY_BLOCKED,
+                "Promote slot is closed or already settled", false))
+
+        fun canSend(): Boolean {
+            if (!allowed()) return false
+            if (promoteSlot == null) return !reservedForCampaign()
+            val policy = runtime.groupSettings.row(groupEntry)
+            return promoteSlot.target.deviceId == runtime.backend.pairingDeviceId() &&
+                policy["paused"] != true && runtime.groupSettings.due(groupEntry) <= System.currentTimeMillis() &&
+                runtime.groupSettings.interval(groupEntry).coerceIn(60, 10080) * 60_000L == promoteSlot.target.minIntervalMillis &&
+                runtime.promoteCampaigns.canDispatch(promoteSlot)
+        }
         var photoBlocker: String? = null
         val outcome = sideEffects.execute(
             capabilityId = CapabilityIds.BROADCAST_GROUP_WHATSAPP,
@@ -1012,9 +1022,9 @@ class WorkExecutor(
             idempotencyKey = item.dedupeKey, target = target, content = "$message\nphoto-sha256:${media.second}",
             inputs = mapOf("target" to target, "content" to message, "shop_scope" to shop.scope),
             initiator = co.sanaa.agent.core.Initiator.INTERNAL_RUNTIME,
-            preflight = { if (allowed()) null else "Group permission was revoked" },
+            preflight = { if (canSend()) null else "Group or campaign permission changed" },
             act = { actions.transacted {
-                sendWhatsAppAttachment(target, media.first, "image/jpeg", message, ::allowed).also { photoBlocker=actions.lastWhatsAppPhotoBlocker }
+                sendWhatsAppAttachment(target, media.first, "image/jpeg", message, ::canSend).also { photoBlocker=actions.lastWhatsAppPhotoBlocker }
             } },
             verify = { actions.verifyCaptionedPhoto(target, message) },
         )

@@ -23,6 +23,7 @@ class PromoteCampaignStore(context: Context) :
     fun save(campaign: PromoteCampaign): Boolean {
         require(campaign.status == PromoteStatus.DRAFT) { "Create campaigns as drafts, then activate them through the guarded status action." }
         require(campaign.validationError() == null) { campaign.validationError().orEmpty() }
+        require(campaign.selectionError() == null) { campaign.selectionError().orEmpty() }
         return writableDatabase.insertWithOnConflict(
             "campaigns",
             null,
@@ -37,18 +38,62 @@ class PromoteCampaignStore(context: Context) :
     }
 
     @Synchronized
-    fun campaign(id: String): PromoteCampaign? = readableDatabase.rawQuery(
+    fun campaign(id: String): PromoteCampaign? = payload(id)?.let { decode(JSONObject(it)) }
+
+    private fun payload(id: String): String? = readableDatabase.rawQuery(
         "SELECT payload FROM campaigns WHERE id=?", arrayOf(id),
-    ).use { cursor -> if (cursor.moveToFirst()) decode(JSONObject(cursor.getString(0))) else null }
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+    /** Compare the original payload as well as status so an edit cannot race activation. */
+    @Synchronized
+    fun updateDraft(changes: PromoteCampaign, expectedRevision: Int): Boolean {
+        require(changes.status == PromoteStatus.DRAFT)
+        val raw = payload(changes.id) ?: return false
+        val current = decode(JSONObject(raw))
+        if (current.status != PromoteStatus.DRAFT || current.revision != expectedRevision) return false
+        if (current.shopScope.isNotBlank() && current.shopScope != changes.shopScope) return false
+        val updated = changes.copy(
+            createdAtMillis = current.createdAtMillis, startsAtMillis = current.startsAtMillis,
+            revision = current.revision + 1, previewHeadline = "",
+        )
+        require(updated.validationError() == null) { updated.validationError().orEmpty() }
+        require(updated.selectionError() == null) { updated.selectionError().orEmpty() }
+        return replace(raw, updated)
+    }
+
+    @Synchronized
+    fun rememberPreview(draft: PromoteCampaign, headline: String): Boolean {
+        require(draft.status == PromoteStatus.DRAFT && headline.isNotBlank())
+        val raw = payload(draft.id) ?: return false
+        val current = decode(JSONObject(raw))
+        if (current != draft) return false
+        return current.previewHeadline == headline || replace(raw, current.copy(previewHeadline = headline), touch = false)
+    }
+
+    private fun replace(original: String, updated: PromoteCampaign, touch: Boolean = true): Boolean =
+        writableDatabase.update("campaigns", ContentValues().apply {
+            put("status", updated.status.name)
+            put("payload", encode(updated).toString())
+            if (touch) put("updated_at", System.currentTimeMillis())
+        }, "id=? AND payload=?", arrayOf(updated.id, original)) == 1
 
     @Synchronized
     fun campaigns(): List<PromoteCampaign> = readableDatabase.rawQuery(
         "SELECT payload FROM campaigns ORDER BY updated_at DESC", null,
     ).use { cursor -> buildList { while (cursor.moveToNext()) add(decode(JSONObject(cursor.getString(0)))) } }
 
+    fun reservedGroups(deviceId: String, nowMillis: Long = System.currentTimeMillis()): Set<String> =
+        campaigns().asSequence()
+            .filter { it.status == PromoteStatus.ACTIVE && nowMillis in it.startsAtMillis until it.endsAtMillis }
+            .flatMap { it.targets.asSequence() }
+            .filter { it.destination == PromoteDestination.WHATSAPP_GROUPS && it.deviceId == deviceId }
+            .map { it.targetId }.toSet()
+
     @Synchronized
-    fun setStatus(id: String, status: PromoteStatus): Boolean {
-        val campaign = campaign(id) ?: return false
+    fun setStatus(id: String, status: PromoteStatus, expectedRevision: Int? = null): Boolean {
+        val raw = payload(id) ?: return false
+        val campaign = decode(JSONObject(raw))
+        if (expectedRevision != null && campaign.revision != expectedRevision) return false
         val transitionAllowed = when (campaign.status) {
             PromoteStatus.DRAFT -> status in setOf(PromoteStatus.ACTIVE, PromoteStatus.CANCELLED)
             PromoteStatus.ACTIVE -> status in setOf(PromoteStatus.PAUSED, PromoteStatus.COMPLETED, PromoteStatus.CANCELLED)
@@ -56,15 +101,25 @@ class PromoteCampaignStore(context: Context) :
             PromoteStatus.COMPLETED, PromoteStatus.CANCELLED -> false
         }
         if (!transitionAllowed) return false
-        if (status == PromoteStatus.ACTIVE) require(campaign.copy(status = status).validationError() == null) {
-            campaign.copy(status = status).validationError().orEmpty()
+        val now = System.currentTimeMillis()
+        val updated = if (status == PromoteStatus.ACTIVE) campaign.forActivation(now) else campaign.copy(status = status)
+        if (status == PromoteStatus.ACTIVE) {
+            require(updated.validationError() == null) { updated.validationError().orEmpty() }
+            if (updated.endsAtMillis <= now) return false
         }
-        if (status == PromoteStatus.ACTIVE && campaign.endsAtMillis <= System.currentTimeMillis()) return false
-        return writableDatabase.update(
-            "campaigns",
-            ContentValues().apply { put("status", status.name); put("payload", encode(campaign.copy(status = status)).toString()); put("updated_at", System.currentTimeMillis()) },
-            "id=?", arrayOf(id),
-        ) == 1
+        return replace(raw, updated)
+    }
+
+    /** Recheck a claimed occurrence while WhatsApp is preparing the attachment. */
+    @Synchronized
+    fun canDispatch(slot: PromoteSlot, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val current = campaign(slot.campaignId) ?: return false
+        if (!PromoteSchedule.isOpen(current, slot, nowMillis) ||
+            PromoteSchedule.slots(current).getOrNull(slot.index) != slot) return false
+        return readableDatabase.rawQuery(
+            "SELECT 1 FROM campaign_slots WHERE campaign_id=? AND slot_index=? AND outcome='CLAIMED'",
+            arrayOf(slot.campaignId, slot.index.toString()),
+        ).use { it.moveToFirst() }
     }
 
     /** First caller claims a slot. Replays from the same or another loop are rejected. */
@@ -90,11 +145,13 @@ class PromoteCampaignStore(context: Context) :
 
     @Synchronized
     fun recordOutcome(campaignId: String, slotIndex: Int, outcome: SlotOutcome, detail: String = ""): Boolean {
+        require(outcome != SlotOutcome.CLAIMED && outcome != SlotOutcome.QUEUED)
         require(detail.length <= 500) { "Slot detail is too long." }
         return writableDatabase.update(
             "campaign_slots",
             ContentValues().apply { put("outcome", outcome.name); put("detail", detail) },
-            "campaign_id=? AND slot_index=?", arrayOf(campaignId, slotIndex.toString()),
+            "campaign_id=? AND slot_index=? AND (outcome IN ('CLAIMED','QUEUED') OR (outcome='UNCERTAIN' AND ?='VERIFIED'))",
+            arrayOf(campaignId, slotIndex.toString(), outcome.name),
         ) == 1
     }
 
@@ -109,11 +166,16 @@ class PromoteCampaignStore(context: Context) :
     /** Close expired campaigns and retain explicit evidence for every missed slot. */
     @Synchronized
     fun settleExpired(nowMillis: Long = System.currentTimeMillis()): Int {
-        val expired = campaigns().filter { it.status == PromoteStatus.ACTIVE && it.endsAtMillis <= nowMillis }
+        val expired = campaigns().filter {
+            (it.status == PromoteStatus.ACTIVE || it.status == PromoteStatus.PAUSED) && it.endsAtMillis <= nowMillis
+        }
         expired.forEach { campaign ->
             val db = writableDatabase
             db.beginTransaction()
             try {
+                // An interrupted claim has no proof either way. Never report it as missed or verified.
+                db.execSQL("""UPDATE campaign_slots SET outcome='UNCERTAIN', detail='No final delivery receipt'
+                    WHERE campaign_id=? AND outcome IN ('CLAIMED','QUEUED')""", arrayOf(campaign.id))
                 for (index in 0 until campaign.targetAdCount) {
                     db.insertWithOnConflict("campaign_slots", null, ContentValues().apply {
                         put("campaign_id", campaign.id)
@@ -130,7 +192,7 @@ class PromoteCampaignStore(context: Context) :
                     put("status", completed.status.name)
                     put("payload", encode(completed).toString())
                     put("updated_at", nowMillis)
-                }, "id=? AND status=?", arrayOf(campaign.id, PromoteStatus.ACTIVE.name))
+                }, "id=? AND status=?", arrayOf(campaign.id, campaign.status.name))
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
@@ -141,6 +203,8 @@ class PromoteCampaignStore(context: Context) :
 
     private fun encode(campaign: PromoteCampaign) = JSONObject()
         .put("id", campaign.id).put("name", campaign.name).put("primaryListingId", campaign.primaryListingId)
+        .put("revision", campaign.revision).put("shopScope", campaign.shopScope)
+        .put("previewHeadline", campaign.previewHeadline)
         .put("supportingListingIds", JSONArray(campaign.supportingListingIds))
         .put("startsAtMillis", campaign.startsAtMillis).put("durationMillis", campaign.durationMillis)
         .put("targetAdCount", campaign.targetAdCount).put("targets", JSONArray().also { rows -> campaign.targets.forEach { rows.put(
@@ -153,6 +217,8 @@ class PromoteCampaignStore(context: Context) :
 
     private fun decode(root: JSONObject): PromoteCampaign = PromoteCampaign(
         id = root.getString("id"), name = root.getString("name"), primaryListingId = root.getString("primaryListingId"),
+        revision = root.optInt("revision"), shopScope = root.optString("shopScope"),
+        previewHeadline = root.optString("previewHeadline"),
         supportingListingIds = root.optJSONArray("supportingListingIds").strings(),
         startsAtMillis = root.getLong("startsAtMillis"), durationMillis = root.getLong("durationMillis"),
         targetAdCount = root.getInt("targetAdCount"), targets = root.optJSONArray("targets").objects().map { row -> PromoteTarget(

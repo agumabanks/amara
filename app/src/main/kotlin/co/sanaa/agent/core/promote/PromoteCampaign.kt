@@ -23,8 +23,17 @@ data class PromoteCampaign(
     val widgets: List<PromoteWidget> = emptyList(),
     val status: PromoteStatus = PromoteStatus.DRAFT,
     val createdAtMillis: Long = System.currentTimeMillis(),
+    val revision: Int = 0,
+    val shopScope: String = "",
+    val previewHeadline: String = "",
 ) {
     val endsAtMillis: Long get() = startsAtMillis + durationMillis
+
+    /** Review time does not consume slots. A pause keeps the original schedule. */
+    fun forActivation(now: Long): PromoteCampaign = copy(
+        status = PromoteStatus.ACTIVE,
+        startsAtMillis = if (status == PromoteStatus.DRAFT) maxOf(now, startsAtMillis) else startsAtMillis,
+    )
 
     /**
      * Validate at creation and again before activation. Duration is limited to 30
@@ -43,7 +52,7 @@ data class PromoteCampaign(
         targetAdCount !in 1..MAX_ADS -> "Choose between 1 and $MAX_ADS ads."
         targets.isEmpty() -> "Choose at least one approved posting destination."
         targets.any { it.validationError() != null } -> targets.first { it.validationError() != null }.validationError()
-        targets.distinct().size != targets.size -> "Choose each posting destination only once."
+        targets.distinctBy { Triple(it.destination, it.targetId, it.deviceId) }.size != targets.size -> "Choose each posting destination only once."
         (0 until targetAdCount).groupBy { it % targets.size }.any { (targetIndex, slotIndexes) ->
             val required = targets[targetIndex].minIntervalMillis
             slotIndexes.zipWithNext().any { (first, second) -> durationMillis / targetAdCount * (second - first) < required }
@@ -51,6 +60,13 @@ data class PromoteCampaign(
         discount?.validationError() != null -> discount.validationError()
         widgets.size > MAX_WIDGETS -> "A campaign can include at most $MAX_WIDGETS ad widgets."
         widgets.any { it.validationError() != null } -> widgets.first { it.validationError() != null }.validationError()
+        else -> null
+    }
+
+    // Older saved schedules may have unused selections. Keep them readable.
+    fun selectionError(): String? = when {
+        targets.size > targetAdCount -> "Schedule at least one ad per selected group."
+        supportingListingIds.size > targetAdCount / 4 -> "Every fourth ad can feature one supporting listing."
         else -> null
     }
 
@@ -152,6 +168,13 @@ object PromoteSchedule {
         return "promote:${slot.campaignId}:${slot.index}:${slot.target.destination.name.lowercase()}:${slot.target.targetId}"
     }
 
+    fun deadline(campaign: PromoteCampaign, slot: PromoteSlot): Long =
+        slot.scheduledAtMillis + (campaign.durationMillis / campaign.targetAdCount / 2).coerceAtMost(30 * 60_000L)
+
+    fun isOpen(campaign: PromoteCampaign, slot: PromoteSlot, nowMillis: Long): Boolean =
+        campaign.status == PromoteStatus.ACTIVE && nowMillis >= slot.scheduledAtMillis &&
+            nowMillis < deadline(campaign, slot) && nowMillis < campaign.endsAtMillis
+
     fun dueSlots(
         campaign: PromoteCampaign,
         nowMillis: Long,
@@ -161,10 +184,7 @@ object PromoteSchedule {
         if (campaign.status != PromoteStatus.ACTIVE || nowMillis < campaign.startsAtMillis || nowMillis >= campaign.endsAtMillis) return emptyList()
         val all = slots(campaign)
         val next = all.firstOrNull { slot ->
-            val interval = campaign.durationMillis / campaign.targetAdCount
-            val lateWindow = (interval / 2).coerceAtMost(30 * 60 * 1000L)
-            slot.scheduledAtMillis <= nowMillis && nowMillis - slot.scheduledAtMillis < lateWindow &&
-                slot.index !in alreadyClaimedIndexes && eligible(slot)
+            isOpen(campaign, slot, nowMillis) && slot.index !in alreadyClaimedIndexes && eligible(slot)
         } ?: return emptyList()
         // At most one slot is released on a work-loop pass. Missed slots cannot
         // accumulate into a burst when a device reconnects after being offline.

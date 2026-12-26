@@ -14,6 +14,11 @@ import co.sanaa.agent.core.Initiator
 import co.sanaa.agent.core.ModuleStateStore
 import co.sanaa.agent.core.SideEffectOutcome
 import co.sanaa.agent.core.SecureConfig
+import co.sanaa.agent.core.promote.PromoteCreativeBuilder
+import co.sanaa.agent.core.promote.PromoteSchedule
+import co.sanaa.agent.core.promote.PromoteStatus
+import co.sanaa.agent.core.promote.PromoteDelivery
+import co.sanaa.agent.core.promote.PromotePreview
 import co.sanaa.agent.core.AgentRuntime
 import co.sanaa.agent.core.AutonomyController
 import co.sanaa.agent.core.CommandExecutor
@@ -718,7 +723,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "promoteCatalog" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
-                        runtime.soko.promotableOfferings().distinctBy { it.id }.map { listing -> mapOf(
+                        runtime.soko.promotableOfferings().filter(PromoteCreativeBuilder::eligible).distinctBy { it.id }.map { listing -> mapOf(
                             "id" to listing.id, "title" to listing.title, "description" to listing.description.take(220),
                             "priceUgx" to listing.priceUgx, "type" to co.sanaa.agent.core.growth.GrowthStore.typeOf(listing),
                             "imageAvailable" to !listing.imageUrl.isNullOrBlank(),
@@ -739,106 +744,106 @@ class MainActivity : FlutterActivity() {
                     result.success(rows)
                 }
                 "promoteCampaigns" -> CoroutineScope(Dispatchers.IO).launch {
-                    runCatching { runtime.promoteCampaigns.campaigns().map { campaign ->
-                        val receipts = runtime.promoteCampaigns.slots(campaign.id)
-                        mapOf("id" to campaign.id, "name" to campaign.name,
-                            "primaryListingId" to campaign.primaryListingId,
-                            "supportingListingIds" to campaign.supportingListingIds,
-                            "startsAtMillis" to campaign.startsAtMillis, "endsAtMillis" to campaign.endsAtMillis,
-                            "durationMillis" to campaign.durationMillis, "targetAdCount" to campaign.targetAdCount,
-                            "targetCount" to campaign.targets.size, "status" to campaign.status.name,
-                            "verified" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.VERIFIED },
-                            "uncertain" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.UNCERTAIN },
-                            "failed" to receipts.count { it.outcome in setOf(co.sanaa.agent.core.promote.SlotOutcome.FAILED, co.sanaa.agent.core.promote.SlotOutcome.HELD) },
-                            "missed" to receipts.count { it.outcome == co.sanaa.agent.core.promote.SlotOutcome.MISSED },
-                            "pending" to (campaign.targetAdCount - receipts.size).coerceAtLeast(0),
-                            "targets" to campaign.targets.map { mapOf("destination" to it.destination.name, "targetId" to it.targetId) })
-                    } }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
+                    runCatching {
+                        val now = System.currentTimeMillis()
+                        runtime.promoteCampaigns.settleExpired(now)
+                        runtime.promoteCampaigns.campaigns().map { campaign ->
+                            val receipts = runtime.promoteCampaigns.slots(campaign.id)
+                            mapOf("id" to campaign.id, "name" to campaign.name,
+                                "primaryListingId" to campaign.primaryListingId,
+                                "revision" to campaign.revision,
+                                "discountLabel" to campaign.discount?.label.orEmpty(),
+                                "discountAmount" to campaign.discount?.amount.orEmpty(),
+                                "widgets" to campaign.widgets.map { mapOf("type" to it.type.name, "value" to it.value) },
+                                "supportingListingIds" to campaign.supportingListingIds,
+                                "startsAtMillis" to campaign.startsAtMillis, "endsAtMillis" to campaign.endsAtMillis,
+                                "durationMillis" to campaign.durationMillis, "targetAdCount" to campaign.targetAdCount,
+                                "targetCount" to campaign.targets.size, "status" to campaign.status.name,
+                                "targets" to campaign.targets.map { mapOf("destination" to it.destination.name, "targetId" to it.targetId) }
+                            ) + PromoteDelivery.progress(campaign, receipts, now)
+                        }
+                    }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
                         { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CAMPAIGNS", error.message, null) } })
                 }
-                "createPromoteCampaign" -> CoroutineScope(Dispatchers.IO).launch {
+                "previewPromoteDraft" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
-                        val args = call.arguments as? Map<*, *> ?: error("Campaign details are required")
-                        val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
-                        val primaryId = args["primaryListingId"]?.toString().orEmpty()
-                        check(offerings[primaryId]?.let { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) } == true) {
-                            "Choose an active catalogue listing with a usable photo and product link"
+                        val id = call.argument<String>("id") ?: error("Select a draft.")
+                        val draft = runtime.promoteCampaigns.campaign(id) ?: error("Draft no longer exists.")
+                        check(draft.status == PromoteStatus.DRAFT && draft.revision == call.argument<Int>("revision")) {
+                            "Draft changed. Refresh Promote before previewing."
                         }
-                        val selectedGroups = (args["targetIds"] as? List<*>)?.map { it.toString() }?.toSet().orEmpty()
-                        check(selectedGroups.isNotEmpty()) { "Select at least one WhatsApp group" }
-                        val deviceId = runtime.backend.pairingDeviceId()
-                        check(deviceId.isNotBlank()) { "Pair this device before creating a campaign" }
-                        val groups = runtime.contacts.listAll().filter { it.isGroup }.associateBy { it.id }
-                        val targets = selectedGroups.map { groupId ->
-                            val group = groups[groupId] ?: error("A selected group is no longer saved on this device")
-                            val policy = runtime.groupSettings.row(group)
-                            check(group.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE && group.canSend &&
-                                policy["promotionsReady"] == true && policy["paused"] != true && runtime.groupSettings.allows(group, "promote")) {
-                                "${group.displayName} needs identity review, posting permission, or resume before it can be selected"
-                            }
-                            co.sanaa.agent.core.promote.PromoteTarget(
-                                co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS,
-                                group.id, deviceId,
-                                runtime.groupSettings.interval(group).coerceIn(60, 10080) * 60_000L,
-                            )
-                        }
-                        val supportIds = (args["supportingListingIds"] as? List<*>)?.map { it.toString() }?.distinct().orEmpty()
-                        check(supportIds.all { id -> offerings[id]?.let { co.sanaa.agent.modules.TikTokProductContent.isEligible(it) } == true }) {
-                            "Every supporting item must be an active catalogue listing with a usable photo and link"
-                        }
-                        val discountLabel = args["discountLabel"]?.toString()?.trim().orEmpty()
-                        val discountAmount = args["discountAmount"]?.toString()?.trim().orEmpty()
-                        val widgets = (args["widgets"] as? List<*>)?.mapNotNull { raw ->
-                            val widget = raw as? Map<*, *> ?: return@mapNotNull null
-                            val type = co.sanaa.agent.core.promote.PromoteWidget.Type.valueOf(widget["type"].toString())
-                            co.sanaa.agent.core.promote.PromoteWidget(type, widget["value"]?.toString().orEmpty())
-                        }.orEmpty()
-                        val campaign = co.sanaa.agent.core.promote.PromoteCampaign(
-                            id = java.util.UUID.randomUUID().toString(),
-                            name = args["name"]?.toString()?.trim().orEmpty(), primaryListingId = primaryId,
-                            supportingListingIds = supportIds, startsAtMillis = (args["startsAtMillis"] as? Number)?.toLong() ?: System.currentTimeMillis(),
-                            durationMillis = ((args["durationHours"] as? Number)?.toLong() ?: 24L) * 60 * 60 * 1000,
-                            targetAdCount = (args["targetAdCount"] as? Number)?.toInt() ?: 1,
-                            targets = targets,
-                            discount = if (discountLabel.isBlank() && discountAmount.isBlank()) null else
-                                co.sanaa.agent.core.promote.PromoteDiscount(discountLabel, discountAmount),
-                            widgets = widgets,
-                        )
-                        check(campaign.validationError() == null) { campaign.validationError().orEmpty() }
-                        check(runtime.promoteCampaigns.save(campaign)) { "A campaign with this ID already exists" }
-                        mapOf("id" to campaign.id, "status" to campaign.status.name,
-                            "slotIntervalMinutes" to (campaign.durationMillis / campaign.targetAdCount / 60_000L),
-                            "message" to "Draft saved. Review its targets and activate it to schedule WhatsApp group ads.")
+                        val shop = runtime.currentShopIdentity()
+                        check(draft.shopScope.isBlank() || draft.shopScope == shop.scope) { "Switch to the original shop to preview this draft." }
+                        val offerings = runtime.soko.promotableOfferings().filter { it.raw.optString("shop_scope") == shop.scope }
+                        PromotePreview.render(runtime.promoteCampaigns, draft, call.argument<Int>("index") ?: 0,
+                            offerings, shop.name, runtime.config.publicAdWhatsApp,
+                            headline = { listing -> co.sanaa.agent.modules.AdHeadlinePlanner.choose(listing, runtime.groq, "promote-preview:$id") },
+                            photo = runtime.actions::previewGroupPhoto)
                     }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
-                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_CREATE", error.message, null) } })
+                        { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_PREVIEW", error.message, null) } })
                 }
+                "createPromoteCampaign" -> savePromoteDraft(call, result, editing = false)
+                "updatePromoteDraft" -> savePromoteDraft(call, result, editing = true)
                 "setPromoteCampaignStatus" -> CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
                         val id = call.argument<String>("id").orEmpty()
-                        val status = co.sanaa.agent.core.promote.PromoteStatus.valueOf(call.argument<String>("status").orEmpty())
+                        val status = PromoteStatus.valueOf(call.argument<String>("status").orEmpty())
+                        check(status in setOf(PromoteStatus.ACTIVE, PromoteStatus.PAUSED, PromoteStatus.CANCELLED)) {
+                            "Unsupported campaign action"
+                        }
                         val campaign = runtime.promoteCampaigns.campaign(id) ?: error("Campaign was not found")
-                        if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) {
+                        check((call.argument<Int>("revision") ?: 0) == campaign.revision) {
+                            "Campaign changed. Refresh and review it again."
+                        }
+                        if (status == PromoteStatus.ACTIVE) {
                             check(co.sanaa.agent.core.OwnerPower(applicationContext).isOn() &&
                                 runtime.config.whatsAppAutomationEnabled && runtime.config.whatsAppGroupsEnabled) {
                                 "Turn Amara and WhatsApp group ads on before activating this campaign"
                             }
+                            val offerings = runtime.soko.promotableOfferings().filter(PromoteCreativeBuilder::eligible).associateBy { it.id }
+                            val primary = offerings[campaign.primaryListingId]
+                                ?: error("The main listing is out of stock or no longer available for promotion")
+                            check(campaign.shopScope.isBlank() || campaign.shopScope == primary.raw.optString("shop_scope")) {
+                                "Switch to the original shop to activate this campaign."
+                            }
+                            val now = System.currentTimeMillis()
+                            val active = campaign.forActivation(now)
+                            val claimed = runtime.promoteCampaigns.claimedIndexes(id)
+                            val remaining = PromoteSchedule.slots(active).filter {
+                                it.index !in claimed && PromoteSchedule.deadline(active, it) > now
+                            }
+                            check(remaining.isNotEmpty()) { "No posting slots remain. Create a new campaign." }
+                            val nextDue = mutableMapOf<String, Long>()
                             val deviceId = runtime.backend.pairingDeviceId()
                             check(campaign.targets.all { it.destination == co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS && it.deviceId == deviceId }) {
                                 "This app currently activates WhatsApp group targets assigned to this paired device"
                             }
-                            campaign.targets.forEach { target ->
+                            remaining.groupBy { it.target }.forEach { (target, slots) ->
                                 val group = runtime.contacts.byId(target.targetId) ?: error("A campaign group is no longer saved")
                                 check(group.isGroup && group.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE && group.canSend &&
                                     runtime.groupSettings.allows(group, "promote") && runtime.groupSettings.row(group)["paused"] != true) {
                                     "${group.displayName} is no longer ready for promotion"
                                 }
+                                check(runtime.groupSettings.acceptsOffer(group, primary)) {
+                                    "The main listing does not match the topics for ${group.displayName}"
+                                }
+                                nextDue[group.id] = runtime.groupSettings.due(group)
+                                for (slot in slots) {
+                                    val support = slot.supportingListingId ?: continue
+                                    check(offerings[support]?.let { runtime.groupSettings.acceptsOffer(group, it) } == true) {
+                                        "A supporting listing is unavailable or does not match the topics for ${group.displayName}"
+                                    }
+                                }
                                 check(runtime.groupSettings.interval(group).coerceIn(60, 10080) * 60_000L == target.minIntervalMillis) {
                                     "${group.displayName} posting interval changed; create a new schedule to use the updated cadence"
                                 }
                             }
+                            check(remaining.any { slot ->
+                                nextDue.getValue(slot.target.targetId) < PromoteSchedule.deadline(active, slot)
+                            }) { "The groups’ posting intervals block every remaining ad. Try later or extend the schedule." }
                         }
-                        check(runtime.promoteCampaigns.setStatus(id, status)) { "Campaign status change is not allowed" }
-                        if (status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE)
+                        check(runtime.promoteCampaigns.setStatus(id, status, campaign.revision)) { "Campaign status change is not allowed" }
+                        if (status == PromoteStatus.ACTIVE)
                             runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated", id))
                         mapOf("id" to id, "status" to status.name)
                     }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
@@ -1648,6 +1653,78 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun savePromoteDraft(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result, editing: Boolean) {
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val args = call.arguments as? Map<*, *> ?: error("Campaign details are required")
+                val draftId = if (editing) call.argument<String>("id") ?: error("Select a draft.") else null
+                writePromoteDraft(args, draftId)
+            }.fold({ value -> withContext(Dispatchers.Main) { result.success(value) } },
+                { error -> withContext(Dispatchers.Main) { result.error("PROMOTE_SAVE", error.message, null) } })
+        }
+    }
+
+    private suspend fun writePromoteDraft(args: Map<*, *>, draftId: String?): Map<String, Any> {
+        val offerings = runtime.soko.promotableOfferings().associateBy { it.id }
+        val primaryId = args["primaryListingId"]?.toString().orEmpty()
+        check(offerings[primaryId]?.let { PromoteCreativeBuilder.eligible(it) } == true) {
+            "Choose an active catalogue listing with a usable photo and product link"
+        }
+        val selectedGroups = (args["targetIds"] as? List<*>)?.map { it.toString() }?.toSet().orEmpty()
+        check(selectedGroups.isNotEmpty()) { "Select at least one WhatsApp group" }
+        val deviceId = runtime.backend.pairingDeviceId()
+        check(deviceId.isNotBlank()) { "Pair this device before creating a campaign" }
+        val groups = runtime.contacts.listAll().filter { it.isGroup }.associateBy { it.id }
+        val targets = selectedGroups.map { groupId ->
+            val group = groups[groupId] ?: error("A selected group is no longer saved on this device")
+            val policy = runtime.groupSettings.row(group)
+            check(group.ambiguity == co.sanaa.agent.core.Ambiguity.UNIQUE && group.canSend &&
+                policy["promotionsReady"] == true && policy["paused"] != true && runtime.groupSettings.allows(group, "promote")) {
+                "${group.displayName} needs identity review, posting permission, or resume before it can be selected"
+            }
+            co.sanaa.agent.core.promote.PromoteTarget(
+                co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS,
+                group.id, deviceId,
+                runtime.groupSettings.interval(group).coerceIn(60, 10080) * 60_000L,
+            )
+        }
+        val supportIds = (args["supportingListingIds"] as? List<*>)?.map { it.toString() }?.distinct().orEmpty()
+        check(supportIds.all { id -> offerings[id]?.let { PromoteCreativeBuilder.eligible(it) } == true }) {
+            "Every supporting item must be an active catalogue listing with a usable photo and link"
+        }
+        val discountLabel = args["discountLabel"]?.toString()?.trim().orEmpty()
+        val discountAmount = args["discountAmount"]?.toString()?.trim().orEmpty()
+        val widgets = (args["widgets"] as? List<*>)?.mapNotNull { raw ->
+            val widget = raw as? Map<*, *> ?: return@mapNotNull null
+            val type = co.sanaa.agent.core.promote.PromoteWidget.Type.valueOf(widget["type"].toString())
+            co.sanaa.agent.core.promote.PromoteWidget(type, widget["value"]?.toString().orEmpty())
+        }.orEmpty()
+        val campaign = co.sanaa.agent.core.promote.PromoteCampaign(
+            id = draftId ?: java.util.UUID.randomUUID().toString(),
+            shopScope = offerings.getValue(primaryId).raw.getString("shop_scope"),
+            name = args["name"]?.toString()?.trim().orEmpty(), primaryListingId = primaryId,
+            supportingListingIds = supportIds, startsAtMillis = (args["startsAtMillis"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+            durationMillis = ((args["durationHours"] as? Number)?.toLong() ?: 24L) * 60 * 60 * 1000,
+            targetAdCount = (args["targetAdCount"] as? Number)?.toInt() ?: 1,
+            targets = targets,
+            discount = if (discountLabel.isBlank() && discountAmount.isBlank()) null else
+                co.sanaa.agent.core.promote.PromoteDiscount(discountLabel, discountAmount),
+            widgets = widgets,
+        )
+        check(campaign.validationError() == null) { campaign.validationError().orEmpty() }
+        if (draftId == null) {
+            check(runtime.promoteCampaigns.save(campaign)) { "A campaign with this ID already exists" }
+        } else {
+            val revision = (args["revision"] as? Number)?.toInt() ?: error("Refresh this draft before editing.")
+            check(runtime.promoteCampaigns.updateDraft(campaign, revision)) {
+                "The draft or shop changed. Refresh Promote before editing again."
+            }
+        }
+        return mapOf("id" to campaign.id, "status" to campaign.status.name,
+            "slotIntervalMinutes" to (campaign.durationMillis / campaign.targetAdCount / 60_000L),
+            "message" to "Draft saved. Review its targets and activate it to schedule WhatsApp group ads.")
     }
 
     /** Imports address-book identities with NONE authority; discovery never grants messaging rights. */

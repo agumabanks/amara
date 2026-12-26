@@ -160,12 +160,27 @@ class RevenueMetricEngine(
         amountUgx: Long,
         atMs: Long,
         nowMs: Long = System.currentTimeMillis(),
+    ): Admission = recordSaleWithIdentity(
+        evidenceKind, saleRef, contactKey, productRef, amountUgx, atMs, nowMs, saleRef,
+    )
+
+    internal fun recordSaleWithIdentity(
+        evidenceKind: SaleEvidenceRecord.SaleEvidenceKind,
+        saleRef: String,
+        contactKey: String,
+        productRef: String,
+        amountUgx: Long,
+        atMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        sourceIdentity: String,
     ): Admission {
         if (saleRef.isBlank()) return Admission.Refused("completed sale requires its unique source record reference")
         if (amountUgx <= 0) return Admission.Refused("a recorded sale carries its verified positive amount")
         val existingByRef = store.findSaleByRef(saleRef)
         if (existingByRef != null) return Admission.Refused("duplicate sale: source record '${saleRef.take(60)}' is already attributed")
-        val uniqueKey = ContentHashing.hash("rq-sale|$evidenceKind|$saleRef")
+        // Source identity is stable across observations. Keep the full evidence
+        // hash on the row, while an edited order still collides on its original key.
+        val uniqueKey = ContentHashing.hash("rq-sale|$evidenceKind|$sourceIdentity")
         if (!store.insertSale(
                 SaleEvidenceRecord(
                     uniqueKey = uniqueKey, evidenceKind = evidenceKind, saleRef = saleRef,

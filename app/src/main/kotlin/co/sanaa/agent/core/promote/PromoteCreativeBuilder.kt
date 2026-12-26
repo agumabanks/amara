@@ -1,6 +1,8 @@
 package co.sanaa.agent.core.promote
 
 import co.sanaa.agent.api.SokoListing
+import co.sanaa.agent.modules.AdHeadline
+import co.sanaa.agent.modules.AdHeadlineUnavailable
 import co.sanaa.agent.modules.AmaraAdSpec
 import co.sanaa.agent.modules.AmaraCreativeDirector
 import co.sanaa.agent.modules.GroupPromotionContent
@@ -17,6 +19,13 @@ data class PromoteCreative(
 
 /** Builds a deterministic, catalogue-bound creative for a campaign slot. */
 object PromoteCreativeBuilder {
+    fun eligible(listing: SokoListing): Boolean =
+        listing.stock != 0 && TikTokProductContent.isEligible(listing)
+
+    fun reviewedHeadline(campaign: PromoteCampaign, listing: SokoListing): String? =
+        campaign.previewHeadline.takeIf { it.isNotBlank() && campaign.primaryListingId == listing.id }
+            ?.let { AdHeadline.validated(listing.title, it) }
+
     fun build(
         campaign: PromoteCampaign,
         slot: PromoteSlot,
@@ -25,9 +34,14 @@ object PromoteCreativeBuilder {
         businessName: String = "Sanaa Media",
         publicWhatsApp: String = "",
         nowMillis: Long = System.currentTimeMillis(),
+        headline: String? = null,
     ): PromoteCreative? {
-        if (slot.campaignId != campaign.id || slot.primaryListingId != campaign.primaryListingId ||
+        if (campaign.validationError() != null || PromoteSchedule.slots(campaign).getOrNull(slot.index) != slot ||
+            !eligible(primary) || (supporting != null && !eligible(supporting)) ||
             primary.id != campaign.primaryListingId || slot.supportingListingId != supporting?.id) return null
+
+        if (campaign.shopScope.isNotBlank() && (primary.raw.optString("shop_scope") != campaign.shopScope ||
+                supporting != null && supporting.raw.optString("shop_scope") != campaign.shopScope)) return null
 
         val destination = slot.target.destination
         val channel = when (destination) {
@@ -37,14 +51,18 @@ object PromoteCreativeBuilder {
             PromoteDestination.YOUTUBE -> AmaraCreativeDirector.Channel.TIKTOK
             PromoteDestination.INSTAGRAM -> AmaraCreativeDirector.Channel.REEL
         }
-        val base = AmaraAdSpec.from(primary, publicWhatsApp, businessName)
+        val base = try {
+            AmaraAdSpec.from(primary, publicWhatsApp, businessName, headline)
+        } catch (_: AdHeadlineUnavailable) {
+            return null
+        }
         val ad = AmaraCreativeDirector.forChannel(base, primary, channel, slot.creativeVariant)
             .copy(youtubeSafeCta = destination == PromoteDestination.YOUTUBE)
         val baseCaption = when (destination) {
             PromoteDestination.WHATSAPP_GROUPS, PromoteDestination.WHATSAPP_STATUS ->
                 GroupPromotionContent.from(primary, variant = slot.creativeVariant)?.caption ?: return null
             PromoteDestination.TIKTOK, PromoteDestination.YOUTUBE, PromoteDestination.INSTAGRAM ->
-                TikTokProductContent.from(primary, publicWhatsApp, businessName, creativeVariant = slot.creativeVariant,
+                TikTokProductContent.from(primary, publicWhatsApp, businessName, headline, creativeVariant = slot.creativeVariant,
                     youtubeSafeCta = destination == PromoteDestination.YOUTUBE)?.caption ?: return null
         }
         val caption = buildString {
@@ -65,7 +83,7 @@ object PromoteCreativeBuilder {
             PromoteDestination.YOUTUBE -> 5000
             PromoteDestination.INSTAGRAM -> 2200
         }
-        if (caption.isBlank() || caption.length > max || caption.any(Char::isISOControl)) return null
+        if (caption.isBlank() || caption.length > max || caption.any { it != '\n' && it.isISOControl() }) return null
         return PromoteCreative(caption, primary.imageUrl?.trim().orEmpty(), ad, primary.id, supporting?.id, slot.creativeVariant)
     }
 

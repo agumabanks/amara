@@ -511,6 +511,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         },
         co.sanaa.agent.core.work.sources.PromoteCampaignSource(
             store = promoteCampaigns,
+            alreadyQueued = { key -> workQueue.boundPayload(key) != null },
             deviceId = { backend.pairingDeviceId() },
             enabled = { config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled && config.ownerAllowsWork() },
             groups = { contacts.listAll().filter { it.isGroup }.map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) } },
@@ -523,12 +524,9 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         ),
         co.sanaa.agent.core.work.sources.WhatsAppGroupSource(
             { config.whatsAppAutomationEnabled && config.whatsAppGroupsEnabled },
-            { val heldByPromote = promoteCampaigns.campaigns().asSequence()
-                    .filter { it.status == co.sanaa.agent.core.promote.PromoteStatus.ACTIVE }
-                    .flatMap { it.targets.asSequence() }
-                    .filter { it.destination == co.sanaa.agent.core.promote.PromoteDestination.WHATSAPP_GROUPS && it.deviceId == backend.pairingDeviceId() }
-                    .map { it.targetId }.toSet()
-                contacts.listAll().filter { entry -> entry.isGroup && entry.id !in heldByPromote && groupSettings.allows(entry,"promote") }
+            { val heldByPromote = promoteCampaigns.reservedGroups(backend.pairingDeviceId())
+                contacts.listAll().filter { entry -> entry.isGroup && groupSettings.allows(entry,"promote") &&
+                    (entry.id !in heldByPromote || groupSettings.row(entry)["paused"] == true) }
                 .map { co.sanaa.agent.core.work.sources.GroupDestination(it.id, it.displayName) } },
             intervalFor = { group -> contacts.byId(group.id)?.takeIf { it.isGroup && it.displayName == group.name }
                 ?.let(groupSettings::interval) ?: 1440 },
@@ -651,6 +649,14 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
                 dailyPosting.mode("tiktok"), tikTokCadence.dueAt(config.tikTokPostIntervalMinutes), System.currentTimeMillis()) ||
                 (youtubeAvailable && shorts.enabled && dailyPosting.storedSettingsAccount("youtube", shorts.channel)
                 ?.let { dailyPosting.postImminent(it) } == true))
+        },
+        onTerminalOutcome = { result ->
+            if (result.item.payload.optString("promote_campaign_id").isNotBlank()) {
+                val dispatch = memory.findSideEffectTransaction(result.item.dedupeKey)
+                co.sanaa.agent.core.promote.PromoteDelivery.settle(promoteCampaigns, result,
+                    dispatch?.takeIf { it.capability == CapabilityIds.BROADCAST_GROUP_WHATSAPP &&
+                        it.target == result.item.payload.optString("group_target") }?.state)
+            }
         },
         onOutcome = { result ->
             // Settle durable cadence before any fallible reporting or learning.
@@ -799,26 +805,7 @@ class AgentRuntime private constructor(private val context: Context, useEncrypte
         attempt { backend.syncHeartbeats() }
     }
 
-    /**
-     * Drain the backend's typed fleet command queue. A command is acknowledged on
-     * receipt and its terminal outcome reported separately; a failed report leaves
-     * the target `acked` so the backend can still see it arrived. Nothing here runs
-     * a string from the wire and nothing bypasses the owner/config authorities.
-     */
-    suspend fun drainFleetCommands() {
-        if (!config.configSyncEnabled || !config.ownerAllowsWork() || config.agentToken.isBlank()) return
-        val commands = backend.pendingFleetCommands()
-        for (command in commands) {
-            val id = command.optString("id")
-            if (id.isBlank()) continue
-            val name = command.optString("command")
-            val payload = command.optJSONObject("payload") ?: org.json.JSONObject()
-            val outcome = fleetCommands.execute(name, payload)
-            backend.acknowledgeFleetCommand(id, outcome.ackState, outcome.reasonCode)
-            outcome.reportState?.let { backend.reportFleetCommand(id, it, outcome.reasonCode, outcome.detail) }
-            android.util.Log.i("AgentRuntime", "Fleet command $name/$id acknowledged=${outcome.ackState} report=${outcome.reportState}")
-        }
-    }
+    suspend fun drainFleetCommands() = backend.drainFleetCommands(fleetCommands)
 
     /**
      * Performs the heavy one-time initialisation (DB open + migrations + secret scrubs)

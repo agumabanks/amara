@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Amara × Soko24 • Product campaigns</title>
+<style>
+*{box-sizing:border-box}body{background:#f7f7f1;color:#102f29;font:16px/1.4 Arial,sans-serif;margin:0 auto;width:min(1440px,93%)}header,nav,.byline,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #b6c5bb;height:68px;font-size:12px;text-transform:uppercase;letter-spacing:.13em;font-weight:600}
+strong{font-size:29px;letter-spacing:-.08em;text-transform:lowercase;font-weight:900}strong span{color:#008359}
+h1{font-size:clamp(38px,5.1vw,78px);letter-spacing:-.066em;margin:36px 0 8px;line-height:1;font-weight:700}
+p{margin:0;color:#465d56}nav{margin:24px 0 22px}#tabs{display:flex;gap:4px;padding:4px;background:#e4e9e1;border-radius:26px}
+button{color:inherit;cursor:pointer;font:600 14px/1.3 Arial;border:0;border-radius:22px;background:none;padding:10px 18px}
+button[aria-pressed=true]{color:white;background:#103e33}button:hover{box-shadow:inset 0 0 0 1px #103e33}
+#note{font-size:14px}main{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:38px 18px}article{min-width:0}.media{display:block;position:relative;background:#e5e9e4;border-radius:14px;overflow:hidden;box-shadow:0 2px 6px #00251912}
+img,video{width:100%;display:block;aspect-ratio:9/16;object-fit:contain}video{background:#111}.square img{aspect-ratio:1}.byline{margin:13px 0 2px}h2{font-size:clamp(18px,1.52vw,25px);letter-spacing:-.045em;margin:0}a{color:inherit}article p,.byline a,footer{font-size:14px}.byline a{text-underline-offset:3px}
+footer{margin:44px 0;padding-top:20px;border-top:1px solid #b6c5bb;color:#465d56}
+@media(max-width:980px){main{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){body{width:90%}main{grid-template-columns:1fr}h1{margin-top:24px}#tabs{width:100%}button{padding:10px 0;flex:1;font-size:13px}header{font-size:10px}nav{margin:18px 0}article{width:min(100%,45vh);margin:auto}article.square{width:100%}}
+</style>
+<header><strong>soko<span>24</span></strong><span>Amara &nbsp; / &nbsp; Design review</span></header>
+<h1>Product campaigns</h1>
+<p id="intro"></p>
+<nav aria-label="View format"><div id="tabs"></div><p id="note" role="status"></p></nav>
+<main></main>
+<footer><span>Review only. Products, prices and contact details come from a saved Skoolies catalogue.</span><a href="#tabs">Back to formats ↑</a></footer>
+<script>
+const cards=__CATALOGUE__, formats=Object.keys(cards[0].files)
+const root=document.querySelector("main"), tabs=document.querySelector("#tabs")
+document.querySelector("#intro").textContent=formats.includes("Film")?"Eight designs. Four products. Each film runs for 15 seconds with sound.":"Eight designs. Four products. The films will appear here after export."
+const notes={Film:"Play a film or open it full size.", Poster:"Vertical posters · 9∶16", Square:"Square posts · 1∶1", Shorts:"Closing frames with a Soko24 search prompt", Earlier:"Earlier versions of the six returning designs"}
+function render(mode){
+  root.replaceChildren()
+  document.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.textContent===mode))
+  document.querySelector("#note").textContent=notes[mode]
+  for(const {name,item,files} of cards){
+    if(!files[mode]) continue
+    const card=document.createElement("article"), path=files[mode], film=mode==="Film"
+    if(mode==="Square")card.className="square"
+    const media=document.createElement(film?"video":"img")
+    media.className="media"
+    if(film){
+      media.controls=true;media.preload="none";media.poster=files.Poster;media.playsInline=true
+      media.setAttribute("aria-label",name+" film, "+item)
+      media.addEventListener("play",()=>root.querySelectorAll("video").forEach(other=>{if(other!==media)other.pause()}))
+      card.append(media)
+    }else{
+      media.alt=name+" • "+item+" • "+mode
+      const enlarge=document.createElement("a");enlarge.href=path;enlarge.append(media);card.append(enlarge)
+    }
+    media.src=path
+    const byline=document.createElement("div"), heading=document.createElement("h2"), link=document.createElement("a")
+    byline.className="byline";heading.textContent=name;link.href=path;link.textContent="Open ↗"
+    link.setAttribute("aria-label","Open "+name+" "+mode);byline.append(heading,link)
+    const product=document.createElement("p");product.textContent=item;card.append(byline,product);root.append(card)
+  }
+}
+for(const mode of formats){
+  const button=document.createElement("button")
+  button.textContent=mode;button.onclick=()=>{history.replaceState(null,"","#"+mode);render(mode)};tabs.append(button)
+}
+render(formats.find(x=>"#"+x===location.hash)||formats[0])
+</script>
+</html>

@@ -141,8 +141,10 @@ class RevenueIngestion(
         // re-derive exactly what was observed; the durable sale row carries both.
         val evidenceHash = ContentHashing.hash("sale|$kind|$sourcePackage|$saleRef|$amountUgx|$atMs")
         val durableRef = "$sourcePackage:$saleRef#${evidenceHash.take(16)}"
-        return when (val admission = metrics.recordSale(
+        return when (val admission = metrics.recordSaleWithIdentity(
             evidenceKind = kind, saleRef = durableRef,
+            sourceIdentity = if (kind == SaleEvidenceRecord.SaleEvidenceKind.SOKO_ORDER)
+                "$sourcePackage:$saleRef" else durableRef,
             contactKey = contactKey, productRef = productRef, amountUgx = amountUgx, atMs = atMs,
         )) {
             is RevenueMetricEngine.Admission.Accepted -> IngestionResult.Recorded(admission.uniqueKey, "evidence=$evidenceHash")

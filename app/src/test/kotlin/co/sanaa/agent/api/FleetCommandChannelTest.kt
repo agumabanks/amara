@@ -82,6 +82,72 @@ class FleetCommandChannelTest {
     }
 
     @Test
+    fun onlyExplicitMatchingClaimCanStartWork() = runBlocking {
+        val id = "550e8400-e29b-41d4-a716-446655440000"
+        server.enqueue(MockResponse().setBody("""{"command_id":"$id","claimed":true}"""))
+        assertTrue(backend.claimFleetCommand(id))
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/agent/fleet-commands/fleet-test-device/$id/claim", request.path)
+        for (body in listOf("""{"command_id":"$id","claimed":false}""",
+            """{"claimed":true,"command_id":"another"}""", """{"received":true}""")) {
+            server.enqueue(MockResponse().setBody(body))
+            assertFalse(backend.claimFleetCommand(id))
+        }
+        server.enqueue(MockResponse().setResponseCode(409))
+        assertFalse(backend.claimFleetCommand(id))
+        assertFalse(backend.claimFleetCommand("invalid"))
+        config.configSyncEnabled = false
+        assertFalse(backend.claimFleetCommand(id))
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test
+    fun resumeNeverClearsAnIndependentSystemLock() {
+        config.systemLockout = true
+        config.systemLockoutReason = "owner lock"
+        executor.execute("resume_work", JSONObject())
+        assertTrue(config.systemLockout)
+        assertEquals("owner lock", config.systemLockoutReason)
+    }
+
+    @Test
+    fun lostReportAndRepeatedPollNeverExecuteTheActionAgain() = runBlocking {
+        val id = "550e8400-e29b-41d4-a716-446655440000"
+        val poll = """{"commands":[{"id":"$id","command":"clear_work_queue","target_state":"pending"}]}"""
+        var executions = 0
+        val commands = FleetCommandExecutor(context, config, AccessibilityActions(context),
+            object : FleetCommandExecutor.QueueActions {
+                override fun cancelRoutine(): Int { executions++; return 2 }
+            })
+        server.enqueue(MockResponse().setBody(poll))
+        server.enqueue(MockResponse().setBody("""{"command_id":"$id","claimed":true}"""))
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setBody(poll))
+        server.enqueue(MockResponse().setBody("""{"command_id":"$id","claimed":false}"""))
+        backend.drainFleetCommands(commands)
+        backend.drainFleetCommands(commands)
+        assertEquals(1, executions)
+        assertEquals(5, server.requestCount)
+        assertEquals(listOf("fleet-test-device", "claim", "report", "fleet-test-device", "claim"),
+            (1..5).map { server.takeRequest().path!!.substringAfterLast('/') })
+    }
+
+    @Test
+    fun oldResumeCannotOverrideANewerPause() = runBlocking {
+        val id = "550e8400-e29b-41d4-a716-446655440000"
+        server.enqueue(MockResponse().setBody("""{"commands":[{"id":"$id","command":"resume_work","target_state":"pending"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"command_id":"$id","claimed":true}"""))
+        server.enqueue(MockResponse().setBody("""{"remote_command_revision":9,"remote_work_paused":true}"""))
+        server.enqueue(MockResponse().setBody("""{"received":true}"""))
+        backend.drainFleetCommands(executor)
+        assertTrue(config.remoteWorkPaused)
+        assertEquals(9L, config.remoteCommandRevision)
+        repeat(3) { server.takeRequest() }
+        assertEquals("failed", JSONObject(server.takeRequest().body.readUtf8()).getString("state"))
+    }
+
+    @Test
     fun lifecycleCommandsReuseConfigFlags() {
         config.remoteWorkPaused = false
         val paused = executor.execute("pause_work", JSONObject())

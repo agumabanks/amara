@@ -178,14 +178,37 @@ class AgentChannel {
         await _channel.invokeMethod<Map>('createPromoteCampaign', campaign) ??
             const {},
       );
+  static Future<Map<String, dynamic>> updatePromoteDraft(
+    Map<String, dynamic> draft,
+  ) async =>
+      Map<String, dynamic>.from(
+        await _channel.invokeMethod<Map>('updatePromoteDraft', draft) ??
+            const {},
+      );
+
+  static Future<Map<String, dynamic>> previewPromoteDraft({
+    required String id,
+    required int revision,
+    required int index,
+  }) async => Map<String, dynamic>.from(
+    await _channel.invokeMethod<Map>('previewPromoteDraft', {
+          'id': id,
+          'revision': revision,
+          'index': index,
+        }) ??
+        const {},
+  );
+
   static Future<Map<String, dynamic>> setPromoteCampaignStatus({
     required String id,
     required String status,
+    required int revision,
   }) async =>
       Map<String, dynamic>.from(
         await _channel.invokeMethod<Map>('setPromoteCampaignStatus', {
               'id': id,
               'status': status,
+              'revision': revision,
             }) ??
             const {},
       );

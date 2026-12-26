@@ -179,6 +179,18 @@ class RevenueOperatorRuntimeCompositionTest {
         assertEquals(SaleEvidenceRecord.SaleState.ACTIVE, sale.state)
     }
 
+    @Test fun amendedOrderDoesNotBecomeASecondSaleAndDistinctShopsRemainSeparate() {
+        fun observe(scope: String, amount: Long, time: Long) = ops.revenueIngestion.observeSokoOrderOrBooking(
+            SaleEvidenceRecord.SaleEvidenceKind.SOKO_ORDER, "$scope:order:42",
+            "paid", "buyer-7", "listing-1", amount, time,
+        )
+        assertTrue(observe("7:12", 50_000, 1700000000000) is RevenueIngestion.IngestionResult.Recorded)
+        assertTrue(observe("7:12", 60_000, 1700000001000) is RevenueIngestion.IngestionResult.Refused)
+        assertEquals(50_000L, ops.store.sales(0, Long.MAX_VALUE).single().amountUgx)
+        assertTrue(observe("7:13", 50_000, 1700000000000) is RevenueIngestion.IngestionResult.Recorded)
+        assertEquals(2, ops.store.sales(0, Long.MAX_VALUE).size)
+    }
+
     @Test fun bookingCompletionFollowsTheSameRuleAndOwnerConfirmationIsAdmitted() {
         val ingestion = ops.revenueIngestion
         assertTrue(ingestion.observeSokoOrderOrBooking(

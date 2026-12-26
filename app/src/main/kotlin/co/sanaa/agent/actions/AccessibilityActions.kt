@@ -2148,7 +2148,7 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
         }
     }
 
-    private fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long = 45L): ByteArray {
+    private fun normalizedPhotoBytes(imageUrl: String, timeoutSeconds: Long = 45L, expectedHash: String? = null): ByteArray {
         val response = OkHttpClient.Builder().callTimeout(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
             .build().newCall(Request.Builder().url(imageUrl).build()).execute()
         return response.use { download ->
@@ -2157,6 +2157,9 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
             check(body.contentLength() <= 15L * 1024 * 1024) { "TikTok image too large" }
             check(!body.source().request(15L * 1024 * 1024 + 1)) { "TikTok image too large" }
             val encoded = body.bytes()
+            require(expectedHash == null || BoundTikTokMedia.sha256(encoded) == expectedHash) {
+                "Catalogue photo changed. Review the crop before rendering."
+            }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
             val sample = TikTokImageSizing.sampleSize(bounds.outWidth, bounds.outHeight)
@@ -2270,38 +2273,56 @@ class AccessibilityActions(private val context: Context, private val memory: Ama
                 .put("store",store.name).put("needed_bytes",needed).put("freed_bytes",freed))
             freed
         }) {
-            ensureActive()
-            val decodePhoto: (String) -> ByteArray = { url ->
-                ensureActive()
-                normalizedPhotoBytes(url).also { bytes ->
-                    ensureActive()
-                    if(ad.stampWording.isNotBlank()) {
-                        val matches=LocalStampPhotoText.matches(bytes,ad.stampWording)
-                        if(!matches) {
-                            co.sanaa.agent.core.EvaluationJournal(context).record("ad_photo_wording_held",bindingKey,
-                                org.json.JSONObject().put("reason","Named stamp wording was not uniquely verified in this photo")
-                                    .put("photo_sha256",BoundTikTokMedia.sha256(bytes)).put("dispatch_started",false))
-                            throw IllegalArgumentException("Named stamp wording does not match this catalogue photo; no ad dispatch")
-                        }
-                    }
-                    ensureActive()
-                }
-            }
-            AmaraCreativeLibrary.prepare(File(context.filesDir,"amara-creative-library"),imageUrl,ad) {
-                if(!video) AmaraAdRenderer.render(TikTokPhotoSelection.decode(imageUrl,ad.gallery,1,decoder=decodePhoto).single(),ad)
-                else {
-                    val available=(listOf(imageUrl)+ad.gallery).filter(String::isNotBlank).distinct().size
-                    val minimum=if(ad.motion?.version==co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) minOf(3,available) else 1
-                    val photos=TikTokPhotoSelection.decode(imageUrl,ad.gallery,4,minimum=minimum,decoder=decodePhoto)
-                    val temp=File.createTempFile("amara-motion-",".mp4",context.cacheDir)
-                    try { AmaraVideoEncoder.render(temp,ad,photos,ensureActive);temp.readBytes() } finally { temp.delete() }
-                }
-            }.readBytes()
+            renderCatalogueAd(imageUrl, ad, bindingKey, ensureActive)
         }
         // Validate sharing before the transaction can enter its dispatch phase.
         ensureActive()
         FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         return file
+    }
+
+    /** The reusable artwork cache is independent of send keys and delivery evidence. */
+    fun previewGroupPhoto(imageUrl: String, ad: co.sanaa.agent.modules.AmaraAdSpec): ByteArray {
+        require(ad.format == "photo" && ad.aspect == "square")
+        co.sanaa.agent.modules.CatalogueVisualReview.requireCompatible(ad)
+        return renderCatalogueAd(imageUrl, ad, "promote-preview") {}
+    }
+
+    private fun renderCatalogueAd(imageUrl: String, ad: co.sanaa.agent.modules.AmaraAdSpec,
+        bindingKey: String, ensureActive: () -> Unit): ByteArray {
+        val video = ad.format != "photo"
+        ensureActive()
+        val campaign = co.sanaa.agent.modules.ProductAdTemplate.current(ad)!=null
+        if(campaign) SanaaFonts.initialize(context)
+        val exact = campaign && ad.gallery.take(3).any { ProductSilhouettes.key(it)!=null }
+        require(!exact || imageUrl == ad.gallery.first()) { "Catalogue photo order changed" }
+        val decodePhoto: (String) -> ByteArray = { url ->
+            ensureActive()
+            normalizedPhotoBytes(url,expectedHash=if(exact) ProductSilhouettes.key(url) else null).also { bytes ->
+                ensureActive()
+                if(ad.stampWording.isNotBlank()) {
+                    val matches=LocalStampPhotoText.matches(bytes,ad.stampWording)
+                    if(!matches) {
+                        co.sanaa.agent.core.EvaluationJournal(context).record("ad_photo_wording_held",bindingKey,
+                            org.json.JSONObject().put("reason","Named stamp wording was not uniquely verified in this photo")
+                                .put("photo_sha256",BoundTikTokMedia.sha256(bytes)).put("dispatch_started",false))
+                        throw IllegalArgumentException("Named stamp wording does not match this catalogue photo; no ad dispatch")
+                    }
+                }
+                ensureActive()
+            }
+        }
+        return AmaraCreativeLibrary.prepare(File(context.filesDir,"amara-creative-library"),imageUrl,ad) {
+            if(!video && exact) AmaraAdRenderer.render(decodePhoto(imageUrl),ad)
+            else if(!video) AmaraAdRenderer.render(TikTokPhotoSelection.decode(imageUrl,ad.gallery,1,decoder=decodePhoto).single(),ad)
+            else {
+                val available=(listOf(imageUrl)+ad.gallery).filter(String::isNotBlank).distinct().size
+                val minimum=if(ad.motion?.version==co.sanaa.agent.modules.AmaraMotionPlan.CONVERSION_VERSION) minOf(3,available) else 1
+                val photos=if(exact) ad.gallery.take(3).map(decodePhoto) else TikTokPhotoSelection.decode(imageUrl,ad.gallery,if(campaign) 3 else 4,minimum=minimum,decoder=decodePhoto)
+                val temp=File.createTempFile("amara-motion-",".mp4",context.cacheDir)
+                try { AmaraVideoEncoder.render(temp,ad,photos,ensureActive);temp.readBytes() } finally { temp.delete() }
+            }
+        }.readBytes()
     }
 
     fun prepareBoundWhatsAppPhoto(imageUrl: String, bindingKey: String, ad: co.sanaa.agent.modules.AmaraAdSpec? = null): Pair<Uri, String> {
