@@ -519,7 +519,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
       if (motion && aspect != 'portrait') 'reviewedPortrait': reviewedPortrait!,
       if (scratch) 'approvedArtwork': previews[design]!,
     });
-    if (mounted) Navigator.of(context).pop(result['active'] == true);
+    if (mounted) Navigator.of(context).pop(result);
   });
   void change(VoidCallback update) {
     revision++;
@@ -1077,7 +1077,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                       ? (reviewedMovie != null
                             ? 'Review story version'
                             : 'Review ad')
-                      : 'Start boost',
+                      : 'Review destinations',
                 ),
               ),
               if (scratch) ...[
@@ -1961,7 +1961,7 @@ class _UploadedOfferSheetState extends State<UploadedOfferSheet> {
                               aspect != 'portrait' &&
                               reviewedPortrait == null
                         ? 'Review portrait version'
-                        : 'Start boost',
+                        : 'Review destinations',
                   ),
           ),
         ],

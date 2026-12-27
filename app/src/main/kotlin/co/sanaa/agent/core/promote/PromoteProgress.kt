@@ -17,12 +17,14 @@ class PromoteProgress private constructor(val outcomes: List<SlotOutcome?>) {
             val interval = if (count > 0) campaign.durationMillis / count else 0L
             val window = (interval / 2).coerceAtMost(30 * 60_000L)
             val accountsForMisses = campaign.status in setOf(PromoteStatus.ACTIVE, PromoteStatus.PAUSED, PromoteStatus.COMPLETED)
+            val stopped = campaign.status == PromoteStatus.CANCELLED
             return PromoteProgress(List(count) { index ->
                 val recorded = stored[index]?.outcome
                 when {
-                    campaign.status == PromoteStatus.COMPLETED &&
+                    (stopped || campaign.status == PromoteStatus.COMPLETED) &&
                         (recorded == SlotOutcome.CLAIMED || recorded == SlotOutcome.QUEUED) -> SlotOutcome.UNCERTAIN
                     recorded != null -> recorded
+                    stopped -> SlotOutcome.HELD
                     accountsForMisses && interval > 0 && now >= campaign.startsAtMillis + index * interval + window -> SlotOutcome.MISSED
                     else -> null
                 }

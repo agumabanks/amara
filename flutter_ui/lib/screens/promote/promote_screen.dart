@@ -8,6 +8,8 @@ import '../../widgets/inset_settings.dart';
 import '../../widgets/friendly_error.dart';
 import '../../bridge/agent_channel.dart';
 
+String _adLabel(dynamic count) => '$count ${count == 1 ? "ad" : "ads"}';
+
 class PromoteScreen extends StatefulWidget {
   const PromoteScreen({super.key, this.active = true});
 
@@ -255,6 +257,29 @@ class _PromoteScreenState extends State<PromoteScreen> {
     }
   }
 
+  List<String> _allocationLines(Map<String, dynamic> campaign) {
+    final rows = (campaign['allocation'] as List? ?? const []).whereType<Map>();
+    String describe(Map row) {
+      final support = row['supportId']?.toString();
+      final name = support == null
+          ? row['label'].toString()
+          : 'Supporting item · ${_listingName(support, fallback: 'Item $support')}';
+      final count = row['count'];
+      return '$name · ${_adLabel(count)}';
+    }
+
+    final omitted = rows.where((row) => row['count'] == 0);
+    return [
+      if (omitted.isNotEmpty) ...[
+        'Left out of this plan',
+        ...omitted.map(describe),
+        '',
+      ],
+      'Full campaign allocation',
+      ...rows.where((row) => row['count'] != 0).map(describe),
+    ];
+  }
+
   Future<void> _changeStatus(
     Map<String, dynamic> campaign,
     String status,
@@ -262,12 +287,24 @@ class _PromoteScreenState extends State<PromoteScreen> {
     final id = campaign['id'].toString();
     if (_changing.contains(id)) return;
     if (status == 'ACTIVE') {
+      final rows = campaign['allocation'];
+      if (rows is! List || rows.isEmpty || campaign['reviewKey'] == null) {
+        await _load();
+        _snack('Refresh the plan and review its destinations before starting.');
+        return;
+      }
       final accepted = await showCupertinoDialog<bool>(
         context: context,
         builder: (dialogContext) => CupertinoAlertDialog(
           title: const Text('Start this boost?'),
           content: Text(
-            '${campaign['targetAdCount']} ads over ${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)}.\n${_startForecast(campaign)}',
+            [
+              campaign['name']?.toString() ?? 'Boost',
+              '${_adLabel(campaign['targetAdCount'])} over ${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)}.',
+              _startForecast(campaign),
+              '',
+              ..._allocationLines(campaign),
+            ].join('\n'),
           ),
           actions: [
             CupertinoDialogAction(
@@ -290,6 +327,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
       await AgentChannel.setPromoteCampaignStatus(
         id: id,
         status: status,
+        reviewKey: campaign['reviewKey'] as String?,
       ).timeout(const Duration(seconds: 45));
       await _load();
       _snack(switch (status) {
@@ -298,6 +336,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
         _ => 'Boost stopped.',
       });
     } catch (error) {
+      if (status == 'ACTIVE' && error is PlatformException) await _load();
       _snack(
         friendlyError(
           error,
@@ -315,21 +354,28 @@ class _PromoteScreenState extends State<PromoteScreen> {
   }
 
   Future<void> _openUpload([String? copyId]) async {
-    final saved = await showModalBottomSheet<bool>(
+    final scope = _scope;
+    final saved = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (_) => UploadedOfferSheet(copyId: copyId),
     );
-    if (saved != null && mounted) {
-      await _load();
-      if (mounted)
-        _snack(
-          saved
-              ? 'Boost started.'
-              : 'Offer saved. Check your boost for scheduling details.',
-        );
+    if (saved == null || !mounted) return;
+    await _load();
+    if (!mounted || scope != _scope) return;
+    final draft = _campaigns.where((c) => c['id'] == saved['id']).firstOrNull;
+    if (draft != null &&
+        draft['status'] == 'DRAFT' &&
+        (draft['activationBlocker'] ?? '') == '') {
+      await _changeStatus(draft, 'ACTIVE');
+    } else {
+      _snack(
+        saved['active'] == true
+            ? 'This boost is already active.'
+            : 'Offer saved. Check your boost for scheduling details.',
+      );
     }
   }
 
@@ -550,11 +596,11 @@ class _PromoteScreenState extends State<PromoteScreen> {
             '${_duration((campaign['durationMillis'] as num?)?.toInt() ?? 0)} · ${_date(start)} – ${_date(end)}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          if (state == 'DRAFT') ...[
+          if (state == 'DRAFT' && blocker.isEmpty) ...[
             const SizedBox(height: 8),
             Text(
               _startForecast(campaign),
-              style: const TextStyle(color: Colors.white60, fontSize: 13),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             if (campaign['remainingToday'] is num)
               Text(
@@ -601,6 +647,20 @@ class _PromoteScreenState extends State<PromoteScreen> {
               style: TextStyle(color: Colors.orangeAccent, fontSize: 13),
             ),
           ],
+          if (campaign['allocation'] case final List rows when rows.isNotEmpty)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Planned ads'),
+              subtitle: rows.whereType<Map>().any((row) => row['count'] == 0)
+                  ? const Text('Some selections have 0 ads')
+                  : null,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(_allocationLines(campaign).join('\n')),
+                ),
+              ],
+            ),
           if (receipts.isNotEmpty)
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
@@ -710,11 +770,11 @@ class _PromoteScreenState extends State<PromoteScreen> {
     );
   }
 
-  String _listingName(String id) {
+  String _listingName(String id, {String fallback = 'Catalogue item'}) {
     for (final item in _listings) {
       if (item['id'] == id) return item['title'].toString();
     }
-    return 'Catalogue item';
+    return fallback;
   }
 
   String _targetName(String destination, String id) {
@@ -1226,6 +1286,34 @@ class _CampaignFormState extends State<_CampaignForm> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
           _selectedListingTile(_primaryListing, onTap: _pickPrimary),
+          if (_primaryListing['groupIdea'] case final Map idea)
+            InsetGroup(
+              title: 'Amara’s WhatsApp idea',
+              children: [
+                ExpansionTile(
+                  title: Text(idea['idea'].toString()),
+                  subtitle: Text(idea['reason'].toString()),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(idea['check'].toString()),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Suggested messages for repeat visits to a group',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    for (final angle
+                        in (idea['angles'] as List).whereType<Map>())
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(angle['opening'].toString()),
+                        subtitle: Text(angle['reply'].toString()),
+                      ),
+                    const Text('These ideas don’t add posts or select groups.'),
+                  ],
+                ),
+              ],
+            ),
           InsetGroup(
             title: 'Plan',
             children: [
@@ -1252,6 +1340,7 @@ class _CampaignFormState extends State<_CampaignForm> {
                 ),
                 child: TextFormField(
                   controller: _count,
+                  onChanged: (_) => setState(() {}),
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
@@ -1274,6 +1363,15 @@ class _CampaignFormState extends State<_CampaignForm> {
             children: [
               if (widget.targets.isEmpty)
                 const ListTile(title: Text('Connect a channel in Settings')),
+              if (_targetIds.length > _adCount)
+                ListTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: Text(
+                    _targetIds.length > 100
+                        ? 'A boost can have up to 100 ads. Select fewer destinations to reach them all.'
+                        : 'Choose at least ${_targetIds.length} ads to reach every selected destination.',
+                  ),
+                ),
               ...widget.targets.map(_targetTile),
             ],
           ),
@@ -1303,6 +1401,12 @@ class _CampaignFormState extends State<_CampaignForm> {
                     trailing: const Icon(CupertinoIcons.add_circled),
                     onTap: _pickSupporting,
                   ),
+                  if (_supportIds.isNotEmpty &&
+                      (_targetIds.isEmpty ||
+                          _adCount ~/ 4 < _supportIds.length))
+                    const Text(
+                      'Every fourth ad can feature one supporting item. Items with 0 ads are left out.',
+                    ),
                   if (_supportIds.isNotEmpty)
                     Wrap(
                       spacing: 6,
@@ -1314,7 +1418,7 @@ class _CampaignFormState extends State<_CampaignForm> {
                           .map(
                             (item) => InputChip(
                               label: Text(
-                                item['title'].toString(),
+                                "${_adLabel(_supportCount(item['id'].toString()))} · ${item['title']}",
                                 overflow: TextOverflow.ellipsis,
                               ),
                               onDeleted: () => setState(
@@ -1385,17 +1489,37 @@ class _CampaignFormState extends State<_CampaignForm> {
     ),
   );
 
+  int get _adCount => (int.tryParse(_count.text) ?? 0).clamp(0, 100);
+
+  int _visits(List<String> ids, String id, int slots) {
+    final index = ids.indexOf(id);
+    return index < 0
+        ? 0
+        : slots ~/ ids.length + (index < slots % ids.length ? 1 : 0);
+  }
+
+  int _supportCount(String id) =>
+      _targetIds.isEmpty ? 0 : _visits(_supportIds.toList(), id, _adCount ~/ 4);
+
   Widget _targetTile(Map<String, dynamic> target) {
     final ready =
         target['ready'] == true &&
         target['allowed'] == true &&
         target['paused'] != true;
     final id = target['id'].toString();
+    // Android preserves group selection order and appends TikTok last.
+    final ordered = [
+      ..._targetIds.where((v) => v != 'tiktok'),
+      if (_targetIds.contains('tiktok')) 'tiktok',
+    ];
+    final count = _visits(ordered, id, _adCount);
     return ListTile(
       title: Text(target['name']?.toString() ?? 'Channel'),
       subtitle: Text(
         ready
-            ? 'Every ${target['intervalMinutes']} min'
+            ? _targetIds.contains(id)
+                  ? '${_adLabel(count)} · ${target['intervalMinutes']} min minimum gap'
+                  : '${target['intervalMinutes']} min minimum gap'
             : target['paused'] == true
             ? 'Paused'
             : 'Check in Settings',

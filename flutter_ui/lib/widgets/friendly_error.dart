@@ -11,6 +11,12 @@ String friendlyError(
   if (error.code == 'STUDIO_OFFER_CHANGED')
     return 'This offering changed. Generate a fresh preview to compare the same offer.';
   final message = (error.message ?? '').toLowerCase();
+  if (message.contains('boost plan changed'))
+    return 'The plan changed. Review the destinations again before starting.';
+  if (message.contains('more than 100 destinations'))
+    return 'More than 100 destinations are ready. Review channel settings before starting.';
+  if (message.contains('choose at least one approved posting destination'))
+    return 'No destination selected. Check your channels before starting.';
   if (message.contains('offering changed'))
     return 'This offering changed. Generate a fresh preview to compare the same offer.';
   if (message.contains('shop changed'))

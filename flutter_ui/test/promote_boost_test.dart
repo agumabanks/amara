@@ -25,6 +25,10 @@ void main() {
   final drafts = <String, Map<String, dynamic>>{};
   final catalogueScopes = <String?>[];
   bool targetsOffline = false;
+  int readyGroups = 0;
+  bool saveAsDraft = false;
+  bool pitch = false;
+  bool stalePlan = false;
   Completer<String>? planner;
   final planRequests = <MethodCall>[];
   bool declinePortraitOnce = false;
@@ -40,6 +44,10 @@ void main() {
     drafts.clear();
     catalogueScopes.clear();
     targetsOffline = false;
+    readyGroups = 0;
+    saveAsDraft = false;
+    pitch = false;
+    stalePlan = false;
     planner = null;
     planRequests.clear();
     campaigns = [];
@@ -96,6 +104,14 @@ void main() {
                   'destination': 'TIKTOK',
                   'intervalMinutes': 30,
                 },
+                for (var i = 1; i <= readyGroups; i++)
+                  {
+                    'id': 'group-$i',
+                    'name': 'Group $i',
+                    'allowed': true,
+                    'ready': true,
+                    'intervalMinutes': 60,
+                  },
                 {
                   'id': 'group',
                   'name': 'Group',
@@ -193,6 +209,22 @@ void main() {
               };
             case 'savePromoteAsset':
               writes.add(call);
+              if (saveAsDraft) {
+                campaigns = [
+                  {
+                    'id': 'upload',
+                    'name': 'Poster',
+                    'status': 'DRAFT',
+                    'targetAdCount': 1,
+                    'durationMillis': 21600000,
+                    'reviewKey': 'upload-key',
+                    'allocation': [
+                      {'label': 'TikTok @shop', 'count': 1},
+                    ],
+                  },
+                ];
+                return {'active': false, 'id': 'upload'};
+              }
               return {
                 'active': true,
                 'usedBytes': 50,
@@ -203,10 +235,36 @@ void main() {
               return [
                 {
                   'id': 'cards',
-                  'title': 'Business Cards',
-                  'description': 'Printed cards',
+                  'title': pitch ? 'Artemis Sneakers' : 'Business Cards',
+                  if (pitch)
+                    'groupIdea': {
+                      'idea': 'Check the fit before the trip',
+                      'reason': 'Let shoppers check before travelling.',
+                      'check': 'Wait until you can check sizes.',
+                      'angles': [
+                        {
+                          'opening': 'Do we have your size?',
+                          'reply': 'Send ARTEMIS and your size',
+                        },
+                        {
+                          'opening': 'Which colour do you want?',
+                          'reply': 'Send a colour',
+                        },
+                      ],
+                    },
+                  'description': pitch ? 'Black sneakers' : 'Printed cards',
                   'priceUgx': 30000,
                   'type': 'PRODUCT',
+                  'imageAvailable': true,
+                },
+                {
+                  'id': 'badge',
+                  'title': 'Staff badges',
+                  'imageAvailable': true,
+                },
+                {
+                  'id': 'stamp',
+                  'title': 'Company stamp',
                   'imageAvailable': true,
                 },
               ];
@@ -216,6 +274,15 @@ void main() {
               return {'id': 'new'};
             case 'setPromoteCampaignStatus':
               writes.add(call);
+              if (stalePlan) {
+                campaigns = [
+                  {...campaigns.single, 'reviewKey': 'fresh-plan'},
+                ];
+                throw PlatformException(
+                  code: 'PROMOTE_STATUS',
+                  message: 'Boost plan changed.',
+                );
+              }
               if (activation != null) await activation!.future;
               campaigns = campaigns
                   .map(
@@ -240,8 +307,13 @@ void main() {
     if (Platform.environment['AMARA_BOOST_PREVIEW_DIR'] != null) {
       await tester.runAsync(() async {
         final fonts = {
-          'Roboto':
-              '/opt/flutter/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
+          for (final family in [
+            'Roboto',
+            'CupertinoSystemText',
+            'CupertinoSystemDisplay',
+          ])
+            family:
+                '/opt/flutter/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
           'MaterialIcons':
               '/opt/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
           'packages/cupertino_icons/CupertinoIcons':
@@ -298,6 +370,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> tapVisible(WidgetTester tester, Finder item) async {
+    await tester.ensureVisible(item);
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+  }
+
   Map<String, dynamic> fixture(String status) {
     final now = DateTime.now().millisecondsSinceEpoch;
     return {
@@ -309,15 +387,23 @@ void main() {
       'endsAtMillis': now + 10800000,
       'durationMillis': 10800000,
       'targetAdCount': 6,
-      'verified': 2,
-      'pending': 4,
+      'reviewKey': 'original-plan',
+      'allocation': [
+        for (var i = 1; i <= 6; i++) {'label': 'Group $i', 'count': 1},
+        {'label': 'TikTok @shop', 'count': 0},
+        {'supportId': 'badge', 'count': 1},
+        {'supportId': 'stamp', 'count': 0},
+      ],
+      'verified': status == 'DRAFT' ? 0 : 2,
+      'pending': status == 'DRAFT' ? 6 : 4,
       'receipts': [
-        {
-          'index': 0,
-          'outcome': 'VERIFIED',
-          'destination': 'TIKTOK',
-          'targetId': 'tiktok',
-        },
+        if (status != 'DRAFT')
+          {
+            'index': 0,
+            'outcome': 'VERIFIED',
+            'destination': 'TIKTOK',
+            'targetId': 'tiktok',
+          },
       ],
     };
   }
@@ -344,10 +430,10 @@ void main() {
       await tap(find.byTooltip('Previous design'));
       expect(find.text('Bold · 20 of 20'), findsOneWidget);
       expect(writes, isEmpty);
-      expect(find.text('Start boost'), findsNothing);
+      expect(find.text('Review destinations'), findsNothing);
       await tap(find.text('Review video'));
       expect(writes, isEmpty);
-      await tap(find.text('Start boost'));
+      await tap(find.text('Review destinations'));
       expect(
         writes.single.arguments['reviewedMovie'],
         'content://fixture/review.mp4',
@@ -378,16 +464,16 @@ void main() {
       'content://fixture/a',
       'content://fixture/b',
     ]);
-    expect(find.text('Start boost'), findsOneWidget);
+    expect(find.text('Review destinations'), findsOneWidget);
     await tap(find.byTooltip('Move scene 2 earlier'));
     expect(
-      find.text('Start boost'),
+      find.text('Review destinations'),
       findsOneWidget,
     ); // Disabled until a new preview.
     expect(
       tester
           .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Start boost'),
+            find.widgetWithText(FilledButton, 'Review destinations'),
           )
           .onPressed,
       isNull,
@@ -401,7 +487,7 @@ void main() {
       'content://fixture/a',
     ]);
     expect(reviews.last.arguments['photoSeconds'], 4.0);
-    await tap(find.text('Start boost'));
+    await tap(find.text('Review destinations'));
     expect(writes.single.arguments['sources'], [
       'content://fixture/b',
       'content://fixture/a',
@@ -453,7 +539,7 @@ void main() {
       expect(
         tester
             .widget<FilledButton>(
-              find.widgetWithText(FilledButton, 'Start boost'),
+              find.widgetWithText(FilledButton, 'Review destinations'),
             )
             .onPressed,
         isNull,
@@ -461,7 +547,7 @@ void main() {
       await tap(find.text('Preview designs'));
       await tap(find.text('Review video'));
       await tap(find.text('Review portrait version'));
-      await tap(find.text('Start boost'));
+      await tap(find.text('Review destinations'));
       final brief = writes.single.arguments;
       expect(brief['layoutVersion'], 3);
       expect(brief['aspect'], 'landscape');
@@ -503,7 +589,7 @@ void main() {
       await tap(find.text('Apply edits'));
       await tap(find.text('Preview designs'));
       await tap(find.text('Review video'));
-      await tap(find.text('Start boost'));
+      await tap(find.text('Review destinations'));
       expect(writes.single.arguments['media'][0]['trimStart'], 2);
       expect(writes.single.arguments['media'][0]['trimEnd'], 7);
     },
@@ -530,12 +616,32 @@ void main() {
     await tester.ensureVisible(find.text('Review video'));
     await tester.tap(find.text('Review video'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Start boost'));
-    await tester.tap(find.text('Start boost'));
+    await tester.ensureVisible(find.text('Review destinations'));
+    await tester.tap(find.text('Review destinations'));
     await tester.pumpAndSettle();
     expect(writes.single.arguments['briefId'], 'fake-brief');
     expect(campaigns.single['id'], 'boost');
   });
+
+  testWidgets(
+    'saving an upload shows the actual destinations and declining leaves it a draft',
+    (tester) async {
+      saveAsDraft = true;
+      await open(tester);
+      await tapVisible(tester, find.text('Create an ad'));
+      await tapVisible(tester, find.text('Use a finished ad'));
+      await tapVisible(tester, find.text('Review destinations'));
+      expect(find.textContaining('TikTok @shop · 1 ad'), findsOneWidget);
+      await tapVisible(tester, find.text('Not now'));
+      expect(writes.single.method, 'savePromoteAsset');
+      expect(campaigns.single['status'], 'DRAFT');
+      await tapVisible(tester, find.text('Start boost'));
+      await tapVisible(tester, find.text('Start boost').last);
+      expect(writes.last.arguments['reviewKey'], 'upload-key');
+      expect(campaigns.single['status'], 'ACTIVE');
+      await close(tester);
+    },
+  );
 
   testWidgets('finished ad is ready immediately after picking one file', (
     tester,
@@ -546,34 +652,35 @@ void main() {
     await tester.tap(find.text('Use a finished ad'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
-    await tester.tap(find.text('Start boost'));
+    await tester.tap(find.text('Review destinations'));
     await tester.pumpAndSettle();
     expect(writes.single.arguments['title'], 'Poster');
     expect(writes.single.arguments['hours'], 6);
   });
 
-  testWidgets('uploaded poster starts a boost from offer details alone', (
-    tester,
-  ) async {
-    await open(tester);
-    await tester.tap(find.text('Create an ad'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Use a finished ad'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TextField), findsNothing);
-    await tester.ensureVisible(find.text('Edit caption'));
-    await tester.tap(find.text('Edit caption'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).first, 'Salon booking');
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Start boost'));
-    await tester.tap(find.text('Start boost'));
-    await tester.pumpAndSettle();
-    expect(writes.single.method, 'savePromoteAsset');
-    expect(writes.single.arguments['scope'], '8:3');
-    expect(writes.single.arguments['hours'], 6);
-    expect(writes.single.arguments['title'], 'Salon booking');
-  });
+  testWidgets(
+    'uploaded poster preserves offer details for destination review',
+    (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Create an ad'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a finished ad'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      await tester.ensureVisible(find.text('Edit caption'));
+      await tester.tap(find.text('Edit caption'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Salon booking');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Review destinations'));
+      await tester.tap(find.text('Review destinations'));
+      await tester.pumpAndSettle();
+      expect(writes.single.method, 'savePromoteAsset');
+      expect(writes.single.arguments['scope'], '8:3');
+      expect(writes.single.arguments['hours'], 6);
+      expect(writes.single.arguments['title'], 'Salon booking');
+    },
+  );
 
   testWidgets(
     'new boost defaults to three hours and excludes unavailable destinations',
@@ -608,6 +715,60 @@ void main() {
       await close(tester);
     },
   );
+  testWidgets(
+    'six groups before TikTok show zero and recalculate as the count changes',
+    (tester) async {
+      readyGroups = 6;
+      await open(tester);
+      await tapVisible(tester, find.text('Choose an item'));
+      expect(find.textContaining('Choose at least 7 ads'), findsOneWidget);
+      expect(find.text('0 ads · 30 min minimum gap'), findsOneWidget);
+      await capture(tester, 'allocation');
+      await tester.enterText(find.byType(TextFormField).first, '7');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Choose at least 7 ads'), findsNothing);
+      expect(find.text('1 ad · 30 min minimum gap'), findsOneWidget);
+      expect(writes, isEmpty);
+      await close(tester);
+    },
+  );
+
+  testWidgets(
+    'Amara explains a WhatsApp idea without creating or activating a boost',
+    (tester) async {
+      pitch = true;
+      await open(tester, viewport: const Size(360, 740), scale: 1.3);
+      await tapVisible(tester, find.text('Choose an item'));
+      await tapVisible(tester, find.text('Check the fit before the trip'));
+      expect(find.text('Wait until you can check sizes.'), findsOneWidget);
+      expect(find.text('Send ARTEMIS and your size'), findsOneWidget);
+      expect(find.text('Which colour do you want?'), findsOneWidget);
+      await capture(tester, 'pitch');
+      expect(tester.takeException(), isNull);
+      expect(writes, isEmpty);
+      await close(tester);
+    },
+  );
+
+  testWidgets('changed audience reloads without retrying activation', (
+    tester,
+  ) async {
+    campaigns = [fixture('DRAFT')];
+    stalePlan = true;
+    await open(tester);
+    await tapVisible(tester, find.text('Start boost'));
+    await tapVisible(tester, find.text('Start boost').last);
+    expect(find.textContaining('The plan changed.'), findsOneWidget);
+    expect(writes.single.arguments['reviewKey'], 'original-plan');
+    expect(campaigns.single['status'], 'DRAFT');
+    stalePlan = false;
+    await tapVisible(tester, find.text('Start boost'));
+    expect(writes.length, 1);
+    await tapVisible(tester, find.text('Start boost').last);
+    expect(writes.last.arguments['reviewKey'], 'fresh-plan');
+    await close(tester);
+  });
+
   testWidgets('rapid creation taps save only one draft before the next frame', (
     tester,
   ) async {
@@ -740,7 +901,7 @@ void main() {
     expect(writes, isEmpty);
     planner!.complete(jsonEncode({'variants': [], 'assisted': true}));
     await tester.pump();
-    await tap('Start boost');
+    await tap('Review destinations');
     expect(writes.single.arguments['captionOrder'], 'title-price-details');
     expect(
       writes.single.arguments['reviewedMovie'],
@@ -780,12 +941,6 @@ void main() {
       await close(tester);
     },
   );
-
-  Future<void> tapVisible(WidgetTester tester, Finder item) async {
-    await tester.ensureVisible(item);
-    await tester.tap(item);
-    await tester.pumpAndSettle();
-  }
 
   testWidgets('a failed render can retry in place before review', (
     tester,
@@ -986,12 +1141,12 @@ void main() {
         await tapVisible(tester, find.text('Create an ad'));
         await tapVisible(tester, find.text('Continue saved draft'));
         if (scratch) {
-          expect(find.text('Start boost'), findsNothing);
+          expect(find.text('Review destinations'), findsNothing);
           await tapVisible(tester, find.text('Review ad'));
           expect(reviews.last.arguments['design'], 7);
           expect(reviews.last.arguments['arrangement'], 'pip');
         }
-        await tapVisible(tester, find.text('Start boost'));
+        await tapVisible(tester, find.text('Review destinations'));
         expect(writes.single.arguments['briefId'], 'fake-brief');
         await close(tester);
       },
@@ -1038,10 +1193,17 @@ void main() {
     await tester.tap(find.text('Start boost'));
     await tester.pumpAndSettle();
     expect(find.byType(CupertinoAlertDialog), findsOneWidget);
+    expect(find.textContaining('TikTok @shop · 0 ads'), findsOneWidget);
+    await capture(tester, 'confirmation');
+    expect(
+      find.textContaining('Supporting item · Company stamp · 0 ads'),
+      findsOneWidget,
+    );
     expect(writes, isEmpty);
     await tester.tap(find.text('Start boost').last);
     await tester.pump(const Duration(milliseconds: 400));
     expect(writes.length, 1);
+    expect(writes.single.arguments['reviewKey'], 'original-plan');
     activation!.complete();
     await tester.pumpAndSettle();
     expect(find.text('Pause'), findsOneWidget);

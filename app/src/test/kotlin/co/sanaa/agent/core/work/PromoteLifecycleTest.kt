@@ -132,6 +132,30 @@ class PromoteLifecycleTest {
             assertEquals(1,store.slots(c.id).count { it.outcome==SlotOutcome.VERIFIED });assertEquals(5,store.slots(c.id).count { it.outcome==SlotOutcome.MISSED })
         }
     }
+    @Test fun stoppedClaimIsReportedForReviewAndOriginalLateProofUpdatesTheSameSlot() {
+        val c = campaign()
+        PromoteCampaignStore(context).use { store ->
+            assertTrue(store.save(c))
+            assertTrue(store.setStatus(c.id, PromoteStatus.ACTIVE))
+            val active = store.campaign(c.id)!!
+            assertTrue(store.claim(PromoteSchedule.slots(active).first()))
+            assertTrue(store.setStatus(c.id, PromoteStatus.CANCELLED))
+            val stopped = store.pendingObservations(shop.scope).single().facts
+            assertEquals(1, stopped.getInt("uncertain_count"))
+            assertEquals(5, stopped.getInt("held_count"))
+            assertEquals(0, stopped.getInt("pending_count"))
+            assertEquals(SlotOutcome.CLAIMED, store.slots(c.id).first().outcome)
+        }
+        PromoteCampaignStore(context).use { store ->
+            assertTrue(store.recordOutcome(c.id, 0, SlotOutcome.VERIFIED))
+            val resolved = store.pendingObservations(shop.scope).single().facts
+            assertEquals(1, resolved.getInt("verified_count"))
+            assertEquals(0, resolved.getInt("uncertain_count"))
+            assertEquals(5, resolved.getInt("held_count"))
+            assertFalse(store.setStatus(c.id, PromoteStatus.ACTIVE))
+        }
+    }
+
     @Test fun stoppingFillsOnlyUnclaimedSlotsAndPreservesUncertainOriginals() {
         PromoteCampaignStore(context).use { store ->
             val c=campaign();store.save(c);store.setStatus(c.id,PromoteStatus.ACTIVE)

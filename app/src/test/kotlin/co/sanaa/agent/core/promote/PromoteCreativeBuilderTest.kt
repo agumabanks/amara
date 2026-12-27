@@ -97,4 +97,54 @@ class PromoteCreativeBuilderTest {
         assertNull(PromoteCreativeBuilder.build(campaign, slot, primary, service.copy(
             raw = JSONObject(service.raw.toString()).put("shop_scope", "12:35"))))
     }
+    @Test fun mixedScheduleRotatesBuyerQuestionsPerAudienceAndRetriesKeepTheirCopy() {
+        val plan = campaign(PromoteDestination.WHATSAPP_GROUPS).copy(
+            targets = campaign(PromoteDestination.WHATSAPP_GROUPS).targets + campaign(PromoteDestination.TIKTOK).targets,
+            targetAdCount = 6, discount = null, widgets = emptyList())
+        val slots = PromoteSchedule.slots(plan).filter { it.target.destination == PromoteDestination.WHATSAPP_GROUPS }
+        assertEquals(listOf(0, 2, 4), slots.map { it.index })
+        for ((title, prompt) in listOf("Artemis Sneakers" to "ARTEMIS", "A5 Receipt Books" to "A5",
+            "Used Samsung Galaxy" to "battery health")) {
+            val listing = primary.copy(title = title, description = "")
+            val captions = slots.map { slot ->
+                val first = PromoteCreativeBuilder.build(plan, slot, listing, nowMillis = now)!!
+                assertEquals(first.caption, PromoteCreativeBuilder.build(plan, slot, listing, nowMillis = now + 1)!!.caption)
+                assertEquals(slot.index, first.creativeVariant)
+                assertEquals(title, first.ad.catalogueTitle)
+                assertTrue(first.caption.contains("$title — 45,000/="))
+                assertTrue(first.caption.endsWith("https://soko24.co/product/staff-polo"))
+                first.caption.lines()
+            }
+            assertTrue(captions.first().any { prompt in it })
+            assertEquals(3, captions.map { it.first() }.distinct().size)
+            assertEquals(3, captions.map { it[it.lastIndex - 1] }.distinct().size)
+        }
+    }
+
+    @Test fun receiptPitchLeavesOutDisputedCountsAndPreservesTheCatalogueTitle() {
+        val title = "Custom A5 Receipt Book (400 Pages 200 top 200 bottom)"
+        val listing = primary.copy(title = title, description = "100 pages.",
+            raw = JSONObject(primary.raw.toString()).put("offering_type", "SERVICE"))
+        val plan = campaign(PromoteDestination.WHATSAPP_GROUPS)
+        val creative = PromoteCreativeBuilder.build(plan, PromoteSchedule.slots(plan).first(), listing,
+            nowMillis = now, headline = "A5 Receipt Book")!!
+        assertEquals(title, creative.ad.catalogueTitle)
+        assertFalse("400" in creative.caption || "100 pages" in creative.caption)
+        assertTrue("Confirm the page count" in creative.caption)
+        assertTrue("From 45,000/=" in creative.caption)
+    }
+
+    @Test fun accessoriesAndServicesDoNotInheritBuyerStoriesForPhysicalUnits() {
+        val plan = campaign(PromoteDestination.WHATSAPP_GROUPS)
+        val slot = PromoteSchedule.slots(plan).first()
+        for (title in listOf("Used Phone Cases", "Artemis Shoe Polish", "Digital Receipt Books")) {
+            val copy = PromoteCreativeBuilder.build(plan, slot, primary.copy(title = title), nowMillis = now)!!
+            assertFalse(copy.caption.contains("Send “ARTEMIS”"))
+            if ("Polish" in title) assertFalse(copy.caption.contains("size and colour"))
+            assertFalse(copy.caption.contains("battery health"))
+            assertFalse(copy.caption.contains("quantity + deadline"))
+        }
+        val service = primary.copy(title = "Artemis Shoes", raw = JSONObject(primary.raw.toString()).put("offering_type", "SERVICE"))
+        assertTrue(PromoteCreativeBuilder.build(plan, slot, service, nowMillis = now)!!.caption.contains("brief and deadline"))
+    }
 }

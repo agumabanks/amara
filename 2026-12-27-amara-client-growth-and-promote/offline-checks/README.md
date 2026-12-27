@@ -37,3 +37,21 @@ repo="$PWD"
 ```
 
 No release, physical handset check, live customer data, delivery replay or new campaign was part of these runs.
+
+## Development checks after the baseline
+
+Keep the original output files for comparison. The updated Java probe calculates omissions from the scheduled slots and reads the invitation directly from each generated caption. Android and Flutter tests cover the review screen and activation checks separately.
+
+```bash
+./gradlew :app:testDebugUnitTest --offline --no-daemon -Pkotlin.compiler.execution.strategy=in-process \
+  --tests 'co.sanaa.agent.core.promote.*' --tests 'co.sanaa.agent.core.work.Promote*' \
+  --tests 'co.sanaa.agent.modules.AttentionAdCopyTest' --tests 'co.sanaa.agent.modules.GroupPromotionContentTest' \
+  --tests 'co.sanaa.agent.actions.BuyerStoryTest' --tests 'co.sanaa.agent.core.FlutterBridgeParityTest'
+checks=2026-12-27-amara-client-growth-and-promote/offline-checks
+APP_CLASSES="$PWD/app/build/tmp/kotlin-classes/debug" bash "$checks/run.sh"
+(cd flutter_ui && flutter test --no-pub test/promote_boost_test.dart)
+```
+
+The [allocation warning](allocation.png) and [confirmation dialog](confirmation.png) were captured using the widget test’s optional `AMARA_BOOST_PREVIEW_DIR` setting. Both use a fictional shop.
+
+[Results after destination review and caption rotation](promote-after-review.txt) use the recompiled changes and local debug baseline described in the [implementation log](../IMPLEMENTATION-LOG.md). The Gradle command above is the standard way to repeat the focused tests on a prepared checkout. The probe’s blocker field describes posting feasibility. An omitted destination appears in the review even when the schedule is feasible.

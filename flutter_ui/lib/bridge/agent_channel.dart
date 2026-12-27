@@ -322,11 +322,13 @@ class AgentChannel {
   static Future<Map<String, dynamic>> setPromoteCampaignStatus({
     required String id,
     required String status,
+    String? reviewKey,
   }) async =>
       Map<String, dynamic>.from(
         await _channel.invokeMethod<Map>('setPromoteCampaignStatus', {
               'id': id,
               'status': status,
+              if (status == 'ACTIVE') 'reviewKey': reviewKey,
             }) ??
             const {},
       );

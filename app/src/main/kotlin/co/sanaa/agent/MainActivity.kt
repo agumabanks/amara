@@ -1250,30 +1250,21 @@ class MainActivity : FlutterActivity() {
                                 val targets = uploadedTargets(scope, offer)
                                 val requested = PromoteCampaign(id=offer.id,name=title.take(100),primaryListingId="",uploadedOffer=offer,
                                     startsAtMillis=System.currentTimeMillis(), durationMillis=(call.argument<Int>("hours") ?: 6)*3_600_000L,
-                                    targetAdCount=targets.size.coerceAtLeast(1),targets=targets,shopScope=scope,
+                                    targetAdCount=targets.size.coerceIn(1, PromoteCampaign.MAX_ADS),targets=targets,shopScope=scope,
                                     primaryTitle=title,startOnActivation=true)
-                                val draft = if (targets.isEmpty() || promoteAdmission(requested).blocker == null) requested else {
-                                    val feasible = targets.fold(emptyList<PromoteTarget>()) { accepted,target ->
-                                        val next = accepted + target
-                                        if (promoteAdmission(requested.copy(targets=next,targetAdCount=next.size)).blocker == null) next else accepted
-                                    }
-                                    if (feasible.isEmpty()) requested else requested.copy(targets=feasible,targetAdCount=feasible.size)
-                                }
-                                check(runtime.promoteCampaigns.save(draft))
-                                draft
+                                // Upload saves a draft. Only the reviewed status action may start it.
+                                check(runtime.promoteCampaigns.save(requested))
+                                requested
                             }
-                            if (campaign.status == PromoteStatus.DRAFT) {
-                                val plan = promoteAdmission(campaign)
-                                if (plan.blocker == null && campaign.targets.isNotEmpty() &&
-                                    runtime.promoteCampaigns.setStatus(campaign.id,PromoteStatus.ACTIVE,plan.startsAt))
-                                    runtime.workLoop.wake(co.sanaa.agent.core.work.WakeReason.ExternalEvent("promote_campaign_activated",campaign.id))
+                            check(campaign.shopScope == scope && campaign.uploadedOffer?.id == offer.id) {
+                                "Open the shop that owns this offer."
                             }
                             if (designer != null) {
                                 copies.edit().putString(scope+"/"+offer.id, org.json.JSONObject((call.arguments as Map<*, *>).filterKeys { it != "approvedArtwork" && it != "reviewedMovie" && it != "reviewedPortrait" }).toString()).apply()
                             }
                             PromoteEditorDrafts(applicationContext, scope).remove(offer.id)
                             runtime.flushPromoteObservations()
-                            mapOf("active" to (runtime.promoteCampaigns.campaign(offer.id)?.status == PromoteStatus.ACTIVE),
+                            mapOf("id" to campaign.id, "active" to (campaign.status == PromoteStatus.ACTIVE),
                                 "usedBytes" to saved.getLong("used_bytes"), "limitBytes" to saved.getLong("limit_bytes"))
                         }
                     }.fold({ withContext(Dispatchers.Main) { result.success(it) } },
@@ -1287,6 +1278,7 @@ class MainActivity : FlutterActivity() {
                             "id" to listing.id, "title" to listing.title, "description" to listing.description.take(220),
                             "priceUgx" to listing.priceUgx, "imageUrl" to listing.imageUrl, "type" to co.sanaa.agent.core.growth.GrowthStore.typeOf(listing),
                             "category" to listing.category, "viewCount" to listing.viewCount,
+                            "groupIdea" to co.sanaa.agent.modules.PromotePitch.from(listing)?.preview(),
                             "imageAvailable" to (!listing.imageUrl.isNullOrBlank() && co.sanaa.agent.modules.TikTokProductContent.isPromotable(listing)),
                         ) }.also { if (expected != null) check(runtime.currentShopScope() == expected) { "Your shop changed. Reopen this boost." } }
                     }.fold({ rows -> withContext(Dispatchers.Main) { result.success(rows) } },
@@ -1350,7 +1342,9 @@ class MainActivity : FlutterActivity() {
                             return@launch
                         }
                         val rows = campaigns.filter { campaignMatchesShop(it, scope) }.map { savedCampaign ->
-                        val campaign = refreshEmptyUploadPlan(savedCampaign)
+                        val campaign = refreshUploadPlan(savedCampaign)
+                        val review = if (campaign.status in setOf(PromoteStatus.DRAFT, PromoteStatus.PAUSED))
+                            promoteReview(campaign) else null
                         val receipts = runtime.promoteCampaigns.slots(campaign.id)
                         val progress = co.sanaa.agent.core.promote.PromoteProgress.from(campaign, receipts)
                         val admission = if(campaign.status in setOf(co.sanaa.agent.core.promote.PromoteStatus.DRAFT,
@@ -1372,15 +1366,9 @@ class MainActivity : FlutterActivity() {
                             "endsAtMillis" to campaign.endsAtMillis, "durationMillis" to campaign.durationMillis,
                             "targetAdCount" to campaign.targetAdCount, "targetCount" to campaign.targets.size,
                             "canCopyDesign" to getSharedPreferences("promote_designs", MODE_PRIVATE).contains(campaign.shopScope+"/"+campaign.id),
-                            "uploadedDestinations" to campaign.uploadedOffer?.let { campaign.targets.map { target ->
-                                when(target.destination) {
-                                    PromoteDestination.WHATSAPP_GROUPS -> runtime.contacts.byId(target.targetId)?.displayName ?: "WhatsApp group"
-                                    PromoteDestination.WHATSAPP_STATUS -> "WhatsApp Status"
-                                    PromoteDestination.TIKTOK -> "TikTok ${target.targetId}"
-                                    PromoteDestination.YOUTUBE -> "YouTube ${target.targetId}"
-                                    PromoteDestination.INSTAGRAM -> "Instagram ${target.targetId}"
-                                }
-                            } },
+                            "allocation" to review?.rows,
+                            "reviewKey" to review?.key,
+                            "uploadedDestinations" to campaign.uploadedOffer?.let { campaign.targets.map(::promoteTargetLabel) },
                             "status" to campaign.status.name, "primaryTitle" to campaign.primaryTitle, "primaryImageUrl" to campaign.primaryImageUrl,
                             "activationBlocker" to admission?.blocker.orEmpty(),
                             "activationStartAt" to (admission?.startsAt ?: campaign.startsAtMillis),
@@ -1401,7 +1389,7 @@ class MainActivity : FlutterActivity() {
                                     "targetId" to target?.targetId.orEmpty(),
                                     "claimedAtMillis" to receipt.claimedAtMillis,
                                     "outcome" to displayed.name, "detail" to if (displayed != receipt.outcome)
-                                        "Window ended before delivery was confirmed. Last recorded state: ${receipt.outcome.name.lowercase()}." else receipt.detail)
+                                        "Boost ended before delivery was confirmed. Last recorded state: ${receipt.outcome.name.lowercase()}." else receipt.detail)
                             },
                             "targets" to campaign.targets.map { mapOf("destination" to it.destination.name, "targetId" to it.targetId) })
                         }
@@ -1523,8 +1511,10 @@ class MainActivity : FlutterActivity() {
                         val id = call.argument<String>("id").orEmpty()
                         val status = co.sanaa.agent.core.promote.PromoteStatus.valueOf(call.argument<String>("status").orEmpty())
                         val stored = runtime.promoteCampaigns.campaign(id) ?: error("Campaign was not found")
-                        val original = if (status == PromoteStatus.ACTIVE) refreshEmptyUploadPlan(stored) else stored
+                        val original = if (status == PromoteStatus.ACTIVE) refreshUploadPlan(stored) else stored
                         check(campaignMatchesShop(original, runtime.currentShopScope())) { "Open the shop that owns this boost." }
+                        val reviewed = call.argument<String>("reviewKey")
+                        if (status == PromoteStatus.ACTIVE) promoteReview(original).requireCurrent(reviewed)
                         val admission = if(status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) promoteAdmission(original) else null
                         if(admission?.blocker!=null) error(admission.blocker.orEmpty())
                         val campaign = if(admission!=null) original.copy(startsAtMillis=admission.startsAt) else original
@@ -1603,6 +1593,9 @@ class MainActivity : FlutterActivity() {
                         val finalPlan = if(status==co.sanaa.agent.core.promote.PromoteStatus.ACTIVE) promoteAdmission(original) else null
                         check(finalPlan?.blocker==null) { finalPlan?.blocker.orEmpty() }
                         check(campaignMatchesShop(original, runtime.currentShopScope())) { "Open the shop that owns this boost." }
+                        if (status == PromoteStatus.ACTIVE) {
+                            promoteReview(refreshUploadPlan(stored)).requireCurrent(reviewed)
+                        }
                         val refreshedTargets = original.targets.takeIf {
                             original.uploadedOffer != null && it.isNotEmpty() && it != stored.targets
                         }
@@ -2944,15 +2937,21 @@ class MainActivity : FlutterActivity() {
         super.onPause()
     }
 
-    private fun refreshEmptyUploadPlan(draft: PromoteCampaign): PromoteCampaign {
+    private fun promoteTargetLabel(target: PromoteTarget): String = when (target.destination) {
+        PromoteDestination.WHATSAPP_GROUPS -> runtime.contacts.byId(target.targetId)?.displayName ?: "Unavailable WhatsApp group"
+        PromoteDestination.WHATSAPP_STATUS -> "WhatsApp Status"
+        PromoteDestination.TIKTOK -> "TikTok ${target.targetId}"
+        PromoteDestination.YOUTUBE -> "YouTube ${target.targetId}"
+        PromoteDestination.INSTAGRAM -> "Instagram ${target.targetId}"
+    }
+
+    private fun promoteReview(campaign: PromoteCampaign) = PromoteReview.from(campaign, ::promoteTargetLabel)
+
+    private fun refreshUploadPlan(draft: PromoteCampaign): PromoteCampaign {
         val offer = draft.uploadedOffer ?: return draft
         if (draft.status != PromoteStatus.DRAFT) return draft
-        val targets = uploadedTargets(draft.shopScope,offer)
-        // Destination discovery can finish after the draft is saved. Rebuild the
-        // all-eligible plan on every activation attempt so newly discovered groups
-        // are included and stale groups cannot consume slots.
-        return if (targets.isEmpty()) draft
-        else draft.copy(targets=targets,targetAdCount=targets.size)
+        val targets = uploadedTargets(draft.shopScope, offer)
+        return draft.copy(targets = targets, targetAdCount = targets.size.coerceIn(1, PromoteCampaign.MAX_ADS))
     }
 
     private fun uploadedTargets(scope: String, offer: UploadedOffer): List<PromoteTarget> {
@@ -2989,7 +2988,7 @@ class MainActivity : FlutterActivity() {
                         visibleThreadLabel=group.displayName,isGroup=true) is co.sanaa.agent.core.DispatchDecision.Allowed)
                     add(PromoteTarget(PromoteDestination.WHATSAPP_GROUPS, group.id,device,runtime.groupSettings.interval(group)*60_000L))
             }
-        }.take(PromoteCampaign.MAX_ADS)
+        }
     }
 
     private fun campaignMatchesShop(campaign: PromoteCampaign, scope: String): Boolean =
@@ -3033,6 +3032,8 @@ class MainActivity : FlutterActivity() {
             availability?.timezone ?: "Africa/Kampala",config.quietHoursStart,config.quietHoursEnd,java.time.ZoneId.systemDefault().id,percent,
             co.sanaa.agent.core.work.BatteryWorkHold(applicationContext).isHeld())
         return when {
+            campaign.uploadedOffer != null && campaign.targets.size > PromoteCampaign.MAX_ADS ->
+                plan.copy(blocker="More than 100 destinations are ready. Review channel settings before starting.")
             campaign.shopScope.isBlank() -> plan.copy(blocker="Create a new boost for the current shop.")
             tikTok!=null && runtime.memory.hasInFlightPublication(co.sanaa.agent.core.CapabilityIds.POST_TIKTOK,tikTok.targetId) ->
                 plan.copy(blocker="An ad is finishing. Wait for its result before starting this boost.")

@@ -27,6 +27,8 @@ object PromoteCreativeBuilder {
         nowMillis: Long = System.currentTimeMillis(),
         headline: String? = null,
     ): PromoteCreative? {
+        if (campaign.targets.isEmpty() || slot.index !in 0 until campaign.targetAdCount ||
+            campaign.targets[slot.index % campaign.targets.size] != slot.target) return null
         if (slot.campaignId != campaign.id || slot.primaryListingId != campaign.primaryListingId ||
             primary.id != campaign.primaryListingId || slot.supportingListingId != supporting?.id) return null
 
@@ -46,7 +48,7 @@ object PromoteCreativeBuilder {
         val ad = AmaraCreativeDirector.forChannel(base, primary, channel, slot.creativeVariant)
         val baseCaption = when (destination) {
             PromoteDestination.WHATSAPP_GROUPS, PromoteDestination.WHATSAPP_STATUS ->
-                GroupPromotionContent.from(primary, variant = slot.creativeVariant)?.caption ?: return null
+                GroupPromotionContent.forBoost(primary, visit = slot.index / campaign.targets.size)?.caption ?: return null
             PromoteDestination.TIKTOK, PromoteDestination.YOUTUBE, PromoteDestination.INSTAGRAM ->
                 TikTokProductContent.from(primary, publicWhatsApp, businessName, headline = headline, creativeVariant = slot.creativeVariant)?.caption ?: return null
         }

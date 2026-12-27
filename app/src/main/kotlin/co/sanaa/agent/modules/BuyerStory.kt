@@ -61,6 +61,17 @@ internal enum class BuyerStory(val beats: List<String>, val prompt: String) {
         private val used = Regex("""(?i)\b(used|pre[- ]owned|second[- ]hand|refurbished)\b""")
         private val accessories = Regex("""(?i)\b(laces?|shoelaces?|insoles?|socks?|racks?|organisers?|organizers?|cleaners?|polish|bags?|trees?|covers?|protectors?|cases?|chargers?|charging|screens?|batter(y|ies)|cables?|adapters?|straps?|holders?|pouches?|replacement|repair|stand|watch|buds|tablet|tab|pens?|wallpaper|compatible|accessories|accessory|boxes?|templates?|download|digital|software|printers?)\b""")
 
+        fun isShoeAccessory(title: String) = shoes.containsMatchIn(title) && accessories.containsMatchIn(title)
+
+        fun identify(title: String, service: Boolean): BuyerStory? = when {
+            accessories.containsMatchIn(title) -> null
+            receipts.containsMatchIn(title) -> RECEIPTS
+            service -> null
+            shoes.containsMatchIn(title) -> FOOTWEAR
+            phones.containsMatchIn(title) && used.containsMatchIn(title) -> PHONE
+            else -> null
+        }
+
         fun bound(ad: AmaraAdSpec): BuyerStory? = ad.studio?.takeIf { it.has(KEY) }
             ?.let { valueOf(it.getString(KEY)) }
 
@@ -72,14 +83,8 @@ internal enum class BuyerStory(val beats: List<String>, val prompt: String) {
                 ad.format == "video" && ad.motion?.version != AmaraMotionPlan.CONVERSION_VERSION ||
                 CatalogueVisualReview.conflict(listing.title, ad.gallery)) return ad
             val title = listing.title.replace(Regex("\\s+"), " ").trim()
-            if (title != ad.catalogueTitle || accessories.containsMatchIn(title)) return ad
-            val kind = when {
-                receipts.containsMatchIn(title) -> RECEIPTS
-                ad.offeringType == "SERVICE" || ad.motion?.direction == "kinetic" -> return ad
-                shoes.containsMatchIn(title) -> FOOTWEAR
-                phones.containsMatchIn(title) && used.containsMatchIn(title) -> PHONE
-                else -> return ad
-            }
+            if (title != ad.catalogueTitle) return ad
+            val kind = identify(title, ad.offeringType == "SERVICE" || ad.motion?.direction == "kinetic") ?: return ad
             val metadata = ad.studio?.let { JSONObject(it.toString()) }
                 ?: JSONObject().put("channel", channel).put("scope", scope).put("revision", 0)
             metadata.put(KEY, kind.name).put("product_listing_id", listing.id)

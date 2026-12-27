@@ -21,6 +21,9 @@ class PromoteProbe {
             var plan=PromoteAdmission.INSTANCE.plan(c,start,Map.of(),List.of(),Set.of(),List.of(),null,"Africa/Kampala",null,null,"Africa/Kampala",80,false);
             System.out.printf("6 ads, %d groups + TikTok. Blocker=%s, assigned=%s, supporting=%s%n",groups,plan.getBlocker(),
                 slots.stream().map(s->s.getTarget().getTargetId()).toList(),slots.stream().map(s->s.getSupportingListingId()).filter(Objects::nonNull).toList());
+            var unusedTargets=c.getTargets().stream().filter(t -> slots.stream().noneMatch(s -> s.getTarget().equals(t))).map(PromoteTarget::getTargetId).toList();
+            var unusedItems=c.getSupportingListingIds().stream().filter(id -> slots.stream().noneMatch(s -> id.equals(s.getSupportingListingId()))).toList();
+            System.out.println("Zero scheduled ads for destinations="+unusedTargets+", supporting items="+unusedItems);
         }
         var c=sample(6,6,PromoteStatus.CANCELLED,null);
         var receipts=new ArrayList<PromoteSlotReceipt>();
@@ -42,7 +45,8 @@ class PromoteProbe {
         for(var slot:scheduler.slots(repeat)) {
             if(slot.getTarget().getDestination()!=PromoteDestination.WHATSAPP_GROUPS) continue;
             var creative=PromoteCreativeBuilder.INSTANCE.build(repeat,slot,shoes,null,"Fixture shop","",start,null);
-            System.out.printf("Group slot %d opening=%s, question=%s%n",slot.getIndex(),creative.getCaption().lines().findFirst().orElseThrow(),co.sanaa.agent.modules.AttentionAdCopy.INSTANCE.question(shoes));
+            var lines=creative.getCaption().lines().toList();
+            System.out.printf("Group slot %d opening=%s, invitation=%s%n",slot.getIndex(),lines.get(0),lines.get(lines.size()-2));
         }
         for(String text : List.of("Is Artemis available?", "ARTEMIS 42", "Artemis size 42?", "Do you have Artemis in black?", "I do not want to buy Artemis", "My Artemis order is late", "How much is Artemis?", "How much is this?")) {
             var pol = new CommercialPolicy(1,3,0L, Set.of("Artemis"),Set.of("whatsapp"),"consented",null,"Africa/Kampala",4,2,172800000L,2,0L,0,604800000L,1,0L,true,true,true);

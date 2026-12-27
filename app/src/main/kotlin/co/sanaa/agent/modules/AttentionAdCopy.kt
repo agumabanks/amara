@@ -75,7 +75,7 @@ object AttentionAdCopy {
             Regex("\\b(training|course|workshop)\\b").containsMatchIn(t) -> "What would you like to learn? Ask us about the scope."
             listing.raw.optString("offering_type")=="SERVICE" -> "Send your brief and deadline so we can confirm the scope."
             Regex("\\b(shoe|shoes|sneaker|sneakers|sandals|boots|boot|slides?|clogs?|mules?)\\b").containsMatchIn(t) -> when {
-                Regex("\\b(school)\\b").containsMatchIn(t) -> "Which size should we reserve for the school run?"
+                Regex("\\b(school)\\b").containsMatchIn(t) -> "Which size should we check for the school run?"
                 Regex("\\b(running|sports|hiking|climbing)\\b").containsMatchIn(t) -> "Which size and activity should we match for you?"
                 else -> "Which size and colour would feel right for you? Message us to check availability."
             }

@@ -1,0 +1,20 @@
+6 ads, 5 groups + TikTok. Blocker=null, assigned=[group1, group2, group3, group4, group5, @example], supporting=[hat]
+Zero scheduled ads for destinations=[], supporting items=[belt]
+6 ads, 6 groups + TikTok. Blocker=null, assigned=[group1, group2, group3, group4, group5, group6], supporting=[hat]
+Zero scheduled ads for destinations=[@example], supporting items=[belt]
+6 ads, 7 groups + TikTok. Blocker=null, assigned=[group1, group2, group3, group4, group5, group6], supporting=[hat]
+Zero scheduled ads for destinations=[group7, @example], supporting items=[belt]
+Cancelled with one previous claim after expiry. Pending=0 held=5 uncertain=1 verified=0
+120% off campaign validation error=Discount percentage must be between 0% and 100%.
+Invalid 120% campaign blocked before creative generation=true
+Group slot 0 opening=Do we have your size?, invitation=Send “ARTEMIS” + your size
+Group slot 2 opening=Which colour do you want?, invitation=Tell us your size and preferred colour so we can check.
+Group slot 4 opening=Which outfit would you pair it with?, invitation=Message us with the shoe name and size to check availability.
+Is Artemis available? -> RECORDED
+ARTEMIS 42 -> RECORDED
+Artemis size 42? -> RECORDED
+Do you have Artemis in black? -> RECORDED
+I do not want to buy Artemis -> CUSTOMER_DECLINED
+My Artemis order is late -> CUSTOMER_SUPPORT
+How much is Artemis? -> RECORDED
+How much is this? -> PRODUCT_UNRESOLVED

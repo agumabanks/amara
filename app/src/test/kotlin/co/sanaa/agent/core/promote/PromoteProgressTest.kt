@@ -47,6 +47,23 @@ class PromoteProgressTest {
         assertEquals(1, corrected.uncertain)
     }
 
+    @Test fun stoppedBoostNeedsReviewUntilTheOriginalClaimsHaveProof() {
+        val stopped = campaign.copy(status = PromoteStatus.CANCELLED)
+        val claims = listOf(SlotOutcome.CLAIMED, SlotOutcome.QUEUED).mapIndexed { index, state ->
+            PromoteSlotReceipt(index, "target", start, state, "")
+        }
+        val progress = PromoteProgress.from(stopped, claims, start + 1)
+        assertEquals(2, progress.uncertain)
+        assertEquals(4, progress.held)
+        assertEquals(0, progress.pending)
+        val corrected = PromoteProgress.from(stopped, listOf(claims.first().copy(outcome = SlotOutcome.VERIFIED),
+            claims.last()), stopped.endsAtMillis + 1)
+        assertEquals(1, corrected.verified)
+        assertEquals(1, corrected.uncertain)
+        assertEquals(SlotOutcome.CLAIMED, claims.first().outcome)
+        assertTrue(PromoteSchedule.dueSlots(stopped, start).isEmpty())
+    }
+
     @Test fun timelyClaimCanFinishVerificationAfterItsPostingWindow() {
         val late = start + 20 * 60_000L
         val receipt = PromoteSlotReceipt(0, "target", start + 1, SlotOutcome.VERIFIED, "Exact original transaction verified")

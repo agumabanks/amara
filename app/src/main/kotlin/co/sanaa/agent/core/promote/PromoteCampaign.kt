@@ -157,8 +157,14 @@ object PromoteSchedule {
      */
     fun slots(campaign: PromoteCampaign): List<PromoteSlot> {
         require(campaign.validationError() == null) { campaign.validationError().orEmpty() }
-        val interval = campaign.durationMillis / campaign.targetAdCount
+        return assignments(campaign)
+    }
+
+    /** Preview even cadence-blocked drafts without granting them dispatchable slots. */
+    internal fun assignments(campaign: PromoteCampaign): List<PromoteSlot> {
         val targets = campaign.targets
+        if (targets.isEmpty() || campaign.targetAdCount !in 1..PromoteCampaign.MAX_ADS) return emptyList()
+        val interval = campaign.durationMillis / campaign.targetAdCount
         return (0 until campaign.targetAdCount).map { index ->
             // Mix supporting items on at most one in four creatives, keeping the
             // primary listing in every slot as the campaign's featured item.
