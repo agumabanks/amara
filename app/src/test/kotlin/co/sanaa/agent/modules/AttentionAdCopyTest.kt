@@ -6,8 +6,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AttentionAdCopyTest {
-    private fun listing(title:String="Business Cards")=SokoListing("attention-1",title,"Double-sided print on 300 gsm stock.",50000,
-        "Printing",1,0,2,"https://soko24.co/photo.jpg",JSONObject().put("slug","business-cards").put("offering_type","SERVICE"))
+    private fun listing(title:String="Business Cards", offeringType:String="SERVICE")=SokoListing("attention-1",title,"Double-sided print on 300 gsm stock.",50000,
+        "Printing",1,0,2,"https://soko24.co/photo.jpg",JSONObject().put("slug","business-cards").put("offering_type",offeringType))
     @Test fun peopleFirstOpeningPrecedesTheOfferWithoutDroppingPriceOrBuyingRoute() {
         val item=listing();val ad=GroupPromotionContent.from(item)!!
         assertTrue(ad.caption.startsWith("Be remembered after the handshake.\n\nBusiness Cards — From 50,000/="))
@@ -63,6 +63,12 @@ class AttentionAdCopyTest {
         assertTrue(AttentionAdCopy.hook("Running Shoes").contains("outing"))
         assertFalse(AttentionAdCopy.hook("Ankle Boots").contains("sneakers"))
         assertFalse(AttentionAdCopy.hook("Leather Shoes").contains("sneakers"))
+    }
+
+    @Test fun footwearQuestionInvitesTheDetailsThatHelpAChoice() {
+        assertTrue(AttentionAdCopy.question(listing("Leather Shoes", "PRODUCT")).contains("size and colour"))
+        assertTrue(AttentionAdCopy.question(listing("Black School Shoes", "PRODUCT")).contains("school run"))
+        assertFalse(AttentionAdCopy.question(listing("Leather Shoes", "PRODUCT")).contains("Which details matter"))
     }
 
 }

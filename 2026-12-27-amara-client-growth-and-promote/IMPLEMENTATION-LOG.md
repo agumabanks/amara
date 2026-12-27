@@ -28,3 +28,9 @@ Date 2026-12-27
 ## Still open
 
 This pass does not claim the full Promote roadmap is complete. The audit still requires destination coverage warnings, shop-scoped dashboard queries, two-line 800/900 headline enforcement across every renderer, richer campaign objective and attribution evidence, and Cards cursor pagination. Those remain planned work in `PLAN.md` and `tickets.csv`.
+
+### Caring product questions
+
+`AttentionAdCopy.question()` now asks footwear shoppers for the size, colour, or use case that helps them choose. School shoes ask about the school run, and sports footwear asks about the activity. This removes the generic fallback for these products while keeping service briefs on their existing service path.
+
+`AttentionAdCopyTest` completed with 7 passing tests after this change.
