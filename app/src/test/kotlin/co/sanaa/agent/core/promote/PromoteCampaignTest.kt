@@ -80,4 +80,24 @@ class PromoteCampaignTest {
         assertNull(campaign.draftValidationError())
         assertEquals("Choose at least one approved posting destination before activation.", campaign.validationError())
     }
+
+    @Test fun impossibleDiscountPercentageCannotBeActivated() {
+        val campaign = PromoteCampaign(
+            id = "impossible-discount",
+            name = "Weekend offer",
+            primaryListingId = "shoe-1",
+            startsAtMillis = 2_000_000_000_000L,
+            durationMillis = 6 * 60 * 60_000L,
+            targetAdCount = 1,
+            targets = listOf(PromoteTarget(PromoteDestination.WHATSAPP_GROUPS, "group-1", "tps-device")),
+            discount = PromoteDiscount("Weekend offer", "120% off"),
+        )
+
+        assertEquals("Discount percentage must be between 0% and 100%.", campaign.validationError())
+    }
+
+    @Test fun validPercentageAndNonPercentageOfferRemainAvailableForReview() {
+        assertNull(PromoteDiscount("Weekend offer", "25% off").validationError())
+        assertNull(PromoteDiscount("Bundle", "UGX 5,000 off").validationError())
+    }
 }

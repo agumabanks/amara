@@ -69,6 +69,32 @@ class RevenueObservationPersistenceTest {
         assertTrue(store.deliveryObservations().isEmpty())
     }
 
+    @Test fun observedBuyerVariantIsCountedButDeclineAndSupportMessagesAreExcluded() {
+        val variant = ingestion.observeInboundCustomerMessage(
+            channel = "whatsapp", contactKey = "buyer-variant", productRef = null,
+            messageText = "Do you have product-1 in size 42?", interactionId = "msg-variant",
+            atMs = 3_000, sourcePackage = "com.whatsapp",
+        )
+        assertTrue(variant is RevenueIngestion.IngestionResult.Recorded)
+
+        val decline = ingestion.observeInboundCustomerMessage(
+            channel = "whatsapp", contactKey = "buyer-decline", productRef = null,
+            messageText = "I do not want to buy product-1", interactionId = "msg-decline",
+            atMs = 3_001, sourcePackage = "com.whatsapp",
+        )
+        assertTrue(decline is RevenueIngestion.IngestionResult.Refused)
+        assertEquals("CUSTOMER_DECLINED", (decline as RevenueIngestion.IngestionResult.Refused).reasonCode)
+
+        val support = ingestion.observeInboundCustomerMessage(
+            channel = "whatsapp", contactKey = "buyer-support", productRef = null,
+            messageText = "My product-1 order is late", interactionId = "msg-support",
+            atMs = 3_002, sourcePackage = "com.whatsapp",
+        )
+        assertTrue(support is RevenueIngestion.IngestionResult.Refused)
+        assertEquals("CUSTOMER_SUPPORT", (support as RevenueIngestion.IngestionResult.Refused).reasonCode)
+        assertEquals(1, store.inquiries(0, Long.MAX_VALUE).size)
+    }
+
     @Test fun v14UpgradeCreatesObservationTablesWithoutLosingExistingRevenue() {
         assertTrue(store.insertCost(
             CostEntry("cost-existing", CostEntry.CostComponent.SUBSCRIPTION, "", "invoice-1", 10_000, 500),

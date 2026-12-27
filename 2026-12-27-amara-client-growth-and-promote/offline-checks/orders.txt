@@ -1,0 +1,3 @@
+Seller 7 shop 12. Rows 50, distinct order IDs 25 of 51, newest 51, oldest 27
+Seller 7 shop 13. Rows 50, distinct order IDs 25 of 51, newest 51, oldest 27
+Old order 1 refund visible in next fetch: no

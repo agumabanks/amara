@@ -1,0 +1,17 @@
+6 ads, 5 groups + TikTok. Blocker=null, assigned=[group1, group2, group3, group4, group5, @example], supporting=[hat]
+6 ads, 6 groups + TikTok. Blocker=null, assigned=[group1, group2, group3, group4, group5, group6], supporting=[hat]
+6 ads, 7 groups + TikTok. Blocker=null, assigned=[group1, group2, group3, group4, group5, group6], supporting=[hat]
+Cancelled with one previous claim after expiry. Pending=1 held=5 uncertain=0 verified=0
+120% off campaign validation error=Discount percentage must be between 0% and 100%.
+Invalid 120% campaign blocked before creative generation=true
+Group slot 0 opening=Meet your next pair., question=Which details matter to you? Message us to confirm availability.
+Group slot 2 opening=Meet your next pair., question=Which details matter to you? Message us to confirm availability.
+Group slot 4 opening=Meet your next pair., question=Which details matter to you? Message us to confirm availability.
+Is Artemis available? -> RECORDED
+ARTEMIS 42 -> RECORDED
+Artemis size 42? -> RECORDED
+Do you have Artemis in black? -> RECORDED
+I do not want to buy Artemis -> CUSTOMER_DECLINED
+My Artemis order is late -> CUSTOMER_SUPPORT
+How much is Artemis? -> RECORDED
+How much is this? -> PRODUCT_UNRESOLVED

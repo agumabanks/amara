@@ -111,10 +111,19 @@ data class PromoteDiscount(
     fun validationError(): String? = when {
         label.isBlank() || label.length > 80 -> "Discount label must be 1–80 characters."
         amount.isBlank() || amount.length > 40 -> "Add a discount amount or offer."
+        invalidPercentage(amount) -> "Discount percentage must be between 0% and 100%."
         startsAtMillis != null && startsAtMillis <= 0L -> "Discount start time is invalid."
         endsAtMillis != null && endsAtMillis <= 0L -> "Discount end time is invalid."
         startsAtMillis != null && endsAtMillis != null && endsAtMillis <= startsAtMillis -> "Discount must end after it starts."
         else -> null
+    }
+
+    companion object {
+        private val percentage = Regex("(?<![\\d.])([0-9]{1,3}(?:\\.[0-9]+)?)\\s*%")
+
+        /** Reject an impossible percentage before it can enter preview or dispatch copy. */
+        private fun invalidPercentage(value: String): Boolean =
+            percentage.findAll(value).any { it.groupValues[1].toDoubleOrNull()?.let { amount -> amount !in 0.0..100.0 } == true }
     }
 }
 

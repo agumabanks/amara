@@ -92,10 +92,18 @@ class RevenueMetricEngine(
         if (policyNow.allowedProducts.isEmpty() || productRef !in policyNow.allowedProducts) {
             return Admission.Refused("product '$productRef' is not owner-approved/available (allowed products must be configured first)", "PRODUCT_NOT_APPROVED")
         }
-        val interest = messageText?.lowercase().orEmpty()
+        val interest = messageText?.lowercase()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        if (declinesPurchase(interest)) {
+            return Admission.Refused("customer declined purchase interest; keep the contact protected from proactive follow-up", "CUSTOMER_DECLINED")
+        }
+        if (needsSupport(interest)) {
+            return Admission.Refused("customer message needs support handling; exclude it from purchase-demand totals", "CUSTOMER_SUPPORT")
+        }
         val interestWords = listOf("price", "how much", "available", "order", "buy", "book", "deliver",
-            "bei", "gani", "ipo", "nahitaji", "nitumie", "offer", "discount", "purchase")
-        if (interestWords.none(interest::contains)) {
+            "bei", "gani", "ipo", "nahitaji", "nitumie", "offer", "discount", "purchase", "size", "colour", "color")
+        val variantRequest = Regex("\\b(?:xs|s|m|l|xl|xxl|[0-9]{2})\\b").containsMatchIn(interest) ||
+            Regex("\\b(?:black|white|brown|red|blue|green|yellow|pink|grey|gray|beige|navy)\\b").containsMatchIn(interest)
+        if (interestWords.none(interest::contains) && !variantRequest) {
             return Admission.Refused("explicit commercial interest not present in the interaction", "NO_COMMERCIAL_INTEREST")
         }
         if (evidenceKind.isBlank() || evidenceRef.isBlank()) {
@@ -395,5 +403,15 @@ class RevenueMetricEngine(
     companion object {
         /** Same contact+product inside this horizon counts as duplicate interest. */
         const val DEDUPE_HORIZON_MS = 24 * 60 * 60 * 1_000L
+
+        private fun declinesPurchase(message: String): Boolean =
+            Regex("\\b(?:do not|don't|dont|no longer|not interested|unsubscribe|remove me)\\b").containsMatchIn(message)
+
+        private fun needsSupport(message: String): Boolean {
+            val case = Regex("\\b(?:late|delayed|delay|wrong|damaged|broken|missing|refund|return|exchange|complaint|complain|not received|haven't received)\\b")
+                .containsMatchIn(message)
+            val context = Regex("\\b(?:order|delivery|deliver|package|item|product)\\b").containsMatchIn(message)
+            return case && context
+        }
     }
 }

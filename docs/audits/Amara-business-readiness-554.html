@@ -1,0 +1,233 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Amara · Business readiness audit · 554</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172e37;background:#f6f7f6;font:17px/1.6 system-ui,sans-serif}
+nav{display:flex;justify-content:center;align-items:center;gap:clamp(12px,4vw,48px);background:#103433;padding:16px 8px;position:sticky;top:0;font-size:14px}
+nav a{color:white;text-decoration:none}nav a:first-child{color:#8fe5c7;font-weight:800;letter-spacing:1px}
+main{max-width:1030px;margin:auto;background:white;padding:clamp(16px,5vw,68px)}
+h1,h2,h3{line-height:1.2;color:#123735;letter-spacing:-.03em;scroll-margin-top:85px}
+h1{font-size:clamp(36px,6vw,58px);margin:0}h2{font-size:31px;margin-top:1.8em}h3{margin-top:2em;border-top:2px solid #d6e8df;padding-top:1em;font-size:25px}a{color:#086756;text-underline-offset:3px}a:hover{text-decoration:underline}
+h1+p{font-size:15px;color:#516760}h1+p+p{border-left:4px solid #168572;background:#eef8f3;padding:1.1em}
+p,li{max-width:84ch;overflow-wrap:anywhere}li{margin-bottom:.7em}
+code{font: .85em/1.45 ui-monospace,monospace;background:#eff4f1;padding:2px 3px}
+.sources{font-size:14px;color:#485e5b;max-width:none}.scroll{overflow-x:auto}table{border-collapse:collapse;font-size:15px;line-height:1.45;width:100%;min-width:540px}td,th{padding:12px 10px;text-align:left;vertical-align:top}th{background:#153b39;color:white}td{border-bottom:1px solid #dde5e2}tr:nth-child(even){background:#f5f8f6}td a{font-weight:bold}.p0{color:#a12729}.p1{color:#8e5100}.p2{color:#16567d}
+@media print{body{font-size:11pt}nav{display:none}main{padding:0}h2,h3{break-after:avoid}tr{break-inside:avoid}table{font-size:9pt}th{color:#133}a{color:inherit}}
+</style><nav><a href="#top">AMARA</a><a href="#findings">Findings</a><a href="#plan">Plan</a><a href="#scope">Scope</a></nav><main><h1 id="top">What is holding Amara back?</h1>
+<p><strong>Business readiness audit · 27 December 2026 · Build 554 (0.10.533)</strong><br />
+<a href="https://github.com/agumabanks/amara/tree/5ddf6612e414d13a8cdec6e94c47d90f76be9be1">Main at 5ddf661</a> · <a href="https://github.com/agumabanks/amara/tree/source/build-554">Validated source at b073870</a> · <a href="https://github.com/agumabanks/amara/tree/archive/workspace-250-20261227">Earlier workspace</a></p>
+<p><strong>Keep 554 as the base. Make one paid order flow reliably from Soko to the owner's daily report before expanding automation.</strong> Amara already knows how to read an order, recognize some inquiries, protect a delivery, and produce a brief. Those pieces do not consistently share the same shop, product, customer, transaction and delivery evidence. Today a manager can hear about a paid order while the planner receives no order data. A retry can count one invoice twice. A nearby customer message can earn full direct credit for a sale.</p>
+<p>The practical test for a business manager is whether it can answer <strong>what sold, what Amara actually did, what remains uncertain, and what to do next</strong> with evidence the owner can inspect. Build 554 is useful for supervised work. I would hold back automated sales claims, campaign optimization and wider proactive outreach until the first three findings pass their acceptance tests.</p>
+<h2 id="findings">Decision list</h2>
+<p>P0 blocks reliance on the affected outcome. P1 limits the quality of day-to-day decisions. P2 concerns maintenance and repeatability. These priorities describe impact, not observed incident counts.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Priority</th>
+<th>Business consequence</th>
+<th>Evidence</th>
+<th>Next decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#A1">A1</a></td>
+<td><strong class="p0">P0</strong></td>
+<td>A retry can inflate sales. A shop switch can mix reporting context.</td>
+<td>Retry reproduced, scope risk from code</td>
+<td>Give each sale a stable identity within a shop</td>
+</tr>
+<tr>
+<td><a href="#A2">A2</a></td>
+<td><strong class="p0">P0</strong></td>
+<td>A planned WhatsApp follow-up cannot pass the current checks. The queue can look healthier than it is.</td>
+<td>Producer and executor traced, guard reproduced</td>
+<td>Repair the handoff and keep all authorization checks</td>
+</tr>
+<tr>
+<td><a href="#A3">A3</a></td>
+<td><strong class="p0">P0</strong></td>
+<td>A paid Soko order can reach the manager without reaching the commercial ledger or plan</td>
+<td>Production call sites and snapshot traced</td>
+<td>Connect a read-only order feed after A1</td>
+</tr>
+<tr>
+<td><a href="#A4">A4</a></td>
+<td><strong class="p1">P1</strong></td>
+<td>The owner can get inconsistent totals and too much credit assigned to Amara</td>
+<td>Attribution reproduced, queries traced</td>
+<td>Use one report definition and require linked evidence</td>
+</tr>
+<tr>
+<td><a href="#A5">A5</a></td>
+<td><strong class="p1">P1</strong></td>
+<td>A better opportunity can lose to an earlier one. Experiments measure limited safety signals.</td>
+<td>Ranking and experiment code traced</td>
+<td>Rank all eligible candidates on measured data</td>
+</tr>
+<tr>
+<td><a href="#A6">A6</a></td>
+<td><strong class="p1">P1</strong></td>
+<td>An overdue campaign slot can look like future work. Status delivery remains unproven in field evidence.</td>
+<td>Counter reproduced, dated phone records</td>
+<td>Show overdue proof separately and preserve holds</td>
+</tr>
+<tr>
+<td><a href="#A7">A7</a></td>
+<td><strong class="p1">P1</strong></td>
+<td>The two phones and backend cannot be assumed to share the same current state</td>
+<td>Source comparison and historical records</td>
+<td>Verify read-only health and receipt contracts per device</td>
+</tr>
+<tr>
+<td><a href="#A8">A8</a></td>
+<td><strong class="p2">P2</strong></td>
+<td>CI is red and local release checks can miss lost coverage</td>
+<td>CI, fresh local checks and script review</td>
+<td>Restore green CI and test business workflows across components</td>
+</tr>
+</tbody>
+</table></div>
+<h2>Evidence and remedies</h2>
+<p>Paths beginning with <code>core/</code>, <code>modules/</code>, <code>workers/</code>, <code>actions/</code>, <code>api/</code> and <code>MainActivity.kt</code> are relative to <a href="https://github.com/agumabanks/amara/tree/5ddf6612e414d13a8cdec6e94c47d90f76be9be1/app/src/main/kotlin/co/sanaa/agent">the Kotlin source root</a>. Line numbers refer to the audited commit.</p>
+<h3 id="A1"><a href="#findings">A1</a> · A retry can become a second sale</h3>
+<p>The owner form parses a number and sends no event time. The Android bridge converts it to a whole number and supplies the current clock time. Revenue ingestion includes that time and the amount in a hash appended to the sale reference. Both duplicate checks then use identities that change between retries. A fractional value can also be truncated at the bridge.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Synthetic submission</th>
+<th>Result in compiled build 554 logic</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Invoice TEST-1, UGX 10,000, time 1,000 ms</td>
+<td>Recorded</td>
+</tr>
+<tr>
+<td>Same invoice, amount and time</td>
+<td>Refused</td>
+</tr>
+<tr>
+<td>Same invoice and amount, time 2,000 ms</td>
+<td>Recorded</td>
+</tr>
+<tr>
+<td>Active total</td>
+<td><strong>UGX 20,000 for one invoice</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>The JVM probe called the compiled ingestion and metric classes with an in-memory store double. A separate SQLite simulation used the tracked table definition and mirrored key calculation. Both produced two rows. This establishes a repeatable defect in the tested path. No customer accounts were examined and the frequency in real records is unknown.</p>
+<p><strong>Shop isolation is a separate risk.</strong> The revenue database has a globally unique sale reference, sales queries filter by time and optionally state, the daily plan lookup uses the day, and policy is a singleton. Some chat keys and Soko records already carry shop identity. That alone cannot isolate every revenue read or previously saved plan when the shop changes. No cross-shop exposure was observed.</p>
+<p><strong>Fix first.</strong> Key the record by verified shop, source system, record type and stable source ID. Store evidence hashes and observation times separately. Repeated evidence should return the existing receipt. Changed totals should create a reviewable revision. Match an owner entry, payment and order for the same sale before summing them. Reject invalid or fractional UGX explicitly. Migrate only records with provable ownership and keep ambiguous legacy rows for review. Scope policies, consent, actions, plans, briefs and aggregate queries consistently.</p>
+<p><strong>Pass when</strong> concurrent and offline retries, restarts and two phones yield one sale per shop. The same invoice ID at another shop stays separate. A refund or correction changes the net amount exactly once. Switching shops cannot reuse the previous plan.</p>
+<p class="sources">Sources · <code>flutter_ui/lib/screens/commercial/commercial_screen.dart:367–379</code>, <code>flutter_ui/lib/bridge/agent_channel.dart:663–676</code>, <code>MainActivity.kt:2571–2583</code>, <code>core/commerce/RevenueIngestion.kt:107–115,139–156</code>, <code>RevenueMetricEngine.kt:167–176</code>, <code>core/AmaraMemory.kt:998–1011,1042–1055,1112–1140</code>, <code>core/commerce/RevenueModel.kt:372–397,760,835–885</code>.</p>
+<h3 id="A2"><a href="#findings">A2</a> · Planned follow-ups lose the evidence needed to send safely</h3>
+<ol>
+<li>The commercial runner extracts a product but offers work containing only the target, message and commercial action ID. The executor checks the current shop, scoped conversation, source of the lead and expected follow-up count. The commercial producer omits required fields. The separate client coverage producer supplies those fields.</li>
+<li>The runner marks the commercial action queued without interpreting the queue result. Deduplication, capacity deferral and rejection need different outcomes. An early executor exit can leave the commercial view stale.</li>
+<li>Even when the earlier checks pass, the shared final guard receives a null product. In an otherwise eligible synthetic test, the guard blocked it. The same policy allowed the approved product. The meeting reminder route uses this guard too. This finding concerns those paths and says nothing about whether an ordinary inbound reply succeeded.</li>
+<li>The executor passes today's count twice. The guard adds the two numbers. One previous message exhausted a synthetic cap of two. Another workflow preflight looks up the first matching customer action for a product. The consent lookup can accept any permitted product for that channel when asked with a null product.</li>
+</ol>
+<p><strong>Fix together.</strong> Use one validated work builder for the exact shop, conversation, product, source, lead revision, action and approved draft. Recheck live product-specific consent, quiet hours, opt-outs, ownership, account state, delivery holds and limits at dispatch. Count distinct verified sends for the day and the configured frequency window separately. Bind a reminder to its confirmed commitment and authorization. Keep it held when that proof is missing. Never invent a product or loosen the policy. Reflect each queue outcome in the commercial action record.</p>
+<p><strong>Pass when</strong> one eligible synthetic case reaches a fake sender once, and a duplicate, full queue, expired grant, wrong product, shop change, opt-out, owner takeover, changed meeting or unresolved delivery each produces zero extra sends and a clear reason. Exercise both work producers and the final preflight.</p>
+<p class="sources">Sources · <code>workers/CommercialCycleWorker.kt:97–113</code>, <code>core/work/sources/WorkSources.kt:58–75</code>, <code>core/work/WorkQueue.kt:156,275–281,387–409</code>, <code>core/work/WorkExecutor.kt:392,410,639–662,732–763,793–833</code>, <code>core/AgentRuntime.kt:242–266</code>, <code>core/commerce/OutreachGuard.kt:33–63</code>, <code>CommercialPolicy.kt:162–180</code>, <code>RevenueOperatorRuntime.kt:91–95</code>, <code>RevenueModel.kt:835–842</code>.</p>
+<h3 id="A3"><a href="#findings">A3</a> · The order notification and the daily plan diverge</h3>
+<p>The manager monitor baselines current orders and reports selected later changes. The daily snapshot uses recent approved product names and open opportunities. It supplies empty orders, bookings, sales signals, inbound inquiries, weak listings and campaign analytics. Close-out receives no daily lessons from this runner. Inbound observations also arrive separately through the conversation engines. The ledger can still contain manual sales and inquiries.</p>
+<p>The production Kotlin scan found definitions without callers for the Soko order/booking, POS, payment, refund, actual cost, campaign touch and delivery observation methods in <code>RevenueIngestion</code>. The daily cycle does not read <code>snapshot.orders</code> or <code>snapshot.salesSignals</code>. Simply filling these lists would leave the missing behavior in place. Other posting receipts and reporting systems exist outside this ledger.</p>
+<p><strong>Recover selectively from the archive.</strong> Bring forward the checks and test cases in <a href="https://github.com/agumabanks/amara/blob/archive/workspace-250-20261227/app/src/main/kotlin/co/sanaa/agent/core/commerce/CommercialEvidence.kt#L26-L48">CommercialEvidence.kt</a>. Validate signed shop context, stable order and buyer identity, explicit payment state, recognized delivery state, product identity, valid time and positive whole UGX. Verify the current server actually supplies line count and these fields. A repeated basket total must never be assigned to the first product. Keep multi-line product attribution unknown until line amounts reconcile. Distinguish creation time from payment time.</p>
+<p><strong>Pass when</strong> an anonymized order advances from pending to paid, reappears on both phones and later receives a refund. The monitor, ledger, product report and next brief agree at every step. Missing data, stale data and confirmed zero sales are distinguishable. Declined, ambiguous and mismatched orders stay out. Start with fixtures and a read-only comparison. Avoid automatic historical imports.</p>
+<p class="sources">Sources · <code>modules/ManagerOrderMonitor.kt:12–29</code>, <code>api/SokoApiClient.kt:32,107–138</code>, <code>workers/CommercialCycleWorker.kt:127–152</code>, <code>modules/HumanConversationEngine.kt:294–310</code>, <code>modules/ConversationEngine.kt:57</code>, <code>core/commerce/RevenueIngestion.kt:83–230</code>, <code>core/commerce/DailyCommercialCycle.kt:108–184</code>, <code>core/growth/MarketGrowthReview.kt:12–79</code>.</p>
+<h3 id="A4"><a href="#findings">A4</a> · A customer message can earn full direct sales credit</h3>
+<p>Close-out requests direct reply attribution. The lookup takes the last inbound conversation matching contact name and time. It can return up to 200 characters of message text. There is no required matching product, campaign, verified Amara action or specific reply link in that lookup. A synthetic callback supplied <strong>“What time do you open?”</strong> before a shoe sale. The compiled metric engine returned <strong>DIRECT with confidence 0.8</strong> and copied the question into the evidence description. The dashboard sums the entire direct sale amount and can return part of the description. This is a risk of misleading credit and unnecessary message retention. It does not establish an external disclosure.</p>
+<p>Weekly sales on the dashboard start at local midnight six dates ago. Close-out uses the preceding 168 hours. Monthly profit uses calendar month to date in one view and 30 days before today's midnight through now in the other. The same records can produce different answers.</p>
+<p><strong>Fix and verify.</strong> Agree on one time zone and explicit period boundaries across summaries. Keep total sales separate from direct, influenced and unattributed sales. Require a shop, customer, product and verified action link for direct credit. Use a campaign reference and relevant evidence for influence. Default to unattributed on ambiguity. Preserve unknown profit when costs are incomplete. Replace message fragments with restricted evidence IDs. Test unrelated replies, same names, two products, month boundaries, refunds and delayed evidence. The three attribution categories must sum to net eligible sales for the same period.</p>
+<p class="sources">Sources · <code>core/commerce/DailyCommercialCycle.kt:292–309,376–388</code>, <code>RevenueModel.kt:530–537</code>, <code>RevenueMetricEngine.kt:270–311</code>, <code>RevenueDashboard.kt:29–55,95–108</code>.</p>
+<h3 id="A5"><a href="#findings">A5</a> · The planner has too little information to choose what sells</h3>
+<p>The morning cycle supplies fixed values for listing quality (0.6), intent (0.5), historical conversion (0.1), campaign performance (0.3), risk and fatigue (0.2 each), and cost (UGX 500). Price and margin are missing. Follow-ups are treated as due and unanswered. The loop spends the available global budget before sorting. Under a small cap, a better candidate later in the input may never compete.</p>
+<p>Experiment close-out divides suppressions since start by actions across several states, including planned actions, without isolating verified exposure to this experiment. It can derive confidence from distance to a stop-loss threshold. That can describe a safety signal. It cannot show that one strategy produced more sales.</p>
+<p><strong>Fix and verify.</strong> Use observed stock, recency, unanswered status, known costs and product-level outcomes. Surface missing inputs. Rank the full eligible set before allocating the remaining budget and recheck constraints on selection. Shuffling input order should yield the same winners. Show the owner the top reason and the evidence date. Keep safety metrics separate from outcome comparisons. Test against a simple baseline on held-out historical periods, with zero exposure reported as insufficient evidence. No live campaign is needed for these checks.</p>
+<p class="sources">Sources · <code>core/commerce/DailyCommercialCycle.kt:140–180,394–438</code>, <code>OpportunityRanker.kt:59–85</code>, <code>ExperimentEngine.kt:115–122,147–170</code>.</p>
+<h3 id="A6"><a href="#findings">A6</a> · A campaign can hide an overdue proof check</h3>
+<p>An isolated four-slot, 24-hour campaign, one hour after start, reported <strong>four pending</strong> with the first slot claimed or queued and its 30-minute window elapsed. On completion the same unresolved first slot became uncertain and the three empty slots became missed. The existing tests intentionally allow late proof. No delivery was falsely marked verified in this test.</p>
+<p><strong>Add a read-only overdue indicator.</strong> For each destination show scheduled time, device, last attempt, proof state, elapsed time and reason for a hold. Keep overdue as a subset of pending so totals balance. Accept late evidence only for the exact slot and destination. Duplicate or conflicting events must never count twice or trigger replay. The existing event outbox and backend distribution evidence are good starting points.</p>
+<p>The <a href="https://github.com/agumabanks/amara/blob/5ddf6612e414d13a8cdec6e94c47d90f76be9be1/Amara-360-completion-mission/WHATSAPP-2026-12-20.md">26 December field record</a> describes the preceding 48 hours while both phones reported 553 at the check. TPS had <strong>5 of 6</strong> verified group broadcasts, <strong>15 of 15</strong> Group Status dispatches uncertain, and 15 personal media Status starts with zero dispatches and 14 audience warnings. The Group Status gaps were 12 missing viewers, two missing artwork checks and one missing time. This is historical evidence of a verification problem. It cannot establish whether those posts reached an audience. OPPO had no events for those operations in that interval.</p>
+<p><strong>Pass when</strong> saved phone fixtures can distinguish missing viewer, wrong artwork, stale time, conflicting audience and genuine late proof. Keep all existing delivery holds. Require a future independently authorized receipt before claiming live recovery.</p>
+<p class="sources">Sources · <code>core/promote/PromoteProgress.kt:14–30</code>, <code>PromoteProgressTest.kt:22–58</code> in the matching test tree, <code>MainActivity.kt:1354–1409</code>, <code>flutter_ui/lib/screens/promote/promote_screen.dart:604–652</code>, <code>core/work/AgentEventOutbox.kt:54–81,175–297</code>, <code>backend/fleet/app/Services/AmaraDistributionEvidence.php:60–94</code>.</p>
+<h3 id="A7"><a href="#findings">A7</a> · Two phones need independent, current evidence</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Phone</th>
+<th>Last relevant evidence in the reviewed 26 December record</th>
+<th>Still unknown today</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TPS450M</td>
+<td>Build 554 installed with matching APK hash. Process, services, accessibility and notifications were present before a disconnect during health export.</td>
+<td>Retained settings, schedules, previews and a complete fresh work cycle</td>
+</tr>
+<tr>
+<td>OPPO CPH1933</td>
+<td>Build 553 observed, session review flagged and main WhatsApp switch off</td>
+<td>Subsequent build, current account eligibility and service health</td>
+</tr>
+</tbody>
+</table></div>
+<p>These are dated records. This audit did not connect to either phone. A quiet device cannot be classified healthy from an absence of errors.</p>
+<p>The current app already registers, syncs config and events, coordinates publication and sends health records. The archived <code>api/FleetCommandExecutor.kt</code> and <code>FleetCommandChannelTest.kt</code> contain useful status and queue reporting ideas. No matching <code>ask_status</code> or <code>queue_snapshot</code> consumer appeared in the current production Kotlin scan. Staged server files and the surrounding Laravel installation must be verified against the actual deployed contract. The six-file <code>services/live-commerce</code> tree contains only configuration under <code>src</code>. Exclude it from claims of working automation.</p>
+<p><strong>Recover read-only reporting first.</strong> Bind each response to the correct phone, shop, build, request and freshness window. Test stale, duplicate, offline and wrong-device responses. Report last verified work, holds and reason for inactivity separately. Preserve owner control over access, audience, posting and Android consent. Leave remote execution and queue-clearing features out of this recovery.</p>
+<p class="sources">Sources · <code>api/BackendSync.kt</code>, <code>backend/fleet/</code>, <code>amara-intel-staging/</code>, <a href="https://github.com/agumabanks/amara/blob/archive/workspace-250-20261227/app/src/main/kotlin/co/sanaa/agent/api/FleetCommandExecutor.kt">archived executor</a>, <code>Amara-360-completion-mission/WHATSAPP-2026-12-20.md:24–32</code>.</p>
+<h3 id="A8"><a href="#findings">A8</a> · The checks need to follow complete business workflows</h3>
+<p><a href="https://github.com/agumabanks/amara/actions/runs/52010403501">GitHub Actions run 52010403501</a> passed the Android debug job and mission guards. The Flutter job failed at the Dart formatting check. The same 28 of 112 files failed the local check. The full traceability step in CI is informational and tolerates a nonzero result. The release summarizer accepts a minimum of 2,145 tests per Android variant, compared with 3,618 in the 554 validation. The validation script records the Gradle exit code and inspects log patterns without directly requiring a zero exit while both known failure lists are empty. This is a risk for future releases. The reviewed 554 results were green.</p>
+<p><strong>Fix and verify.</strong> Apply formatting separately. Require successful build and test commands, fresh test reports and a reviewed test inventory. Check a deliberately incomplete report and a nonzero Gradle exit in an isolated validator test. Exercise A1–A6 across the Flutter bridge, work producers, actual SQLite migrations and fake external adapters. Require fixtures for rejection and success. Keep the tests reproducible without a live device or posting permissions.</p>
+<p><strong>Maintenance.</strong> <code>AccessibilityActions.kt</code> (5,367 lines), <code>MainActivity.kt</code> (3,134), <code>WorkExecutor.kt</code> (2,862), <code>settings_screen.dart</code> (2,675) and <code>AmaraMemory.kt</code> (2,511) concentrate many responsibilities. Extract one tested handoff at a time as the relevant defect is fixed. Keep the existing side-effect boundary. Historical mission folders contain four old APKs and device evidence. Classify them for restricted retention and redaction before any redistribution. The scoped redaction scan cannot certify every historic file. Preserve renderer fixtures and source history.</p>
+<p class="sources">Sources · <code>scripts/release/summarize_android.py:13</code>, <code>scripts/release/validate.sh:24–36</code>, <code>docs/KNOWN_FAILING_ANDROID.json</code>, <code>.github/workflows/</code>, <code>README.md</code>.</p>
+<h2 id="plan">Recommended development sequence</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Milestone</th>
+<th>Work</th>
+<th>Evidence for accepting it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 · Trust the numbers</td>
+<td>A1, then A3. Make the order importer read-only against fixtures. Correct A4 report periods and weak credit.</td>
+<td>One order, two device observations, one sale, one refund. Ledger and brief agree. A generic question earns no direct credit.</td>
+</tr>
+<tr>
+<td>2 · Trust the actions</td>
+<td>A2 and A6. Preserve opt-outs and unresolved holds.</td>
+<td>One eligible fake dispatch, zero unauthorized sends and a readable reason for every held or overdue item.</td>
+</tr>
+<tr>
+<td>3 · Trust the daily report</td>
+<td>A7 and the remaining A4 evidence links.</td>
+<td>Owner sees each phone's freshness, top products by units and net sales, unanswered leads, verified work, holds, data gaps and next decision.</td>
+</tr>
+<tr>
+<td>4 · Improve decisions</td>
+<td>A5. Compare recommendations with a simple baseline offline.</td>
+<td>Report outcome, sample size, uncertainty, missed opportunities and customer safety separately. No efficacy claim with insufficient observations.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Run A8 alongside the first milestone. Keep the working 554 posting protections and creative tools. The best pieces to recover from 250 are the order validation tests, read-only fleet reporting and destination-level delivery explanations. Compare any preview changes with the current renderer before adoption. The current <code>actions/CommercialTitle.kt:11–61</code> measures rendered text, enforces a two-line limit and requests weight 900 on modern Android. This shared helper alone cannot prove every preview, poster, motion frame or export conforms. Test verbose names, explicit breaks and unbroken identifiers across placements with real 900 or 800 fonts on both phones. Preserve the full catalogue title, important identifiers and factual claims.</p>
+<h2 id="scope">Audit coverage and limits</h2>
+<ul>
+<li>Inventoried and hashed <strong>2,507 tracked files</strong> at the commit above, including 2,343 text and 164 binary files. The scan included Android, Flutter, native code, backend, services, staging trees, scripts, docs, archived files and mission evidence. Reviewed high-impact paths in depth. Binary inventory does not imply manual inspection of every image or APK. Excluded ignored files, secrets, other repositories and live customer records. Compared selected earlier sources separately.</li>
+<li>The Android app, Flutter, backend, Gradle directory and release scripts match the validated 554 source tree. Root documentation, workspace tooling and history differ. Build 250 remains archived. No replacement of 554 is needed.</li>
+<li>Searched 598 production Kotlin files, 601 Kotlin test files and 48 Dart library files. All 165 distinct literal Flutter method calls had name matches in Kotlin. A name match cannot prove payload compatibility. Static call counts cannot prove runtime reachability.</li>
+<li>Fresh Flutter analysis passed and <strong>253 tests passed</strong>. Formatting failed as described above. No automatic formatting was applied.</li>
+<li><strong>48 PHP tests passed with 534 assertions</strong> across publication (23), learning (9), Promote (12), fleet (2) and studio (2). The runs used the host Laravel dependencies and test fixtures. The first isolated copy omitted a layout fixture. The complete Promote rerun passed with all fixtures. These tests do not establish which server revision is deployed.</li>
+<li><strong>44 Python tests passed</strong> across learning (26), evaluation (4) and reconciliation (14). The existing historical reconciliation set contains unresolved outcomes. Native sanitizer checks passed in five groups. Syntax checks covered 58 PHP, 37 Python and 15 shell files. Side-effect boundary and scoped redaction checks passed, including rejection of three deliberately unsafe fixtures. Git connectivity passed.</li>
+<li><strong>Android evidence</strong> comes from the current GitHub debug job and the earlier 25 December build 554 validation of 3,618 passing tests per variant, with zero skipped, failed or errored. The full Android suite was not rerun locally in this audit. No tracked Android instrumentation suite was found under <code>app/src/androidTest</code>.</li>
+<li>Fresh isolated probes used compiled debug classes from the matching 554 checkout, synthetic records and an in-memory substitute for the Android revenue store. The SQLite schema check was independent. These are targeted reproductions, not device or production transaction tests.</li>
+<li>This was a repository audit. No application behavior, account state, release, device installation, audience, delivery or campaign was changed.</li>
+</ul>
+</main></html>

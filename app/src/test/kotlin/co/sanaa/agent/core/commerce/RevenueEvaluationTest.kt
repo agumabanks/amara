@@ -105,6 +105,20 @@ class RevenueEvaluationTest {
         assertTrue((result as RevenueMetricEngine.Admission.Refused).reason.contains("commercial interest"))
     }
 
+    @Test fun buyerVariantRepliesCountAsDemandButDeclinesAndSupportStayOut() {
+        val size = inquiry("+256700000013", "listing-1", "listing-1 42", interaction = "size-42")
+        assertTrue("a product and size reply is a buying signal", size is RevenueMetricEngine.Admission.Accepted)
+
+        val declined = inquiry("+256700000014", "listing-1", "I do not want to buy listing-1", interaction = "declined")
+        assertTrue(declined is RevenueMetricEngine.Admission.Refused)
+        assertEquals("CUSTOMER_DECLINED", (declined as RevenueMetricEngine.Admission.Refused).reasonCode)
+
+        val support = inquiry("+256700000015", "listing-1", "My order is late", interaction = "support")
+        assertTrue(support is RevenueMetricEngine.Admission.Refused)
+        assertEquals("CUSTOMER_SUPPORT", (support as RevenueMetricEngine.Admission.Refused).reasonCode)
+        assertEquals(1, store.inquiries(0, Long.MAX_VALUE).size)
+    }
+
     @Test fun inquiryFromUnauthorizedEvidenceSourceIsRefused() {
         val result = engine().recordQualifiedInquiry(
             channel = "whatsapp", contactKey = "+256700000012",
